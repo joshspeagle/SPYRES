@@ -2156,6 +2156,10 @@ pub struct StarStructure {
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
     pub lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// Bare structure nuclear heating rate `sum dm * eps_nuc` (erg s^-1,
+    /// bits of an `f64`, after `op_split` and without `eps_carry`) of the
+    /// last network evaluation, for the opt-in heat-error step control.
+    pub struct_e_bare_rate: Option<Arc<AtomicU64>>,
     /// Where each network evaluation writes the burning powers of the
     /// iterate ([`crate::mesa_limits::BurnPowers`]), for
     /// [`crate::mesa_limits::MesaLimits`] (`None`: the limits are off).
@@ -2603,6 +2607,7 @@ impl StarStructure {
             total_work: TotalWork::EndPressure,
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
+            struct_e_bare_rate: None,
             burn_powers: None,
             eps_nuc_state: None,
             burn_record: None,
@@ -2748,6 +2753,15 @@ impl StarStructure {
                     f.d_ln_t[k] = 0.0;
                 }
             }
+        }
+        if let Some(slot) = &self.struct_e_bare_rate {
+            let rate: f64 = trial
+                .dm
+                .iter()
+                .zip(&scratch.net.eps_nuc.val)
+                .map(|(dm, e)| dm * e)
+                .sum();
+            slot.store(rate.to_bits(), Ordering::Relaxed);
         }
         if let Some(slot) = &self.eps_nuc_state {
             let nz = trial.n_zones();

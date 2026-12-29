@@ -347,6 +347,12 @@ pub struct StarConfig {
     /// Shared carry-the-gap-forward state/telemetry handle when
     /// `carry_gap_mode` is active (populated by [`Self::components`]).
     pub carry_gap: Option<crate::carry_gap::SharedCarryGap>,
+    /// Opt-in heat-error step control tolerance (`STAR_HEAT_DT_TOL=<tol>`;
+    /// `None` by default keeps evolution bitwise inert).
+    pub heat_dt_tol: Option<f64>,
+    /// Opt-in multiplier on `varcontrol_target`, `burn_target`, and MESA
+    /// H-drop timestep limits (`STAR_MESA_LIMIT_FACTOR=<F>`; `1.0` default).
+    pub mesa_limit_factor: f64,
     /// Lab gate on [`CorrectorPass::HeldD`] (`#2226`): the second pass
     /// runs only on tries whose first pass leaves the structure's and the
     /// burn's nuclear energy apart by more than this fraction
@@ -1107,6 +1113,8 @@ impl StarConfig {
             corrector: CorrectorPass::HeldD,
             carry_gap_mode: crate::carry_gap::CarryGapMode::Off,
             carry_gap: None,
+            heat_dt_tol: None,
+            mesa_limit_factor: 1.0,
             mismatch_gate: None,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
@@ -2330,6 +2338,11 @@ impl StarConfig {
                 }
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
+                s.struct_e_bare_rate = self.heat_dt_tol.map(|_| {
+                    Arc::new(std::sync::atomic::AtomicU64::new(
+                        0.0_f64.to_bits(),
+                    ))
+                });
                 s.burn_powers.clone_from(&burn_powers);
                 s.eps_nuc_state.clone_from(&eps_nuc_state);
                 s.burn_record.clone_from(&composer.burn_record);
@@ -3000,6 +3013,8 @@ impl StarConfig {
             special_weak_rates,
             carry_gap_mode,
             carry_gap: _,
+            heat_dt_tol,
+            mesa_limit_factor,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3221,6 +3236,12 @@ impl StarConfig {
         }
         if carry_gap_mode.is_on() {
             v.push(("carry_gap_mode", d(carry_gap_mode)));
+        }
+        if let Some(tol) = heat_dt_tol {
+            v.push(("heat_dt_tol", d(tol)));
+        }
+        if mesa_limit_factor.to_bits() != 1.0_f64.to_bits() {
+            v.push(("mesa_limit_factor", d(mesa_limit_factor)));
         }
         if receipts.is_some() {
             v.push(("receipts", "on".to_owned()));

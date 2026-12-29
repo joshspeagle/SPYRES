@@ -992,6 +992,47 @@ fn apply_env(
     if let Some(g) = mesa_growth {
         cfg.mesa_controls.max_timestep_factor = g;
     }
+    // `STAR_HEAT_DT_TOL=<tol>`: opt-in split heat-error step control
+    // (`05:58Z`; `None` by default keeps runs bitwise identical).
+    if let Some(tol) = num("STAR_HEAT_DT_TOL")? {
+        if !tol.is_finite() || tol <= 0.0 {
+            return Err(format!(
+                "STAR_HEAT_DT_TOL={tol}: expected finite value > 0"
+            )
+            .into());
+        }
+        cfg.heat_dt_tol = Some(tol);
+    }
+    // `STAR_MESA_LIMIT_FACTOR=<F>`: opt-in multiplier on `varcontrol_target`,
+    // `burn_target`, and MESA H-drop limits when `F > 1.0`.
+    if let Some(f) = num("STAR_MESA_LIMIT_FACTOR")? {
+        if !f.is_finite() || f <= 0.0 {
+            return Err(format!(
+                "STAR_MESA_LIMIT_FACTOR={f}: expected finite value > 0"
+            )
+            .into());
+        }
+        cfg.mesa_limit_factor = f;
+        if f > 1.0 {
+            cfg.varcontrol_target *= f;
+            cfg.burn_target *= f;
+            cfg.mesa_controls.varcontrol_target *= f;
+            cfg.mesa_controls.delta_xh_cntr_limit *= f;
+            if cfg.mesa_controls.delta_xh_cntr_hard_limit > 0.0 {
+                cfg.mesa_controls.delta_xh_cntr_hard_limit *= f;
+            }
+            cfg.mesa_controls.dx_nuc_drop_limit *= f;
+            if cfg.mesa_controls.dx_nuc_drop_hard_limit > 0.0
+                && cfg.mesa_controls.dx_nuc_drop_hard_limit < 1e90
+            {
+                cfg.mesa_controls.dx_nuc_drop_hard_limit *= f;
+            }
+            cfg.mesa_controls.delta_lg_xh_cntr_limit *= f;
+            if cfg.mesa_controls.delta_lg_xh_cntr_hard_limit > 0.0 {
+                cfg.mesa_controls.delta_lg_xh_cntr_hard_limit *= f;
+            }
+        }
+    }
     if cfg.mesa_limits {
         // Limits the rule does not evaluate must be off (#2226).
         cfg.mesa_controls.finish()?;
@@ -1132,6 +1173,9 @@ fn apply_env(
             Some(_) => cfg.core_edge_use = CoreEdgeUse::Off,
             None => {}
         }
+    }
+    if flag("STAR_EDGE_PROBE", false)? {
+        spyres_next_star::diag::set_edge_probe(true);
     }
     // `STAR_EDGE_DQ=<dq>` (lab, `#2222`): refine mixing boundaries to cells
     // of this fraction of the star's mass (`MeshControls::boundary_dq`).
@@ -2437,6 +2481,7 @@ pub fn run_with(
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
     steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\teval_backoffs\tJ_rel_err\tdiagnostics\n");
+    let mut prev_edge_logl: Option<(f64, f64)> = None;
     let write_profile = |s: &spyres_next_engine::state::State,
                          force: bool,
                          brunt_n2_comp: Option<&[f64]>|
@@ -2953,10 +2998,22 @@ pub fn run_with(
                 .angular_momentum
                 .map_or(f64::NAN, |(j0, lost, j1)| (j1 - (j0 - lost)) / j0);
             let _ = write!(steps_tsv, "\t{j_err:.3e}");
-            let d: Vec<String> = spyres_next_star::diag::take()
+            let mut d: Vec<String> = spyres_next_star::diag::take()
                 .into_iter()
                 .map(|(k, v)| format!("{k}: {v}"))
                 .collect();
+            if cfg.heat_dt_tol.is_some() || cfg.mesa_limit_factor > 1.0 {
+                if let Some((prev_edge, prev_logl)) = prev_edge_logl {
+                    let m_star = row.star_mass.max(1e-30);
+                    let d_edge =
+                        (row.mass_conv_core - prev_edge).abs() / m_star;
+                    let d_logl = (row.log_l - prev_logl).abs();
+                    d.push(format!(
+                        "d_edge_m/M={d_edge:.3e}; d_log_L={d_logl:.3e}"
+                    ));
+                }
+            }
+            prev_edge_logl = Some((row.mass_conv_core, row.log_l));
             let _ = write!(steps_tsv, "\t{}", d.join("; "));
             steps_tsv.push('\n');
             eprintln!(
@@ -3753,6 +3810,56 @@ pub fn run_with(
             }
         }
     }
+    if cfg.heat_dt_tol.is_some()
+        || cfg.mesa_limit_factor > 1.0
+        || res.heat_error_retries > 0
+    {
+        let mut d_edges: Vec<f64> = Vec::new();
+        let mut d_logls: Vec<f64> = Vec::new();
+        let mut max_edge = (0.0_f64, 0_u64);
+        let mut max_logl = (0.0_f64, 0_u64);
+        for w in res.history.windows(2) {
+            let m_star = w[1].star_mass.max(1e-30);
+            let de = (w[1].mass_conv_core - w[0].mass_conv_core).abs() / m_star;
+            let dl = (w[1].log_l - w[0].log_l).abs();
+            if de.is_finite() {
+                d_edges.push(de);
+                if de > max_edge.0 {
+                    max_edge = (de, w[1].model_number);
+                }
+            }
+            if dl.is_finite() {
+                d_logls.push(dl);
+                if dl > max_logl.0 {
+                    max_logl = (dl, w[1].model_number);
+                }
+            }
+        }
+        d_edges.sort_by(f64::total_cmp);
+        d_logls.sort_by(f64::total_cmp);
+        let p95 = |v: &[f64]| -> f64 {
+            if v.is_empty() {
+                0.0
+            } else {
+                v[((v.len() - 1) * 95) / 100]
+            }
+        };
+        let _ = writeln!(
+            txt,
+            "heat_dt: tol={:?} mesa_limit_factor={:.3} retries={} max_heat_err={:.3e}@m{} |d_edge_m|/M max={:.3e}@m{} p95={:.3e} |d_log_L| max={:.3e}@m{} p95={:.3e}",
+            cfg.heat_dt_tol,
+            cfg.mesa_limit_factor,
+            res.heat_error_retries,
+            res.heat_error_max.0,
+            res.heat_error_max.1,
+            max_edge.0,
+            max_edge.1,
+            p95(&d_edges),
+            max_logl.0,
+            max_logl.1,
+            p95(&d_logls),
+        );
+    }
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
@@ -3918,6 +4025,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),
+    ("STAR_EDGE_PROBE", Form::Flag),
     ("STAR_ENERGY", Form::Flag),
     ("STAR_E_START", Form::Words(&["trial", "held"])),
     ("STAR_ACCRETE_EPS_GRAV", Form::Flag),
@@ -3935,6 +4043,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_FAULT_PLAN_E", Form::Real),
     ("STAR_FAULT_REMAP_T", Form::Real),
     ("STAR_GLITCHES", Form::Flag),
+    ("STAR_HEAT_DT_TOL", Form::Real),
     ("STAR_INLISTS", Form::Text),
     ("STAR_CASE_NAME", Form::Text),
     ("STAR_START_LATE", Form::Flag),
@@ -3958,6 +4067,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESA_COEFF", Form::Real),
     ("STAR_MESA_GROWTH", Form::Real),
     ("STAR_MESA_LIMITS", Form::Flag),
+    ("STAR_MESA_LIMIT_FACTOR", Form::Real),
     ("STAR_MESH_DELTA", Form::Real),
     ("STAR_MESH_MESA", Form::Flag),
     ("STAR_MESH_PLANNER", Form::Words(&["targets", "mesa"])),

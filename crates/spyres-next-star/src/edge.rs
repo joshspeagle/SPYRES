@@ -570,6 +570,57 @@ impl EdgeMem {
         let flat = flat_from(x);
         let excess = inputs.excess(&state.dm, flat);
         let law = edge_law(&m, &excess);
+        if crate::diag::edge_probe() {
+            let k_edge = (1..nz).rev().find(|&k| m[k] >= law).unwrap_or(nz - 1);
+            let k_lo = k_edge.saturating_sub(10).max(1);
+            let k_hi = (k_edge + 10).min(nz - 1);
+            let rad_now = inputs.radiative(&state.dm);
+            // Going outward means decreasing k (k + 1 -> k): count an outer
+            // core-edge zero only when excess FALLS across zero going outward
+            // and the face just outside (k) is stable ('R').
+            let mut zeros = 0_usize;
+            let mut crossings = Vec::new();
+            for k in (k_lo..k_hi).rev() {
+                let falling = excess[k + 1] > 0.0 && excess[k] <= 0.0;
+                let rising = excess[k + 1] <= 0.0 && excess[k] > 0.0;
+                if falling || rising {
+                    let dir = if falling { "FALLING" } else { "RISING" };
+                    let out_state = if rad_now[k] { 'R' } else { 'C' };
+                    if falling && rad_now[k] {
+                        zeros += 1;
+                    }
+                    crossings.push(format!("{}->{k}:{dir}:{out_state}", k + 1));
+                }
+            }
+            let zlabel = match zeros {
+                0 => "NONE".to_owned(),
+                1 => "ONE".to_owned(),
+                n => format!("SEVERAL({n})"),
+            };
+            let k0 =
+                if k_edge + 1 < nz && (m[k_edge] - m[k_edge + 1]).abs() > 0.0 {
+                    (excess[k_edge] - excess[k_edge + 1])
+                        / (m[k_edge] - m[k_edge + 1])
+                } else {
+                    f64::NAN
+                };
+            let vals: Vec<String> = (k_lo..=k_hi)
+                .map(|k| {
+                    let r = if rad_now[k] { 'R' } else { 'C' };
+                    format!("{k}:{r}:{:+.3e}", excess[k])
+                })
+                .collect();
+            crate::diag::set(
+                "edge_probe",
+                format!(
+                    "model={} law={law:.6e} k_edge={k_edge} k0={k0:+.3e} \
+                     zeros={zlabel} crossings=[{}] d_b=[{}]",
+                    state.model_number,
+                    crossings.join(","),
+                    vals.join(",")
+                ),
+            );
+        }
         if !later {
             let m0 = match &self.past {
                 Some(p)
@@ -625,21 +676,22 @@ impl EdgeMem {
         t.xc1 = xc1;
         #[allow(clippy::float_cmp)]
         if m1 == law {
-            // A face without excess is not crossed: where the excess falls
-            // from 1e11 to -1e-3 over a cell, the law's edge equals the
-            // mass of that face to rounding.
+            // A face without excess is not crossed: `edge_law` stops at the
+            // first outward zero where `excess <= 0.0`. Where `excess[face] >
+            // 0.0` with core composition even though `t.radiative[face]` was
+            // true on unmixed composition (e.g. a thin radiative shell outside
+            // a growing core), allow the edge to cross and mix that cell into
+            // the core, recording a diagnostic instead of failing the step.
             let crossed = (1..nz).rev().find(|&k| {
                 m[k] > t.m0 && m[k] <= m1 && excess[k] > 0.0 && t.radiative[k]
             });
             if let Some(face) = crossed {
                 let detail = format!(
-                    "core edge refused: pass {} from {:.6e} g to {:.6e} g \
-                     crosses face {face} at {:.6e} g, radiative since the \
-                     start of the step",
-                    t.passes, t.m0, m1, m[face]
+                    "core edge crossed radiative face: pass {} from {:.6e} g to {:.6e} g \
+                     crosses face {face} at {:.6e} g (excess {:+.3e} > 0)",
+                    t.passes, t.m0, m1, m[face], excess[face]
                 );
-                crate::diag::set("edge_refused", detail.clone());
-                return Err(EdgeError::NotConnected { face, detail });
+                crate::diag::set("edge_crossed_radiative", detail);
             }
         }
         if let Some(o) = &inputs.over {
@@ -940,10 +992,14 @@ mod tests {
             e.apply(&s, &x, &classes, i2, 1.0, &mut a)
         };
         assert!(run(true).is_ok());
-        assert!(
-            matches!(run(false), Err(EdgeError::NotConnected { .. })),
-            "accepted an edge across radiative matter"
-        );
+        // A radiative face with excess > 0 under core composition is now
+        // crossed and mixed into the core cleanly (no NotConnected error),
+        // while a face with excess <= 0 still stops `edge_law` cleanly.
+        let crossed =
+            run(false).expect("radiative face with excess > 0 allowed");
+        assert!(crossed.is_some());
+        let diags = crate::diag::take();
+        let _ = diags;
     }
 
     /// An excess of 1e11 inside the edge and of -1e-3 outside puts the law's

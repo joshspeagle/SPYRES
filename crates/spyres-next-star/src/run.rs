@@ -1944,6 +1944,13 @@ pub struct RunOutput {
     /// Number of steps retried by
     /// `hard_limit_for_rel_error_in_energy_conservation`.
     pub energy_limit_retries: u64,
+    /// Number of tries rolled back by the opt-in heat-error step control
+    /// (`STAR_HEAT_DT_TOL`).
+    pub heat_error_retries: u64,
+    /// Largest relative split heat error `|E_s_bare - E_c| / |E_c|` seen on
+    /// an accepted active-burn step while `heat_dt_tol` is on, and its model
+    /// number (`(0.0, 0)` when inactive or no active-burn step).
+    pub heat_error_max: (f64, u64),
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -2024,6 +2031,8 @@ impl RunOutput {
             brunt_n2_comp_err,
             energy_limit_caps,
             energy_limit_retries,
+            heat_error_retries,
+            heat_error_max,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -2068,6 +2077,10 @@ impl RunOutput {
         self.brunt_n2_comp_err = brunt_n2_comp_err;
         self.energy_limit_caps += energy_limit_caps;
         self.energy_limit_retries += energy_limit_retries;
+        self.heat_error_retries += heat_error_retries;
+        if heat_error_max.0 > self.heat_error_max.0 {
+            self.heat_error_max = heat_error_max;
+        }
         self
     }
 }
@@ -3364,6 +3377,87 @@ fn accepted_verdict(
 /// # Errors
 /// As [`Engine::step`], when measuring a stop condition fails, and when a
 /// hook fails or redoes a step more than [`REDO_LIMIT`] times.
+/// Inputs to the opt-in split heat-error step control (`heat_dt_tol`).
+#[derive(Debug, Clone, Copy)]
+struct HeatStepInput {
+    tol: Option<f64>,
+    e_s_bare: f64,
+    e_c: f64,
+    l_surf: f64,
+    dt: f64,
+    dt_min: f64,
+    growth_limit: f64,
+    prev_e: Option<f64>,
+}
+
+/// Decision of the opt-in split heat-error step control (`heat_dt_tol`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum HeatStepAction {
+    /// Disabled or zero-burn step: no heat cap, leave `prev_e` unchanged.
+    Inactive,
+    /// Accept with relative heat error `e` and next-step cap `cap` (s).
+    Accept { e: f64, cap: f64 },
+    /// Roll back try before commit with `dt * dt_factor`.
+    Reject { e: f64, dt_factor: f64 },
+}
+
+fn heat_step_decision(inp: HeatStepInput) -> HeatStepAction {
+    let Some(tol) = inp.tol else {
+        return HeatStepAction::Inactive;
+    };
+    if inp.dt <= 0.0
+        || !inp.e_s_bare.is_finite()
+        || !inp.e_c.is_finite()
+        || inp.e_c == 0.0
+        || inp.e_c.abs() <= 1e-6 * inp.l_surf.abs() * inp.dt
+    {
+        return HeatStepAction::Inactive;
+    }
+    let e = (inp.e_s_bare - inp.e_c).abs() / inp.e_c.abs();
+    if !e.is_finite() {
+        return HeatStepAction::Inactive;
+    }
+    if e > 4.0 * tol && inp.dt > inp.dt_min {
+        let dt_factor = (0.8 * tol / e).clamp(0.2, 0.5);
+        return HeatStepAction::Reject { e, dt_factor };
+    }
+    let e_smooth = inp.prev_e.map_or(e, |ep| 0.5 * (e + ep));
+    let cap = inp.dt * (tol / e_smooth.max(1e-30)).min(inp.growth_limit);
+    HeatStepAction::Accept { e, cap }
+}
+
+/// Shared state passed into [`step_checked`] for opt-in heat-error control.
+struct HeatControl<'a> {
+    tol: Option<f64>,
+    dt_min: f64,
+    growth_limit: f64,
+    prev_e: Option<f64>,
+    safeguards: &'a crate::safeguards::Safeguards,
+    struct_e_bare_rate: Option<&'a Arc<std::sync::atomic::AtomicU64>>,
+    accepted: Option<(f64, f64)>,
+}
+
+impl HeatControl<'_> {
+    fn check(&mut self, engine: &StarEngine, dt: f64) -> HeatStepAction {
+        let Some(slot) = self.struct_e_bare_rate else {
+            return HeatStepAction::Inactive;
+        };
+        let e_s_bare = dt * f64::from_bits(slot.load(Ordering::Relaxed));
+        let e_c = self.safeguards.tally().burn_energy_last;
+        let l_surf = engine.trial_state().lum[0];
+        heat_step_decision(HeatStepInput {
+            tol: self.tol,
+            e_s_bare,
+            e_c,
+            l_surf,
+            dt,
+            dt_min: self.dt_min,
+            growth_limit: self.growth_limit,
+            prev_e: self.prev_e,
+        })
+    }
+}
+
 fn step_checked<'h>(
     engine: &mut StarEngine,
     stops: &crate::stops::Stops,
@@ -3372,6 +3466,7 @@ fn step_checked<'h>(
     cap: Option<f64>,
     redos: &mut Redos,
     mut hooks: Option<&mut (dyn crate::hooks::StarHooks + 'h)>,
+    mut heat: Option<&mut HeatControl<'_>>,
 ) -> Result<StepOutcome, spyres_next_engine::EngineError> {
     use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
     use spyres_next_engine::error::RetryCause;
@@ -3435,7 +3530,41 @@ fn step_checked<'h>(
                                 };
                                 match action {
                                     crate::hooks::TryAction::Keep => {
-                                        return engine.commit(plan, acceptance)
+                                        if let Some(h) = heat.as_deref_mut() {
+                                            match h.check(engine, plan.dt()) {
+                                                HeatStepAction::Reject {
+                                                    dt_factor,
+                                                    ..
+                                                } => {
+                                                    redos.heat += 1;
+                                                    (
+                                                        plan.dt() * dt_factor,
+                                                        RetryCause::Hook {
+                                                            hook: "heat_error",
+                                                            dt_factor,
+                                                        },
+                                                    )
+                                                }
+                                                HeatStepAction::Accept {
+                                                    e,
+                                                    cap,
+                                                } => {
+                                                    h.accepted = Some((e, cap));
+                                                    return engine.commit(
+                                                        plan, acceptance,
+                                                    );
+                                                }
+                                                HeatStepAction::Inactive => {
+                                                    h.accepted = None;
+                                                    return engine.commit(
+                                                        plan, acceptance,
+                                                    );
+                                                }
+                                            }
+                                        } else {
+                                            return engine
+                                                .commit(plan, acceptance);
+                                        }
                                     }
                                     crate::hooks::TryAction::Redo => {
                                         redos.hook += 1;
@@ -3446,7 +3575,37 @@ fn step_checked<'h>(
                                     }
                                 }
                             }
-                            Ok(_) => return engine.commit(plan, acceptance),
+                            Ok(_) => {
+                                if let Some(h) = heat.as_deref_mut() {
+                                    match h.check(engine, plan.dt()) {
+                                        HeatStepAction::Reject {
+                                            dt_factor,
+                                            ..
+                                        } => {
+                                            redos.heat += 1;
+                                            (
+                                                plan.dt() * dt_factor,
+                                                RetryCause::Hook {
+                                                    hook: "heat_error",
+                                                    dt_factor,
+                                                },
+                                            )
+                                        }
+                                        HeatStepAction::Accept { e, cap } => {
+                                            h.accepted = Some((e, cap));
+                                            return engine
+                                                .commit(plan, acceptance);
+                                        }
+                                        HeatStepAction::Inactive => {
+                                            h.accepted = None;
+                                            return engine
+                                                .commit(plan, acceptance);
+                                        }
+                                    }
+                                } else {
+                                    return engine.commit(plan, acceptance);
+                                }
+                            }
                             Err(e) => return Err(
                                 spyres_next_engine::EngineError::Component {
                                     component: "stops",
@@ -3472,6 +3631,9 @@ struct Redos {
     stop: u64,
     /// The case hooks' ([`RunOutput::hook_redos`]).
     hook: u64,
+    /// The opt-in heat-error step control's
+    /// ([`RunOutput::heat_error_retries`]).
+    heat: u64,
 }
 
 /// MESA's `redo_limit` at its default (`star/defaults/controls.defaults:9089`):
@@ -3558,6 +3720,8 @@ struct MeshHandles {
     carry_gap: Option<crate::carry_gap::SharedCarryGap>,
     /// When `carry_gap_mode` is active, the accepted try's `eps_carry` vector.
     eps_carry: Option<Arc<std::sync::Mutex<Option<Vec<f64>>>>>,
+    /// When `heat_dt_tol` is set, bare structure nuclear energy rate slot.
+    struct_e_bare_rate: Option<Arc<std::sync::atomic::AtomicU64>>,
     /// With `op_split_burn`, the split burn's record of the latest try
     /// ([`crate::opsplit`]), for the step's nuclear heating.
     op_split: Option<crate::opsplit::SharedOpSplit>,
@@ -3761,6 +3925,7 @@ fn star_engine(
         eps_mdot: comps.physics.eps_mdot_out.clone(),
         carry_gap: comps.physics.carry_gap.clone(),
         eps_carry: comps.physics.eps_carry_out.clone(),
+        struct_e_bare_rate: comps.physics.struct_e_bare_rate.clone(),
         op_split: comps.physics.op_split.clone(),
         j_ledger,
         diffusion_enabled: comps
@@ -4230,6 +4395,9 @@ pub(crate) fn evolve_core(
     let mut run_retries = carried.run_retries;
     let mut energy_limit_caps: u64 = 0;
     let mut energy_limit_retries: u64 = 0;
+    let mut heat_prev_e: Option<f64> = None;
+    let mut heat_cap: Option<f64> = None;
+    let mut heat_error_max: (f64, u64) = (0.0, 0);
     let mut energy_receipt_recorded = false;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
@@ -4327,6 +4495,13 @@ pub(crate) fn evolve_core(
                 .to_owned();
             break;
         }
+        let heat_prev_e_before = heat_prev_e;
+        let heat_cap_before = heat_cap;
+        let heat_error_max_before = heat_error_max;
+        let cap = match (cap, heat_cap.take()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
         let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
         let mstar_dot_old_before = mstar_dot_old;
         // External `StarHooks` state is not snapshotted by `Engine::snapshot`.
@@ -4338,7 +4513,24 @@ pub(crate) fn evolve_core(
                 .hard_limit_for_rel_error_in_energy_conservation
                 > 0.0)
             .then(|| engine.snapshot());
-        let outcome = if stop_table.can_redo() || cap.is_some() || hooks_redo {
+        let mut heat_ctl = cfg.heat_dt_tol.map(|tol| HeatControl {
+            tol: Some(tol),
+            dt_min: cfg.min_dt_s,
+            growth_limit: if cfg.mesa_limits {
+                cfg.mesa_controls.max_timestep_factor
+            } else {
+                cfg.max_growth
+            },
+            prev_e: heat_prev_e,
+            safeguards: &cfg.safeguards,
+            struct_e_bare_rate: mesh.struct_e_bare_rate.as_ref(),
+            accepted: None,
+        });
+        let outcome = if stop_table.can_redo()
+            || cap.is_some()
+            || hooks_redo
+            || heat_ctl.is_some()
+        {
             step_checked(
                 &mut engine,
                 &stop_table,
@@ -4347,10 +4539,12 @@ pub(crate) fn evolve_core(
                 cap,
                 &mut redos,
                 hooks.as_deref_mut(),
+                heat_ctl.as_mut(),
             )
         } else {
             engine.step()
         };
+        let heat_accepted = heat_ctl.and_then(|h| h.accepted);
         // Why each rolled-back try of this step was rejected, for the
         // diagnostics column (only when the diagnostics are on).
         if crate::diag::enabled() && !engine.step_rejections().is_empty() {
@@ -4374,6 +4568,13 @@ pub(crate) fn evolve_core(
             }) => {
                 record_ratios(&assessment, next_dt / dt);
                 mstar_dot_old = mstar_dot_now;
+                if let Some((e, next_cap)) = heat_accepted {
+                    heat_prev_e = Some(e);
+                    heat_cap = Some(next_cap);
+                    if e > heat_error_max.0 {
+                        heat_error_max = (e, engine.state().model_number);
+                    }
+                }
                 (dt, assessment)
             }
             Ok(StepOutcome::Terminated { reason }) => {
@@ -4586,6 +4787,9 @@ pub(crate) fn evolve_core(
                             ledd_next = ledd_next_before;
                             first_on_new_net = first_on_new_net_before;
                             redos = redos_before;
+                            heat_prev_e = heat_prev_e_before;
+                            heat_cap = heat_cap_before;
+                            heat_error_max = heat_error_max_before;
                             if let (Some(slot), Some(b)) =
                                 (&mesh.burn, rec.burn_scheme)
                             {
@@ -4733,6 +4937,44 @@ pub(crate) fn evolve_core(
         }
         row.log_lnuc =
             mesa_log_lnuc(&engine.state().dm, &eps_step, &cur_eval.1.eps_cats);
+        if crate::diag::edge_probe() && rec.dt > 0.0 {
+            let cur = engine.state();
+            let k_edge = crate::diag::core_edge();
+            if k_edge != usize::MAX
+                && k_edge < cur.n_zones()
+                && prev.n_zones() == cur.n_zones()
+            {
+                if let Some(fast) = micro.eos.fast() {
+                    if let Ok(eps_x) =
+                        crate::element_diffusion::transport::eps_diffusion(
+                            fast,
+                            cur,
+                            &prev.x,
+                            cur.x.n_species(),
+                            rec.dt,
+                        )
+                    {
+                        let dl_mix: f64 = (k_edge..cur.n_zones())
+                            .map(|k| cur.dm[k] * eps_x[k])
+                            .sum();
+                        let l_core = cur.lum[k_edge];
+                        let ratio = if l_core.abs() > 0.0 {
+                            dl_mix / l_core
+                        } else {
+                            f64::NAN
+                        };
+                        crate::diag::set(
+                            "dl_mix_probe",
+                            format!(
+                                "model={} k_edge={k_edge} dL_mix={dl_mix:+.4e} \
+                                 L_core={l_core:.4e} ratio={ratio:+.4e}",
+                                cur.model_number
+                            ),
+                        );
+                    }
+                }
+            }
+        }
         if let Some(c) = &mesh.core {
             let core = c.lock().map_or(f64::NAN, |mut g| {
                 core::mem::replace(&mut *g, f64::NAN)
@@ -5236,6 +5478,8 @@ pub(crate) fn evolve_core(
         brunt_n2_comp_err,
         energy_limit_caps,
         energy_limit_retries,
+        heat_error_retries: redos.heat,
+        heat_error_max,
     })
 }
 
@@ -5504,5 +5748,137 @@ mod accreted_x_tests {
             .expect("a rate");
         assert_eq!(rate.accreted_x, vec![0.0, 1.0, 0.0]);
         assert_eq!(rate.mdot, 1e-9 * (M_SUN / YEAR));
+    }
+
+    #[test]
+    fn heat_step_decision_default_none_is_inert() {
+        let out = heat_step_decision(HeatStepInput {
+            tol: None,
+            e_s_bare: 2.0e45,
+            e_c: 1.0e45,
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: None,
+        });
+        assert_eq!(out, HeatStepAction::Inactive);
+    }
+
+    #[test]
+    fn heat_step_decision_accepts_and_smooths_two_step_cap() {
+        let out = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.002e45,
+            e_c: 1.0e45,
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: Some(0.001),
+        });
+        let HeatStepAction::Accept { e, cap } = out else {
+            panic!("expected Accept, got {out:?}");
+        };
+        assert!((e - 2.0e-3).abs() < 1.0e-12);
+        let want_e_smooth = 0.5 * (e + 1.0e-3);
+        let want_cap = 1.0e11 * (1.0e-3 / want_e_smooth).min(2.0);
+        assert!((cap - want_cap).abs() < 1.0e-3);
+
+        // Very small error is capped by growth_limit.
+        let out_small = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.000_01e45,
+            e_c: 1.0e45,
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 1.5,
+            prev_e: None,
+        });
+        assert_eq!(
+            out_small,
+            HeatStepAction::Accept {
+                e: (1.000_01e45_f64 - 1.0e45_f64).abs() / 1.0e45_f64,
+                cap: 1.5e11,
+            }
+        );
+    }
+
+    #[test]
+    fn heat_step_decision_rejects_above_four_tol_with_clamped_factor() {
+        let out = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.008e45,
+            e_c: 1.0e45,
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: None,
+        });
+        let HeatStepAction::Reject { e, dt_factor } = out else {
+            panic!("expected Reject, got {out:?}");
+        };
+        assert!((e - 8.0e-3).abs() < 1.0e-12);
+        assert!((dt_factor - 0.2).abs() < 1.0e-12);
+
+        let out_mid = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.005e45,
+            e_c: 1.0e45,
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: None,
+        });
+        let HeatStepAction::Reject {
+            dt_factor: f_mid, ..
+        } = out_mid
+        else {
+            panic!("expected Reject, got {out_mid:?}");
+        };
+        assert!((f_mid - 0.2).abs() < 1.0e-12);
+
+        // At dt == dt_min, accept instead of stalling forever.
+        let out_min = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.008e45,
+            e_c: 1.0e45,
+            l_surf: 1.0e34,
+            dt: 1.0,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: None,
+        });
+        assert!(matches!(out_min, HeatStepAction::Accept { .. }));
+    }
+
+    #[test]
+    fn heat_step_decision_zero_burn_never_divides_or_stalls() {
+        let zero = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.0e30,
+            e_c: 0.0,
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: Some(1.0e-3),
+        });
+        assert_eq!(zero, HeatStepAction::Inactive);
+
+        let tiny = heat_step_decision(HeatStepInput {
+            tol: Some(1.0e-3),
+            e_s_bare: 1.0e38,
+            e_c: 5.0e38, // <= 1e-6 * 1e34 * 1e11 = 1e39
+            l_surf: 1.0e34,
+            dt: 1.0e11,
+            dt_min: 1.0,
+            growth_limit: 2.0,
+            prev_e: Some(1.0e-3),
+        });
+        assert_eq!(tiny, HeatStepAction::Inactive);
     }
 }
