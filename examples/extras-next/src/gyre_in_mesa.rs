@@ -287,7 +287,7 @@ impl GyreInMesa {
         }
         let line = self.verdict_line();
         eprintln!("{line}");
-        if self.models_examined == 0 {
+        if self.models_examined == 0 || !self.matched_any {
             return Err(line);
         }
         Ok(Ending {
@@ -681,7 +681,10 @@ mod tests {
         hook.models_examined = 2;
         hook.modes_found = 4;
         hook.matched_any = false;
-        assert!(hook.verdict_line().contains("BAD"));
+        let err_nomatch = hook
+            .finish_verdict()
+            .expect_err("no matching mode must error");
+        assert!(err_nomatch.contains("BAD"), "{err_nomatch}");
 
         hook.matched_any = true;
         hook.best_match = Some((10, 1, 2.0e-4, 1.0e-9));
