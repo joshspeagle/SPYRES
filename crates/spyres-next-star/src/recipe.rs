@@ -364,7 +364,7 @@ pub struct StarConfig {
     /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
     pub burn_row_l1_tol: f64,
     /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: diagnostic per-round trace
-    /// at zone `1579` and `worst_cell`. Default `None` (zero overhead).
+    /// at `worst_cell`. Default `None` (zero overhead).
     pub burn_row_trace_model: Option<u64>,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).

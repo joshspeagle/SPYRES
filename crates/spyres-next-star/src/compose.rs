@@ -154,7 +154,7 @@ pub struct Composer {
     /// (`STAR_BURN_ROW_L1_TOL`, default `0.003`).
     pub burn_row_l1_tol: f64,
     /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: records per-round
-    /// `h1, eps_s, eps_c, gap, share, pos` at zone `1579` (and `worst_cell`)
+    /// `h1, eps_s, eps_c, gap, share, pos` at `worst_cell`
     /// into `diag` key `"burn_row_trace"`. Default `None` (zero overhead).
     pub burn_row_trace_model: Option<u64>,
     /// Maximum compose-structure sweeps allowed per step under
@@ -3129,13 +3129,7 @@ impl Composer {
             0.0
         };
         if let Some(m_start) = t.burn_row_trace_model {
-            let mut ks = Vec::with_capacity(2);
-            if 1579 < nz {
-                ks.push(1579usize);
-            }
-            if check.worst_cell < nz && check.worst_cell != 1579 {
-                ks.push(check.worst_cell);
-            }
+            let ks = (check.worst_cell < nz).then_some(check.worst_cell);
             for k in ks {
                 let h1 =
                     t.burn_row_trace_h1.get(k).copied().unwrap_or(f64::NAN);
