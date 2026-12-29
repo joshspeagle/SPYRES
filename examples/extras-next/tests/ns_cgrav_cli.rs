@@ -81,7 +81,7 @@ fn ns_c_cli_honours_cgrav_and_pc_limits() {
         "ns_c",
         "inlist_to_c_flash_header",
         None,
-        &["use_other_cgrav", "logrho1_pc_limit", "logrho2_pc_limit"],
+        &["use_other_cgrav", "logrho1_pc_limit"],
     );
 }
 

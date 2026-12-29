@@ -3660,6 +3660,7 @@ pub fn classify(
                     | "logrho_min_for_any_skye"
                     | "logrho_min_for_all_skye"
             )
+            && !at_default(name)
         {
             // MESA's default is a single-precision literal, which the
             // engine's own default holds: passing the decimal value on would

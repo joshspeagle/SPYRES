@@ -1752,6 +1752,20 @@ pub fn apply_start_overrides_with_receipts(
                 "crates/spyres-next-star/src/init_mod.rs:1720",
             );
         }
+        if ov.new_z.is_some() {
+            rc.take(
+                "new_z",
+                crate::receipts::ReceiptValue::Float(loaded.header.initial_z),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1815",
+            );
+            rc.take(
+                "change_initial_z",
+                crate::receipts::ReceiptValue::Present,
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1815",
+            );
+        }
     }
 }
 

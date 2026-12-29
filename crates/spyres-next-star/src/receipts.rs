@@ -43,12 +43,14 @@ impl ReceiptValue {
         let t = raw.trim();
         if t.eq_ignore_ascii_case(".true.")
             || t.eq_ignore_ascii_case(".t.")
+            || t.eq_ignore_ascii_case("true")
             || t.eq_ignore_ascii_case("t")
         {
             return Self::Bool(true);
         }
         if t.eq_ignore_ascii_case(".false.")
             || t.eq_ignore_ascii_case(".f.")
+            || t.eq_ignore_ascii_case("false")
             || t.eq_ignore_ascii_case("f")
         {
             return Self::Bool(false);

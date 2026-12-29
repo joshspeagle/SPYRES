@@ -3132,6 +3132,10 @@ pub fn run_with(
     }
     let w = &res.work;
     let mut txt = format!("engine: {}\n{preamble}", crate::ENGINE_STAMP);
+    if let Some(why) = &res.fast_eos_off_reason {
+        eprintln!("{why}");
+        let _ = writeln!(txt, "{why}");
+    }
     if res.smooth_blur_bypassed {
         let _ = writeln!(
             txt,
@@ -4377,12 +4381,20 @@ fn write_mesa_limits(
                 .map_or_else(String::new, |(lm, lv)| {
                     format!("; lum_bal_err largest {lv:.3e} at model {lm}")
                 });
+            let soft_txt = if soft > 0.0 {
+                format!("{}", rel.iter().filter(|r| r.1 > soft).count())
+            } else {
+                "off".to_owned()
+            };
+            let hard_txt = if hard > 0.0 {
+                format!("{}", rel.iter().filter(|r| r.1 > hard).count())
+            } else {
+                "off".to_owned()
+            };
             let _ = writeln!(
                 txt,
-                "mesa limits: rel_E_err (conservative residual, applied via check_rel_error_in_energy): largest {worst:.3e} at model {model} over {} measured steps; above limit_for_rel_error_in_energy_conservation {soft:e}: {} (caps {energy_limit_caps}); above hard_limit_for_rel_error_in_energy_conservation {hard:e}: {} (retries {energy_limit_retries}){lum_note}",
+                "mesa limits: rel_E_err (conservative residual, applied via check_rel_error_in_energy): largest {worst:.3e} at model {model} over {} measured steps; above limit_for_rel_error_in_energy_conservation {soft:e}: {soft_txt} (caps {energy_limit_caps}); above hard_limit_for_rel_error_in_energy_conservation {hard:e}: {hard_txt} (retries {energy_limit_retries}){lum_note}",
                 rel.len(),
-                rel.iter().filter(|r| r.1 > soft).count(),
-                rel.iter().filter(|r| r.1 > hard).count()
             );
         }
         None => {

@@ -96,6 +96,9 @@ pub enum Class {
     /// ([`spyres_next_star::hooks::Declaration`]). The run starts, with
     /// outputs missing.
     OutputMissing(String),
+    /// Replaced by a named departure (for example the core edge replacing
+    /// a predictive-mixing set at a hydrogen core).
+    Replaced(String),
     /// The case asks for what the engine does not do. `key` is the
     /// control whose full name allows it.
     Refused {
@@ -117,6 +120,7 @@ impl Class {
             Self::NotLookedAt => "not looked at yet",
             Self::NotReached { .. } => "not reached",
             Self::OutputMissing(_) => "output missing",
+            Self::Replaced(_) => "replaced",
             Self::Refused { .. } => "refused",
         }
     }
@@ -128,6 +132,7 @@ impl Class {
             | Self::Borrowed(s)
             | Self::Shortcut(s)
             | Self::OutputMissing(s)
+            | Self::Replaced(s)
             | Self::InertByCase(s) => s.clone(),
             Self::Inert(s) | Self::AtDefault(s) => (*s).to_owned(),
             Self::NotLookedAt => {
@@ -264,6 +269,15 @@ impl Report {
         if names.is_empty() {
             return None;
         }
+        let reason = format!(
+            "replaced by a named departure (core edge) {WHERE}; without \
+             effect there"
+        );
+        for l in &mut self.lines {
+            if names.contains(&l.name) {
+                l.class = Class::Replaced(reason.clone());
+            }
+        }
         Some(format!(
             "core edge replaces predictive mixing {WHERE}; without effect \
              there: {}",
@@ -330,6 +344,7 @@ impl Report {
                 l.class,
                 Class::Refused { .. }
                     | Class::Shortcut(_)
+                    | Class::Replaced(_)
                     | Class::OutputMissing(_)
             ) || l.source != "default";
             if show {
@@ -1067,6 +1082,13 @@ impl CaseConfig {
         let mut diff_factors: BTreeMap<usize, (f64, String)> = BTreeMap::new();
         let mut dt_switch_on = false;
         let mut dt_line: Option<&Line> = None;
+        let mut tau_set_on = false;
+        let mut tau_relax_on = false;
+        let mut tau_val_line: Option<&Line> = None;
+        let mut v_change_on = false;
+        let mut new_v_line: Option<&Line> = None;
+        let mut d_omega_change_on = false;
+        let mut new_d_omega_line: Option<&Line> = None;
         for l in &self.report.lines {
             let base = receipt_coverage::base_name(&l.name);
             if l.group == "star_job"
@@ -1077,6 +1099,45 @@ impl CaseConfig {
             }
             if l.group == "star_job" && base == "years_for_initial_dt" {
                 dt_line = Some(l);
+                continue;
+            }
+            if l.group == "star_job"
+                && (base == "set_tau_factor"
+                    || base == "set_initial_tau_factor")
+                && parse_fortran_logical(&l.value) == Some(true)
+            {
+                tau_set_on = true;
+            }
+            if l.group == "star_job"
+                && (base == "relax_tau_factor"
+                    || base == "relax_initial_tau_factor")
+                && parse_fortran_logical(&l.value) == Some(true)
+            {
+                tau_relax_on = true;
+            }
+            if l.group == "star_job" && base == "set_to_this_tau_factor" {
+                tau_val_line = Some(l);
+                continue;
+            }
+            if l.group == "star_job"
+                && (base == "change_v_flag" || base == "change_initial_v_flag")
+                && parse_fortran_logical(&l.value) == Some(true)
+            {
+                v_change_on = true;
+            }
+            if l.group == "star_job" && base == "new_v_flag" {
+                new_v_line = Some(l);
+                continue;
+            }
+            if l.group == "star_job"
+                && (base == "change_d_omega_flag"
+                    || base == "change_initial_d_omega_flag")
+                && parse_fortran_logical(&l.value) == Some(true)
+            {
+                d_omega_change_on = true;
+            }
+            if l.group == "star_job" && base == "new_d_omega_flag" {
+                new_d_omega_line = Some(l);
                 continue;
             }
             if l.source == "default" {
@@ -1119,7 +1180,15 @@ impl CaseConfig {
                     | "new_rotation_flag"
                     | "change_rotation_flag"
                     | "change_initial_rotation_flag"
+                    | "change_v_flag"
+                    | "change_initial_v_flag"
+                    | "change_d_omega_flag"
+                    | "change_initial_d_omega_flag"
+                    | "change_initial_z"
+                    | "set_tau_factor"
+                    | "set_min_d_mix"
                     | "change_net"
+                    | "change_initial_net"
                     | "op_split_burn"
                     | "auto_extend_net"
                     | "use_special_weak_rates"
@@ -1143,6 +1212,13 @@ impl CaseConfig {
                     | "overshoot_f"
                     | "predictive_mix"
                     | "change_net"
+                    | "change_initial_net"
+                    | "change_v_flag"
+                    | "change_initial_v_flag"
+                    | "change_d_omega_flag"
+                    | "change_initial_d_omega_flag"
+                    | "change_initial_z"
+                    | "set_tau_factor"
             ) {
                 if seen.insert(base.to_owned()) {
                     out.push(Expectation {
@@ -1205,6 +1281,47 @@ impl CaseConfig {
                         group: l.group,
                         name: "years_for_initial_dt".to_owned(),
                         value,
+                        source: l.source.clone(),
+                        waiting_on: None,
+                    });
+                }
+            }
+        }
+        if tau_set_on && !tau_relax_on {
+            if let Some(l) = tau_val_line {
+                if l.source != "default"
+                    && matches!(l.class, Class::Honoured(_))
+                {
+                    out.push(Expectation {
+                        group: l.group,
+                        name: "set_to_this_tau_factor".to_owned(),
+                        value: ReceiptValue::parse_fortran(&l.value),
+                        source: l.source.clone(),
+                        waiting_on: None,
+                    });
+                }
+            }
+        }
+        if v_change_on {
+            if let Some(l) = new_v_line {
+                if matches!(l.class, Class::Honoured(_)) {
+                    out.push(Expectation {
+                        group: l.group,
+                        name: "new_v_flag".to_owned(),
+                        value: ReceiptValue::parse_fortran(&l.value),
+                        source: l.source.clone(),
+                        waiting_on: None,
+                    });
+                }
+            }
+        }
+        if d_omega_change_on {
+            if let Some(l) = new_d_omega_line {
+                if matches!(l.class, Class::Honoured(_)) {
+                    out.push(Expectation {
+                        group: l.group,
+                        name: "new_d_omega_flag".to_owned(),
+                        value: ReceiptValue::parse_fortran(&l.value),
                         source: l.source.clone(),
                         waiting_on: None,
                     });

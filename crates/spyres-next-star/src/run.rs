@@ -173,19 +173,17 @@ impl Micro {
                 net.species.names()
             )));
         }
+        let eos_cfg = cfg.eos_config();
         let eos = OracleEos::new(sp.iter().map(|s| s.chem_id).collect())
-            .with_eos_config(cfg.eos_config())
+            .with_eos_config(eos_cfg)
             .with_skye_phase_mode(cfg.skye_phase_mode);
-        let kap = OracleKap::new(
-            &eos,
-            &spyres_next_micro::KapConfig {
-                zbase: cfg.zbase,
-                ..cfg.kap.clone()
-            },
-            cfg.opacity,
-        )?
-        .with_op_mono(cfg.op_mono.as_ref())?
-        .with_simple_es(cfg.simple_es_kap);
+        let kap_cfg = spyres_next_micro::KapConfig {
+            zbase: cfg.zbase,
+            ..cfg.kap.clone()
+        };
+        let kap = OracleKap::new(&eos, &kap_cfg, cfg.opacity)?
+            .with_op_mono(cfg.op_mono.as_ref())?
+            .with_simple_es(cfg.simple_es_kap);
         let ledoux = match cfg.conv.criterion {
             crate::mlt::Criterion::Schwarzschild => None,
             crate::mlt::Criterion::Ledoux(_) => {
@@ -208,10 +206,88 @@ impl Micro {
             );
             rc.take("change_net", ReceiptValue::Present, "Micro::new", at);
             rc.take(
+                "change_initial_net",
+                ReceiptValue::Present,
+                "Micro::new",
+                at,
+            );
+            rc.take(
                 "use_special_weak_rates",
                 ReceiptValue::Bool(cfg.special_weak_rates.is_some()),
                 "Micro::new",
                 at,
+            );
+            let eos_at = "crates/spyres-next-star/src/run.rs:164";
+            let rule_name = match eos_cfg.skye.skye_solid_mixing_rule {
+                spyres_eos::SkyeSolidMixingRule::Pc => "pc",
+                spyres_eos::SkyeSolidMixingRule::Ogata => "ogata",
+            };
+            rc.take(
+                "use_freeeos",
+                ReceiptValue::Bool(eos_cfg.use_free_eos),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "use_skye",
+                ReceiptValue::Bool(eos_cfg.use_skye),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "use_pc",
+                ReceiptValue::Bool(eos_cfg.use_pc),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "use_opal_scvh",
+                ReceiptValue::Bool(eos_cfg.use_opal_scvh),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
+                "skye_solid_mixing_rule",
+                ReceiptValue::Str(rule_name.to_owned()),
+                "Micro::new",
+                eos_at,
+            );
+            let kap_at = "crates/spyres-next-star/src/run.rs:168";
+            rc.take(
+                "kap_file_prefix",
+                ReceiptValue::Str(
+                    kap_cfg.kap_option.prefix().to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "kap_lowt_prefix",
+                ReceiptValue::Str(
+                    kap_cfg.kap_low_t_option.prefix().to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "kap_co_prefix",
+                ReceiptValue::Str(
+                    kap_cfg.kap_co_option.prefix().to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "use_type2_opacities",
+                ReceiptValue::Bool(kap_cfg.use_type2_opacities),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "use_zbase_for_type1",
+                ReceiptValue::Bool(kap_cfg.use_zbase_for_type1),
+                "Micro::new",
+                kap_at,
             );
         }
         Ok(Self {
@@ -1847,6 +1923,9 @@ pub struct RunOutput {
     /// Whether a non-default `EosConfig` bypassed smooth `Skye` freezing
     /// (causing the frozen cascade's unsmoothed `min(dF_liq, dF_sol)`).
     pub smooth_blur_bypassed: bool,
+    /// Why the fast EOS tables were disabled, if a non-default `EosConfig`
+    /// bypassed them.
+    pub fast_eos_off_reason: Option<String>,
     /// `brunt_N2_composition_term` (s^-2) on the final state, computed
     /// once at end-of-run for the end profile (`None` on relax runs or
     /// when evaluation failed; see [`Self::brunt_n2_comp_err`]).
@@ -1935,6 +2014,7 @@ impl RunOutput {
             second_attempts,
             ending,
             smooth_blur_bypassed,
+            fast_eos_off_reason,
             brunt_n2_comp,
             brunt_n2_comp_err,
             energy_limit_caps,
@@ -1976,6 +2056,9 @@ impl RunOutput {
         self.second_attempts.1 += second_attempts.1;
         self.ending = ending;
         self.smooth_blur_bypassed |= smooth_blur_bypassed;
+        if self.fast_eos_off_reason.is_none() {
+            self.fast_eos_off_reason = fast_eos_off_reason;
+        }
         self.brunt_n2_comp = brunt_n2_comp;
         self.brunt_n2_comp_err = brunt_n2_comp_err;
         self.energy_limit_caps += energy_limit_caps;
@@ -3581,10 +3664,29 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        let d_omega_flag = hook.controls.d_omega_flag;
         comps.transport.rotation_hook = Some(hook);
         if let Some(rc) = &cfg.receipts {
             use crate::receipts::ReceiptValue;
             let at = "crates/spyres-next-star/src/run.rs:3278";
+            rc.take(
+                "new_d_omega_flag",
+                ReceiptValue::Bool(d_omega_flag),
+                "star_engine",
+                "crates/spyres-next-star/src/run.rs:3510",
+            );
+            rc.take(
+                "change_d_omega_flag",
+                ReceiptValue::Present,
+                "star_engine",
+                "crates/spyres-next-star/src/run.rs:3510",
+            );
+            rc.take(
+                "change_initial_d_omega_flag",
+                ReceiptValue::Present,
+                "star_engine",
+                "crates/spyres-next-star/src/run.rs:3510",
+            );
             rc.take(
                 "new_rotation_flag",
                 ReceiptValue::Bool(true),
@@ -3624,6 +3726,9 @@ fn star_engine(
                 "new_rotation_flag",
                 "change_rotation_flag",
                 "change_initial_rotation_flag",
+                "new_d_omega_flag",
+                "change_d_omega_flag",
+                "change_initial_d_omega_flag",
                 "new_omega_div_omega_crit",
                 "set_near_zams_omega_div_omega_crit_steps",
             ] {
@@ -3971,6 +4076,23 @@ pub(crate) fn evolve_core(
     let mut first_on_new_net = false;
     let mut start = start;
     crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
+    if let (Some(_want), Some(rc)) = (cfg.v_flag, cfg.receipts.as_ref()) {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3912";
+        rc.take(
+            "new_v_flag",
+            ReceiptValue::Bool(start.vel.is_some()),
+            "evolve_core",
+            at,
+        );
+        rc.take("change_v_flag", ReceiptValue::Present, "evolve_core", at);
+        rc.take(
+            "change_initial_v_flag",
+            ReceiptValue::Present,
+            "evolve_core",
+            at,
+        );
+    }
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     cfg.validate_core_edge()?;
@@ -4115,6 +4237,9 @@ pub(crate) fn evolve_core(
     let mut mstar_dot_now = 0.0_f64;
     loop {
         let cfg = extended.as_ref().unwrap_or(cfg);
+        let ledd_next_before = ledd_next;
+        let first_on_new_net_before = first_on_new_net;
+        let redos_before = redos;
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
         if cfg.has_active_winds() && rotating {
@@ -4190,6 +4315,7 @@ pub(crate) fn evolve_core(
         }
         let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
         let mstar_dot_old_before = mstar_dot_old;
+        // External `StarHooks` state is not snapshotted by `Engine::snapshot`.
         let energy_snap = (cfg.energy_check
             && cfg.mesa_limits
             && !relax
@@ -4310,14 +4436,21 @@ pub(crate) fn evolve_core(
                 s.reason
             }
         });
+        let remap_step =
+            if mesh.generation.load(Ordering::Acquire) == generation {
+                None
+            } else {
+                mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take())
+            };
         let start = if mesh.generation.load(Ordering::Acquire) == generation {
             Start::Same(&prev)
         } else {
             Start::Remeshed {
                 old: &prev,
-                record: mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take()),
+                record: remap_step.clone(),
             }
         };
+        let same_mesh = matches!(start, Start::Same(_));
         let split = accepted_split(
             mesh.op_split.as_ref(),
             &micro,
@@ -4431,6 +4564,35 @@ pub(crate) fn evolve_core(
                             engine.restore(&snap)?;
                             kept = None;
                             mstar_dot_old = mstar_dot_old_before;
+                            ledd_next = ledd_next_before;
+                            first_on_new_net = first_on_new_net_before;
+                            redos = redos_before;
+                            if let (Some(slot), Some(b)) =
+                                (&mesh.burn, rec.burn_scheme)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(b);
+                                }
+                            }
+                            if let (Some(slot), Some(em)) =
+                                (&mesh.eps_mdot, eps_mdot_step)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(em);
+                                }
+                            }
+                            if let (Some(slot), Some(rm)) =
+                                (&mesh.remap, remap_step)
+                            {
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some(rm);
+                                }
+                            }
+                            if let (Some(l), Some((_, lost, _))) =
+                                (&mesh.j_ledger, rec.angular_momentum)
+                            {
+                                l.restore_step(lost);
+                            }
                             energy_limit_retries += 1;
                             run_retries += 1;
                             if let Some(max) = cfg
@@ -4612,6 +4774,83 @@ pub(crate) fn evolve_core(
             .or_else(|| stop_reason(cfg, steps.len(), max_steps));
         let mut edit = crate::hooks::StepEdit::default();
         if let Some(h) = hooks.as_deref_mut() {
+            let gyre_inputs = if h.wants_gyre_step(engine.state().model_number)
+            {
+                let eos_arc =
+                    ledoux_eos_arc(&micro).map_err(StarError::Model)?;
+                let brunt_b = crate::ledoux_term::composition_term::<Exact>(
+                    engine.state(),
+                    &cur_eval.0,
+                    &eos_arc,
+                    cfg.brunt_b_smoothing,
+                )
+                .map_err(StarError::Model)?;
+                let r_surf = Exact::exp(engine.state().ln_r[0]);
+                let r_phot_cm = match &cfg.surface {
+                    crate::surface::Surface::TTau(s) => {
+                        let tau_factor = cfg
+                            .live
+                            .as_ref()
+                            .map_or(s.tau_factor, |l| l.get().tau_factor);
+                        if tau_factor < 1.0 {
+                            crate::photosphere::phot_profile::<Exact>(
+                                engine.state(),
+                                &cur_eval.0.kap.kap.val,
+                                s.relation,
+                                (tau_factor, s.tau_base),
+                                false,
+                            )
+                            .map_err(StarError::Model)?
+                            .ratio
+                                * r_surf
+                        } else {
+                            r_surf
+                        }
+                    }
+                    _ => r_surf,
+                };
+                let eps_grav = if dt <= 0.0 {
+                    None
+                } else if same_mesh
+                    && prev.n_zones() == engine.state().n_zones()
+                {
+                    Some(step_eps_grav(
+                        &micro,
+                        &prev,
+                        None,
+                        engine.state(),
+                        &cur_eval.0,
+                        kept.as_ref(),
+                        dt,
+                    )?)
+                } else if let Some((s1, d1)) = engine.remeshed_start() {
+                    if s1.n_zones() == engine.state().n_zones() {
+                        let d1_at = at_state(s1, d1);
+                        Some(step_eps_grav(
+                            &micro,
+                            s1,
+                            Some(&d1_at),
+                            engine.state(),
+                            &cur_eval.0,
+                            None,
+                            dt,
+                        )?)
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let omega_rot = cfg.rotation.as_ref().and_then(|(sr, _)| {
+                    crate::rotation::state_omega::<Exact>(
+                        engine.state(),
+                        &sr.controls,
+                    )
+                });
+                Some((brunt_b, r_phot_cm, eps_grav, omega_rot))
+            } else {
+                None
+            };
             let pulse_fn = |b: &crate::pulse_atm::AtmBuild| {
                 let (Some(t), Some(m)) = (live_t_tau(cfg), atm_micro.as_ref())
                 else {
@@ -4626,6 +4865,17 @@ pub(crate) fn evolve_core(
                     b,
                 )
             };
+            let gyre_aux = gyre_inputs.as_ref().map(
+                |(brunt_b, r_phot_cm, eps_grav, omega_rot)| {
+                    crate::hooks::GyreAux {
+                        brunt_b,
+                        conv: cfg.conv,
+                        r_phot_cm: *r_phot_cm,
+                        eps_grav: eps_grav.as_deref(),
+                        omega_rot: omega_rot.as_deref(),
+                    }
+                },
+            );
             let view = crate::hooks::FinishView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -4634,6 +4884,7 @@ pub(crate) fn evolve_core(
                 row: &row,
                 report: &report,
                 pulse: Some(crate::pulse_atm::PulseSource(&pulse_fn)),
+                gyre_aux,
             };
             let checked = if built_in.is_none() {
                 h.check_model(&view).map_err(StarError::Hook)?
@@ -4850,6 +5101,21 @@ pub(crate) fn evolve_core(
         }
     }
     let cfg = extended.as_ref().unwrap_or(cfg);
+    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
+        (None, None)
+    } else {
+        capture_end_brunt_n2(|| {
+            let eos_arc = ledoux_eos_arc(&micro)?;
+            let end_eval =
+                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
+            crate::ledoux_term::brunt_n2_composition_term::<Exact>(
+                engine.state(),
+                &end_eval.0,
+                &eos_arc,
+                cfg.brunt_b_smoothing,
+            )
+        })
+    };
     // The run that stops for the near-ZAMS rotation start goes on after
     // the relax: MESA's `extras_after_evolve` comes once, at the end.
     let ending = match hooks.filter(|_| stop_kind != StopKind::NearZamsRotation)
@@ -4866,34 +5132,11 @@ pub(crate) fn evolve_core(
                 species: &micro.net.species,
                 report: &report,
                 stop: &stop,
+                brunt_n2_comp: brunt_n2_comp.as_deref(),
             })
             .map_err(StarError::Hook)?
         }
         None => None,
-    };
-    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
-        (None, None)
-    } else {
-        capture_end_brunt_n2(|| {
-            let eos_arc = match &micro.ledoux {
-                Some((e, _)) => Arc::clone(e),
-                None => Arc::new(
-                    spyres_next_eos::FastEos::with_config(
-                        micro.eos.chem_id().to_vec(),
-                        *micro.eos.eos_config(),
-                    )
-                    .map_err(|e| e.to_string())?,
-                ),
-            };
-            let end_eval =
-                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
-            crate::ledoux_term::brunt_n2_composition_term::<Exact>(
-                engine.state(),
-                &end_eval.0,
-                &eos_arc,
-                cfg.brunt_b_smoothing,
-            )
-        })
     };
     Ok(RunOutput {
         history,
@@ -4938,11 +5181,80 @@ pub(crate) fn evolve_core(
         net_changes,
         ending,
         smooth_blur_bypassed: micro.eos.smooth_blur_bypassed(),
+        fast_eos_off_reason: micro.eos.fast_eos_off_reason(),
         brunt_n2_comp,
         brunt_n2_comp_err,
         energy_limit_caps,
         energy_limit_retries,
     })
+}
+
+fn ledoux_eos_arc(
+    micro: &Micro,
+) -> Result<Arc<spyres_next_eos::FastEos>, String> {
+    match &micro.ledoux {
+        Some((e, _)) => Ok(Arc::clone(e)),
+        None => spyres_next_eos::FastEos::with_config(
+            micro.eos.chem_id().to_vec(),
+            *micro.eos.eos_config(),
+        )
+        .map(Arc::new)
+        .map_err(|e| e.to_string()),
+    }
+}
+
+/// Computes cell gravothermal energy rate `eps_grav` (`erg g^-1 s^-1`,
+/// surface first) for an accepted step with `dt > 0`, matching
+/// `energy_balance_of`'s definition `(e_prev - e_cur) / dt - P (1/rho_cur -
+/// 1/rho_prev) / dt`. On a remeshed step the caller passes the post-remesh
+/// start state `(s1, d1)` from `engine.remeshed_start()` (matching MESA's
+/// `pulse_gyre.f90:191-202` using `energy_start`/`lnd_start`).
+fn step_eps_grav(
+    micro: &Micro,
+    prev: &State,
+    d_prev: Option<&Derived>,
+    cur: &State,
+    d_cur: &Derived,
+    kept: Option<&(State, (Derived, NetOut))>,
+    dt: f64,
+) -> Result<Vec<f64>, StarError> {
+    let nz = cur.n_zones();
+    let e_prev_owned;
+    let e_prev: &[f64] = if let Some(dp) = d_prev {
+        &dp.eos.e.val
+    } else {
+        match kept {
+            Some((ks, (kd, _)))
+                if ks.model_number == prev.model_number
+                    && ks.n_zones() == nz =>
+            {
+                &kd.eos.e.val
+            }
+            _ => {
+                let b = thermo_batch(&micro.net.species, prev);
+                let mut out = EosOut::default();
+                Provider::<Exact>::eval_batch(
+                    &micro.eos,
+                    BatchKey::new(cur.model_number, 10),
+                    &b,
+                    &mut out,
+                    &mut (),
+                    &mut CostCounters::default(),
+                )?;
+                e_prev_owned = out.e.val;
+                &e_prev_owned
+            }
+        }
+    };
+    let mut eps_grav = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let p = Exact::exp(d_cur.eos.ln_p.val[k]);
+        let rho = Exact::exp(cur.ln_rho[k]);
+        let rho0 = Exact::exp(prev.ln_rho[k]);
+        let work = p * (1.0 / rho - 1.0 / rho0) / dt;
+        eps_grav.push((e_prev[k] - d_cur.eos.e.val[k]) / dt - work);
+    }
+    Ok(eps_grav)
 }
 
 /// Captures an end-of-run `brunt_N2_composition_term` evaluation without

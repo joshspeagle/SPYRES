@@ -110,6 +110,16 @@ impl ZoneEos {
 /// (`Skye_use_ion_offsets`, `skye.f90:272-276`) are read by both of the
 /// engine's `Skye` evaluations ([`crate::skye`]), and by nothing else.
 fn shortcuts_hold(cfg: &EosConfig) -> bool {
+    fast_eos_off_reason(cfg).is_none()
+}
+
+/// Describes why `cfg` disables the fast EOS tables (`FastEos::with_config`),
+/// or `None` when the fast tables stay active. Mirrors [`shortcuts_hold`]:
+/// `use_pc`, `use_skye`, `skye_solid_mixing_rule`, and `skye_use_ion_offsets`
+/// are accepted by the fast paths; any other difference from
+/// [`EosConfig::default`] sends every zone through the frozen cascade.
+#[must_use]
+pub fn fast_eos_off_reason(cfg: &EosConfig) -> Option<String> {
     let mut d = EosConfig {
         use_pc: cfg.use_pc,
         use_skye: cfg.use_skye,
@@ -117,7 +127,76 @@ fn shortcuts_hold(cfg: &EosConfig) -> bool {
     };
     d.skye.skye_solid_mixing_rule = cfg.skye.skye_solid_mixing_rule;
     d.skye.skye_use_ion_offsets = cfg.skye.skye_use_ion_offsets;
-    *cfg == d
+    if *cfg == d {
+        return None;
+    }
+    let f64_diff = |field: &str, val: f64, def: f64| -> Option<String> {
+        if val == def {
+            return None;
+        }
+        let sp = if (val - def).abs() < 1e-6 {
+            " (MESA's default is single-precision; tables off for a ~1e-8 difference)"
+        } else {
+            ""
+        };
+        Some(format!(
+            "fast EOS off: {field} = {val} differs from the tables' setting {def}{sp}"
+        ))
+    };
+    for (field, val, def) in [
+        (
+            "logRho1_PC_limit",
+            cfg.pc.log_rho1_pc_limit,
+            d.pc.log_rho1_pc_limit,
+        ),
+        (
+            "logRho2_PC_limit",
+            cfg.pc.log_rho2_pc_limit,
+            d.pc.log_rho2_pc_limit,
+        ),
+        (
+            "logRho_min_for_any_Skye",
+            cfg.skye.log_rho_min_for_any_skye,
+            d.skye.log_rho_min_for_any_skye,
+        ),
+        (
+            "logRho_min_for_all_Skye",
+            cfg.skye.log_rho_min_for_all_skye,
+            d.skye.log_rho_min_for_all_skye,
+        ),
+    ] {
+        if let Some(msg) = f64_diff(field, val, def) {
+            return Some(msg);
+        }
+    }
+    if cfg.skye.use_simple_skye_blends != d.skye.use_simple_skye_blends {
+        return Some(format!(
+            "fast EOS off: use_simple_Skye_blends = {} differs from the tables' setting {}",
+            cfg.skye.use_simple_skye_blends, d.skye.use_simple_skye_blends
+        ));
+    }
+    if cfg.use_cms != d.use_cms {
+        return Some(format!(
+            "fast EOS off: use_CMS = {} differs from the tables' setting {}",
+            cfg.use_cms, d.use_cms
+        ));
+    }
+    if cfg.use_free_eos != d.use_free_eos {
+        return Some(format!(
+            "fast EOS off: use_FreeEOS = {} differs from the tables' setting {}",
+            cfg.use_free_eos, d.use_free_eos
+        ));
+    }
+    if cfg.use_opal_scvh != d.use_opal_scvh {
+        return Some(format!(
+            "fast EOS off: use_OPAL_SCVH = {} differs from the tables' setting {}",
+            cfg.use_opal_scvh, d.use_opal_scvh
+        ));
+    }
+    Some(
+        "fast EOS off: EosConfig differs from the tables' default settings"
+            .to_owned(),
+    )
 }
 
 /// The equation of state for one species list.
@@ -175,6 +254,19 @@ impl FastEos {
     #[must_use]
     pub fn phase_mode(&self) -> SkyePhaseMode {
         self.phase_mode
+    }
+
+    /// Whether the fast EOS tables are active for this configuration.
+    #[must_use]
+    pub fn shortcuts_active(&self) -> bool {
+        self.shortcuts
+    }
+
+    /// Why the fast EOS tables are disabled for this configuration, if they
+    /// are.
+    #[must_use]
+    pub fn fast_eos_off_reason(&self) -> Option<String> {
+        fast_eos_off_reason(&self.cfg)
     }
 
     /// Whether a non-default [`EosConfig`] bypasses `fast_cascade` while
