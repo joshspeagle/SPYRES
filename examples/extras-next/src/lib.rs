@@ -78,6 +78,11 @@ pub trait CaseValues {
     /// The value of `name` as text, `None` when the intake has no line
     /// for it.
     fn value(&self, name: &str) -> Option<String>;
+
+    /// The case folder (beside the header inlist), if known.
+    fn case_dir(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 /// The hook set of the case in directory `case` (the test-suite

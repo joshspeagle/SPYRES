@@ -11,7 +11,7 @@
 //! periods can be compared directly against the reference `out.txt`.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use spyres_const::{CLIGHT, CRAD, LSUN, MSUN, RSUN, STANDARD_CGRAV};
 use spyres_gyre::mesa::GyreMesa;
@@ -21,8 +21,8 @@ use spyres_next_astero::gyre::{
     compute_grad_t_and_brunt_n2, gyre_model_from_state, GyreModel120,
 };
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StepAction,
-    StepEdit,
+    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
+    StarHooks, StepAction, StepEdit,
 };
 
 use crate::CaseValues;
@@ -139,14 +139,34 @@ pub struct GyreInMesa {
     pub mode_l: i32,
     /// `x_ctrl(1)`: target frequency (`Hz`, `3%` match window).
     pub freq_target_hz: f64,
-    /// `x_ctrl(2)`: growth limit (`days`; `<= 0` ignores growth columns).
+    /// `x_ctrl(2)`: growth limit (`growth < this` when `> 0`; `<= 0` ignores
+    /// growth check; `gyre_in_mesa_extras_finish_step.inc:114-129`).
     pub growth_lim_days: f64,
-    /// Cached flag so missing `gyre.in` is warned at most once.
-    warned_missing: bool,
+    /// Case folder (beside the header inlist) from which `gyre.in` is read.
+    pub case_dir: Option<PathBuf>,
+    /// Number of models on which GYRE actually ran (`set_model` + `get_modes`).
+    pub models_examined: u64,
+    /// Total modes reported across examined models.
+    pub modes_found: u64,
+    /// Whether any emitted mode satisfied the case's target rule.
+    pub matched_any: bool,
+    /// Best mode seen: `(model, n_pg, freq_hz, growth_hz)`.
+    pub best_match: Option<(u64, i32, f64, f64)>,
 }
 
 impl GyreInMesa {
     /// Builds [`GyreInMesa`] from intake `values`.
+    ///
+    /// Upstream pass rules (all six include
+    /// `star/job/gyre_in_mesa_extras_finish_step.inc:109-129`, checking
+    /// `|freq - x_ctrl(1)| < 0.03 * x_ctrl(1)` and, when `x_ctrl(2) > 0`,
+    /// `growth > 0 && growth < x_ctrl(2)`):
+    /// - `bcep`: `inlist_gyre_in_mesa_bcep:44-54` (`l=0, n_pg=1, f=0.6e-4, g<0.3e4`)
+    /// - `envelope`: `inlist_pulse:33-43` (`l=0, n_pg=1, f=0.62e-4, g<0.2e3`)
+    /// - `ms`: `inlist_gyre_in_mesa_ms:44-54` (`l=0, n_pg=1, f=0.2e-3, g<1e99`)
+    /// - `rsg`: `inlist_gyre_in_mesa_rsg:43-53` (`l=0, n_pg=1, f=0.2238e-7, g<1.5e4`)
+    /// - `spb`: `inlist_gyre_in_mesa_spb:45-55` (`l=1, n_pg=-19, f=0.7e-5, g<0.23e5`)
+    /// - `wd`: `inlist_pulse_wd:34-44` (`l=1, n_pg=-9, f=0.22e-2, g=-1` skip growth)
     ///
     /// # Errors
     /// Returns an error if any declared `x_*ctrl` value cannot be parsed.
@@ -183,6 +203,7 @@ impl GyreInMesa {
             .map_err(|e| format!("gyre_in_mesa: x_integer_ctrl(3): {e}"))?;
         let freq_target_hz = parse_f64("x_ctrl(1)", 0.0)?;
         let growth_lim_days = parse_f64("x_ctrl(2)", 0.0)?;
+        let case_dir = values.case_dir().map(Path::to_path_buf);
         Ok(Self {
             is_rsg,
             step_interval,
@@ -190,9 +211,117 @@ impl GyreInMesa {
             mode_l,
             freq_target_hz,
             growth_lim_days,
-            warned_missing: false,
+            case_dir,
+            models_examined: 0,
+            modes_found: 0,
+            matched_any: false,
+            best_match: None,
         })
     }
+
+    /// Formats the single end-of-run verdict line.
+    #[must_use]
+    pub fn verdict_line(&self) -> String {
+        let verdict = if self.models_examined > 0 && self.matched_any {
+            "good"
+        } else {
+            "BAD"
+        };
+        let matched = if self.matched_any { "yes" } else { "no" };
+        let freq_s = match self.best_match {
+            Some((m, n_pg, f, g)) => {
+                let gdays_note = if g > 0.0 && g.is_finite() {
+                    let days =
+                        1.0 / (2.0 * std::f64::consts::PI * 86_400.0 * g);
+                    if self.growth_lim_days > 0.0 {
+                        let cmp = if days < self.growth_lim_days {
+                            "below"
+                        } else {
+                            "above"
+                        };
+                        format!("{days:.1} d ({cmp} lim)")
+                    } else {
+                        format!("{days:.1} d")
+                    }
+                } else {
+                    "n/a".to_owned()
+                };
+                format!(
+                    "{f:.4e} Hz (model {m}, n_pg={n_pg}, growth={g:.4e} Hz, \
+                     growth_days={gdays_note})"
+                )
+            }
+            None => "none".to_owned(),
+        };
+        let growth_s = if self.growth_lim_days > 0.0 {
+            format!("{:.4e}", self.growth_lim_days)
+        } else {
+            "off".to_owned()
+        };
+        format!(
+            "gyre_in_mesa: verdict: models_examined={} modes_found={} \
+             matched={matched} freq={freq_s} target={:.4e} Hz limit=3% \
+             growth_lim={growth_s} -> {verdict}",
+            self.models_examined, self.modes_found, self.freq_target_hz
+        )
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn finish_verdict(&self) -> Result<Ending, String> {
+        if self.freq_target_hz == 0.0
+            && self.step_interval == 0
+            && self.models_examined == 0
+        {
+            return Ok(Ending {
+                values: vec![
+                    ("models_examined", 0.0),
+                    ("modes_found", 0.0),
+                    ("matched", 0.0),
+                ],
+                lines: vec![
+                    "gyre_in_mesa: non-GYRE prep stage (no target and no \
+                     interval set); skipping verdict"
+                        .to_owned(),
+                ],
+            });
+        }
+        let line = self.verdict_line();
+        eprintln!("{line}");
+        if self.models_examined == 0 {
+            return Err(line);
+        }
+        Ok(Ending {
+            values: vec![
+                ("models_examined", self.models_examined as f64),
+                ("modes_found", self.modes_found as f64),
+                ("matched", if self.matched_any { 1.0 } else { 0.0 }),
+            ],
+            lines: vec![line],
+        })
+    }
+}
+
+/// Reads `gyre.in` from the case folder (beside the header inlist), never cwd.
+///
+/// # Errors
+/// Returns an error if `case_dir` is `None` or `<case_dir>/gyre.in` is missing
+/// or unreadable.
+pub fn read_gyre_in(
+    case_dir: Option<&Path>,
+) -> Result<(PathBuf, String), String> {
+    let dir = case_dir.ok_or_else(|| {
+        "gyre_in_mesa: case directory unknown; cannot locate gyre.in \
+         (refusing to fall back to cwd)"
+            .to_owned()
+    })?;
+    let path = dir.join("gyre.in");
+    let text = fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "gyre_in_mesa: failed to read {} (case folder, not cwd): {e}",
+            path.display()
+        )
+    })?;
+    Ok((path, text))
 }
 
 /// Checks whether a mode matches the target frequency within 3% (and, when
@@ -382,46 +511,30 @@ impl StarHooks for GyreInMesa {
         if !self.wants_gyre_step(model) {
             return Ok(StepAction::Continue);
         }
-        let gyre_in_path = Path::new("gyre.in");
-        let Ok(gyre_in) = fs::read_to_string(gyre_in_path) else {
-            if !self.warned_missing {
-                eprintln!(
-                    "gyre_in_mesa: gyre.in not found in cwd; skipping mode table"
-                );
-                self.warned_missing = true;
-            }
-            return Ok(StepAction::Continue);
-        };
-        let mut gyre = match GyreMesa::init(&gyre_in) {
-            Ok(g) => g,
-            Err(e) => {
-                eprintln!("gyre_in_mesa: init failed at model {model}: {e}");
-                return Ok(StepAction::Continue);
-            }
-        };
-        if let Err(e) = set_constants(&mut gyre) {
-            eprintln!("gyre_in_mesa: constants failed at model {model}: {e}");
-            return Ok(StepAction::Continue);
-        }
+        let (_gyre_in_path, gyre_in) = read_gyre_in(self.case_dir.as_deref())?;
+        let mut gyre = GyreMesa::init(&gyre_in).map_err(|e| {
+            format!("gyre_in_mesa: init failed at model {model}: {e}")
+        })?;
+        set_constants(&mut gyre).map_err(|e| {
+            format!("gyre_in_mesa: constants failed at model {model}: {e}")
+        })?;
         if view.gyre_aux.is_some_and(|aux| aux.eps_grav.is_none())
             && (self.growth_lim_days > 0.0 || gyre_in_uses_nonad(&gyre_in))
         {
-            eprintln!(
+            return Err(format!(
                 "gyre_in_mesa: eps_grav unavailable at model {model} \
-                 (no post-remesh start state or zero-dt step); \
-                 skipping non-adiabatic call"
-            );
-            return Ok(StepAction::Continue);
+                 (non-adiabatic call requires eps_grav)"
+            ));
         }
         let gyre_model = build_gyre_model(view)?;
-        if let Err(e) = gyre.set_model(
+        gyre.set_model(
             &gyre_model.global_data,
             &gyre_model.point_data,
             gyre_model.version,
-        ) {
-            eprintln!("gyre_in_mesa: set_model failed at model {model}: {e}");
-            return Ok(StepAction::Continue);
-        }
+        )
+        .map_err(|e| {
+            format!("gyre_in_mesa: set_model failed at model {model}: {e}")
+        })?;
         if self.growth_lim_days > 0.0 {
             eprintln!(
                 "{:>8}{:>8}{:>20}{:>20}{:>20}{:>20}{:>20}{:>20}",
@@ -444,24 +557,136 @@ impl StarHooks for GyreInMesa {
         let max_modes = self.max_modes;
         let target = self.freq_target_hz;
         let growth_lim = self.growth_lim_days;
+        let mut modes_this_step = 0_u64;
+        let mut matched_this_step = false;
+        let mut best_this_step: Option<(u64, i32, f64, f64)> = self.best_match;
         let mut cb = |md: &Mode<'_>| -> Result<i32, GyreError> {
             if num_written >= max_modes {
                 return Ok(0);
             }
             num_written += 1;
+            modes_this_step += 1;
             let cfreq = md.freq("HZ")?;
             let (line, matched) = format_mode_row(
                 model, md.n_pg, cfreq.re, cfreq.im, target, growth_lim,
             );
             eprintln!("{line}");
+            let already_matched = self.matched_any || matched_this_step;
             if matched {
+                matched_this_step = true;
                 eprintln!("matched target frequency");
+            }
+            let dist = (cfreq.re - target).abs();
+            let replace = match best_this_step {
+                None => true,
+                Some((_, _, prev_f, _)) => {
+                    if matched && !already_matched {
+                        // Lock in the FIRST passing mode (matching MESA's
+                        // print order; never overwrite with a later closer
+                        // frequency that might fail the growth limit).
+                        true
+                    } else if !already_matched {
+                        dist < (prev_f - target).abs()
+                    } else {
+                        false
+                    }
+                }
+            };
+            if replace {
+                best_this_step = Some((model, md.n_pg, cfreq.re, cfreq.im));
             }
             Ok(0)
         };
-        if let Err(e) = gyre.get_modes(self.mode_l, &mut cb) {
-            eprintln!("gyre_in_mesa: get_modes failed at model {model}: {e}");
-        }
+        gyre.get_modes(self.mode_l, &mut cb).map_err(|e| {
+            format!("gyre_in_mesa: get_modes failed at model {model}: {e}")
+        })?;
+        self.models_examined += 1;
+        self.modes_found += modes_this_step;
+        self.matched_any |= matched_this_step;
+        self.best_match = best_this_step;
         Ok(StepAction::Continue)
+    }
+
+    fn after_evolve(
+        &mut self,
+        _view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        self.finish_verdict().map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct DummyValues(Option<PathBuf>);
+
+    impl CaseValues for DummyValues {
+        fn value(&self, name: &str) -> Option<String> {
+            match name {
+                "x_integer_ctrl(1)" => Some("2".to_owned()),
+                "x_integer_ctrl(2)" => Some("2".to_owned()),
+                "x_integer_ctrl(3)" => Some("0".to_owned()),
+                "x_ctrl(1)" => Some("0.2d-3".to_owned()),
+                "x_ctrl(2)" => Some("1d99".to_owned()),
+                _ => None,
+            }
+        }
+
+        fn case_dir(&self) -> Option<&Path> {
+            self.0.as_deref()
+        }
+    }
+
+    #[test]
+    fn missing_gyre_in_returns_error() {
+        assert!(read_gyre_in(None).is_err());
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_gyre_missing_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        let err = read_gyre_in(Some(&dir)).expect_err("must fail");
+        let _ = fs::remove_dir_all(&dir);
+        assert!(err.contains("gyre.in"), "{err}");
+    }
+
+    #[test]
+    fn gyre_in_resolves_from_case_dir_not_cwd() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_gyre_casedir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
+        let expected = "&mode l = 0 / ! unique-case-dir-marker\n";
+        fs::write(dir.join("gyre.in"), expected).expect("write gyre.in");
+        let hook =
+            GyreInMesa::from_values(false, &DummyValues(Some(dir.clone())))
+                .expect("from_values");
+        let (path, got) =
+            read_gyre_in(hook.case_dir.as_deref()).expect("read gyre.in");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(path, dir.join("gyre.in"));
+        assert_eq!(got, expected);
+    }
+
+    #[test]
+    fn zero_models_examined_verdict_is_bad_and_errors() {
+        let mut hook =
+            GyreInMesa::from_values(false, &DummyValues(None)).expect("hook");
+        let line = hook.verdict_line();
+        assert!(line.contains("models_examined=0"), "{line}");
+        assert!(line.contains("BAD"), "{line}");
+        let err = hook.finish_verdict().expect_err("0 examined must error");
+        assert!(err.contains("BAD"), "{err}");
+
+        hook.models_examined = 2;
+        hook.modes_found = 4;
+        hook.matched_any = false;
+        assert!(hook.verdict_line().contains("BAD"));
+
+        hook.matched_any = true;
+        hook.best_match = Some((10, 1, 2.0e-4, 1.0e-9));
+        let ok = hook.finish_verdict().expect("matched must succeed");
+        assert!(ok.lines[0].contains("good"), "{}", ok.lines[0]);
+        assert!(ok.lines[0].contains("matched=yes"), "{}", ok.lines[0]);
     }
 }
