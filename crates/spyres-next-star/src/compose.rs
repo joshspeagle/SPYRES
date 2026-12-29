@@ -145,9 +145,14 @@ pub struct Composer {
     /// Opt-in `STAR_BURN_ROW=compose`: reuses `response` with multi-sweep
     /// consistency guard, binding-energy fallback, and half-step retry.
     pub burn_row_compose: bool,
-    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose` (default
+    /// Weighted-share per-cell tolerance for `STAR_BURN_ROW=compose`:
+    /// `|gap_k| * dm_k <= cell_tol * sum_j(|e_c[j]| * dm_j)` (default
     /// `0.01`; summed rule stays `0.01`).
     pub burn_row_cell_tol: f64,
+    /// L1 sum tolerance for `STAR_BURN_ROW=compose`:
+    /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
+    /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
+    pub burn_row_l1_tol: f64,
     /// Maximum compose-structure sweeps allowed per step under
     /// `burn_row_compose`.
     pub burn_row_max_sweeps: usize,
@@ -479,6 +484,7 @@ impl Clone for Composer {
         c.response = self.response;
         c.burn_row_compose = self.burn_row_compose;
         c.burn_row_cell_tol = self.burn_row_cell_tol;
+        c.burn_row_l1_tol = self.burn_row_l1_tol;
         c.burn_row_max_sweeps = self.burn_row_max_sweeps;
         c.q_per_mol = self.q_per_mol.clone();
         c.burn_record.clone_from(&self.burn_record);
@@ -778,6 +784,7 @@ impl Composer {
             response: None,
             burn_row_compose: false,
             burn_row_cell_tol: response::BURN_ROW_GAP_TOL,
+            burn_row_l1_tol: response::BURN_ROW_L1_TOL,
             burn_row_max_sweeps: 4,
             q_per_mol,
             burn_record: None,
@@ -2962,11 +2969,13 @@ impl Composer {
 
     /// `STAR_BURN_ROW=compose`: checks that the heat the structure solve
     /// actually used (`e_s`) matches compose's released heat (`e_c`)
-    /// within [`response::BURN_ROW_GAP_TOL`] (summed AND worst burning
-    /// cell). On mismatch, asks for another sweep at the accepted
-    /// `(T, rho)` until `self.burn_row_max_sweeps` is reached, then
-    /// rejects the try for a half-length retry (`0.5 * dt`). Never
-    /// overwrites `e_s` or `trial.x` after the solve.
+    /// within [`response::BURN_ROW_GAP_TOL`] (summed) and
+    /// `self.burn_row_cell_tol` (weighted-share per cell:
+    /// `|gap_k| * dm_k <= cell_tol * sum_j(|e_c[j]| * dm_j)`). On mismatch,
+    /// asks for another sweep at the accepted `(T, rho)` until
+    /// `self.burn_row_max_sweeps` is reached, then rejects the try for a
+    /// half-length retry (`0.5 * dt`). Never overwrites `e_s` or `trial.x`
+    /// after the solve.
     fn check_burn_row(
         &self,
         t: &mut response::ResponseTry,
@@ -3007,19 +3016,31 @@ impl Composer {
             &trial.dm,
             response::BURN_ROW_GAP_TOL,
             self.burn_row_cell_tol,
+            self.burn_row_l1_tol,
         );
         let dt_step = t.dt.first().copied().unwrap_or(0.0);
+        let l1_share = if check.sum_abs_c > 0.0 {
+            check.l1_gap / check.sum_abs_c
+        } else if check.l1_gap > 0.0 {
+            f64::INFINITY
+        } else {
+            0.0
+        };
         if crate::diag::enabled() {
             crate::diag::set(
                 "burn_row",
                 format!(
-                    "sweep {}/{} ok {} worst_gap {:.3e} at {} sum_gap {:.3e} \
-                     sum_c {:.3e} bind_diff {:.3e} bind_cells {}",
+                    "sweep {}/{} ok {} worst_gap {:.3e} at {} share {:.3e} \
+                     rel {:.3e} l1_share {:.3e} sum_gap {:.3e} sum_c {:.3e} \
+                     bind_diff {:.3e} bind_cells {}",
                     t.pass,
                     self.burn_row_max_sweeps,
                     check.ok,
                     check.worst_gap_rel,
                     check.worst_cell,
+                    check.worst_cell_share,
+                    check.worst_cell_rel,
+                    l1_share,
                     check.sum_gap,
                     check.sum_c,
                     t.burn_row_bind_diff,
@@ -3027,7 +3048,8 @@ impl Composer {
                 ),
             );
         }
-        if check.ok {
+        let need_pass2 = t.pass == 1 && (self.bdf2 || self.bdf2_by_core);
+        if check.ok && !need_pass2 {
             t.go = false;
             let e_c_total = dt_step * check.sum_c;
             let neu_total = dt_step
@@ -3060,29 +3082,42 @@ impl Composer {
         }
         self.safeguards.record(|s| {
             s.burn_row_retries += 1;
-            match (check.sum_ok, check.cell_ok) {
-                (true, false) => s.burn_row_retry_cell += 1,
-                (false, true) => s.burn_row_retry_sum += 1,
+            match (check.sum_ok, check.cell_ok, check.l1_ok) {
+                (true, false, true) => s.burn_row_retry_cell += 1,
+                (false, true, true) => s.burn_row_retry_sum += 1,
+                (true, true, false) => s.burn_row_retry_l1 += 1,
                 _ => s.burn_row_retry_both += 1,
             }
         });
+        let worst_k = check.worst_cell;
+        // Surface-first layout: enclosed mass at outer face of cell k.
+        let worst_m_msun = (trial.inner.m
+            + trial.dm.iter().skip(worst_k).copied().sum::<f64>())
+            / crate::consts::M_SUN;
+        let worst_t =
+            trial.ln_t.get(worst_k).copied().map_or(f64::NAN, f64::exp);
         self.dt_hint.set(Some(0.5 * dt_step));
         Err(recoverable(
             SolveError::Micro(MicroError::OutOfDomain {
                 provider: crate::time::BURN_ROW_RETRY,
-                zone: check.worst_cell,
+                zone: worst_k,
             }),
             format!(
-                "STAR_BURN_ROW=compose: |e_s - e_c| still {:.3e} (cell {}, \
-                 sum_ok {}, cell_ok {}) after {} sweeps (sum_tol {:.2}, \
-                 cell_tol {:.3}); retrying at 0.5 * dt",
+                "STAR_BURN_ROW=compose: BURN_ROW_RETRY k={worst_k} \
+                 m={worst_m_msun:.6}Msun T={worst_t:.3e}K share={:.3e} \
+                 rel={:.3e} l1_share={l1_share:.3e} worst_gap={:.3e} \
+                 sum_ok={} cell_ok={} l1_ok={} after {} sweeps (sum_tol {:.2}, \
+                 cell_tol {:.3}, l1_tol {:.4}); retrying at 0.5 * dt",
+                check.worst_cell_share,
+                check.worst_cell_rel,
                 check.worst_gap_rel,
-                check.worst_cell,
                 check.sum_ok,
                 check.cell_ok,
+                check.l1_ok,
                 t.pass,
                 response::BURN_ROW_GAP_TOL,
-                self.burn_row_cell_tol
+                self.burn_row_cell_tol,
+                self.burn_row_l1_tol
             ),
         ))
     }
@@ -4330,13 +4365,13 @@ mod tests {
         assert!(c.clone().burn_row_compose);
         assert_eq!(c.clone().burn_row_max_sweeps, 2);
 
-        // Converged case: e_s = 1.005e10 (0.5% gap <= 1%) -> accepts cleanly.
+        // Converged case: e_s = 1.0005e10 (0.05% gap <= 0.1% L1) -> accepts.
         {
             let mut t = c.response_try.lock().expect("lock");
             t.pass = 0;
             t.go = true;
         }
-        trial.ln_t[0] = 1.0e-3;
+        trial.ln_t[0] = 1.0e-4;
         arm(&c);
         let changed = c.after_structure::<Exact>(&mut trial).expect("accept");
         assert!(!changed);
@@ -4345,5 +4380,24 @@ mod tests {
         let sg = c.safeguards.tally();
         assert_eq!(sg.burn_row_steps, 1);
         assert_eq!(sg.burn_row_sweeps, 1);
+
+        // With core_edge (`bdf2_by_core`), pass 1 must force pass 2 even when
+        // check.ok is already true so the core edge reads the solved structure.
+        c.bdf2_by_core = true;
+        {
+            let mut t = c.response_try.lock().expect("lock");
+            t.pass = 0;
+            t.go = true;
+        }
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial).expect("pass 1");
+        assert!(c.response_try.lock().expect("lock").go);
+        assert_eq!(c.safeguards.tally().burn_row_steps, 1);
+        arm(&c);
+        c.after_structure::<Exact>(&mut trial).expect("pass 2");
+        assert!(!c.response_try.lock().expect("lock").go);
+        let sg2 = c.safeguards.tally();
+        assert_eq!(sg2.burn_row_steps, 2);
+        assert_eq!(sg2.burn_row_sweeps, 3);
     }
 }

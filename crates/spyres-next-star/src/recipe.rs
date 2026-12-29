@@ -351,9 +351,14 @@ pub struct StarConfig {
     /// heat fallback where `|reaction heat| > 1e3 * |net heat|`, and
     /// half-step retry when sweeps do not converge.
     pub burn_row_compose: bool,
-    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose`
+    /// Weighted-share per-cell tolerance for `STAR_BURN_ROW=compose`:
+    /// `|gap_k| * dm_k <= cell_tol * sum_j(|e_c[j]| * dm_j)`
     /// (`STAR_BURN_ROW_CELL_TOL`, default `0.01`; summed rule stays `0.01`).
     pub burn_row_cell_tol: f64,
+    /// L1 sum tolerance for `STAR_BURN_ROW=compose`:
+    /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
+    /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
+    pub burn_row_l1_tol: f64,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
@@ -1110,6 +1115,7 @@ impl StarConfig {
             mismatch_gate: None,
             burn_row_compose: false,
             burn_row_cell_tol: crate::response::BURN_ROW_GAP_TOL,
+            burn_row_l1_tol: crate::response::BURN_ROW_L1_TOL,
             surface_half_cell: true,
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
@@ -1504,6 +1510,7 @@ impl StarConfig {
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
         composer.burn_row_compose = self.burn_row_compose;
         composer.burn_row_cell_tol = self.burn_row_cell_tol;
+        composer.burn_row_l1_tol = self.burn_row_l1_tol;
         composer.burn_row_max_sweeps = self.passes.max(2);
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
@@ -1912,6 +1919,7 @@ impl StarConfig {
                 "needs the second pass on every try, where the edge is read \
                  from the solved structure, and that pass is only triggered",
             ),
+            CorrectorPass::Response(_) if self.burn_row_compose => None,
             CorrectorPass::Response(_) => Some(
                 "needs the second pass on every try, where the edge is read \
                  from the solved structure, and the response corrector skips \
@@ -2949,6 +2957,7 @@ impl StarConfig {
             compose_stop,
             burn_row_compose,
             burn_row_cell_tol,
+            burn_row_l1_tol,
             energy_check,
             row_micro,
             structure_eps_nuc_factor,
@@ -3161,6 +3170,7 @@ impl StarConfig {
             ("compose_stop", d(compose_stop)),
             ("burn_row_compose", d(burn_row_compose)),
             ("burn_row_cell_tol", d(burn_row_cell_tol)),
+            ("burn_row_l1_tol", d(burn_row_l1_tol)),
             ("energy_check", d(energy_check)),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
@@ -3608,5 +3618,27 @@ mod tests {
         let on_copy = on_cfg.clone();
         assert!(on_copy.core_edge);
         assert!(on_copy.validate_core_edge().is_ok());
+    }
+
+    #[test]
+    fn core_edge_and_bdf2_stay_on_under_burn_row_compose() {
+        let mut cfg = StarConfig {
+            core_edge_use: CoreEdgeUse::WhereItApplies,
+            corrector: super::CorrectorPass::Response(
+                crate::response::ResponseCorrector::default(),
+            ),
+            burn_row_compose: true,
+            passes: 4,
+            ..StarConfig::new("basic.net", 0.02, 1.89)
+        };
+        let line = cfg.resolve_core_edge();
+        assert!(
+            line.as_deref()
+                .is_some_and(|s| s.contains("core edge where it applies: on")),
+            "unexpected resolve_core_edge line: {line:?}"
+        );
+        assert!(cfg.core_edge);
+        assert!(cfg.bdf2_burn);
+        assert!(cfg.validate_core_edge().is_ok());
     }
 }

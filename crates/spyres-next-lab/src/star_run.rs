@@ -1122,9 +1122,18 @@ fn apply_env(
                     )
                     .into());
                 }
+                let l1_tol = num("STAR_BURN_ROW_L1_TOL")?
+                    .unwrap_or(spyres_next_star::response::BURN_ROW_L1_TOL);
+                if !l1_tol.is_finite() || l1_tol < 0.0 {
+                    return Err(format!(
+                        "STAR_BURN_ROW_L1_TOL={l1_tol}: must be finite >= 0"
+                    )
+                    .into());
+                }
                 cfg.corrector = CorrectorPass::Response(r);
                 cfg.burn_row_compose = true;
                 cfg.burn_row_cell_tol = cell_tol;
+                cfg.burn_row_l1_tol = l1_tol;
                 cfg.passes = sweeps;
             }
             other => {
@@ -3809,14 +3818,16 @@ pub fn run_with(
         };
         let _ = writeln!(
             txt,
-            "burn_row (compose): steps {} sweeps {} retries {} (cell_only {}, sum_only {}, both {}; cell_tol {:.3}, sum_tol 0.01, sweeps/step {:.2}), max_gap_rel {:.3e}, sum_gap / sum_c {:+.3e}, binding_fallback_cells {} (in {} steps), max |e_inst - e_bind| {:.3e}",
+            "burn_row (compose): steps {} sweeps {} retries {} (cell_only {}, sum_only {}, l1_only {}, both {}; cell_tol {:.3}, sum_tol 0.01, l1_tol {:.4}, sweeps/step {:.2}), max_gap_rel {:.3e}, sum_gap / sum_c {:+.3e}, binding_fallback_cells {} (in {} steps), max |e_inst - e_bind| {:.3e}",
             sg.burn_row_steps,
             sg.burn_row_sweeps,
             sg.burn_row_retries,
             sg.burn_row_retry_cell,
             sg.burn_row_retry_sum,
+            sg.burn_row_retry_l1,
             sg.burn_row_retry_both,
             cfg.burn_row_cell_tol,
+            cfg.burn_row_l1_tol,
             sweeps_per_step,
             sg.burn_row_max_gap_rel,
             br_sum_rel,
@@ -4003,6 +4014,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ),
     ("STAR_BURN_ROW_SWEEPS", Form::Count),
     ("STAR_BURN_ROW_CELL_TOL", Form::Real),
+    ("STAR_BURN_ROW_L1_TOL", Form::Real),
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),
