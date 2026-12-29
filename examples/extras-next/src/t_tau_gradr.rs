@@ -211,18 +211,57 @@ impl StarHooks for TTauGradr {
         view: &EndView<'_>,
     ) -> Result<Option<Ending>, String> {
         let _ = view;
-        let worst = self.t_rms.iter().map(|r| r.2).fold(0.0, f64::max);
-        eprintln!(
-            "T_tau_gradr: {} models checked, largest T_rms {worst:.4} K \
-             against target {} K: {}",
-            self.t_rms.len(),
-            self.target,
-            if self.failed {
-                "T_rms larger than target"
-            } else {
-                "all values are within tolerance"
-            }
-        );
-        Ok(None)
+        Ok(Some(check_summary(&self.t_rms, self.target, self.failed)?))
+    }
+}
+
+/// Formats the `T_tau_gradr` verdict under the strict check rule: prints
+/// `(number checked, value, limit, GOOD|BAD)`, treats `0` checked as `BAD`,
+/// and returns `Err` on `BAD` so the run exits non-zero.
+fn check_summary(
+    records: &[(u64, TTauRelation, f64)],
+    target: f64,
+    failed: bool,
+) -> Result<Ending, String> {
+    let checked = records.len();
+    let worst = records.iter().map(|r| r.2).fold(0.0, f64::max);
+    let is_bad = checked == 0 || failed || worst > target || !worst.is_finite();
+    let verdict = if is_bad { "BAD" } else { "GOOD" };
+    let msg = format!(
+        "T_tau_gradr: {checked} checked, worst T_rms {worst:.6} K, \
+         limit {target} K, {verdict}"
+    );
+    eprintln!("{msg}");
+    if is_bad {
+        return Err(msg);
+    }
+    Ok(Ending {
+        values: vec![("checked", checked as f64), ("worst_t_rms_k", worst)],
+        lines: vec![msg],
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_summary;
+    use spyres_next_star::surface::TTauRelation;
+
+    #[test]
+    fn check_summary_reports_good_bad_and_zero_checked_as_bad() {
+        let zero = check_summary(&[], 1.0, false).unwrap_err();
+        assert!(zero.contains("0 checked"), "{zero}");
+        assert!(zero.contains("BAD"), "{zero}");
+
+        let ok =
+            check_summary(&[(10, TTauRelation::Eddington, 0.2)], 1.0, false)
+                .expect("within limit");
+        assert!(ok.lines[0].contains("1 checked"), "{}", ok.lines[0]);
+        assert!(ok.lines[0].contains("GOOD"), "{}", ok.lines[0]);
+
+        let bad =
+            check_summary(&[(10, TTauRelation::Eddington, 2.0)], 1.0, true)
+                .unwrap_err();
+        assert!(bad.contains("1 checked"), "{bad}");
+        assert!(bad.contains("BAD"), "{bad}");
     }
 }

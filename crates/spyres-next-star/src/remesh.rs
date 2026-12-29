@@ -3734,15 +3734,20 @@ impl StarMesh {
                 } else {
                     done[g] = false;
                     all = false;
-                    if de.is_nan() || de <= 0.0 {
-                        return Err(err(format!(
-                            "energy solve: de/dlnT = {de:e} at cell {first}"
-                        )));
+                    let (next, clamped, raw_abs) = energy_step(
+                        &b.ln_t[j..j + n],
+                        (r, de),
+                        (below[g].as_ref(), above[g].as_ref()),
+                        (first, n),
+                    )?;
+                    if clamped {
+                        self.safeguards.record(|t| {
+                            t.energy_clamps += 1;
+                            t.energy_clamp_max_shift =
+                                t.energy_clamp_max_shift.max(raw_abs);
+                        });
                     }
-                    let shift = -r / de;
-                    for i in 0..n {
-                        b.ln_t[j + i] += shift;
-                    }
+                    b.ln_t[j..j + n].copy_from_slice(&next);
                 }
                 j += n;
             }
@@ -3818,6 +3823,58 @@ type Iterate = (f64, Vec<f64>);
 /// equation of state; a larger step of `e` across adjacent doubles of
 /// `ln T` is not rounding, and the solve fails as before (`#2225`).
 const BRACKET_MAX_REL: f64 = 1e-10;
+
+/// Largest step in `ln T` a single Newton iteration of
+/// [`StarMesh::solve_energy`] may take when the group is not pushed out of
+/// its bracket. Degenerate cells with tiny `de/dlnT` otherwise produce
+/// `-r / de > 700`, overflowing `exp(ln T)` to `inf`.
+const MAX_DLNT_STEP: f64 = 1.0;
+
+/// Safeguarded Newton step for a remesh energy-solve group.
+///
+/// Rejects non-positive/NaN `de` and non-finite raw shifts `-r / de`. When
+/// both bracket sides `(below, above)` exist and the raw Newton step would
+/// leave the open bracket `(min, max)` on the group's first cell, steps to
+/// the bracket midpoint instead; otherwise clamps `|shift|` to
+/// [`MAX_DLNT_STEP`]. Returns `(next_ln_t, clamped, raw_shift_abs)`.
+fn energy_step(
+    cur: &[f64],
+    (r, de): (f64, f64),
+    bracket: (Option<&Iterate>, Option<&Iterate>),
+    (first, n): (usize, usize),
+) -> Result<(Vec<f64>, bool, f64), EngineError> {
+    if de.is_nan() || de <= 0.0 {
+        return Err(err(format!(
+            "energy solve: de/dlnT = {de:e} at cell {first}"
+        )));
+    }
+    let raw = -r / de;
+    if !raw.is_finite() {
+        return Err(err(format!(
+            "energy solve: non-finite shift {raw:e} (r = {r:e}, de/dlnT = {de:e}) at cell {first} ({n} cells)"
+        )));
+    }
+    if raw.abs() > MAX_DLNT_STEP {
+        if let (Some((_, lo)), Some((_, hi))) = bracket {
+            let (min0, max0) = if lo[0] <= hi[0] {
+                (lo[0], hi[0])
+            } else {
+                (hi[0], lo[0])
+            };
+            let next0 = cur[0] + raw;
+            if !(next0 > min0 && next0 < max0) {
+                let mid: Vec<f64> =
+                    lo.iter().zip(hi).map(|(a, b)| 0.5 * (a + b)).collect();
+                return Ok((mid, true, raw.abs()));
+            }
+        }
+        let step = raw.clamp(-MAX_DLNT_STEP, MAX_DLNT_STEP);
+        let next: Vec<f64> = cur.iter().map(|t| t + step).collect();
+        return Ok((next, true, raw.abs()));
+    }
+    let next: Vec<f64> = cur.iter().map(|t| t + raw).collect();
+    Ok((next, false, raw.abs()))
+}
 
 /// From iteration 20 on, a residual `r` that is no longer at most half the
 /// previous one `prev` has stalled ([`StarMesh::solve_energy`]).
@@ -3919,7 +3976,10 @@ pub fn linear_composition(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_stalled, within_resolution, HighTCoeff, StarMesh};
+    use super::{
+        energy_step, is_stalled, within_resolution, HighTCoeff, Iterate,
+        StarMesh, MAX_DLNT_STEP,
+    };
     use crate::wind_mesh::WindMesh;
     use spyres_next_num::Exact;
     use std::sync::Arc;
@@ -4274,5 +4334,114 @@ mod tests {
         logx_off[0].extra = 1.0;
         apply_logx_factors(&logx_off, &sp, &xa, &ln_p, &mut d_off);
         assert_eq!(d_off, vec![1.0; 6]);
+    }
+
+    #[test]
+    fn degenerate_newton_step_is_clamped_and_stays_finite() {
+        // Representative degenerate He layer (`ns_he` failed at
+        // `rho = 5.459852924120116e3, T = inf` from an unclamped `-r / de`).
+        let ln_t0 = 14.5_f64;
+        let r = -1.0e14;
+        let de = 1.0e11; // raw shift = +1000 > 700, so exp(ln_t0 + raw) == inf
+        assert!((ln_t0 + (-r / de)).exp().is_infinite());
+        let (next, clamped, raw_abs) =
+            energy_step(&[ln_t0], (r, de), (None, None), (10, 1))
+                .expect("clamped step succeeds");
+        assert!(clamped);
+        assert_eq!(next, vec![ln_t0 + MAX_DLNT_STEP]);
+        assert!(next[0].exp().is_finite());
+        assert!((raw_abs - 1000.0).abs() < 1e-12);
+
+        // Once bracketed, a step that overshoots the bracket falls back to
+        // the midpoint.
+        let lo: Iterate = (r, vec![ln_t0]);
+        let hi: Iterate = (1.0e14, vec![ln_t0 + 2.0]);
+        let (mid, clamped, _) =
+            energy_step(&[ln_t0], (r, de), (Some(&lo), Some(&hi)), (10, 1))
+                .expect("bracket midpoint succeeds");
+        assert!(clamped);
+        assert_eq!(mid, vec![ln_t0 + 1.0]);
+    }
+
+    #[test]
+    fn degenerate_safeguarded_newton_converges_without_overflow() {
+        // Smooth degenerate-to-thermal energy curve where the initial
+        // slope at `ln_t = 13.0` gives raw `-r / de > 700`.
+        let t0 = 16.0_f64;
+        let k = 6.0_f64;
+        let e_fn = |t: f64| {
+            let x = k * (t - t0);
+            let softplus = if x > 40.0 { x } else { x.exp().ln_1p() };
+            1.0e17 + 1.0e10 * (t - 13.0) + 1.0e15 * softplus
+        };
+        let de_fn = |t: f64| {
+            let x = k * (t - t0);
+            let sig = if x > 40.0 {
+                1.0
+            } else if x < -40.0 {
+                0.0
+            } else {
+                1.0 / (1.0 + (-x).exp())
+            };
+            1.0e10 + 1.0e15 * k * sig
+        };
+        let target = e_fn(16.6);
+        let mut cur = vec![13.0_f64];
+        let initial_raw = -(e_fn(cur[0]) - target) / de_fn(cur[0]);
+        assert!(
+            initial_raw > 700.0,
+            "expected overflow risk, got {initial_raw}"
+        );
+        let mut below: Option<Iterate> = None;
+        let mut above: Option<Iterate> = None;
+        let mut clamped_count = 0_u32;
+        let mut converged = false;
+        for _ in 0..30 {
+            assert!(cur[0].exp().is_finite());
+            let r = e_fn(cur[0]) - target;
+            if r.abs() <= 1e-13 * target.abs() {
+                converged = true;
+                break;
+            }
+            if r < 0.0 {
+                below = Some((r, cur.clone()));
+            } else {
+                above = Some((r, cur.clone()));
+            }
+            let (next, clamped, _) = energy_step(
+                &cur,
+                (r, de_fn(cur[0])),
+                (below.as_ref(), above.as_ref()),
+                (10, 1),
+            )
+            .expect("step remains valid");
+            if clamped {
+                clamped_count += 1;
+            }
+            cur = next;
+        }
+        assert!(converged, "did not converge; final ln_t = {}", cur[0]);
+        assert!(clamped_count > 0);
+    }
+
+    #[test]
+    fn degenerate_non_finite_or_non_positive_deriv_returns_error() {
+        assert!(
+            energy_step(&[14.5], (-1.0, 0.0), (None, None), (10, 1)).is_err()
+        );
+        assert!(
+            energy_step(&[14.5], (-1.0, -5.0), (None, None), (10, 1)).is_err()
+        );
+        assert!(
+            energy_step(&[14.5], (-1.0, f64::NAN), (None, None), (10, 1))
+                .is_err()
+        );
+        assert!(energy_step(
+            &[14.5],
+            (-1.0e308, 1.0e-10),
+            (None, None),
+            (10, 1)
+        )
+        .is_err());
     }
 }

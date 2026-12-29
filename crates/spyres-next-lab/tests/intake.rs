@@ -3563,6 +3563,25 @@ fn relax_initial_mass_refuses_accrete_same_as_surface_false() {
 }
 
 #[test]
+fn relax_mass_refuses_accrete_same_as_surface_false() {
+    let s = Scratch::new(
+        "relax_mass_acc_false",
+        &[(
+            "head",
+            "&star_job\n  relax_mass = .true.\n  new_mass = 1.5\n/\n\
+             &eos\n/\n&kap\n  Zbase = 0.02\n/\n\
+             &controls\n  accrete_same_as_surface = .false.\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    let refused = c.report.refused_keys();
+    assert!(
+        refused.contains("accrete_same_as_surface"),
+        "expected accrete_same_as_surface refused: {refused:?}"
+    );
+}
+
+#[test]
 fn gyre_envelope_steps_and_remove_center_controls_are_classified() {
     use spyres_next_lab::intake::Class;
     let line_class = |c: &CaseConfig, group: &str, name: &str| {

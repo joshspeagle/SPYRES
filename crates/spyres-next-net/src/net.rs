@@ -985,6 +985,23 @@ impl<'g> CompiledNet<'g> {
         gsum
     }
 
+    /// Summed absolute reaction heat `sum |r_i * (q_i - qneu_i)| * QCONV`
+    /// (erg g^-1 s^-1) from the last evaluation in `ws`.
+    #[must_use]
+    pub fn gross_eps(&self, ws: &Workspace) -> f64 {
+        let mut ge = 0.0;
+        for p in &self.prog {
+            let (q, qneu) = if let Some(k) = p.weak {
+                let w = ws.wk.as_ref().expect("weak buffers");
+                (w.wk_q[k], w.wk_qneu[k])
+            } else {
+                (p.q, p.qneu)
+            };
+            ge += (ws.rv0[p.i] * (q - qneu)).abs();
+        }
+        ge * QCONV
+    }
+
     /// Screened rates of the last evaluation (for comparison).
     #[must_use]
     pub fn screened<'w>(&self, ws: &'w Workspace) -> &'w [f64] {

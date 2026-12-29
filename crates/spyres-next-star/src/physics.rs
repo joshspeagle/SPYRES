@@ -867,6 +867,7 @@ struct ZoneConst {
     /// irradiated atmosphere's `'fixed'` opacity (read at zone 0).
     kap_start_surface: f64,
     surface_half_cell: bool,
+    momentum_outer_bc: bool,
     /// The outer boundary (read at zone 0).
     surface: Surface,
     /// At zone 0: the parts of the atmosphere at the trial's surface
@@ -1116,6 +1117,30 @@ fn t_tau_rows<R: Real>(
             (own.ln_r, r),
             z.mass,
             z.dm,
+        )?);
+    }
+    if z.momentum_outer_bc {
+        let accel = z.vel.map(|vz| {
+            let dm_bar = 0.5 * z.dm;
+            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
+            velocity::acceleration_with_drag(
+                v,
+                vz.v0,
+                a_drag,
+                z.dt,
+                (r, dm_bar),
+            )
+        });
+        return Ok(crate::surface::boundary_rows_momentum_cgrav(
+            s,
+            (own.ln_p, own.ln_t, own.kap, grad_t),
+            lum_atm,
+            (own.ln_r, r),
+            (z.mass, z.dm, z.cgrav),
+            atm,
+            z.phot,
+            accel,
         )?);
     }
     // MESA's atmosphere and half-cell offset read `cgrav(1)`
@@ -2050,6 +2075,11 @@ pub struct StarStructure {
     /// `tau = 2/3 + kap dm_0 / (8 pi R^2)` (default); `false` applies it at
     /// `tau = 2/3` to the outer cell's values (lab comparison).
     pub surface_half_cell: bool,
+    /// MESA's `use_momentum_outer_BC` (`hydro_eqns.f90:782-794`,
+    /// `hydro_momentum.f90:38-55`): uses `P_surf` directly without the
+    /// half-cell offset and replaces `set_Psurf_BC` with
+    /// `do_surf_momentum_eqn` (`T_bc` keeps its half-cell offset).
+    pub momentum_outer_bc: bool,
     /// The outer boundary: [`Surface::Grey`] (default) or MESA's `T_tau`
     /// atmosphere ([`crate::surface`]).
     pub surface: Surface,
@@ -2558,6 +2588,7 @@ impl StarStructure {
         Self {
             conv,
             surface_half_cell: true,
+            momentum_outer_bc: false,
             surface: Surface::Grey,
             atm_micro: None,
             atm_tables: None,
@@ -2969,6 +3000,7 @@ impl StarStructure {
             irradiation_heat: self.irradiation_heat(trial, k),
             kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
+            momentum_outer_bc: self.momentum_outer_bc,
             surface: self.surface,
             // Below `tau_factor` 1 the atmosphere is formed at the
             // photosphere ([`Self::zone_const_phot`]).

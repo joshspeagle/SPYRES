@@ -87,6 +87,12 @@ struct NetMemo<const N: usize, const NN: usize, const N3: usize> {
     /// `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
     /// species-wise, for the response corrector.
     pp: Vec<[f64; N3]>,
+    /// Summed `|reaction heat|` (erg g^-1 s^-1) per zone; kept only for
+    /// `STAR_BURN_ROW=compose`, empty otherwise.
+    eps_gross: Vec<f64>,
+    /// `d eps_neu_total / dY_j` (erg s^-1 mol^-1) per zone; kept only for
+    /// `STAR_BURN_ROW=compose`, empty otherwise.
+    d_eps_neu_dy: Vec<[f64; N]>,
 }
 
 /// Zones per parallel chunk of the network loop.
@@ -136,6 +142,18 @@ pub struct Composer {
     /// The response corrector ([`crate::response`]), with `corrector`;
     /// `None` takes the plain corrector pass every try.
     pub response: Option<ResponseCorrector>,
+    /// Opt-in `STAR_BURN_ROW=compose`: reuses `response` with multi-sweep
+    /// consistency guard, binding-energy fallback, and half-step retry.
+    pub burn_row_compose: bool,
+    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose` (default
+    /// `0.01`; summed rule stays `0.01`).
+    pub burn_row_cell_tol: f64,
+    /// Maximum compose-structure sweeps allowed per step under
+    /// `burn_row_compose`.
+    pub burn_row_max_sweeps: usize,
+    /// Per-species binding energy `Q_i` (erg mol^-1) from
+    /// [`spyres_chem::NuclideCatalog`], empty when any species is absent.
+    q_per_mol: Vec<f64>,
     /// What the structure reads from the last pass, with `response`.
     pub burn_record: Option<SharedBurn>,
     /// The burn's time scheme of the latest try (`bdf2` or why backward
@@ -459,6 +477,10 @@ impl Clone for Composer {
         c.stop = self.stop;
         c.corrector = self.corrector;
         c.response = self.response;
+        c.burn_row_compose = self.burn_row_compose;
+        c.burn_row_cell_tol = self.burn_row_cell_tol;
+        c.burn_row_max_sweeps = self.burn_row_max_sweeps;
+        c.q_per_mol = self.q_per_mol.clone();
         c.burn_record.clone_from(&self.burn_record);
         c.scheme_record.clone_from(&self.scheme_record);
         c.split_error = Arc::clone(&self.split_error);
@@ -742,6 +764,7 @@ impl Composer {
     /// A composer over `net`.
     #[must_use]
     pub fn new(net: Arc<StarNetwork>, x_floor: f64) -> Self {
+        let q_per_mol = load_q_per_mol(&net.species);
         Self {
             net,
             ws: Mutex::new(Vec::new()),
@@ -753,6 +776,10 @@ impl Composer {
             corrector: false,
             passes: Mutex::new(None),
             response: None,
+            burn_row_compose: false,
+            burn_row_cell_tol: response::BURN_ROW_GAP_TOL,
+            burn_row_max_sweeps: 4,
+            q_per_mol,
             burn_record: None,
             scheme_record: None,
             response_try: Mutex::new(ResponseTry::default()),
@@ -1639,6 +1666,7 @@ impl Composer {
         let mut sblk: Arc<BlockSystem>;
         // The response corrector reads the Jacobians and the partials.
         let keep_jac = self.response.is_some();
+        let burn_row = self.burn_row_compose;
         // Cells burned alone this step: no burn terms here.
         let split: Option<Arc<Vec<bool>>> = match &self.op_split {
             Some(os) => {
@@ -1690,7 +1718,7 @@ impl Composer {
             );
             // Zones are independent here, so chunks run in parallel and the
             // result is the same for every thread count.
-            let (y_used, blk, jac_all, eps_all, pp_all) = {
+            let (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all) = {
                 let yraw = Arc::new(y.clone());
                 let yy = Arc::new(yc);
                 let xca = Arc::new(xc);
@@ -1728,6 +1756,16 @@ impl Composer {
                         });
                         let mut eb = Vec::with_capacity(hi - c * CHUNK);
                         let mut pq = Vec::with_capacity(hi - c * CHUNK);
+                        let mut eg = Vec::with_capacity(if burn_row {
+                            hi - c * CHUNK
+                        } else {
+                            0
+                        });
+                        let mut dn = Vec::with_capacity(if burn_row {
+                            hi - c * CHUNK
+                        } else {
+                            0
+                        });
                         let mut xs = SpeciesMajor::zeros(N, 1);
                         for k in c * CHUNK..hi {
                             let reuse = memo.filter(|m| {
@@ -1738,7 +1776,7 @@ impl Composer {
                             });
                             let alone =
                                 !burn || split.as_ref().is_some_and(|c| c[k]);
-                            let (dydt, epsk, ppk) = if alone {
+                            let (dydt, epsk, ppk, egk, dnk) = if alone {
                                 // No burn terms: the block is the
                                 // identity (`hydro_chem_eqns.f90:113-114`;
                                 // without `do_burn` likewise, `:114-118`).
@@ -1750,7 +1788,7 @@ impl Composer {
                                 if keep_jac {
                                     jj.extend(std::iter::repeat_n(0.0, NN));
                                 }
-                                ([0.0; N], [0.0; 4], [0.0; N3])
+                                ([0.0; N], [0.0; 4], [0.0; N3], 0.0, [0.0; N])
                             } else if let Some(m) = reuse {
                                 // The same Jacobian at the same burn step
                                 // (`dtc` is fixed within this solve): the
@@ -1763,7 +1801,14 @@ impl Composer {
                                         &m.jac[k * NN..(k + 1) * NN],
                                     );
                                 }
-                                (m.dydt[k], m.eps[k], m.pp[k])
+                                let egk =
+                                    if burn_row { m.eps_gross[k] } else { 0.0 };
+                                let dnk = if burn_row {
+                                    m.d_eps_neu_dy[k]
+                                } else {
+                                    [0.0; N]
+                                };
+                                (m.dydt[k], m.eps[k], m.pp[k], egk, dnk)
                             } else {
                                 let x = xc[k];
                                 for (i, &xi) in x.iter().enumerate() {
@@ -1847,7 +1892,17 @@ impl Composer {
                                     epsk[1] = zn.d_eps_d_ln_rho;
                                     epsk[2] = zn.d_eps_d_ln_t;
                                 }
-                                (dydt, epsk, ppk)
+                                let mut egk = 0.0;
+                                let mut dnk = [0.0; N];
+                                if burn_row {
+                                    egk = net.gross_eps(ws, lt[k]);
+                                    if zn.d_eps_neu_dy.len() >= N {
+                                        dnk.copy_from_slice(
+                                            &zn.d_eps_neu_dy[..N],
+                                        );
+                                    }
+                                }
+                                (dydt, epsk, ppk, egk, dnk)
                             };
                             let mut fk = [0.0; N];
                             let mut rk = [0.0; N];
@@ -1873,8 +1928,12 @@ impl Composer {
                             rr.push(rk);
                             eb.push(epsk);
                             pq.push(ppk);
+                            if burn_row {
+                                eg.push(egk);
+                                dn.push(dnk);
+                            }
                         }
-                        Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq))
+                        Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq, eg, dn))
                     },
                 );
                 let mut parts = Vec::with_capacity(chunks.len());
@@ -1882,12 +1941,25 @@ impl Composer {
                     Vec::with_capacity(if keep_jac { nz * NN } else { 0 });
                 let mut eps_all = vec![[0.0; 4]; nz];
                 let mut pp_all = vec![[0.0; N3]; nz];
+                let mut eg_all =
+                    if burn_row { vec![0.0; nz] } else { Vec::new() };
+                let mut dn_all = if burn_row {
+                    vec![[0.0; N]; nz]
+                } else {
+                    Vec::new()
+                };
                 for (c, res) in chunks.into_iter().enumerate() {
-                    let (fb, rr, dd, jj, eb, pq) = res?;
+                    let (fb, rr, dd, jj, eb, pq, eg, dn) = res?;
                     eps_all[c * CHUNK..c * CHUNK + eb.len()]
                         .copy_from_slice(&eb);
                     pp_all[c * CHUNK..c * CHUNK + pq.len()]
                         .copy_from_slice(&pq);
+                    if burn_row {
+                        eg_all[c * CHUNK..c * CHUNK + eg.len()]
+                            .copy_from_slice(&eg);
+                        dn_all[c * CHUNK..c * CHUNK + dn.len()]
+                            .copy_from_slice(&dn);
+                    }
                     jac_all.extend_from_slice(&jj);
                     let lo_k = c * CHUNK;
                     f_burn[lo_k..lo_k + fb.len()].copy_from_slice(&fb);
@@ -1896,7 +1968,7 @@ impl Composer {
                 }
                 // Each chunk's blocks are handed over as they are.
                 let blk = Blocks::from_parts(parts, NN);
-                (y_used, blk, jac_all, eps_all, pp_all)
+                (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all)
             };
             work.record(WorkEvent::ProviderZones, nz as u64);
             work.record(WorkEvent::BurnSubsteps, nz as u64);
@@ -1917,6 +1989,8 @@ impl Composer {
                 jac: jac_all,
                 eps: eps_all,
                 pp: pp_all,
+                eps_gross: eg_all,
+                d_eps_neu_dy: dn_all,
             }));
             work.record(WorkEvent::Factorization, 1);
             drop(lin_timer);
@@ -2557,29 +2631,85 @@ impl Composer {
     ) -> Result<(), EngineError> {
         let nz = state.n_zones();
         let cut = r.fast_rate_above;
+        let (use_bind, bind_diff, bind_cells, eps_bind, eps_neu) = if self
+            .burn_row_compose
+        {
+            if self.q_per_mol.len() != N {
+                return Err(err(
+                    "STAR_BURN_ROW=compose: nuclide binding Q missing for \
+                         network species"
+                        .into(),
+                ));
+            }
+            let eps_inst: Vec<f64> = (0..nz).map(|k| m.eps[k][0]).collect();
+            let eps_neu: Vec<f64> = (0..nz).map(|k| m.eps[k][3]).collect();
+            let eps_bind: Vec<f64> = (0..nz)
+                .map(|k| {
+                    let b_rate: f64 =
+                        (0..N).map(|i| self.q_per_mol[i] * m.dydt[k][i]).sum();
+                    b_rate - eps_neu[k]
+                })
+                .collect();
+            let (u, d, c) = response::bind_heat_decision(
+                &eps_inst,
+                &eps_bind,
+                &m.eps_gross,
+                &state.dm,
+                ln_t,
+            );
+            (u, d, c, eps_bind, eps_neu)
+        } else {
+            (Vec::new(), 0.0, 0, Vec::new(), Vec::new())
+        };
         let eps: Vec<[f64; 5]> = (0..nz)
             .map(|k| {
                 let (jac, pp, e) =
                     (&m.jac[k * NN..(k + 1) * NN], &m.pp[k], &m.eps[k]);
-                let along = |df: &[f64], fixed: f64| {
-                    response::along_solution(
-                        dt[k],
-                        cut,
-                        jac,
-                        df,
-                        &pp[2 * N..],
-                        fixed,
-                    )
-                };
-                [
-                    e[0],
-                    along(&pp[..N], e[1]),
-                    along(&pp[N..2 * N], e[2]),
-                    ln_rho[k],
-                    ln_t[k],
-                ]
+                if self.burn_row_compose && use_bind[k] {
+                    let mut d_bind_dy = [0.0; N];
+                    let inv_dt = if dt[k] > 0.0 { 1.0 / dt[k] } else { 0.0 };
+                    for i in 0..N {
+                        d_bind_dy[i] =
+                            self.q_per_mol[i] * inv_dt - m.d_eps_neu_dy[k][i];
+                    }
+                    let along_b = |df: &[f64]| {
+                        response::along_solution(
+                            dt[k], cut, jac, df, &d_bind_dy, 0.0,
+                        )
+                    };
+                    [
+                        eps_bind[k],
+                        along_b(&pp[..N]),
+                        along_b(&pp[N..2 * N]),
+                        ln_rho[k],
+                        ln_t[k],
+                    ]
+                } else {
+                    let along = |df: &[f64], fixed: f64| {
+                        response::along_solution(
+                            dt[k],
+                            cut,
+                            jac,
+                            df,
+                            &pp[2 * N..],
+                            fixed,
+                        )
+                    };
+                    [
+                        e[0],
+                        along(&pp[..N], e[1]),
+                        along(&pp[N..2 * N], e[2]),
+                        ln_rho[k],
+                        ln_t[k],
+                    ]
+                }
             })
             .collect();
+        let eps_c: Vec<f64> = if self.burn_row_compose {
+            eps.iter().map(|e| e[0]).collect()
+        } else {
+            Vec::new()
+        };
         let jac: Vec<f64> = m.jac.clone();
         let pp: Vec<f64> = m.pp.iter().flatten().copied().collect();
         let sp = &self.net.species;
@@ -2607,6 +2737,13 @@ impl Composer {
         t.dt = dt.to_vec();
         t.ln_rho = ln_rho.to_vec();
         t.ln_t = ln_t.to_vec();
+        if self.burn_row_compose {
+            t.burn_row_eps_c = eps_c;
+            t.burn_row_eps_gross = m.eps_gross.clone();
+            t.burn_row_eps_neu = eps_neu;
+            t.burn_row_bind_diff = bind_diff;
+            t.burn_row_bind_cells = bind_cells;
+        }
         t.pending = true;
         Ok(())
     }
@@ -2699,11 +2836,14 @@ impl Composer {
             )));
         }
         self.refuse_split_cells()?;
+        t.pass += 1;
+        if self.burn_row_compose {
+            return self.check_burn_row(&mut t, trial, &rec);
+        }
         let est =
             response::estimate(&rec.eps, &trial.dm, &trial.ln_rho, &trial.ln_t);
         t.estimate = est;
         t.go = est > r.second_pass_above;
-        t.pass += 1;
         let first = t.pass == 1;
         let s = response::region_h1_change(
             &rec.region,
@@ -2818,6 +2958,133 @@ impl Composer {
             self.energy_mismatch::<P>(trial, &rec)?;
         }
         Ok(changed)
+    }
+
+    /// `STAR_BURN_ROW=compose`: checks that the heat the structure solve
+    /// actually used (`e_s`) matches compose's released heat (`e_c`)
+    /// within [`response::BURN_ROW_GAP_TOL`] (summed AND worst burning
+    /// cell). On mismatch, asks for another sweep at the accepted
+    /// `(T, rho)` until `self.burn_row_max_sweeps` is reached, then
+    /// rejects the try for a half-length retry (`0.5 * dt`). Never
+    /// overwrites `e_s` or `trial.x` after the solve.
+    fn check_burn_row(
+        &self,
+        t: &mut response::ResponseTry,
+        trial: &State,
+        rec: &response::BurnRecord,
+    ) -> Result<bool, EngineError> {
+        let nz = trial.n_zones();
+        if t.burn_row_eps_c.len() != nz
+            || t.burn_row_eps_gross.len() != nz
+            || t.burn_row_eps_neu.len() != nz
+        {
+            return Err(err(format!(
+                "STAR_BURN_ROW=compose: burn-row buffers for {}/{}/{} zones, \
+                 state has {nz}",
+                t.burn_row_eps_c.len(),
+                t.burn_row_eps_gross.len(),
+                t.burn_row_eps_neu.len()
+            )));
+        }
+        let mut e_s = vec![0.0; nz];
+        let (mut d_r, mut d_t) = (vec![0.0; nz], vec![0.0; nz]);
+        if !response::structure_eps(
+            rec,
+            &trial.ln_rho,
+            &trial.ln_t,
+            &mut e_s,
+            &mut d_r,
+            &mut d_t,
+        ) {
+            return Err(err(
+                "STAR_BURN_ROW=compose: burn record does not match mesh".into(),
+            ));
+        }
+        let check = response::burn_row_consistent(
+            &e_s,
+            &t.burn_row_eps_c,
+            &t.burn_row_eps_gross,
+            &trial.dm,
+            response::BURN_ROW_GAP_TOL,
+            self.burn_row_cell_tol,
+        );
+        let dt_step = t.dt.first().copied().unwrap_or(0.0);
+        if crate::diag::enabled() {
+            crate::diag::set(
+                "burn_row",
+                format!(
+                    "sweep {}/{} ok {} worst_gap {:.3e} at {} sum_gap {:.3e} \
+                     sum_c {:.3e} bind_diff {:.3e} bind_cells {}",
+                    t.pass,
+                    self.burn_row_max_sweeps,
+                    check.ok,
+                    check.worst_gap_rel,
+                    check.worst_cell,
+                    check.sum_gap,
+                    check.sum_c,
+                    t.burn_row_bind_diff,
+                    t.burn_row_bind_cells
+                ),
+            );
+        }
+        if check.ok {
+            t.go = false;
+            let e_c_total = dt_step * check.sum_c;
+            let neu_total = dt_step
+                * (0..nz)
+                    .map(|k| trial.dm[k] * t.burn_row_eps_neu[k])
+                    .sum::<f64>();
+            let passes = u64::from(t.pass);
+            let bind_cells = t.burn_row_bind_cells as u64;
+            let bind_diff = t.burn_row_bind_diff;
+            let sum_gap_e = dt_step * check.sum_gap;
+            let max_gap = check.worst_gap_rel;
+            self.safeguards.record(|s| {
+                s.burn_energy_last = e_c_total;
+                s.burn_neu_last = neu_total;
+                s.burn_row_steps += 1;
+                s.burn_row_sweeps += passes;
+                s.burn_row_bind_steps += u64::from(bind_cells > 0);
+                s.burn_row_bind_cells += bind_cells;
+                s.burn_row_max_gap_rel = s.burn_row_max_gap_rel.max(max_gap);
+                s.burn_row_max_bind_diff =
+                    s.burn_row_max_bind_diff.max(bind_diff);
+                s.burn_row_sum_gap += sum_gap_e;
+                s.burn_row_sum_c += e_c_total;
+            });
+            return Ok(false);
+        }
+        if (t.pass as usize) < self.burn_row_max_sweeps {
+            t.go = true;
+            return Ok(false);
+        }
+        self.safeguards.record(|s| {
+            s.burn_row_retries += 1;
+            match (check.sum_ok, check.cell_ok) {
+                (true, false) => s.burn_row_retry_cell += 1,
+                (false, true) => s.burn_row_retry_sum += 1,
+                _ => s.burn_row_retry_both += 1,
+            }
+        });
+        self.dt_hint.set(Some(0.5 * dt_step));
+        Err(recoverable(
+            SolveError::Micro(MicroError::OutOfDomain {
+                provider: crate::time::BURN_ROW_RETRY,
+                zone: check.worst_cell,
+            }),
+            format!(
+                "STAR_BURN_ROW=compose: |e_s - e_c| still {:.3e} (cell {}, \
+                 sum_ok {}, cell_ok {}) after {} sweeps (sum_tol {:.2}, \
+                 cell_tol {:.3}); retrying at 0.5 * dt",
+                check.worst_gap_rel,
+                check.worst_cell,
+                check.sum_ok,
+                check.cell_ok,
+                t.pass,
+                response::BURN_ROW_GAP_TOL,
+                self.burn_row_cell_tol
+            ),
+        ))
     }
 
     /// Refuses a try in which a cell burned alone (`op_split_burn`): the
@@ -3143,6 +3410,24 @@ fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
             u.len() == v.len()
                 && u.iter().zip(v).all(|(p, q)| p.to_bits() == q.to_bits())
         })
+}
+
+/// Per-species binding energy `Q_i` (erg mol^-1) from
+/// [`spyres_chem::NuclideCatalog`], matching the heat ledger in
+/// `star_run`. Returns empty if any species is absent (synthetic test nets).
+fn load_q_per_mol(sp: &crate::species::Species) -> Vec<f64> {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let mut out = Vec::with_capacity(sp.names().len());
+    for name in sp.names() {
+        let Some(id) = cat.get_nuclide_index(name) else {
+            return Vec::new();
+        };
+        let Ok(q_mev) = cat.get_q(id) else {
+            return Vec::new();
+        };
+        out.push(q_mev * crate::consts::AVO * 1.602_176_634e-6);
+    }
+    out
 }
 
 /// `sum w x / sum w`.
@@ -3984,5 +4269,81 @@ mod tests {
         let d = c.clone();
         assert_eq!(d.mismatch_gate, Some(1e-2));
         assert!(d.corrector);
+    }
+
+    #[test]
+    fn burn_row_compose_sweeps_then_retries_at_half_dt_when_not_converged() {
+        let mut c = composer();
+        c.corrector = true;
+        c.response = Some(ResponseCorrector {
+            second_pass_above: f64::INFINITY,
+            reject_est_above: f64::INFINITY,
+            reject_clip_above: f64::INFINITY,
+            regrow_factor: 0.0,
+            ..ResponseCorrector::default()
+        });
+        c.burn_row_compose = true;
+        c.burn_row_max_sweeps = 2;
+        let rec = Arc::new(Mutex::new(response::BurnRecord {
+            eps: vec![[1.0e10, 0.0, 5.0e10, 0.0, 0.0]],
+            region: vec![[0.0; 4]],
+        }));
+        c.burn_record = Some(Arc::clone(&rec));
+        let dt = 1.0e5;
+        let mut trial = zone(1.0e13, &[1.0e-2], &[comp(0.7)]);
+        let x_before = trial.x.clone();
+        let arm = |c: &Composer| {
+            let mut t = c.response_try.lock().expect("lock");
+            t.dt = vec![dt];
+            t.ln_rho = vec![0.0];
+            t.ln_t = vec![0.0];
+            t.burn_row_eps_c = vec![1.0e10];
+            t.burn_row_eps_gross = vec![1.0e10];
+            t.burn_row_eps_neu = vec![0.0];
+            t.pending = true;
+        };
+
+        // Sweep 1: e_s = 1.05e10 (5% gap > 1%) -> requests sweep 2, no overwrite.
+        arm(&c);
+        let changed = c.after_structure::<Exact>(&mut trial).expect("sweep 1");
+        assert!(!changed);
+        assert!(same_bits(&trial.x, &x_before));
+        assert!(c.response_try.lock().expect("lock").go);
+
+        // Sweep 2: still 5% gap -> retries at 0.5 * dt with BURN_ROW_RETRY.
+        arm(&c);
+        let err = c
+            .after_structure::<Exact>(&mut trial)
+            .expect_err("sweep 2 retries");
+        match err {
+            EngineError::Solve(SolveError::Micro(
+                MicroError::OutOfDomain { provider, zone },
+            )) => {
+                assert_eq!(provider, crate::time::BURN_ROW_RETRY);
+                assert_eq!(zone, 0);
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        assert_eq!(c.dt_hint.take(), Some(0.5 * dt));
+        assert_eq!(c.safeguards.tally().burn_row_retries, 1);
+        assert!(same_bits(&trial.x, &x_before));
+        assert!(c.clone().burn_row_compose);
+        assert_eq!(c.clone().burn_row_max_sweeps, 2);
+
+        // Converged case: e_s = 1.005e10 (0.5% gap <= 1%) -> accepts cleanly.
+        {
+            let mut t = c.response_try.lock().expect("lock");
+            t.pass = 0;
+            t.go = true;
+        }
+        trial.ln_t[0] = 1.0e-3;
+        arm(&c);
+        let changed = c.after_structure::<Exact>(&mut trial).expect("accept");
+        assert!(!changed);
+        assert!(same_bits(&trial.x, &x_before));
+        assert!(!c.response_try.lock().expect("lock").go);
+        let sg = c.safeguards.tally();
+        assert_eq!(sg.burn_row_steps, 1);
+        assert_eq!(sg.burn_row_sweeps, 1);
     }
 }

@@ -630,6 +630,40 @@ fn evolved_triggers(v: &dyn Values) -> Vec<String> {
     on
 }
 
+/// Whether the case asks to turn rotation off via `change_rotation_flag` or
+/// `change_initial_rotation_flag` with `new_rotation_flag = .false.`
+/// (`run_star_support.f90:2131-2134`, `set_flags.f90:748-804`).
+#[must_use]
+pub fn turns_rotation_off(v: &dyn Values) -> bool {
+    !flag(v, "new_rotation_flag")
+        && (flag(v, "change_rotation_flag")
+            || flag(v, "change_initial_rotation_flag"))
+}
+
+/// Reads `(turns_off, change_rotation_flag, change_initial_rotation_flag)`
+/// from an intake [`Report`] (`run_star_support.f90:2131-2134`,
+/// `set_flags.f90:748-804`).
+#[must_use]
+pub fn report_turns_rotation_off(report: &Report) -> (bool, bool, bool) {
+    use spyres_next_star::receipts::ReceiptValue;
+    let is_true = |name: &str| {
+        report
+            .lines
+            .iter()
+            .find(|l| l.group == "star_job" && l.name == name)
+            .is_some_and(|l| {
+                matches!(
+                    ReceiptValue::parse_fortran(&l.value),
+                    ReceiptValue::Bool(true)
+                )
+            })
+    };
+    let change = is_true("change_rotation_flag");
+    let change_init = is_true("change_initial_rotation_flag");
+    let new_flag = is_true("new_rotation_flag");
+    (!new_flag && (change || change_init), change, change_init)
+}
+
 /// The triggers that only switch the flag on:
 /// `change_rotation_flag` or `change_initial_rotation_flag` with
 /// `new_rotation_flag` (`run_star_support.f90:2131-2134`).
@@ -661,6 +695,9 @@ fn other_triggers(v: &dyn Values) -> Vec<String> {
         }
     }
     for hook in ["use_other_torque", "use_other_torque_implicit"] {
+        if hook == "use_other_torque" && v.declared_other_torque() {
+            continue;
+        }
         if flag(v, hook) {
             on.push(format!(
                 "{hook}, a torque hook, which acts only with rotation \
@@ -672,6 +709,11 @@ fn other_triggers(v: &dyn Values) -> Vec<String> {
         match super::extras::mentions(dir, EXTRAS_CALLS) {
             Ok(calls) => {
                 for call in calls {
+                    if call.split_whitespace().next() == Some("other_torque")
+                        && v.declared_other_torque()
+                    {
+                        continue;
+                    }
                     on.push(format!("the case's extras call {call}"));
                 }
             }
@@ -1036,6 +1078,22 @@ pub(crate) fn classify(
     if honoured.is_none() && only.is_none() {
         return None;
     }
+    if group == "star_job"
+        && turns_rotation_off(v)
+        && matches!(
+            name,
+            "change_rotation_flag"
+                | "change_initial_rotation_flag"
+                | "new_rotation_flag"
+        )
+    {
+        return Some(Class::Honoured(
+            "turns rotation off: clears omega/j_rot/D_omega/am_nu_rot and \
+             disables w_div_wc_flag/j_rot_flag (run_star_support.f90:2131-2134, \
+             set_flags.f90:748-804)"
+                .to_owned(),
+        ));
+    }
     if evolved(v) {
         if honoured.is_some()
             && name == "set_cumulative_energy_error_each_relax"
@@ -1286,6 +1344,35 @@ pub fn check_start_model_evolved(
         || RELAX.iter().any(|s| flag(v, s));
     // The reader takes `j_rot` only with `omega` (`init_mod`): a file with
     // either bit alone keeps the refusal.
+    if (omega && j_rot)
+        && turns_rotation_off(v)
+        && triggers(v).is_empty()
+        && !sets_omega
+    {
+        // MESA `set_rotation_flag(id, .false.)` (`set_flags.f90:748-804`,
+        // `run_star_support.f90:2131-2134`): disables rotation and clears
+        // `omega`/`j_rot`/`D_omega`/`am_nu_rot` and `w_div_wc`/`j_rot` flags.
+        cfg.rotation = None;
+        cfg.rotation_run = None;
+        for l in &mut report.lines {
+            if l.group == "star_job"
+                && matches!(
+                    l.name.as_str(),
+                    "change_rotation_flag"
+                        | "change_initial_rotation_flag"
+                        | "new_rotation_flag"
+                )
+            {
+                l.class = Class::Honoured(format!(
+                    "turns rotation off on {what}: clears omega/j_rot/\
+                     D_omega/am_nu_rot and disables w_div_wc_flag/\
+                     j_rot_flag (run_star_support.f90:2131-2134, \
+                     set_flags.f90:748-804)"
+                ));
+            }
+        }
+        return;
+    }
     if !(omega && j_rot) || !triggers(v).is_empty() || sets_omega {
         refuse_rotating_start(report, &what);
         return;

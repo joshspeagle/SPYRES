@@ -1424,6 +1424,21 @@ impl CompiledNetwork {
         Ok(())
     }
 
+    /// Summed absolute reaction heat `sum |r_i * q_i|` (erg g^-1 s^-1) of
+    /// the last evaluation in `ws` (for `STAR_BURN_ROW=compose` binding
+    /// fallback).
+    #[must_use]
+    pub fn gross_eps(&self, ws: &NetWorkspace, ln_t: f64) -> f64 {
+        let raw = match (&self.net, ws) {
+            (Kind::General(net), NetWorkspace::General(w)) => net.gross_eps(w),
+            (Kind::Approx21(net), NetWorkspace::Approx21(w)) => {
+                net.gross(w, ln_t.exp()).1
+            }
+            _ => unreachable!("eval_ws checked the workspace kind"),
+        };
+        raw * self.out_factors[0].abs()
+    }
+
     /// As [`CompiledNetwork::eval_zone`], but fills only `eps_nuc`, `dydt`
     /// and `jac` of `out`, the outputs the composition solve reads, with
     /// the same bits (#2228); its other fields are left as they were in
@@ -1470,12 +1485,12 @@ impl CompiledNetwork {
         out.dydt.resize(n, 0.0);
         out.jac.resize(n * n, 0.0);
         out.eps_nuc = w.eps_nuc;
+        out.eps_neu_total = w.eps_neu;
         // Debug builds mark the fields this evaluation does not form, so
         // that a reader of them fails at once in the tests.
         if cfg!(debug_assertions) {
             out.d_eps_d_ln_rho = f64::NAN;
             out.d_eps_d_ln_t = f64::NAN;
-            out.eps_neu_total = f64::NAN;
             out.cats = [f64::NAN; NUM_EPS_CATEGORIES];
             for v in [
                 &mut out.d_eps_dy,

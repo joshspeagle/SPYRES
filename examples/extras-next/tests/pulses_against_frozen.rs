@@ -323,6 +323,7 @@ fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool) {
             report: &report,
             stop: ONE_PULSE,
             brunt_n2_comp: None,
+            end_diags: None,
         })
         .expect("after_evolve")
         .expect("part 4 reports");
@@ -381,6 +382,7 @@ fn parts_other_than_4_report_nothing_at_the_end() {
                 report: &report,
                 stop: "",
                 brunt_n2_comp: None,
+                end_diags: None,
             })
             .expect("after_evolve");
         assert_eq!(e, None, "part {part}");

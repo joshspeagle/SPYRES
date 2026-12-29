@@ -30,6 +30,10 @@ impl CaseValues for FromReport<'_> {
             })
             .map(|l| l.value.clone())
     }
+
+    fn case_dir(&self) -> Option<&std::path::Path> {
+        self.0.header.parent()
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

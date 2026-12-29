@@ -22,7 +22,10 @@ use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::hooks::StarHooks;
 use spyres_next_star::recipe::CorrectorPass;
 use spyres_next_star::response::ResponseCorrector;
-use spyres_next_star::run::{evolve_hooked, load_start_for, render_history};
+use spyres_next_star::run::{
+    evolve_hooked_stoppable, load_start_for, render_history_header,
+    render_history_row,
+};
 use spyres_next_star::species::Species;
 use spyres_next_star::StarConfig;
 
@@ -190,18 +193,25 @@ fn relax_surface(
     // flag is cleared after it (`:2366`) for every later step.
     relax_cfg.first_model_of_run = first_model_of_run;
     if let Some(c) = spec.core {
+        if let Some(rc) = &cfg.receipts {
+            c.record_receipts(rc);
+        }
         ops.push(Box::new(c));
     }
     if let Some((start, target, dlog)) = spec.tau_factor {
-        ops.push(Box::new(RelaxTauFactor::new(start, target, dlog)?));
+        let op = RelaxTauFactor::new(start, target, dlog)?;
+        if let Some(rc) = &cfg.receipts {
+            op.record_receipts(rc);
+        }
+        ops.push(Box::new(op));
     }
     if let Some(i) = &spec.irradiation {
-        ops.push(Box::new(RelaxIrradiation::new(
-            i.old,
-            i.target,
-            i.min_steps,
-            i.max_yrs_dt,
-        )?));
+        let op =
+            RelaxIrradiation::new(i.old, i.target, i.min_steps, i.max_yrs_dt)?;
+        if let Some(rc) = &cfg.receipts {
+            op.record_receipts(rc);
+        }
+        ops.push(Box::new(op));
     }
     let ran = !ops.is_empty();
     for mut op in ops {
@@ -253,6 +263,9 @@ fn near_zams_rotation(
         nz.num_steps,
         nz.max_yrs_dt,
     );
+    if let Some(rc) = &cfg.receipts {
+        op.record_receipts(rc);
+    }
     let (ro, _) =
         spyres_next_star::relax::relax::<Exact>(&relax_cfg, state, &mut op)?;
     eprintln!(
@@ -1078,6 +1091,63 @@ fn apply_env(
         }
         cfg.corrector = CorrectorPass::Response(r);
     }
+    // `STAR_BURN_ROW=compose`: opt-in burn-row consistency mode reusing
+    // `CorrectorPass::Response` with multi-sweep compose-structure checks,
+    // binding-energy fallback where `|reaction heat| > 1e3 * |net heat|`,
+    // and half-step retry when sweeps do not converge.
+    if let Some(v) = env.raw("STAR_BURN_ROW") {
+        match v.as_str() {
+            "" | "default" | "mesa" => {}
+            "compose" => {
+                let mut r = ResponseCorrector::default();
+                r.second_pass_above = f64::INFINITY;
+                r.reject_est_above = f64::INFINITY;
+                r.reject_clip_above = f64::INFINITY;
+                r.regrow_factor = 0.0;
+                if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
+                    r.second_pass_above = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
+                    r.reject_est_above = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
+                    r.reject_clip_above = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
+                    r.est_order = t;
+                }
+                if let Some(t) = num("STAR_RESPONSE_REGROW")? {
+                    r.regrow_factor = t;
+                }
+                let sweeps =
+                    env.num::<usize>("STAR_BURN_ROW_SWEEPS")?.unwrap_or(4);
+                if sweeps < 2 {
+                    return Err(format!(
+                        "STAR_BURN_ROW_SWEEPS={sweeps}: must be >= 2"
+                    )
+                    .into());
+                }
+                let cell_tol = num("STAR_BURN_ROW_CELL_TOL")?
+                    .unwrap_or(spyres_next_star::response::BURN_ROW_GAP_TOL);
+                if !cell_tol.is_finite() || cell_tol < 0.0 {
+                    return Err(format!(
+                        "STAR_BURN_ROW_CELL_TOL={cell_tol}: must be finite >= 0"
+                    )
+                    .into());
+                }
+                cfg.corrector = CorrectorPass::Response(r);
+                cfg.burn_row_compose = true;
+                cfg.burn_row_cell_tol = cell_tol;
+                cfg.passes = sweeps;
+            }
+            other => {
+                return Err(format!(
+                    "STAR_BURN_ROW={other}: expected compose, default, or mesa"
+                )
+                .into());
+            }
+        }
+    }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
     // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
     // probes of the coupling, `#2222`).
@@ -1149,6 +1219,56 @@ fn apply_env(
     Ok(())
 }
 
+/// Records and verifies runtime receipts for the 4 RSP controls in
+/// `run_rsp` (`star_job.create_rsp_model`,
+/// `controls.rsp_relax_initial_model`,
+/// `controls.use_other_rsp_build_model`,
+/// `controls.use_other_rsp_linear_analysis`).
+///
+/// # Errors
+/// Returns a formatted `CFG_RECEIPT_*` error string when any active RSP
+/// expectation is missing or mismatched.
+pub fn check_rsp_receipts(
+    rc: &spyres_next_star::receipts::ReceiptHandle,
+    create_rsp_model: bool,
+    rsp_relax_initial_model: bool,
+    used_other_rsp_build_model: bool,
+    used_other_rsp_linear_analysis: bool,
+) -> Result<(), String> {
+    use spyres_next_star::receipts::ReceiptValue;
+    let at = "crates/spyres-next-lab/src/star_run.rs:1168";
+    rc.take(
+        "create_rsp_model",
+        ReceiptValue::Bool(create_rsp_model),
+        "run_rsp",
+        at,
+    );
+    rc.take(
+        "rsp_relax_initial_model",
+        ReceiptValue::Bool(rsp_relax_initial_model),
+        "run_rsp",
+        at,
+    );
+    rc.take(
+        "use_other_rsp_build_model",
+        ReceiptValue::Bool(used_other_rsp_build_model),
+        "run_rsp",
+        at,
+    );
+    rc.take(
+        "use_other_rsp_linear_analysis",
+        ReceiptValue::Bool(used_other_rsp_linear_analysis),
+        "run_rsp",
+        at,
+    );
+    rc.verify_after_step1().map(|_| ()).map_err(|violations| {
+        format!(
+            "RSP receipt check failed:\n{}",
+            spyres_next_star::receipts::format_violations(&violations)
+        )
+    })
+}
+
 /// Runs an RSP case (`create_rsp_model = .true.` or RSP `load_saved_model`)
 /// through `spyres-next-rsp` (`#2407`), writing `LOGS/history.data`,
 /// `steps.tsv`, `run.txt`, and any requested terminal `.mod`, and printing any
@@ -1195,6 +1315,20 @@ fn run_rsp(
     ];
 
     std::fs::create_dir_all(out.join("LOGS"))?;
+    // Only these four are followed on the RSP path so far; the others are
+    // named in `run.txt`, not silently passed (`#2432`).
+    let (followed, not_followed): (Vec<_>, Vec<_>) =
+        case.receipt_expectations().into_iter().partition(|e| {
+            matches!(
+                e.name.as_str(),
+                "create_rsp_model"
+                    | "rsp_relax_initial_model"
+                    | "use_other_rsp_build_model"
+                    | "use_other_rsp_linear_analysis"
+            )
+        });
+    let rsp_rc = spyres_next_star::receipts::ReceiptHandle::new(followed);
+    let is_create_rsp = matches!(rsp.start_mode, RspStartMode::Create);
     let (mut runner, net_name) = match &rsp.start_mode {
         RspStartMode::Create => {
             let species = spyres_next_micro::species_of_net_in_dir(
@@ -1244,6 +1378,13 @@ fn run_rsp(
                 if let Some(lines) =
                     h.rsp_build_model(inlist_dir, out, &mut build_one)?
                 {
+                    check_rsp_receipts(
+                        &rsp_rc,
+                        is_create_rsp,
+                        rsp.params.relax_initial_model,
+                        true,
+                        h.uses_rsp_linear_analysis(),
+                    )?;
                     for line in &lines {
                         println!("{line}");
                     }
@@ -1252,14 +1393,28 @@ fn run_rsp(
                     let _ = writeln!(run_txt, "mode: rsp (spyres-next-rsp)");
                     let _ = writeln!(run_txt, "stop: other_rsp_build_model");
                     let _ = writeln!(run_txt, "wall_s: {wall_s:.3}");
+                    for line in rsp_rc.summary_lines() {
+                        let _ = writeln!(run_txt, "{line}");
+                    }
                     for line in &lines {
                         let _ = writeln!(run_txt, "{line}");
                     }
                     let _ = writeln!(run_txt, "\n{}", case.report.summary());
+                    write_unreceipted_warnings(&mut run_txt, &case.report);
                     std::fs::write(out.join("run.txt"), &run_txt)?;
                     return Ok(());
                 }
             }
+            let used_lina_hook = hooks
+                .as_deref()
+                .is_some_and(|h| h.uses_rsp_linear_analysis());
+            check_rsp_receipts(
+                &rsp_rc,
+                is_create_rsp,
+                rsp.params.relax_initial_model,
+                false,
+                used_lina_hook,
+            )?;
             let runner = match hooks.as_deref_mut() {
                 Some(h) if h.uses_rsp_linear_analysis() => {
                     RspRunner::with_shared_micro_and_linear_analysis(
@@ -1296,6 +1451,13 @@ fn run_rsp(
             (runner, rsp.net_name.clone())
         }
         RspStartMode::Load(path) => {
+            check_rsp_receipts(
+                &rsp_rc,
+                is_create_rsp,
+                rsp.params.relax_initial_model,
+                false,
+                false,
+            )?;
             let mod_data = read_rsp_mod(path)?;
             let net = mod_data.net_name.clone();
             let micro =
@@ -1378,9 +1540,28 @@ fn run_rsp(
     let mut steps_tsv = String::from(
         "model\tdt\titers\tretries\tteff\trel_E_err\trel_run_E_err\n",
     );
+    let mut hist_file = std::io::BufWriter::new(std::fs::File::create(
+        out.join("LOGS/history.data"),
+    )?);
+    let mut last_flush = std::time::Instant::now();
+    let stop_flag = install_stop_handler();
+    let flush_interval = std::time::Duration::from_secs(10);
+    {
+        use std::io::Write as _;
+        hist_file.write_all(hist.as_bytes())?;
+        hist_file.flush()?;
+        hist.clear();
+    }
     let init_st = runner.state();
     write_hist_row(&mut hist, init_st, 0);
+    {
+        use std::io::Write as _;
+        hist_file.write_all(hist.as_bytes())?;
+        hist_file.flush()?;
+        hist.clear();
+    }
     let mut last_written_model = Some(init_st.model_number);
+    let mut streamed_rows = 0u64;
 
     let mut stop_reason = String::from("max_model_number");
     let mut total_iters = 0usize;
@@ -1388,6 +1569,13 @@ fn run_rsp(
     let hist_int = rsp.history_interval.max(1);
 
     loop {
+        if stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            stop_reason = format!(
+                "stopped from outside at model {}",
+                runner.state().model_number
+            );
+            break;
+        }
         if runner.state().model_number >= max_steps {
             break;
         }
@@ -1406,7 +1594,15 @@ fn run_rsp(
             rep.rel_run_e_err
         );
         if rep.model_number % hist_int == 0 {
+            use std::io::Write as _;
             write_hist_row(&mut hist, runner.state(), rep.iters);
+            hist_file.write_all(hist.as_bytes())?;
+            hist.clear();
+            streamed_rows += 1;
+            if streamed_rows == 1 || last_flush.elapsed() >= flush_interval {
+                hist_file.flush()?;
+                last_flush = std::time::Instant::now();
+            }
             last_written_model = Some(rep.model_number);
         }
         if let Some(sp) = stop_periods {
@@ -1424,11 +1620,15 @@ fn run_rsp(
     }
 
     let st = runner.state();
-    if last_written_model != Some(st.model_number) {
-        write_hist_row(&mut hist, st, total_iters);
+    {
+        use std::io::Write as _;
+        if last_written_model != Some(st.model_number) {
+            write_hist_row(&mut hist, st, total_iters);
+            hist_file.write_all(hist.as_bytes())?;
+            hist.clear();
+        }
+        hist_file.flush()?;
     }
-
-    std::fs::write(out.join("LOGS/history.data"), &hist)?;
     std::fs::write(out.join("steps.tsv"), &steps_tsv)?;
 
     let period_d = st.period / SEC_PER_DAY;
@@ -1469,6 +1669,19 @@ fn run_rsp(
     if let Some(ref v) = verdict {
         let _ = writeln!(run_txt, "verdict: {v}");
     }
+    for line in rsp_rc.summary_lines() {
+        let _ = writeln!(run_txt, "{line}");
+    }
+    if !not_followed.is_empty() {
+        let names: Vec<&str> =
+            not_followed.iter().map(|e| e.name.as_str()).collect();
+        let _ = writeln!(
+            run_txt,
+            "WARNING [CFG_UNRECEIPTED_SETTING] not yet followed on the RSP \
+             path: {}",
+            names.join(", ")
+        );
+    }
     if rsp.save_model_when_terminate {
         if let Some(ref name) = rsp.save_model_filename {
             runner.save_mod(&out.join(name), &net_name)?;
@@ -1483,6 +1696,7 @@ fn run_rsp(
         }
     }
     let _ = writeln!(run_txt, "\n{}", case.report.summary());
+    write_unreceipted_warnings(&mut run_txt, &case.report);
     std::fs::write(out.join("run.txt"), &run_txt)?;
     Ok(())
 }
@@ -1566,6 +1780,15 @@ pub fn run_with(
                 );
                 hooks = f(&name, &read.report)?;
                 if let Some(h) = &hooks {
+                    if crate::intake::decl_handles_other_torque(h.declaration())
+                    {
+                        read = crate::intake::CaseConfig::read_with_torque(
+                            Path::new(header),
+                            &spyres_utils::resolve_mesa_test_inputs_dir(),
+                            tdc,
+                            true,
+                        )?;
+                    }
                     read.apply_declaration(h.declaration())?;
                     if h.other_overshooting_scheme().is_some() {
                         read.accept_other_overshoot(
@@ -1602,6 +1825,7 @@ pub fn run_with(
         if let Some(rsp) =
             crate::intake::start::parse_rsp_start(&c.report, inlist_dir)?
         {
+            emit_unreceipted_warnings_stderr(&c.report);
             return run_rsp(
                 &rsp,
                 c,
@@ -1882,6 +2106,9 @@ pub fn run_with(
             eprintln!("{w}");
         }
     }
+    if let Some(c) = &case {
+        emit_unreceipted_warnings_stderr(&c.report);
+    }
     if let (Some(c), Some(note)) = (case.as_ref(), core_edge_note.as_ref()) {
         let user_pred = c.report.lines.iter().any(|l| {
             l.group == "controls"
@@ -2027,6 +2254,22 @@ pub fn run_with(
                 &spec.overrides,
                 cfg.receipts.as_ref(),
             );
+            if let Some(rc) = &cfg.receipts {
+                use spyres_next_star::receipts::ReceiptValue;
+                let at = "crates/spyres-next-lab/src/star_run.rs:1995";
+                rc.take(
+                    "load_saved_model",
+                    ReceiptValue::Bool(true),
+                    "star_run",
+                    at,
+                );
+                rc.take(
+                    "load_model_filename",
+                    ReceiptValue::Present,
+                    "star_run",
+                    at,
+                );
+            }
             if let Some(rx) = &spec.relax_to_xaccrete {
                 use spyres_next_star::relax::RelaxOp as _;
                 let sp = Species::of_net_in_dir(
@@ -2195,6 +2438,14 @@ pub fn run_with(
                  evals, {} zones",
                 stats.shoots, stats.eos_evals, stats.built_zones
             );
+            if let Some(rc) = &cfg.receipts {
+                rc.take(
+                    "create_initial_model",
+                    spyres_next_star::receipts::ReceiptValue::Bool(true),
+                    "star_run",
+                    "crates/spyres-next-lab/src/star_run.rs:2170",
+                );
+            }
             Some(st)
         }
         _ => None,
@@ -2291,6 +2542,44 @@ pub fn run_with(
         (None, Some(st)) => st,
         (None, None) => load_start_for(dir, first_model, &species)?,
     };
+    // MESA `set_rotation_flag(id, .false.)` (`set_flags.f90:748-804`,
+    // `run_star_support.f90:2131-2134`): zeroes `omega`, `j_rot`, `D_omega`,
+    // `am_nu_rot` and disables `w_div_wc_flag` and `j_rot_flag`.
+    if let Some(c) = case.as_ref() {
+        let (off, change, change_init) =
+            crate::intake::rotation::report_turns_rotation_off(&c.report);
+        if off {
+            start.j_rot = None;
+            cfg.rotation = None;
+            cfg.rotation_run = None;
+            if let Some(rc) = &cfg.receipts {
+                use spyres_next_star::receipts::ReceiptValue;
+                let at = "crates/spyres-next-lab/src/star_run.rs:2300";
+                rc.take(
+                    "new_rotation_flag",
+                    ReceiptValue::Bool(false),
+                    "star_run",
+                    at,
+                );
+                if change {
+                    rc.take(
+                        "change_rotation_flag",
+                        ReceiptValue::Bool(true),
+                        "star_run",
+                        at,
+                    );
+                }
+                if change_init {
+                    rc.take(
+                        "change_initial_rotation_flag",
+                        ReceiptValue::Bool(true),
+                        "star_run",
+                        at,
+                    );
+                }
+            }
+        }
+    }
     // A start state with angular momentum is evolved only when the intake
     // turned rotation on from the start (`#2225`); otherwise it stops the
     // run, as the engine will not drop it (rotation plan S0).
@@ -2311,7 +2600,11 @@ pub fn run_with(
         run.st_follow = env.flag("STAR_ST_FOLLOW", run.st_follow)?;
     }
     if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
-        run.start_rotation(&mut start, &rot.controls)?;
+        run.start_rotation_with_receipts(
+            &mut start,
+            &rot.controls,
+            cfg.receipts.as_ref(),
+        )?;
     }
     // Time-dependent convection starts from the captured state's speeds
     // after MESA's first evaluation of the step, not from its
@@ -2642,6 +2935,7 @@ pub fn run_with(
         );
     }
     let mut nuc_sums = (0.0_f64, 0.0_f64);
+    let mut burn_gap_worst: (f64, f64, u64) = (0.0, 0.0, 0);
     // Heat ledger (`#2226`): the rest-mass energy the composition change of
     // each accepted step releases, `sum_k dm_k sum_i X_ik Q_i / (A_i m_u)`
     // with `Q_i` the nuclide's binding (from its mass excess), minus the
@@ -2788,10 +3082,20 @@ pub fn run_with(
         c.near_zams_rotation = Some(nz.lnuc_div_l_zams_limit);
         c
     });
+    let stop_flag = install_stop_handler();
+    let history_stream = std::cell::RefCell::new(HistoryStream::new(
+        out.join("LOGS/history.data"),
+        header.clone(),
+        std::time::Duration::from_secs(10),
+    ));
+    let mut on_start = |row: &spyres_next_star::run::HistoryRow| {
+        history_stream.borrow_mut().write_row(row);
+    };
     let mut on_step =
         |row: &spyres_next_star::run::HistoryRow,
          rec: &spyres_next_star::run::StepRecord,
          st: &spyres_next_engine::state::State| {
+            history_stream.borrow_mut().write_row(row);
             follow_net(rec);
             let t_write = std::time::Instant::now();
             if let (Some(ke), Some(v)) = (kinetic(st), st.vel.as_deref()) {
@@ -2885,6 +3189,19 @@ pub fn run_with(
             let e_comp = cfg.safeguards.tally().burn_energy_last;
             nuc_sums.0 += e_struct;
             nuc_sums.1 += e_comp;
+            let gap = e_struct - e_comp;
+            let gap_rel = if e_comp.abs() > 0.0 {
+                gap.abs() / e_comp.abs()
+            } else if gap.abs() > 0.0 {
+                f64::INFINITY
+            } else {
+                0.0
+            };
+            if gap_rel > burn_gap_worst.0
+                || (gap_rel == 0.0 && gap.abs() > burn_gap_worst.1.abs())
+            {
+                burn_gap_worst = (gap_rel, gap, st.model_number);
+            }
             let q_now = cell_binding_q(st);
             let b_now = binding_from(&st.dm, &q_now);
             let mass_now: f64 = st.dm.iter().sum();
@@ -2999,64 +3316,68 @@ pub fn run_with(
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
         };
-    let mut res = evolve_hooked::<Exact>(
+    let mut res = evolve_hooked_stoppable::<Exact>(
         first_cfg.as_ref().unwrap_or(&cfg),
         start,
         xc_stop,
         max_steps,
+        &mut on_start,
         &mut on_step,
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
+        Some(stop_flag.as_ref()),
     )?;
     if let (Some(nz), spyres_next_star::run::StopKind::NearZamsRotation) =
         (near_zams, res.stop_kind)
     {
-        eprintln!("{}", res.stop);
-        // On the network the run is on now, not the one it began with.
-        let mut rest_cfg = cfg.clone();
-        if !res.net_changes.is_empty() {
-            rest_cfg.set_network(&net_now.borrow());
+        if !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+            eprintln!("{}", res.stop);
+            // On the network the run is on now, not the one it began with.
+            let mut rest_cfg = cfg.clone();
+            if !res.net_changes.is_empty() {
+                rest_cfg.set_network(&net_now.borrow());
+            }
+            let relaxed =
+                near_zams_rotation(&rest_cfg, &nz, res.final_state.clone())?;
+            // What crosses the join: `spyres_next_star::run::Continued`.
+            let new_e_err = nz.cumulative_energy_error.ok_or(
+                "a near-ZAMS rotation start needs \
+                 set_cumulative_energy_error_each_relax (relax.f90:4153-4154)",
+            )?;
+            cum_energy_err.set(new_e_err);
+            if let Some(rc) = &cfg.receipts {
+                rc.take(
+                    "new_cumulative_energy_error",
+                    spyres_next_star::receipts::ReceiptValue::Float(new_e_err),
+                    "star_run",
+                    "crates/spyres-next-lab/src/star_run.rs:3003",
+                );
+            }
+            rest_cfg.first_model_of_run = false;
+            rest_cfg.continued = Some(spyres_next_star::run::Continued {
+                run_retries: res.history.iter().map(|r| r.num_retries).sum(),
+                cumulative_energy_error: new_e_err,
+            });
+            let left = max_steps.saturating_sub(res.steps.len() as u64);
+            let next = evolve_hooked_stoppable::<Exact>(
+                &rest_cfg,
+                relaxed,
+                xc_stop,
+                left,
+                |_| {},
+                &mut on_step,
+                hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
+                Some(stop_flag.as_ref()),
+            )?;
+            res = res.append(next);
         }
-        let relaxed =
-            near_zams_rotation(&rest_cfg, &nz, res.final_state.clone())?;
-        // What crosses the join: `spyres_next_star::run::Continued`.
-        let new_e_err = nz.cumulative_energy_error.ok_or(
-            "a near-ZAMS rotation start needs \
-             set_cumulative_energy_error_each_relax (relax.f90:4153-4154)",
-        )?;
-        cum_energy_err.set(new_e_err);
-        rest_cfg.first_model_of_run = false;
-        rest_cfg.continued = Some(spyres_next_star::run::Continued {
-            run_retries: res.history.iter().map(|r| r.num_retries).sum(),
-            cumulative_energy_error: new_e_err,
-        });
-        let left = max_steps.saturating_sub(res.steps.len() as u64);
-        let next = evolve_hooked::<Exact>(
-            &rest_cfg,
-            relaxed,
-            xc_stop,
-            left,
-            &mut on_step,
-            hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
-        )?;
-        res = res.append(next);
     }
     drop(on_step);
+    let _ = on_start;
+    history_stream.borrow_mut().finish()?;
     if let Some(e) = net_err {
         return Err(e.into());
     }
     write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
-    // The history and step files first, so a model the writer refuses
-    // never takes them with it (`#2225`).
-    std::fs::write(
-        out.join("LOGS/history.data"),
-        render_history(
-            &header
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.clone()))
-                .collect::<Vec<_>>(),
-            &res.history,
-        ),
-    )?;
     // The case's history columns this run does not write, by name in
     // `intake.txt` and as a count in the log: a missing output does not
     // change the star, so it is no refusal (`#2225`).
@@ -3128,6 +3449,22 @@ pub fn run_with(
                 &meta,
             )
             .map_err(|e| e.to_string())?;
+            if let Some(rc) = &cfg.receipts {
+                use spyres_next_star::receipts::ReceiptValue;
+                let at = "crates/spyres-next-lab/src/star_run.rs:3102";
+                rc.take(
+                    "save_model_when_terminate",
+                    ReceiptValue::Bool(true),
+                    "star_run",
+                    at,
+                );
+                rc.take(
+                    "save_model_filename",
+                    ReceiptValue::Present,
+                    "star_run",
+                    at,
+                );
+            }
         }
     }
     let w = &res.work;
@@ -3657,6 +3994,12 @@ pub fn run_with(
     );
     let _ = writeln!(
         txt,
+        "safeguards: energy-solve Newton steps clamped or midpointed {} (largest raw |dln T| {:e})",
+        sg.energy_clamps,
+        sg.energy_clamp_max_shift,
+    );
+    let _ = writeln!(
+        txt,
         "composition block solve: LU, quiet threshold {:?}; quiet zones summed over iterations {}",
         cfg.compose_block.quiet, sg.quiet_zones
     );
@@ -3715,6 +4058,59 @@ pub fn run_with(
         nuc_sums.1,
         nuc_sums.0 / nuc_sums.1 - 1.0
     );
+    let sum_gap_rel = if nuc_sums.1.abs() > 0.0 {
+        (nuc_sums.0 - nuc_sums.1) / nuc_sums.1
+    } else {
+        0.0
+    };
+    let sweeps_per_step = if sg.burn_row_steps > 0 {
+        sg.burn_row_sweeps as f64 / sg.burn_row_steps as f64
+    } else {
+        1.0
+    };
+    let _ = writeln!(
+        txt,
+        "burn_row summary: largest gap {:.3e} ({:+.3e} erg at m={}), sum_gap / sum_c {:+.3e}, sweeps per step {:.2}",
+        burn_gap_worst.0, burn_gap_worst.1, burn_gap_worst.2, sum_gap_rel, sweeps_per_step
+    );
+    if cfg.burn_row_compose {
+        let br_sum_rel = if sg.burn_row_sum_c.abs() > 0.0 {
+            sg.burn_row_sum_gap / sg.burn_row_sum_c
+        } else {
+            0.0
+        };
+        let _ = writeln!(
+            txt,
+            "burn_row (compose): steps {} sweeps {} retries {} (cell_only {}, sum_only {}, both {}; cell_tol {:.3}, sum_tol 0.01, sweeps/step {:.2}), max_gap_rel {:.3e}, sum_gap / sum_c {:+.3e}, binding_fallback_cells {} (in {} steps), max |e_inst - e_bind| {:.3e}",
+            sg.burn_row_steps,
+            sg.burn_row_sweeps,
+            sg.burn_row_retries,
+            sg.burn_row_retry_cell,
+            sg.burn_row_retry_sum,
+            sg.burn_row_retry_both,
+            cfg.burn_row_cell_tol,
+            sweeps_per_step,
+            sg.burn_row_max_gap_rel,
+            br_sum_rel,
+            sg.burn_row_bind_cells,
+            sg.burn_row_bind_steps,
+            sg.burn_row_max_bind_diff
+        );
+    }
+    let mut lim_counts: std::collections::BTreeMap<String, usize> =
+        std::collections::BTreeMap::new();
+    for step in &res.steps {
+        let key = step
+            .limiting
+            .0
+            .map_or_else(|| "none".to_string(), |s| format!("{s:?}"));
+        *lim_counts.entry(key).or_insert(0) += 1;
+    }
+    let lim_str: Vec<String> = lim_counts
+        .iter()
+        .map(|(k, v)| format!("{k}: {v}"))
+        .collect();
+    let _ = writeln!(txt, "step limiters: {}", lim_str.join(", "));
     let q_h = 26.731 * 1.602_176_634e-6 / (4.0 * 1.007_825 * 1.660_539_07e-24);
     let moved_abs: f64 = sg.xa_clean_moved_abs.iter().sum();
     let e_nuc: f64 = res
@@ -3750,12 +4146,20 @@ pub fn run_with(
         for line in rc.summary_lines() {
             let _ = writeln!(txt, "{line}");
         }
+        if let Some(c) = &case {
+            let (used, handed_over, start) = c.report.receipt_taken_counts();
+            let _ = writeln!(
+                txt,
+                "receipts by site: used {used}, handed over {handed_over}, start {start}"
+            );
+        }
     }
     if let Some(c) = &case {
         if let Some(summary) = format_user_set_shortcut_summary(&c.report) {
             eprintln!("{summary}");
             let _ = writeln!(txt, "{summary}");
         }
+        write_unreceipted_warnings(&mut txt, &c.report);
     }
     if let Some(c) = &case {
         if let Ok(Some(decl)) =
@@ -3820,6 +4224,269 @@ pub fn run_with(
     Ok(())
 }
 
+/// Installs a process-wide `SIGINT`/`SIGTERM` handler once (safe Rust via
+/// `ctrlc` on Unix) and returns the shared stop flag.
+pub(crate) fn install_stop_handler(
+) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, OnceLock};
+
+    static STOP_FLAG: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    let flag = STOP_FLAG.get_or_init(|| {
+        let f = Arc::new(AtomicBool::new(false));
+        #[cfg(unix)]
+        {
+            let h = Arc::clone(&f);
+            let _ = ctrlc::set_handler(move || {
+                h.store(true, Ordering::Relaxed);
+            });
+        }
+        f
+    });
+    Arc::clone(flag)
+}
+
+/// Streams `LOGS/history.data` row-by-row with periodic flushing (immediately
+/// on rows 0 and 1, then at least every `flush_interval`, and on `finish()`).
+pub struct HistoryStream {
+    path: std::path::PathBuf,
+    header: Vec<(String, String)>,
+    writer: Option<std::io::BufWriter<std::fs::File>>,
+    schema: (bool, bool, bool),
+    last_flush: std::time::Instant,
+    flush_interval: std::time::Duration,
+    rows: u64,
+    err: Option<String>,
+}
+
+fn history_row_schema(
+    row: &spyres_next_star::run::HistoryRow,
+) -> (bool, bool, bool) {
+    (
+        row.mass_conv_core_end.is_some(),
+        row.mass_conv_env_end.is_some(),
+        row.conv_mx.is_some(),
+    )
+}
+
+fn normalize_history_row(
+    row: &spyres_next_star::run::HistoryRow,
+    schema: (bool, bool, bool),
+) -> spyres_next_star::run::HistoryRow {
+    let mut r = row.clone();
+    if schema.0 && r.mass_conv_core_end.is_none() {
+        r.mass_conv_core_end = Some(f64::NAN);
+    }
+    if schema.1 && r.mass_conv_env_end.is_none() {
+        r.mass_conv_env_end = Some(f64::NAN);
+    }
+    if schema.2 && r.conv_mx.is_none() {
+        r.conv_mx = Some([f64::NAN; 4]);
+    }
+    r
+}
+
+fn push_history_cell(out: &mut String, cell: &str) {
+    use std::fmt::Write as _;
+    if cell.len() >= 28 {
+        out.push(' ');
+    }
+    let _ = write!(out, "{cell:>28}");
+}
+
+impl HistoryStream {
+    /// Creates a new streaming history writer targeting `path`.
+    #[must_use]
+    pub fn new(
+        path: std::path::PathBuf,
+        header: Vec<(String, String)>,
+        flush_interval: std::time::Duration,
+    ) -> Self {
+        Self {
+            path,
+            header,
+            writer: None,
+            schema: (false, false, false),
+            last_flush: std::time::Instant::now(),
+            flush_interval,
+            rows: 0,
+            err: None,
+        }
+    }
+
+    fn rewrite_with_schema(
+        &mut self,
+        new_schema: (bool, bool, bool),
+        sample: &spyres_next_star::run::HistoryRow,
+    ) -> Result<(), String> {
+        use std::io::Write as _;
+        if let Some(mut w) = self.writer.take() {
+            w.flush()
+                .map_err(|e| format!("flush {}: {e}", self.path.display()))?;
+        }
+        let existing = std::fs::read_to_string(&self.path)
+            .map_err(|e| format!("read {}: {e}", self.path.display()))?;
+        let hdr_refs: Vec<(&str, String)> = self
+            .header
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
+            .collect();
+        let mut out = render_history_header(&hdr_refs, Some(sample));
+        let base_n = spyres_next_star::run::COLUMNS.len();
+        let old = self.schema;
+        for line in existing.lines().skip(6) {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let toks: Vec<&str> = line.split_whitespace().collect();
+            let need = base_n
+                + usize::from(old.0)
+                + usize::from(old.1)
+                + 4 * usize::from(old.2);
+            if toks.len() != need {
+                return Err(format!(
+                    "rewrite {}: expected {need} columns, got {}",
+                    self.path.display(),
+                    toks.len()
+                ));
+            }
+            let mut idx = 0usize;
+            for tok in &toks[..base_n] {
+                push_history_cell(&mut out, tok);
+                idx += 1;
+            }
+            if new_schema.0 {
+                let cell = if old.0 {
+                    let c = toks[idx];
+                    idx += 1;
+                    c
+                } else {
+                    "NaN"
+                };
+                push_history_cell(&mut out, cell);
+            }
+            if new_schema.1 {
+                let cell = if old.1 {
+                    let c = toks[idx];
+                    idx += 1;
+                    c
+                } else {
+                    "NaN"
+                };
+                push_history_cell(&mut out, cell);
+            }
+            if new_schema.2 {
+                if old.2 {
+                    for tok in &toks[idx..idx + 4] {
+                        push_history_cell(&mut out, tok);
+                    }
+                } else {
+                    for _ in 0..4 {
+                        push_history_cell(&mut out, "NaN");
+                    }
+                }
+            }
+            out.push('\n');
+        }
+        let tmp = self.path.with_extension("data.tmp");
+        std::fs::write(&tmp, out.as_bytes())
+            .map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, &self.path)
+            .map_err(|e| format!("rename {}: {e}", self.path.display()))?;
+        let file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&self.path)
+            .map_err(|e| format!("reopen {}: {e}", self.path.display()))?;
+        self.writer = Some(std::io::BufWriter::new(file));
+        self.schema = new_schema;
+        Ok(())
+    }
+
+    /// Appends `row` (writing the exact six-line MESA header before row 0)
+    /// and flushes immediately on rows 0 and 1 or once `flush_interval` has
+    /// elapsed. If a later row introduces optional trailing columns absent
+    /// from earlier rows, rewrites the header and pads earlier rows with
+    /// `NaN` so every row matches the header column count.
+    pub fn write_row(&mut self, row: &spyres_next_star::run::HistoryRow) {
+        use std::io::Write as _;
+        if self.err.is_some() {
+            return;
+        }
+        let rs = history_row_schema(row);
+        if self.writer.is_none() {
+            match std::fs::File::create(&self.path) {
+                Ok(file) => {
+                    let mut w = std::io::BufWriter::new(file);
+                    let hdr_refs: Vec<(&str, String)> = self
+                        .header
+                        .iter()
+                        .map(|(k, v)| (k.as_str(), v.clone()))
+                        .collect();
+                    let hdr = render_history_header(&hdr_refs, Some(row));
+                    if let Err(e) = w.write_all(hdr.as_bytes()) {
+                        self.err =
+                            Some(format!("write {}: {e}", self.path.display()));
+                        return;
+                    }
+                    self.writer = Some(w);
+                    self.schema = rs;
+                }
+                Err(e) => {
+                    self.err =
+                        Some(format!("create {}: {e}", self.path.display()));
+                    return;
+                }
+            }
+        }
+        let new_schema = (
+            self.schema.0 || rs.0,
+            self.schema.1 || rs.1,
+            self.schema.2 || rs.2,
+        );
+        let row_norm = normalize_history_row(row, new_schema);
+        if new_schema != self.schema {
+            if let Err(e) = self.rewrite_with_schema(new_schema, &row_norm) {
+                self.err = Some(e);
+                return;
+            }
+        }
+        if let Some(w) = self.writer.as_mut() {
+            let line = render_history_row(&row_norm);
+            if let Err(e) = w.write_all(line.as_bytes()) {
+                self.err = Some(format!("write {}: {e}", self.path.display()));
+                return;
+            }
+            self.rows += 1;
+            if self.rows <= 2
+                || self.last_flush.elapsed() >= self.flush_interval
+            {
+                if let Err(e) = w.flush() {
+                    self.err =
+                        Some(format!("flush {}: {e}", self.path.display()));
+                    return;
+                }
+                self.last_flush = std::time::Instant::now();
+            }
+        }
+    }
+
+    /// Flushes any buffered bytes and surfaces deferred I/O errors.
+    ///
+    /// # Errors
+    /// Returns the first deferred create/write/flush error.
+    pub fn finish(&mut self) -> Result<(), String> {
+        use std::io::Write as _;
+        if let Some(e) = self.err.take() {
+            return Err(e);
+        }
+        if let Some(w) = self.writer.as_mut() {
+            w.flush()
+                .map_err(|e| format!("flush {}: {e}", self.path.display()))?;
+        }
+        Ok(())
+    }
+}
+
 /// The failure of a run that did not stop cleanly at a case stop, case hook,
 /// or `max_steps` (including an `EngineError` even when `accepted >= 1`), or
 /// that accepted no step when asked for `max_steps > 0` without a case stop
@@ -3832,7 +4499,7 @@ fn run_exit_error(
 ) -> Option<String> {
     use spyres_next_star::run::StopKind;
     match stop_kind {
-        StopKind::CaseStop | StopKind::CaseHook => None,
+        StopKind::CaseStop | StopKind::CaseHook | StopKind::External => None,
         StopKind::StepLimit => (max_steps > 0 && accepted == 0).then(|| {
             format!("no step accepted (asked for {max_steps}); stop: {stop}")
         }),
@@ -3873,6 +4540,12 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_ENV_END", Form::Flag),
     ("STAR_CORRECTOR", Form::Flag),
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
+    (
+        "STAR_BURN_ROW",
+        Form::Words(&["compose", "default", "mesa"]),
+    ),
+    ("STAR_BURN_ROW_SWEEPS", Form::Count),
+    ("STAR_BURN_ROW_CELL_TOL", Form::Real),
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),
     ("STAR_EDGE_DQ", Form::Real),
@@ -4137,6 +4810,32 @@ fn apply_run_start_config(
         ),
     };
     Ok((core_edge_use, core_edge_note))
+}
+
+/// Emits per-setting and one-line summary `WARNING [CFG_UNRECEIPTED_SETTING]`
+/// lines to `stderr` for every user-set `Class::Honoured` setting without a
+/// runtime receipt.
+fn emit_unreceipted_warnings_stderr(report: &crate::intake::Report) {
+    for w in report.format_unreceipted_warnings() {
+        eprintln!("{w}");
+    }
+    if let Some(summary) = report.format_unreceipted_summary() {
+        eprintln!("{summary}");
+    }
+}
+
+/// Appends per-setting and one-line summary `WARNING [CFG_UNRECEIPTED_SETTING]`
+/// lines to `out` (`run.txt`).
+fn write_unreceipted_warnings(
+    out: &mut impl std::fmt::Write,
+    report: &crate::intake::Report,
+) {
+    for w in report.format_unreceipted_warnings() {
+        let _ = writeln!(out, "{w}");
+    }
+    if let Some(summary) = report.format_unreceipted_summary() {
+        let _ = writeln!(out, "{summary}");
+    }
 }
 
 /// Formats `WARNING [CFG_SHORTCUT_USER_SET]` lines for every user-set

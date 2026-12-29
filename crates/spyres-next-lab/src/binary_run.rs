@@ -11,10 +11,11 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
-use std::io::Write as _;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, LSUN, MSUN, PI4, RSUN, SECYER};
 use spyres_math::{exp, log10};
@@ -1022,7 +1023,7 @@ fn load_star_from_inlist(
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    let (rep_warnings, rep_errors) = judge_replacements_for_header(
+    let (mut rep_warnings, rep_errors) = judge_replacements_for_header(
         header_name,
         &case.report.replacements,
         policy,
@@ -1036,6 +1037,10 @@ fn load_star_from_inlist(
         );
         eprintln!("{msg}");
         return Err(msg.into());
+    }
+    rep_warnings.extend(case.report.format_unreceipted_warnings());
+    if let Some(summary) = case.report.format_unreceipted_summary() {
+        rep_warnings.push(summary);
     }
     let receipt_exps = case.receipt_expectations();
     let mut cfg = prep.cfg;
@@ -1170,10 +1175,14 @@ pub fn run_from_inlist_with_policy(
     let mut ctrl = bcfg.to_binary_controls();
     ctrl.do_rlof = opts.do_rlof;
     ctrl.max_tries = opts.max_tries;
-    ctrl.accretor_overflow_terminate = opts.accretor_overflow_terminate;
+    if opts.accretor_overflow_terminate != 0.0 {
+        ctrl.accretor_overflow_terminate = opts.accretor_overflow_terminate;
+    }
 
     fs::create_dir_all(&opts.out_dir)?;
 
+    let stop_flag = crate::star_run::install_stop_handler();
+    let flush_interval = Duration::from_secs(10);
     if bcfg.evolve_both_stars {
         let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
         let (eng2, cfg2, sp2, stop2, stops2, w2) = load_star_from_inlist(
@@ -1216,7 +1225,14 @@ pub fn run_from_inlist_with_policy(
             .chain(opts.max_models)
             .min()
             .unwrap_or(u64::MAX);
-        let mut tsv = String::from(TRACE_HEADER);
+        let mut hist_file = BufWriter::new(fs::File::create(
+            opts.out_dir.join("binary_history.tsv"),
+        )?);
+        hist_file.write_all(TRACE_HEADER.as_bytes())?;
+        hist_file.flush()?;
+        let mut last_flush = Instant::now();
+        let mut row_buf = String::with_capacity(256);
+        let mut streamed_rows = 0_u64;
         let mut total_retries = 0_u64;
         let mut total_redos = 0_u64;
         let mut max_m_tot_rel = 0.0_f64;
@@ -1225,6 +1241,14 @@ pub fn run_from_inlist_with_policy(
         let t0 = Instant::now();
 
         for _ in 0..max_models {
+            if stop_flag.load(Ordering::Relaxed) {
+                outcome = "stopped";
+                reason = Some(format!(
+                    "stopped from outside at model {}",
+                    drv.state.model_number
+                ));
+                break;
+            }
             let cap1 =
                 stops1.age_cap(drv.star1.state().age, drv.star1.state().dt);
             let cap2 =
@@ -1296,8 +1320,9 @@ pub fn run_from_inlist_with_policy(
             let s1_hr = hr(&drv.star1);
             let s2_hr = hr(&drv.star2);
             let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
+            row_buf.clear();
             let _ = writeln!(
-                tsv,
+                row_buf,
                 "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}",
                 rec.model_number,
                 rec.age / SECYER,
@@ -1322,6 +1347,12 @@ pub fn run_from_inlist_with_policy(
                 s2_hr.1,
                 s1_xc,
             );
+            hist_file.write_all(row_buf.as_bytes())?;
+            streamed_rows += 1;
+            if streamed_rows == 1 || last_flush.elapsed() >= flush_interval {
+                hist_file.flush()?;
+                last_flush = Instant::now();
+            }
             if let Some(why) = term {
                 outcome = "terminated";
                 reason = Some(why);
@@ -1367,7 +1398,7 @@ pub fn run_from_inlist_with_policy(
             final_masses_msun: [drv.state.m[0] / MSUN, drv.state.m[1] / MSUN],
             final_rl_gaps: drv.state.rl_relative_gap,
         };
-        fs::write(opts.out_dir.join("binary_history.tsv"), &tsv)?;
+        hist_file.flush()?;
         let decl = load_case_replacement_declaration(inlist_path)
             .ok()
             .flatten();
@@ -1456,6 +1487,14 @@ pub fn run_from_inlist_with_policy(
     let t0 = Instant::now();
 
     for _ in 0..max_models {
+        if stop_flag.load(Ordering::Relaxed) {
+            outcome = "stopped";
+            reason = Some(format!(
+                "stopped from outside at model {}",
+                drv.state.model_number
+            ));
+            break;
+        }
         let age_cap =
             stops1.age_cap(drv.star1.state().age, drv.star1.state().dt);
         if age_cap.is_some_and(|c| c <= 0.0) {
@@ -1728,6 +1767,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let opts = parse_args(args)?;
     if opts.orbit_check {
         let summary = run_orbit_check(&opts)?;
+        let limit = 1.0e-2_f64;
+        let err = summary.max_analytic_rel_err;
+        let bad = summary.steps == 0 || !err.is_finite() || err > limit;
+        let verdict = if bad { "BAD" } else { "GOOD" };
         println!(
             "binary_orbit_check done: check={} steps={} age_yr={:.6e} a_rsun={:.12e} P_days={:.9e} max_analytic_rel_err={:.3e} final_analytic_rel_err={:.3e} mesa_sep_rel_err={:?} unsupported={}",
             summary.analytic_check,
@@ -1740,6 +1783,17 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             summary.final_mesa_sep_rel_err,
             summary.unsupported_controls.len(),
         );
+        eprintln!(
+            "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, {verdict}",
+            summary.steps,
+        );
+        if bad {
+            return Err(format!(
+                "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, BAD",
+                summary.steps,
+            )
+            .into());
+        }
         return Ok(());
     }
     if opts.inlist_mode {

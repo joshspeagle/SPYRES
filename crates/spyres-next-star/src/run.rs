@@ -247,6 +247,12 @@ impl Micro {
                 eos_at,
             );
             rc.take(
+                "use_simple_skye_blends",
+                ReceiptValue::Bool(eos_cfg.skye.use_simple_skye_blends),
+                "Micro::new",
+                eos_at,
+            );
+            rc.take(
                 "skye_solid_mixing_rule",
                 ReceiptValue::Str(rule_name.to_owned()),
                 "Micro::new",
@@ -286,6 +292,40 @@ impl Micro {
             rc.take(
                 "use_zbase_for_type1",
                 ReceiptValue::Bool(kap_cfg.use_zbase_for_type1),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "use_simple_es_for_kap",
+                ReceiptValue::Bool(cfg.simple_es_kap),
+                "Micro::new",
+                kap_at,
+            );
+            if let Some(om) = &cfg.op_mono {
+                rc.take(
+                    "use_op_mono_alt_get_kap",
+                    ReceiptValue::Bool(om.use_op_mono_alt_get_kap),
+                    "Micro::new",
+                    kap_at,
+                );
+                rc.take(
+                    "op_mono_method",
+                    ReceiptValue::Str(om.op_mono_method.to_ascii_lowercase()),
+                    "Micro::new",
+                    kap_at,
+                );
+            }
+            rc.take(
+                "aesopus_filename",
+                ReceiptValue::Str(
+                    cfg.kap.aesopus_filename.to_ascii_lowercase(),
+                ),
+                "Micro::new",
+                kap_at,
+            );
+            rc.take(
+                "screening_mode",
+                ReceiptValue::Str("chugunov".to_owned()),
                 "Micro::new",
                 kap_at,
             );
@@ -439,6 +479,28 @@ impl Micro {
         bdf: Option<&crate::physics::Bdf2Terms>,
         eps_mdot: Option<&crate::physics::EpsMdotStepData>,
         split: Option<&SplitHeat>,
+        ledger: &mut Option<Ledger>,
+    ) -> Result<(f64, f64, f64), StarError> {
+        self.energy_balance_with_eps(
+            prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
+            None, ledger,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn energy_balance_with_eps(
+        &self,
+        prev: &State,
+        d_prev: &Derived,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+        trial: bool,
+        bdf: Option<&crate::physics::Bdf2Terms>,
+        eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        split: Option<&SplitHeat>,
+        burn_eps: Option<&[f64]>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
         let (d, net) = cur_eval;
@@ -598,8 +660,14 @@ impl Micro {
                     p_work * (1.0 / rho - 1.0 / rho0[k]) / dt
                 }
             };
-            let eps_nuc = split
-                .map_or(net.eps_nuc.val[k], |h| h.eps(k, net.eps_nuc.val[k]));
+            let eps_nuc = burn_eps.map_or_else(
+                || {
+                    split.map_or(net.eps_nuc.val[k], |h| {
+                        h.eps(k, net.eps_nuc.val[k])
+                    })
+                },
+                |b| b[k],
+            );
             let eps = eps_nuc - d.neu.eps_neu.val[k]
                 + irr_heat.as_ref().map_or(0.0, |h| h[k]);
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
@@ -669,6 +737,28 @@ impl Micro {
         split: Option<&SplitHeat>,
         ledger: &mut Option<Ledger>,
     ) -> Result<(f64, f64, f64), StarError> {
+        self.energy_balance_kept_eps(
+            kept, prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
+            None, ledger,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn energy_balance_kept_eps(
+        &self,
+        kept: Option<&(State, (Derived, NetOut))>,
+        prev: Option<&State>,
+        cur: &State,
+        cur_eval: &(Derived, NetOut),
+        map: Option<&MassMap>,
+        dt: f64,
+        trial: bool,
+        bdf: Option<&crate::physics::Bdf2Terms>,
+        eps_mdot: Option<&crate::physics::EpsMdotStepData>,
+        split: Option<&SplitHeat>,
+        burn_eps: Option<&[f64]>,
+        ledger: &mut Option<Ledger>,
+    ) -> Result<(f64, f64, f64), StarError> {
         let Some(prev) = prev.filter(|p| p.n_zones() == cur.n_zones()) else {
             return Ok(not_measured(cur));
         };
@@ -680,9 +770,9 @@ impl Micro {
                 &fresh.0
             }
         };
-        self.energy_balance_with(
+        self.energy_balance_with_eps(
             prev, d_prev, cur, cur_eval, map, dt, trial, bdf, eps_mdot, split,
-            ledger,
+            burn_eps, ledger,
         )
     }
 
@@ -1042,6 +1132,43 @@ pub fn step_eps_nuc(eps_nuc: &[f64], split: Option<&SplitHeat>) -> Vec<f64> {
             .map(|(k, e)| h.eps(k, *e))
             .collect(),
     }
+}
+
+/// As [`step_eps_nuc`], preferring `burn_eps` (the `BurnRecord` heat the
+/// structure row solved with under `STAR_BURN_ROW=compose`) when present.
+#[must_use]
+pub fn step_eps_nuc_with(
+    eps_nuc: &[f64],
+    split: Option<&SplitHeat>,
+    burn_eps: Option<&[f64]>,
+) -> Vec<f64> {
+    match burn_eps {
+        Some(b) => b.to_vec(),
+        None => step_eps_nuc(eps_nuc, split),
+    }
+}
+
+/// Extracts the exact nuclear heat `e_s` that the structure row solved
+/// with from `burn_record` at `state`'s accepted `(ln_rho, ln_t)` under
+/// `STAR_BURN_ROW=compose`. Returns `None` when disabled or mismatched.
+#[must_use]
+pub fn accepted_burn_row_eps(
+    burn_record: Option<&crate::response::SharedBurn>,
+    state: &State,
+) -> Option<Vec<f64>> {
+    let rec = burn_record?.lock().ok()?;
+    let nz = state.n_zones();
+    let mut e_s = vec![0.0; nz];
+    let (mut d_r, mut d_t) = (vec![0.0; nz], vec![0.0; nz]);
+    crate::response::structure_eps(
+        &rec,
+        &state.ln_rho,
+        &state.ln_t,
+        &mut e_s,
+        &mut d_r,
+        &mut d_t,
+    )
+    .then_some(e_s)
 }
 
 /// MESA's history `log_Lnuc`: `safe_log10(power_nuc_burn - power_photo)`
@@ -1610,34 +1737,61 @@ impl HistoryRow {
     }
 }
 
+const HISTORY_COL_WIDTH: usize = 28;
+
+fn write_history_line(s: &mut String, cells: &mut dyn Iterator<Item = String>) {
+    // A cell as wide as the column (a long header value) gets a blank in
+    // front, so that every line still splits on whitespace.
+    for c in cells {
+        if c.len() >= HISTORY_COL_WIDTH {
+            s.push(' ');
+        }
+        let _ = write!(s, "{c:>HISTORY_COL_WIDTH$}");
+    }
+    s.push('\n');
+}
+
+/// Renders the six-line MESA history header for a history whose first row is
+/// `first`.
+#[must_use]
+pub fn render_history_header(
+    header: &[(&str, String)],
+    first: Option<&HistoryRow>,
+) -> String {
+    let mut s = String::new();
+    write_history_line(&mut s, &mut (1..=header.len()).map(|i| i.to_string()));
+    write_history_line(
+        &mut s,
+        &mut header.iter().map(|(k, _)| (*k).to_owned()),
+    );
+    write_history_line(
+        &mut s,
+        &mut header.iter().map(|(_, v)| format!("\"{v}\"")),
+    );
+    s.push('\n');
+    let columns = history_columns(first);
+    write_history_line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
+    write_history_line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
+    s
+}
+
+/// Renders a single MESA history row matching [`render_history`].
+#[must_use]
+pub fn render_history_row(row: &HistoryRow) -> String {
+    let mut s = String::new();
+    write_history_line(&mut s, &mut row.values().into_iter());
+    s
+}
+
 /// Renders rows in the six-line MESA history layout.
 #[must_use]
 pub fn render_history(
     header: &[(&str, String)],
     rows: &[HistoryRow],
 ) -> String {
-    let w = 28;
-    let mut s = String::new();
-    // A cell as wide as the column (a long header value) gets a blank in
-    // front, so that every line still splits on whitespace.
-    let line = |s: &mut String, cells: &mut dyn Iterator<Item = String>| {
-        for c in cells {
-            if c.len() >= w {
-                s.push(' ');
-            }
-            let _ = write!(s, "{c:>w$}");
-        }
-        s.push('\n');
-    };
-    line(&mut s, &mut (1..=header.len()).map(|i| i.to_string()));
-    line(&mut s, &mut header.iter().map(|(k, _)| (*k).to_owned()));
-    line(&mut s, &mut header.iter().map(|(_, v)| format!("\"{v}\"")));
-    s.push('\n');
-    let columns = history_columns(rows.first());
-    line(&mut s, &mut (1..=columns.len()).map(|i| i.to_string()));
-    line(&mut s, &mut columns.iter().map(|c| (*c).to_owned()));
+    let mut s = render_history_header(header, rows.first());
     for r in rows {
-        line(&mut s, &mut r.values().into_iter());
+        s.push_str(&render_history_row(r));
     }
     s
 }
@@ -1856,6 +2010,8 @@ pub enum StopKind {
     CaseHook,
     /// The run reached `max_steps`.
     StepLimit,
+    /// Stopped cleanly from outside (for example `SIGTERM` or `SIGINT`).
+    External,
     /// A missing feature's activation condition was reached (`not_reached`).
     NotReached,
     /// An engine error, failed stop measurement, or redo on an accepted state.
@@ -2273,6 +2429,22 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
     prev_ledd: Option<f64>,
     rot: Option<crate::winds::RotationalWindInputs>,
 ) -> Result<Option<MassRate>, StarError> {
+    wind_mass_rate_with_hook::<P>(cfg, s, species, prev_ledd, rot, None)
+}
+
+/// [`wind_mass_rate_with`], evaluating [`crate::winds::WindScheme::Other`]
+/// through `other_wind` when supplied.
+///
+/// # Errors
+/// As [`wind_mass_rate_with`], plus any error from `other_wind`.
+pub fn wind_mass_rate_with_hook<P: MathPolicy>(
+    cfg: &StarConfig,
+    s: &State,
+    species: &Species,
+    prev_ledd: Option<f64>,
+    rot: Option<crate::winds::RotationalWindInputs>,
+    other_wind: Option<&crate::hooks::OtherWindRule>,
+) -> Result<Option<MassRate>, StarError> {
     let w = cfg.effective_winds();
     let nz = s.dm.len();
     if nz == 0 {
@@ -2353,7 +2525,7 @@ pub fn wind_mass_rate_with<P: MathPolicy>(
         he_core_mass_msun: 0.0,
         co_core_mass_msun: 0.0,
     };
-    let res = crate::winds::eval_mdot_with::<P>(&w, &inputs)?;
+    let res = crate::winds::eval_mdot_with_hook::<P>(&w, &inputs, other_wind)?;
     // The rotational boost (`winds.f90:287-302`), before the
     // super-Eddington override of `compute_delta_m`.
     let boosted = match rot.filter(|_| rotating) {
@@ -2475,15 +2647,15 @@ fn record_wind_receipts(cfg: &StarConfig, emitted_rate: bool) {
         DutchLowTScheme::Nieuwenhuijzen => "nieuwenhuijzen",
         DutchLowTScheme::Unknown => "unknown",
     };
+    // Off is a value too: an empty scheme or a zero rate that the case sets
+    // was read here like any other.
     let record_scheme = |key: &str, s: WindScheme| {
-        if s != WindScheme::None {
-            rc.take(
-                key,
-                ReceiptValue::Str(scheme_name(s).to_owned()),
-                routine,
-                at,
-            );
-        }
+        rc.take(
+            key,
+            ReceiptValue::Str(scheme_name(s).to_owned()),
+            routine,
+            at,
+        );
     };
     record_scheme("cool_wind_rgb_scheme", w.cool_wind_rgb_scheme);
     record_scheme("cool_wind_agb_scheme", w.cool_wind_agb_scheme);
@@ -2556,21 +2728,19 @@ fn record_wind_receipts(cfg: &StarConfig, emitted_rate: bool) {
             at,
         );
     }
-    if w.mass_change != 0.0 {
-        rc.take(
-            "mass_change",
-            ReceiptValue::Float(w.mass_change),
-            routine,
-            at,
-        );
-    }
+    rc.take(
+        "mass_change",
+        ReceiptValue::Float(w.mass_change),
+        routine,
+        at,
+    );
+    rc.take(
+        "super_eddington_scaling_factor",
+        ReceiptValue::Float(w.super_eddington_scaling_factor),
+        routine,
+        at,
+    );
     if w.super_eddington_scaling_factor > 0.0 {
-        rc.take(
-            "super_eddington_scaling_factor",
-            ReceiptValue::Float(w.super_eddington_scaling_factor),
-            routine,
-            at,
-        );
         rc.take(
             "super_eddington_wind_ledd_factor",
             ReceiptValue::Float(w.super_eddington_wind_ledd_factor),
@@ -2578,12 +2748,8 @@ fn record_wind_receipts(cfg: &StarConfig, emitted_rate: bool) {
             at,
         );
     }
-    if w.min_wind != 0.0 {
-        rc.take("min_wind", ReceiptValue::Float(w.min_wind), routine, at);
-    }
-    if w.max_wind != 0.0 {
-        rc.take("max_wind", ReceiptValue::Float(w.max_wind), routine, at);
-    }
+    rc.take("min_wind", ReceiptValue::Float(w.min_wind), routine, at);
+    rc.take("max_wind", ReceiptValue::Float(w.max_wind), routine, at);
     if !emitted_rate {
         rc.wait(
             "max_t_center_for_any_mass_loss",
@@ -2875,6 +3041,7 @@ fn measure(
     scheme: Option<&crate::physics::Bdf2Record>,
     eps_mdot: Option<&crate::physics::EpsMdotStepData>,
     split: Option<&SplitHeat>,
+    burn_eps: Option<&[f64]>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
     let (eval, shift, exact) = row_micro(
@@ -2912,7 +3079,7 @@ fn measure(
     let bdf = scheme.and_then(|r| r.terms.as_ref());
     let mut ledger = None;
     rec.energy = Some(match (start, engine.remeshed_start()) {
-        (Start::Same(prev), _) => micro.energy_balance_kept(
+        (Start::Same(prev), _) => micro.energy_balance_kept_eps(
             kept,
             Some(prev),
             cur,
@@ -2923,6 +3090,7 @@ fn measure(
             bdf,
             eps_mdot,
             split,
+            burn_eps,
             &mut ledger,
         )?,
         // The step began from the remapped state: its balance starts
@@ -2938,7 +3106,7 @@ fn measure(
             if let Some(r) = record {
                 rec.remap = remap_balance(micro, old, &r, s1, &d1.eos.e.val)?;
             }
-            micro.energy_balance_with(
+            micro.energy_balance_with_eps(
                 s1,
                 &d1,
                 cur,
@@ -2949,6 +3117,7 @@ fn measure(
                 bdf,
                 eps_mdot,
                 split,
+                burn_eps,
                 &mut ledger,
             )?
         }
@@ -3263,6 +3432,20 @@ fn run_stops(
             lacking.join(", ")
         )));
     }
+    if let Some(rc) = &cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3125";
+        for name in [
+            "stop_at_phase_c_burn",
+            "stop_at_phase_ne_burn",
+            "stop_at_phase_o_burn",
+            "stop_at_phase_tp_agb",
+            "stop_near_zams",
+        ] {
+            let on = stops.conditions().iter().any(|c| c.name == name);
+            rc.take(name, ReceiptValue::Bool(on), "stop_table", at);
+        }
+    }
     Ok(stops)
 }
 
@@ -3549,10 +3732,22 @@ struct MeshHandles {
     /// With `op_split_burn`, the split burn's record of the latest try
     /// ([`crate::opsplit`]), for the step's nuclear heating.
     op_split: Option<crate::opsplit::SharedOpSplit>,
+    /// With `STAR_BURN_ROW=compose`, the `BurnRecord` the structure row
+    /// solved with, read by [`measure`] and `nuc_heating`.
+    burn_record: Option<crate::response::SharedBurn>,
     /// With rotation, the mesh's angular-momentum ledger.
     j_ledger: Option<crate::rotation::JLedger>,
     /// Shared runtime toggle for element diffusion (`StepEdit::diffusion_enabled`).
     diffusion_enabled: Option<Arc<AtomicBool>>,
+    /// End-of-run `mixing_type` snapshot (`None` on non-hooked runs).
+    end_classes: Option<Arc<std::sync::Mutex<Vec<crate::mlt::MixClass>>>>,
+    /// Rotation mixing products (`D_ES`, `D_ST`, `nu_ST`) when rotating.
+    rot_products: Option<
+        Arc<std::sync::Mutex<Option<crate::rotation_hook::RotationProducts>>>,
+    >,
+    /// Last accepted step's `e E / (amu g)` at `m = 0.5 Msun` when diffusion
+    /// is enabled.
+    diffusion_core_field: Option<Arc<std::sync::Mutex<Option<f64>>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -3563,6 +3758,7 @@ struct HookRules {
     overshoot: Option<crate::hooks::OtherOvershootRule>,
     gradt_fraction: Option<crate::hooks::OtherGradTFractionRule>,
     mesh_delta_factor: Option<crate::hooks::OtherMeshDeltaFactorRule>,
+    other_torque: Option<crate::hooks::OtherTorqueRule>,
 }
 
 fn star_engine(
@@ -3571,6 +3767,7 @@ fn star_engine(
     start: State,
     hook_rules: &HookRules,
     relax: bool,
+    track_end_classes: bool,
 ) -> Result<
     (
         StarEngine,
@@ -3619,12 +3816,30 @@ fn star_engine(
         comps.transport.mesh_mix_classes = Some(Arc::clone(&slot.mixing_type));
         comps.mesh.other_mesh_factor = Some(slot);
     }
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "use_other_mesh_delta_coeff_factor",
+            crate::receipts::ReceiptValue::Bool(
+                comps.mesh.other_mesh_factor.is_some(),
+            ),
+            "star_engine",
+            "crates/spyres-next-star/src/run.rs:3620",
+        );
+    }
     // The case's `other_cgrav` ([`crate::cgrav`]): formed by the
     // structure and the mixing on the states they take, read by the mesh.
     if let Some(c) = &cfg.cgrav {
         comps.physics.cgrav_rule = Some(c.clone());
         comps.transport.cgrav_rule = Some(c.clone());
         comps.mesh.cgrav = Some(c.clone());
+    }
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "use_other_cgrav",
+            crate::receipts::ReceiptValue::Bool(cfg.cgrav.is_some()),
+            "star_engine",
+            "crates/spyres-next-star/src/run.rs:3626",
+        );
     }
     // Rotation (`#2225`): installed when the settings ask for it; a state
     // with `j_rot` and no rotation is refused by the mesh.
@@ -3664,6 +3879,10 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        hook.other_torque = hook_rules
+            .other_torque
+            .clone()
+            .map(crate::hooks::OtherTorqueSlot);
         let d_omega_flag = hook.controls.d_omega_flag;
         comps.transport.rotation_hook = Some(hook);
         if let Some(rc) = &cfg.receipts {
@@ -3717,6 +3936,30 @@ fn star_engine(
                 "star_engine",
                 at,
             );
+            let nz_surf_v = run.near_zams.is_some_and(|nz| {
+                matches!(
+                    nz.target,
+                    crate::relax_omega::OmegaTarget::SurfaceV(_)
+                )
+            });
+            let nz_w_crit = run.near_zams.is_some_and(|nz| {
+                matches!(
+                    nz.target,
+                    crate::relax_omega::OmegaTarget::OmegaDivOmegaCrit(_)
+                )
+            });
+            rc.take(
+                "near_zams_relax_initial_surface_rotation_v",
+                ReceiptValue::Bool(nz_surf_v),
+                "star_engine",
+                at,
+            );
+            rc.take(
+                "near_zams_relax_omega_div_omega_crit",
+                ReceiptValue::Bool(nz_w_crit),
+                "star_engine",
+                at,
+            );
         }
     } else if cfg.near_zams_rotation.is_some() {
         if let Some(rc) = &cfg.receipts {
@@ -3731,11 +3974,32 @@ fn star_engine(
                 "change_initial_d_omega_flag",
                 "new_omega_div_omega_crit",
                 "set_near_zams_omega_div_omega_crit_steps",
+                "near_zams_relax_initial_surface_rotation_v",
+                "near_zams_relax_omega_div_omega_crit",
+                "relax_omega_max_yrs_dt",
+                "new_omega",
+                "new_surface_rotation_v",
+                "new_cumulative_energy_error",
             ] {
                 rc.wait(name, cond, "star_engine", at);
             }
         }
     }
+    let rot_products = comps
+        .transport
+        .rotation_hook
+        .as_ref()
+        .map(|h| Arc::clone(&h.products));
+    let end_classes = track_end_classes.then(|| {
+        let slot = Arc::new(std::sync::Mutex::new(Vec::new()));
+        comps.transport.mixing.end_classes = Some(Arc::clone(&slot));
+        slot
+    });
+    let diffusion_core_field = comps
+        .transport
+        .diffusion
+        .as_ref()
+        .map(|d| Arc::clone(&d.last_core_e_over_amu_g));
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -3748,12 +4012,19 @@ fn star_engine(
         burn_he_conv: comps.transport.burn_he_conv.clone(),
         eps_mdot: comps.physics.eps_mdot_out.clone(),
         op_split: comps.physics.op_split.clone(),
+        burn_record: cfg
+            .burn_row_compose
+            .then(|| comps.physics.burn_record.clone())
+            .flatten(),
         j_ledger,
         diffusion_enabled: comps
             .transport
             .diffusion
             .as_ref()
             .map(|d| Arc::clone(&d.enabled)),
+        end_classes,
+        rot_products,
+        diffusion_core_field,
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -3962,6 +4233,35 @@ pub fn evolve_hooked<P: MathPolicy>(
     evolve_core(cfg, start, (xc_stop, max_steps), on_step, hooks, false)
 }
 
+/// As [`evolve_hooked`], additionally notifying `on_start` with the initial
+/// model row before step 1 and stopping cleanly with [`StopKind::External`]
+/// when `stop_flag` is set (`SIGTERM`/`SIGINT`).
+///
+/// # Errors
+/// As [`evolve_hooked`].
+#[allow(clippy::too_many_arguments)]
+pub fn evolve_hooked_stoppable<P: MathPolicy>(
+    cfg: &StarConfig,
+    start: State,
+    xc_stop: f64,
+    max_steps: u64,
+    on_start: impl FnMut(&HistoryRow),
+    on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+    hooks: Option<&mut dyn crate::hooks::StarHooks>,
+    stop_flag: Option<&AtomicBool>,
+) -> Result<RunOutput, StarError> {
+    evolve_core_stoppable(
+        cfg,
+        start,
+        (xc_stop, max_steps),
+        on_start,
+        on_step,
+        hooks,
+        false,
+        stop_flag,
+    )
+}
+
 /// Checks the inner boundary before entering the evolution or relaxation
 /// loop (`#2225` G18). `M_center`, `R_center` and `L_center` are carried
 /// as MESA carries them (`star_data`'s fields, constant over a step with
@@ -4018,9 +4318,32 @@ pub(crate) fn evolve_core(
     cfg: &StarConfig,
     start: State,
     (xc_stop, max_steps): (f64, u64),
+    on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
+    hooks: Option<&mut dyn crate::hooks::StarHooks>,
+    relax: bool,
+) -> Result<RunOutput, StarError> {
+    evolve_core_stoppable(
+        cfg,
+        start,
+        (xc_stop, max_steps),
+        |_| {},
+        on_step,
+        hooks,
+        relax,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evolve_core_stoppable(
+    cfg: &StarConfig,
+    start: State,
+    (xc_stop, max_steps): (f64, u64),
+    mut on_start: impl FnMut(&HistoryRow),
     mut on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
     mut hooks: Option<&mut dyn crate::hooks::StarHooks>,
     relax: bool,
+    stop_flag: Option<&AtomicBool>,
 ) -> Result<RunOutput, StarError> {
     guard_inner_boundary(&start.inner, 0.0)?;
     // A hook that changes live values needs the run to hold them, from
@@ -4137,7 +4460,48 @@ pub(crate) fn evolve_core(
         mesh_delta_factor: hooks
             .as_deref()
             .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
+        other_torque: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_torque),
     };
+    let other_wind_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_wind);
+    let other_timestep_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_timestep_limit);
+    if !relax
+        && cfg.mesa_controls.use_other_timestep_limit
+        && other_timestep_rule.is_none()
+    {
+        return Err(StarError::Model(
+            "use_other_timestep_limit = .true. requires \
+             StarHooks::other_timestep_limit"
+                .to_owned(),
+        ));
+    }
+    if let Some(rc) = &cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:3924";
+        rc.take(
+            "use_other_timestep_limit",
+            ReceiptValue::Bool(cfg.mesa_controls.use_other_timestep_limit),
+            "evolve_core",
+            at,
+        );
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(hook_rules.other_torque.is_some()),
+            "evolve_core",
+            at,
+        );
+        rc.take(
+            "use_other_alpha_mlt",
+            crate::receipts::ReceiptValue::Bool(hook_rules.alpha.is_some()),
+            "evolve_core",
+            "crates/spyres-next-star/src/run.rs:3912",
+        );
+    }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
@@ -4172,7 +4536,7 @@ pub(crate) fn evolve_core(
             .map_err(StarError::Hook)?;
     }
     let (mut engine, mut mesh, mut budgeted) =
-        star_engine(cfg, &micro, start, &hook_rules, relax)?;
+        star_engine(cfg, &micro, start, &hook_rules, relax, hooks.is_some())?;
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -4195,6 +4559,9 @@ pub(crate) fn evolve_core(
         if mesh.conv_mx.is_some() {
             r.conv_mx = Some([f64::NAN; 4]);
         }
+    }
+    if let Some(first) = history.first() {
+        on_start(first);
     }
     if let (Some(slot), Some((s, e))) = (&mesh.plan, &kept) {
         hand_to_plan(slot, s, e, None);
@@ -4236,6 +4603,14 @@ pub(crate) fn evolve_core(
     let mut mstar_dot_old = 0.0_f64;
     let mut mstar_dot_now = 0.0_f64;
     loop {
+        if stop_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            stop_kind = StopKind::External;
+            stop = format!(
+                "stopped from outside at model {}",
+                engine.state().model_number
+            );
+            break;
+        }
         let cfg = extended.as_ref().unwrap_or(cfg);
         let ledd_next_before = ledd_next;
         let first_on_new_net_before = first_on_new_net;
@@ -4260,13 +4635,24 @@ pub(crate) fn evolve_core(
                 v_div_v_crit: start_v_div_v_crit(cfg, engine.state(), kap)?,
                 mstar_dot_old,
             };
-            let rate = wind_mass_rate_rotating(
-                cfg,
-                engine.state(),
-                &micro.net.species,
-                ledd,
-                rot,
-            )?;
+            let rate = if let Some(rule) = other_wind_rule.as_ref() {
+                wind_mass_rate_with_hook::<Exact>(
+                    cfg,
+                    engine.state(),
+                    &micro.net.species,
+                    ledd,
+                    Some(rot),
+                    Some(rule),
+                )?
+            } else {
+                wind_mass_rate_rotating(
+                    cfg,
+                    engine.state(),
+                    &micro.net.species,
+                    ledd,
+                    rot,
+                )?
+            };
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
             engine.set_mass_rate(rate)?;
         } else if cfg.has_active_winds() {
@@ -4281,16 +4667,41 @@ pub(crate) fn evolve_core(
                         let d = micro.evaluate(engine.state())?;
                         prev_ledd(cfg, engine.state(), &d.0.kap.kap.val)?
                     };
-                    wind_mass_rate_ledd(
+                    if let Some(rule) = other_wind_rule.as_ref() {
+                        wind_mass_rate_with_hook::<Exact>(
+                            cfg,
+                            engine.state(),
+                            &micro.net.species,
+                            Some(ledd),
+                            None,
+                            Some(rule),
+                        )?
+                    } else {
+                        wind_mass_rate_ledd(
+                            cfg,
+                            engine.state(),
+                            &micro.net.species,
+                            ledd,
+                        )?
+                    }
+                } else if let Some(rule) = other_wind_rule.as_ref() {
+                    wind_mass_rate_with_hook::<Exact>(
                         cfg,
                         engine.state(),
                         &micro.net.species,
-                        ledd,
+                        None,
+                        None,
+                        Some(rule),
                     )?
                 } else {
                     wind_mass_rate(cfg, engine.state(), &micro.net.species)?
                 };
             engine.set_mass_rate(rate)?;
+        } else if let Some(rc) = &cfg.receipts {
+            // No wind and no prescribed rate: the values that say so.
+            if rc.claim_winds_record() {
+                record_wind_receipts(cfg, false);
+            }
         }
         let before = *engine.work();
         let j_start = mesh
@@ -4457,6 +4868,8 @@ pub(crate) fn evolve_core(
             engine.state(),
             (prev.age, dt),
         )?;
+        let burn_eps =
+            accepted_burn_row_eps(mesh.burn_record.as_ref(), engine.state());
         let (cur_eval, exact) = measure(
             &micro,
             cfg,
@@ -4468,6 +4881,7 @@ pub(crate) fn evolve_core(
             scheme.as_ref(),
             eps_mdot_step.as_ref(),
             split.as_ref(),
+            burn_eps.as_deref(),
         )?;
         // MESA's `check_rel_error_in_energy` (`timestep.f90:2023-2043`)
         // using the step's conservative residual `rec.energy?.1 * dt / E_end`.
@@ -4631,7 +5045,11 @@ pub(crate) fn evolve_core(
                 }
             }
         }
-        let eps_step = step_eps_nuc(&cur_eval.1.eps_nuc.val, split.as_ref());
+        let eps_step = step_eps_nuc_with(
+            &cur_eval.1.eps_nuc.val,
+            split.as_ref(),
+            burn_eps.as_deref(),
+        );
         rec.nuc_heating = engine
             .state()
             .dm
@@ -4755,6 +5173,14 @@ pub(crate) fn evolve_core(
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
+        if stop_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            stop_kind = StopKind::External;
+            stop = format!(
+                "stopped from outside at model {}",
+                engine.state().model_number
+            );
+            break;
+        }
         if let Some((g, at)) = cfg
             .not_reached
             .iter()
@@ -4904,6 +5330,26 @@ pub(crate) fn evolve_core(
                     break;
                 }
                 edit = h.edit_step(&view).map_err(StarError::Hook)?;
+                if let Some(rule) = &other_timestep_rule {
+                    let view_dt = crate::hooks::OtherTimestepView {
+                        state: engine.state(),
+                        species: &micro.net.species,
+                        dt,
+                        dt_next: engine.state().dt,
+                    };
+                    if let Some(cap) =
+                        rule(&view_dt).map_err(StarError::Hook)?
+                    {
+                        if !(cap.is_finite() && cap > 0.0) {
+                            return Err(StarError::Hook(format!(
+                                "other_timestep_limit gave invalid cap \
+                                 {cap:e} s"
+                            )));
+                        }
+                        edit.max_dt =
+                            Some(edit.max_dt.map_or(cap, |cur| cur.min(cap)));
+                    }
+                }
             }
         }
         if let Some((kind, why)) = built_in {
@@ -5077,6 +5523,7 @@ pub(crate) fn evolve_core(
                 new_state,
                 &hook_rules,
                 relax,
+                mesh.end_classes.is_some(),
             )?;
             engine = new_engine;
             carry_components(&mut engine, &snap)?;
@@ -5127,12 +5574,35 @@ pub(crate) fn evolve_core(
                 &[],
                 cfg.report,
             );
+            let mut diags = crate::hooks::EndDiags::default();
+            if let Some(rp) = &mesh.rot_products {
+                if let Ok(guard) = rp.lock() {
+                    if let Some(p) = guard.as_ref() {
+                        diags.d_es = Some(p.d_es.clone());
+                        diags.d_st = Some(p.d_st.clone());
+                        diags.nu_st = Some(p.nu_st.clone());
+                    }
+                }
+            }
+            if let Some(ec) = &mesh.end_classes {
+                if let Ok(guard) = ec.lock() {
+                    if !guard.is_empty() {
+                        diags.mixing_type = Some(guard.clone());
+                    }
+                }
+            }
+            if let Some(dc) = &mesh.diffusion_core_field {
+                if let Ok(guard) = dc.lock() {
+                    diags.core_e_over_amu_g = *guard;
+                }
+            }
             h.after_evolve(&crate::hooks::EndView {
                 state: engine.state(),
                 species: &micro.net.species,
                 report: &report,
                 stop: &stop,
                 brunt_n2_comp: brunt_n2_comp.as_deref(),
+                end_diags: Some(&diags),
             })
             .map_err(StarError::Hook)?
         }
@@ -5454,5 +5924,28 @@ mod accreted_x_tests {
             .expect("a rate");
         assert_eq!(rate.accreted_x, vec![0.0, 1.0, 0.0]);
         assert_eq!(rate.mdot, 1e-9 * (M_SUN / YEAR));
+    }
+
+    #[test]
+    fn measure_uses_burn_record_eps_when_burn_row_compose_is_on() {
+        let s = State {
+            dm: vec![1.0],
+            ln_rho: vec![0.0],
+            ln_t: vec![1.0e-3],
+            ..State::default()
+        };
+        let rec =
+            Arc::new(std::sync::Mutex::new(crate::response::BurnRecord {
+                eps: vec![[7.0e10, 0.0, 5.0e10, 0.0, 0.0]],
+                region: vec![[0.0; 4]],
+            }));
+        let got = accepted_burn_row_eps(Some(&rec), &s).expect("burn eps");
+        assert!((got[0] - 7.005e10).abs() <= 1e-3, "got {got:?}");
+        // Fresh post-solve eps_nuc spike (e.g. m=3110 46x jump) is replaced
+        // by BurnRecord's e_s when burn_row_compose supplies it.
+        let step_e = step_eps_nuc_with(&[3.5e12], None, Some(&got));
+        assert_eq!(step_e, got);
+        assert_eq!(step_eps_nuc_with(&[3.5e12], None, None), vec![3.5e12]);
+        assert_eq!(accepted_burn_row_eps(None, &s), None);
     }
 }

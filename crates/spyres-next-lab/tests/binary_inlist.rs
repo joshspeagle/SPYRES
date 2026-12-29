@@ -320,6 +320,35 @@ fn unknown_binary_inlist_key_is_refused() {
 }
 
 #[test]
+fn binary_job_ignore_rlof_flag_and_do_j_accretion_parse_and_map() {
+    for (change, new_val, want) in [
+        (true, true, true),
+        (true, false, false),
+        (false, true, false),
+    ] {
+        let c = if change { ".true." } else { ".false." };
+        let n = if new_val { ".true." } else { ".false." };
+        let tag = format!("ign_{change}_{new_val}");
+        let p = write_temp_inlist(
+            &tag,
+            &format!(
+                "&binary_job\n  change_initial_ignore_rlof_flag = {c}\n  new_ignore_rlof_flag = {n}\n/\n&binary_controls\n  m1 = 10.0\n  do_j_accretion = .true.\n  fm_limit = 1d-1\n  dt_softening_factor = 0.4\n  min_mdot_for_implicit = 1d-10\n  accretor_overflow_terminate = 100.0d0\n/\n"
+            ),
+        );
+        let cfg = parse_binary_inlist_file(&p).expect("parse w2 binary flags");
+        assert_eq!(cfg.ignore_rlof_flag(), want);
+        let bc = cfg.to_binary_controls();
+        assert_eq!(bc.ignore_rlof_flag, want);
+        assert!(bc.do_j_accretion);
+        assert_eq!(bc.timestep.fm_limit, 0.1);
+        assert_eq!(bc.timestep.dt_softening_factor, 0.4);
+        assert_eq!(bc.rlof.min_mdot_for_implicit_msun_yr, 1.0e-10);
+        assert_eq!(bc.accretor_overflow_terminate, 100.0);
+        cleanup_temp(&p);
+    }
+}
+
+#[test]
 fn orbit_check_mode_reports_analytic_errors_for_all_three_jdot_cases() {
     // 1. Mass-loss angular momentum vs Tauris & van den Heuvel (2003) eq. 16.20
     let p_ml = write_temp_inlist("run_ml", ML_INLIST);

@@ -29,6 +29,13 @@ pub struct BinaryInlistConfig {
     pub evolve_both_stars: bool,
     /// Plotting flag ignored by headless runs (`pgbinary_flag`).
     pub pgbinary_flag: bool,
+    /// Apply `new_ignore_rlof_flag` at startup
+    /// (`change_initial_ignore_rlof_flag`).
+    pub change_initial_ignore_rlof_flag: bool,
+    /// Initial `ignore_rlof_flag` value when
+    /// `change_initial_ignore_rlof_flag` is `true`
+    /// (`new_ignore_rlof_flag`).
+    pub new_ignore_rlof_flag: bool,
     /// Star 1 initial mass (`Msun`; `m1`).
     pub m1_msun: f64,
     /// Star 2 / companion initial mass (`Msun`; `m2`).
@@ -88,6 +95,9 @@ pub struct BinaryInlistConfig {
     pub do_jdot_ml: bool,
     /// Spin-orbit angular-momentum exchange (`do_jdot_ls`).
     pub do_jdot_ls: bool,
+    /// Compute specific angular momentum of accreted material following
+    /// A.3.3 of de Mink et al. (2013) (`do_j_accretion`, default `false`).
+    pub do_j_accretion: bool,
     /// Tidal synchronization flag (`do_tidal_sync`).
     pub do_tidal_sync: bool,
     /// Initial orbit synchronization for star 1 (`do_initial_orbit_sync_1`).
@@ -104,6 +114,9 @@ pub struct BinaryInlistConfig {
     pub timestep: BinaryTimestepControls,
     /// Implicit RLOF solver controls.
     pub rlof: RlofControls,
+    /// Terminate when accretor relative gap reaches this value
+    /// (`accretor_overflow_terminate`, default `0.0`).
+    pub accretor_overflow_terminate: f64,
     /// Controls parsed cleanly that are not yet wired into coupled evolution.
     pub unsupported_controls: Vec<String>,
 }
@@ -114,6 +127,8 @@ impl Default for BinaryInlistConfig {
             inlist_names: ["inlist1".to_owned(), "inlist2".to_owned()],
             evolve_both_stars: true,
             pgbinary_flag: false,
+            change_initial_ignore_rlof_flag: false,
+            new_ignore_rlof_flag: false,
             m1_msun: 1.0,
             m2_msun: 0.8,
             initial_period_in_days: 0.5,
@@ -139,6 +154,7 @@ impl Default for BinaryInlistConfig {
             do_jdot_mb: true,
             do_jdot_ml: true,
             do_jdot_ls: true,
+            do_j_accretion: false,
             do_tidal_sync: false,
             do_initial_orbit_sync_1: false,
             sync_type_1: SyncType::HutConv,
@@ -147,6 +163,7 @@ impl Default for BinaryInlistConfig {
             tidal_reduction: 2.0,
             timestep: BinaryTimestepControls::default(),
             rlof: RlofControls::default(),
+            accretor_overflow_terminate: 0.0,
             unsupported_controls: Vec::new(),
         }
     }
@@ -179,6 +196,14 @@ impl BinaryInlistConfig {
         }
     }
 
+    /// Returns the effective initial `ignore_rlof_flag` (`true` only when
+    /// both `change_initial_ignore_rlof_flag` and `new_ignore_rlof_flag` are
+    /// `true`).
+    #[must_use]
+    pub const fn ignore_rlof_flag(&self) -> bool {
+        self.change_initial_ignore_rlof_flag && self.new_ignore_rlof_flag
+    }
+
     /// Converts parsed inlist settings to [`BinaryControls`].
     #[must_use]
     pub fn to_binary_controls(&self) -> BinaryControls {
@@ -196,11 +221,13 @@ impl BinaryInlistConfig {
             do_jdot_mb: self.do_jdot_mb,
             do_jdot_ml: self.do_jdot_ml,
             do_jdot_ls: self.do_jdot_ls,
+            do_j_accretion: self.do_j_accretion,
             mass_transfer_alpha: self.mass_transfer_alpha,
             mass_transfer_beta: self.mass_transfer_beta,
             mass_transfer_delta: self.mass_transfer_delta,
             mass_transfer_gamma: self.mass_transfer_gamma,
             is_point_mass_companion: !self.evolve_both_stars,
+            ignore_rlof_flag: self.ignore_rlof_flag(),
             limit_retention_by_mdot_edd: self.limit_retention_by_mdot_edd,
             use_es_opacity_for_mdot_edd: self.use_es_opacity_for_mdot_edd,
             use_this_for_mdot_edd_eta: self.use_this_for_mdot_edd_eta,
@@ -220,6 +247,7 @@ impl BinaryInlistConfig {
             tidal_reduction: self.tidal_reduction,
             timestep: self.timestep,
             rlof,
+            accretor_overflow_terminate: self.accretor_overflow_terminate,
             ..BinaryControls::default()
         }
     }
@@ -430,6 +458,14 @@ fn parse_binary_inlist_recursive(
                     cfg.pgbinary_flag =
                         expect_bool(&group, &name, line, &a.value)?;
                 }
+                ("binary_job", "change_initial_ignore_rlof_flag") => {
+                    cfg.change_initial_ignore_rlof_flag =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
+                ("binary_job", "new_ignore_rlof_flag") => {
+                    cfg.new_ignore_rlof_flag =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
                 ("binary_controls", "m1") => {
                     cfg.m1_msun = expect_f64(&group, &name, line, &a.value)?;
                 }
@@ -543,6 +579,10 @@ fn parse_binary_inlist_recursive(
                     cfg.do_jdot_ls =
                         expect_bool(&group, &name, line, &a.value)?;
                 }
+                ("binary_controls", "do_j_accretion") => {
+                    cfg.do_j_accretion =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
                 ("binary_controls", "do_tidal_sync") => {
                     cfg.do_tidal_sync =
                         expect_bool(&group, &name, line, &a.value)?;
@@ -606,6 +646,14 @@ fn parse_binary_inlist_recursive(
                     cfg.timestep.fm =
                         expect_f64(&group, &name, line, &a.value)?;
                 }
+                ("binary_controls", "fm_limit") => {
+                    cfg.timestep.fm_limit =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "dt_softening_factor") => {
+                    cfg.timestep.dt_softening_factor =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
                 ("binary_controls", "fe") => {
                     cfg.timestep.fe =
                         expect_f64(&group, &name, line, &a.value)?;
@@ -624,6 +672,14 @@ fn parse_binary_inlist_recursive(
                 }
                 ("binary_controls", "roche_min_mdot") => {
                     cfg.rlof.roche_min_mdot_msun_yr =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "min_mdot_for_implicit") => {
+                    cfg.rlof.min_mdot_for_implicit_msun_yr =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "accretor_overflow_terminate") => {
+                    cfg.accretor_overflow_terminate =
                         expect_f64(&group, &name, line, &a.value)?;
                 }
                 ("binary_controls", "min_change_factor") => {

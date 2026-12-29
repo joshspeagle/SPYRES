@@ -297,6 +297,34 @@ impl Report {
             .collect()
     }
 
+    /// Returns `(used, handed_over, start)` counts for this report's receipted
+    /// `Class::Honoured` controls.
+    #[must_use]
+    pub fn receipt_taken_counts(&self) -> (usize, usize, usize) {
+        let (mut used, mut handed_over, mut start) = (0, 0, 0);
+        for l in &self.lines {
+            if !matches!(l.class, Class::Honoured(_)) {
+                continue;
+            }
+            match receipt_coverage::taken_at(l.group, &l.name) {
+                Some(receipt_coverage::TakenAt::Used) => used += 1,
+                Some(receipt_coverage::TakenAt::HandedOver) => handed_over += 1,
+                Some(receipt_coverage::TakenAt::Start) => start += 1,
+                None => {}
+            }
+        }
+        (used, handed_over, start)
+    }
+
+    /// Formats the `receipted by site:` breakdown line for this report.
+    #[must_use]
+    pub fn receipt_site_summary_line(&self) -> String {
+        let (used, handed_over, start) = self.receipt_taken_counts();
+        format!(
+            "case receipted by site: used {used}, handed over {handed_over}, start {start}"
+        )
+    }
+
     /// The lines of the run record's head: allowances, refusals, shortcuts
     /// and every value the case sets.
     #[must_use]
@@ -339,6 +367,7 @@ impl Report {
                 .collect::<Vec<_>>()
                 .join(", ")
         );
+        let _ = writeln!(s, "{}", self.receipt_site_summary_line());
         for l in &self.lines {
             let show = matches!(
                 l.class,
@@ -375,6 +404,7 @@ impl Report {
     #[must_use]
     pub fn full(&self) -> String {
         let mut s = String::new();
+        let _ = writeln!(s, "{}", self.receipt_site_summary_line());
         for l in &self.lines {
             let _ = writeln!(
                 s,
@@ -397,6 +427,63 @@ impl Report {
             let _ = writeln!(s, "{w}");
         }
         s
+    }
+
+    /// Every user-set (`source != "default"`) `Class::Honoured` namelist
+    /// setting (`&controls`, `&star_job`, `&kap`, `&eos`) that does not yet
+    /// have a runtime receipt.
+    #[must_use]
+    pub fn unreceipted_user_settings(&self) -> Vec<&Line> {
+        self.lines
+            .iter()
+            .filter(|l| {
+                l.source != "default"
+                    && matches!(
+                        l.group,
+                        "controls" | "star_job" | "kap" | "eos"
+                    )
+                    && matches!(l.class, Class::Honoured(_))
+                    && !receipt_coverage::is_receipted(l.group, &l.name)
+            })
+            .collect()
+    }
+
+    /// Formats `WARNING [CFG_UNRECEIPTED_SETTING]` lines for every user-set
+    /// `Class::Honoured` setting that has no runtime receipt yet.
+    #[must_use]
+    pub fn format_unreceipted_warnings(&self) -> Vec<String> {
+        self.unreceipted_user_settings()
+            .into_iter()
+            .map(|l| {
+                format!(
+                    "WARNING [CFG_UNRECEIPTED_SETTING] &{} {} = {} ({}): \
+                     no runtime receipt yet",
+                    l.group, l.name, l.value, l.source
+                )
+            })
+            .collect()
+    }
+
+    /// Formats a one-line `WARNING [CFG_UNRECEIPTED_SETTING]` summary naming
+    /// every user-set `Class::Honoured` setting without a runtime receipt, or
+    /// `None` when all user-set honoured settings are receipted.
+    #[must_use]
+    pub fn format_unreceipted_summary(&self) -> Option<String> {
+        let names: Vec<String> = self
+            .unreceipted_user_settings()
+            .into_iter()
+            .map(|l| format!("&{} {}", l.group, l.name))
+            .collect();
+        if names.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "WARNING [CFG_UNRECEIPTED_SETTING] {} user-set setting(s) \
+                 without a runtime receipt: {}",
+                names.len(),
+                names.join(", ")
+            ))
+        }
     }
 }
 
@@ -425,6 +512,7 @@ struct CaseValues<'a> {
     eff: &'a Effective,
     defaults: &'a Defaults,
     dir: Option<&'a Path>,
+    declared_other_torque: bool,
 }
 
 impl<'a> CaseValues<'a> {
@@ -433,11 +521,13 @@ impl<'a> CaseValues<'a> {
         eff: &'a Effective,
         defaults: &'a Defaults,
         header: &'a Path,
+        declared_other_torque: bool,
     ) -> Self {
         Self {
             eff,
             defaults,
             dir: header.parent(),
+            declared_other_torque,
         }
     }
 }
@@ -478,6 +568,10 @@ impl table::Values for CaseValues<'_> {
 
     fn case_dir(&self) -> Option<&Path> {
         self.dir
+    }
+
+    fn declared_other_torque(&self) -> bool {
+        self.declared_other_torque
     }
 }
 
@@ -608,11 +702,48 @@ impl CaseConfig {
         header: &Path,
         tdc: bool,
     ) -> Result<Self, ConfigError> {
+        Self::read_with_defaults_torque(defaults, header, tdc, false)
+    }
+
+    /// As [`Self::read_with`], allowing `use_other_torque` when the case's
+    /// hook declaration accounts for it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_torque(
+        header: &Path,
+        mesa_dir: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+    ) -> Result<Self, ConfigError> {
+        let defaults = Defaults::load(mesa_dir)?;
+        Self::read_with_defaults_torque(
+            &defaults,
+            header,
+            tdc,
+            declared_other_torque,
+        )
+    }
+
+    /// As [`Self::read_with_defaults`], passing `declared_other_torque` to
+    /// rotation classification.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_defaults_torque(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+    ) -> Result<Self, ConfigError> {
         let types = read::member_types();
         let (entries, absent) = read_all(header, &types)?;
         let replacements = levels::find_replacements(&entries);
         let eff = Effective::new(&entries);
-        let values = CaseValues::new(&eff, defaults, header);
+        let values =
+            CaseValues::new(&eff, defaults, header, declared_other_torque);
         // The MESA limits read their `&controls` entries in order.
         let mut limits = MesaLimitControls::default();
         for e in entries.iter().filter(|e| e.group == "controls") {
@@ -935,7 +1066,8 @@ impl CaseConfig {
         tdc: bool,
         decl: Option<&Declaration>,
     ) -> Result<Self, ConfigError> {
-        let mut case = Self::read_with(header, mesa_dir, tdc)?;
+        let torque = decl.is_some_and(decl_handles_other_torque);
+        let mut case = Self::read_with_torque(header, mesa_dir, tdc, torque)?;
         if let Some(d) = decl {
             case.apply_declaration(d)?;
         }
@@ -1089,13 +1221,48 @@ impl CaseConfig {
         let mut new_v_line: Option<&Line> = None;
         let mut d_omega_change_on = false;
         let mut new_d_omega_line: Option<&Line> = None;
+        let mut relax_tau_init_on = false;
+        let mut relax_core_on = false;
+        let mut relax_irrad_on = false;
+        let mut set_omega_on = false;
+        let mut set_surf_v_on = false;
+        let mut near_zams_omega_on = false;
+        let mut near_zams_surf_v_on = false;
+        let mut near_zams_any_on = false;
+        let mut save_on_term = false;
+        let mut load_saved_on = false;
         for l in &self.report.lines {
             let base = receipt_coverage::base_name(&l.name);
+            let is_true = parse_fortran_logical(&l.value) == Some(true);
             if l.group == "star_job"
                 && (base == "set_initial_dt" || base == "limit_initial_dt")
-                && parse_fortran_logical(&l.value) == Some(true)
+                && is_true
             {
                 dt_switch_on = true;
+            }
+            if l.group == "star_job" && is_true {
+                match base {
+                    "relax_initial_tau_factor" => relax_tau_init_on = true,
+                    "relax_core" | "relax_initial_core" => relax_core_on = true,
+                    "relax_initial_irradiation" => relax_irrad_on = true,
+                    "set_omega" | "set_initial_omega" => set_omega_on = true,
+                    "set_surface_rotation_v"
+                    | "set_initial_surface_rotation_v" => set_surf_v_on = true,
+                    "near_zams_relax_omega" => {
+                        near_zams_omega_on = true;
+                        near_zams_any_on = true;
+                    }
+                    "near_zams_relax_initial_surface_rotation_v" => {
+                        near_zams_surf_v_on = true;
+                        near_zams_any_on = true;
+                    }
+                    "near_zams_relax_omega_div_omega_crit" => {
+                        near_zams_any_on = true;
+                    }
+                    "save_model_when_terminate" => save_on_term = true,
+                    "load_saved_model" => load_saved_on = true,
+                    _ => {}
+                }
             }
             if l.group == "star_job" && base == "years_for_initial_dt" {
                 dt_line = Some(l);
@@ -1192,10 +1359,79 @@ impl CaseConfig {
                     | "op_split_burn"
                     | "auto_extend_net"
                     | "use_special_weak_rates"
+                    | "use_other_torque"
+                    | "use_other_timestep_limit"
+                    | "use_other_cgrav"
+                    | "use_other_mesh_delta_coeff_factor"
+                    | "use_other_rsp_build_model"
+                    | "use_other_rsp_linear_analysis"
+                    | "create_rsp_model"
+                    | "near_zams_relax_initial_surface_rotation_v"
+                    | "near_zams_relax_omega_div_omega_crit"
                     | "predictive_mix"
+                    | "set_initial_tau_factor"
+                    | "relax_initial_tau_factor"
+                    | "set_initial_surface_rotation_v"
+                    | "set_initial_omega"
+                    | "relax_core"
+                    | "relax_initial_core"
+                    | "relax_initial_irradiation"
+                    | "save_model_when_terminate"
+                    | "load_saved_model"
+                    | "set_initial_cumulative_energy_error"
+                    | "set_initial_model_number"
+                    | "set_initial_age"
+                    | "set_initial_dt"
+                    | "create_initial_model"
+                    | "set_uniform_initial_composition"
+                    | "use_3a_fl87"
             ) && parsed == ReceiptValue::Bool(false)
             {
                 continue;
+            }
+            if l.group == "star_job" {
+                match base {
+                    "relax_to_this_tau_factor" if !relax_tau_init_on => {
+                        continue;
+                    }
+                    "new_core_mass" | "relax_core_years_for_dt"
+                        if !relax_core_on =>
+                    {
+                        continue;
+                    }
+                    "relax_irradiation_min_steps"
+                    | "relax_irradiation_max_yrs_dt"
+                    | "relax_to_this_irrad_flux"
+                        if !relax_irrad_on =>
+                    {
+                        continue;
+                    }
+                    "new_omega" if !(set_omega_on || near_zams_omega_on) => {
+                        continue;
+                    }
+                    "new_surface_rotation_v"
+                        if !(set_surf_v_on || near_zams_surf_v_on) =>
+                    {
+                        continue;
+                    }
+                    "relax_omega_max_yrs_dt" if !near_zams_any_on => {
+                        continue;
+                    }
+                    "remove_initial_center_by_temperature"
+                        if matches!(
+                            parsed,
+                            ReceiptValue::Float(x) if x <= 0.0
+                        ) || matches!(parsed, ReceiptValue::Int(i) if i <= 0) =>
+                    {
+                        continue;
+                    }
+                    "save_model_filename" if !save_on_term => continue,
+                    "load_model_filename" if !load_saved_on => continue,
+                    "new_cumulative_energy_error" if !near_zams_any_on => {
+                        continue;
+                    }
+                    _ => {}
+                }
             }
             if matches!(
                 base,
@@ -1209,8 +1445,10 @@ impl CaseConfig {
             if matches!(
                 base,
                 "overshoot_scheme"
+                    | "overshoot_zone_type"
                     | "overshoot_f"
                     | "predictive_mix"
+                    | "predictive_zone_type"
                     | "change_net"
                     | "change_initial_net"
                     | "change_v_flag"
@@ -1219,14 +1457,19 @@ impl CaseConfig {
                     | "change_initial_d_omega_flag"
                     | "change_initial_z"
                     | "set_tau_factor"
+                    | "load_model_filename"
+                    | "save_model_filename"
             ) {
                 if seen.insert(base.to_owned()) {
+                    let waiting_on = (base == "save_model_filename").then_some(
+                        "end of evolution (save_model_when_terminate)",
+                    );
                     out.push(Expectation {
                         group: l.group,
                         name: base.to_owned(),
                         value: ReceiptValue::Present,
                         source: l.source.clone(),
-                        waiting_on: None,
+                        waiting_on,
                     });
                 }
                 continue;
@@ -1239,6 +1482,21 @@ impl CaseConfig {
                     "max_t_center_for_any_mass_loss"
                     | "max_t_center_for_full_mass_loss" => {
                         Some("Teff/central-T/Ledd wind gate")
+                    }
+                    "relax_omega_max_yrs_dt" => {
+                        Some("Lnuc_div_L_zams_limit for near_zams_rotation")
+                    }
+                    "new_omega" | "new_surface_rotation_v"
+                        if near_zams_any_on
+                            && !(set_omega_on || set_surf_v_on) =>
+                    {
+                        Some("Lnuc_div_L_zams_limit for near_zams_rotation")
+                    }
+                    "save_model_when_terminate" => {
+                        Some("end of evolution (save_model_when_terminate)")
+                    }
+                    "new_cumulative_energy_error" => {
+                        Some("Lnuc_div_L_zams_limit for near_zams_rotation")
                     }
                     _ => None,
                 };
@@ -1675,7 +1933,7 @@ impl CaseConfig {
         let types = read::member_types();
         let (entries, _) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
-        let values = CaseValues::new(&eff, &defaults, header);
+        let values = CaseValues::new(&eff, &defaults, header, false);
         let settings =
             table::parse_overshoot_with_other(&values).map_err(|why| {
                 ConfigError::InvalidSetting {
@@ -1710,13 +1968,29 @@ impl CaseConfig {
         for o in other {
             let class = other_class(o)?;
             if let Some(l) = self.report.lines.iter_mut().find(|l| {
-                l.group == "controls" && l.name == o.name && l.value == ".true."
+                l.group == "controls"
+                    && l.name == o.name
+                    && (l.value == ".true." || l.value == "true")
             }) {
                 l.class = class;
             }
         }
         Ok(())
     }
+}
+
+/// Whether `decl` accounts for `use_other_torque` via `Hook("other_torque")`
+/// or `NotPointed`.
+#[must_use]
+pub fn decl_handles_other_torque(decl: &Declaration) -> bool {
+    use spyres_next_star::hooks::OtherUse;
+    decl.other_hooks.iter().any(|o| {
+        o.name == "use_other_torque"
+            && matches!(
+                o.usage,
+                OtherUse::Hook("other_torque") | OtherUse::NotPointed(_)
+            )
+    })
 }
 
 /// The `use_other_*` hooks the engine applies, with the [`StarHooks`]
@@ -1737,6 +2011,9 @@ const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_cgrav", "cgrav"),
     ("use_other_rsp_build_model", "rsp_build_model"),
     ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),
+    ("use_other_wind", "other_wind"),
+    ("use_other_torque", "other_torque"),
+    ("use_other_timestep_limit", "other_timestep_limit"),
 ];
 
 /// The class of a declared `use_other_*` switch.

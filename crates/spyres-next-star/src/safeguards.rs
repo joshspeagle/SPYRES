@@ -23,6 +23,13 @@ pub struct SafeguardTally {
     /// Largest change of the group energy across the final bracket (one
     /// double of `ln T`), relative to the group energy.
     pub energy_bracket_max_jump: f64,
+    /// Remesh energy-solve Newton steps that were clamped to
+    /// `MAX_DLNT_STEP` or replaced by the bracket midpoint to stay inside
+    /// the bracket and keep `exp(ln T)` finite ([`crate::remesh`]).
+    pub energy_clamps: u64,
+    /// Largest raw Newton shift `|r / (de/dlnT)|` (in `ln T`) replaced by
+    /// a clamp or bracket midpoint.
+    pub energy_clamp_max_shift: f64,
     /// Composition solves whose result was cleaned as in MESA's
     /// `check1_chem` ([`crate::compose`], `#2228`); rejected tries and
     /// corrector passes included.
@@ -92,6 +99,38 @@ pub struct SafeguardTally {
     /// [`SafeguardTally::burn_energy_last`]; the heat ledger subtracts it
     /// from the binding energy of the composition change (`#2226`).
     pub burn_neu_last: f64,
+    /// Accepted steps under `STAR_BURN_ROW=compose`.
+    pub burn_row_steps: u64,
+    /// Total compose-structure sweeps across accepted steps under
+    /// `STAR_BURN_ROW=compose`.
+    pub burn_row_sweeps: u64,
+    /// Half-step retries triggered by the `STAR_BURN_ROW=compose`
+    /// consistency guard.
+    pub burn_row_retries: u64,
+    /// Retries caused by the per-cell gap alone (`> cell_tol`).
+    pub burn_row_retry_cell: u64,
+    /// Retries caused by the summed gap alone (`> 0.01`).
+    pub burn_row_retry_sum: u64,
+    /// Retries caused by both the per-cell and summed gaps.
+    pub burn_row_retry_both: u64,
+    /// Accepted steps under `STAR_BURN_ROW=compose` where at least one
+    /// cell switched to the binding-energy heat form.
+    pub burn_row_bind_steps: u64,
+    /// Total cell-steps switched to the binding-energy heat form under
+    /// `STAR_BURN_ROW=compose`.
+    pub burn_row_bind_cells: u64,
+    /// Largest relative step gap `|e_s - e_c| / max(|e_c|, 1e-30)` seen
+    /// under `STAR_BURN_ROW=compose`.
+    pub burn_row_max_gap_rel: f64,
+    /// Largest relative discrepancy `|e_inst - e_bind| / max(|e_bind|,
+    /// |e_inst|, 1e-30)` in a hot cell under `STAR_BURN_ROW=compose`.
+    pub burn_row_max_bind_diff: f64,
+    /// Summed `E_s - E_c` (erg) across accepted steps under
+    /// `STAR_BURN_ROW=compose`.
+    pub burn_row_sum_gap: f64,
+    /// Summed `E_c` (erg) across accepted steps under
+    /// `STAR_BURN_ROW=compose`.
+    pub burn_row_sum_c: f64,
 }
 
 /// A shared tally; clones count into the same totals.

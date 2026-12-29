@@ -506,6 +506,74 @@ fn zams_start_records_years_for_initial_dt() {
 }
 
 #[test]
+fn winds_and_center_removal_written_as_off_are_accepted() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    assert!(zams.is_file(), "missing {}", zams.display());
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_off_values_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_off_values");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+           remove_center_set_zero_v_center = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0\n\
+           initial_z = 0.02d0\n\
+           initial_y = 0.28d0\n\
+           mass_change = 0d0\n\
+           max_wind = 0d0\n\
+           min_wind = 0d0\n\
+           super_eddington_scaling_factor = 0d0\n\
+           cool_wind_RGB_scheme = ''\n\
+           hot_wind_scheme = ''\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run zams");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt = std::fs::read_to_string(out.join("run.txt")).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "zams star_run failed: {stderr}");
+    let run_txt = run_txt.expect("run.txt written");
+    // years_for_initial_dt, mass_change, max_wind and the super-Eddington
+    // factor; an empty scheme name is not expected, min_wind has no receipt.
+    assert!(run_txt.contains("receipts: 4 expected,"), "{run_txt}");
+    assert!(!run_txt.contains("CFG_RECEIPT_"), "{run_txt}");
+}
+
+#[test]
 fn receipt_expectations_include_batch2_core_choice_settings() {
     use spyres_next_lab::intake::receipt_coverage;
 
@@ -696,8 +764,21 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
     assert!(off_case.receipt_expectations().is_empty());
 
     let (r, u) = receipt_coverage::coverage_counts();
-    assert_eq!(r, 79);
-    assert_eq!(u, 819);
+    assert_eq!(r, 130);
+    assert_eq!(u, 771);
+    let seen_r: std::collections::HashSet<_> =
+        receipt_coverage::RECEIPTED_CONTROLS
+            .iter()
+            .map(|c| (c.group, c.name))
+            .collect();
+    let seen_u: std::collections::HashSet<_> =
+        receipt_coverage::UNRECEIPTED_HONOURED
+            .iter()
+            .map(|c| (c.group, c.name))
+            .collect();
+    assert_eq!(seen_r.len(), r);
+    assert_eq!(seen_u.len(), u);
+    assert!(seen_r.is_disjoint(&seen_u));
 }
 
 #[test]
@@ -707,8 +788,8 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     };
     use spyres_next_star::receipts::ReceiptValue;
 
-    assert_eq!(RECEIPTED_CONTROLS.len(), 79);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 819);
+    assert_eq!(RECEIPTED_CONTROLS.len(), 130);
+    assert_eq!(UNRECEIPTED_HONOURED.len(), 771);
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
@@ -848,5 +929,721 @@ fn seconds_for_initial_dt_does_not_expect_default_years_for_initial_dt() {
     assert!(
         exps.iter().all(|e| e.name != "years_for_initial_dt"),
         "unexpected years_for_initial_dt expectation: {exps:?}"
+    );
+}
+
+#[test]
+fn receipt_expectations_include_batch4_relax_tau_core_irrad_omega_and_center() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        RECEIPTED_CONTROLS, UNRECEIPTED_HONOURED,
+    };
+    use spyres_next_lab::intake::CaseConfig;
+    use spyres_next_star::receipts::ReceiptValue;
+
+    assert_eq!(
+        spyres_next_lab::intake::receipt_coverage::coverage_counts(),
+        (RECEIPTED_CONTROLS.len(), UNRECEIPTED_HONOURED.len())
+    );
+
+    let hline =
+        |g, n, v, s| line(g, n, v, s, Class::Honoured("test".to_owned()));
+    let report = spyres_next_lab::intake::Report {
+        header: std::path::PathBuf::from("inlist"),
+        lines: vec![
+            hline("star_job", "set_initial_tau_factor", ".true.", "inlist:1"),
+            hline("star_job", "relax_initial_tau_factor", ".true.", "inlist:2"),
+            hline("star_job", "relax_to_this_tau_factor", "10d0", "inlist:3"),
+            hline("star_job", "relax_core", ".true.", "inlist:4"),
+            hline("star_job", "relax_initial_core", ".false.", "inlist:5"),
+            hline("star_job", "new_core_mass", "0.2d0", "inlist:6"),
+            hline("star_job", "relax_core_years_for_dt", "1d0", "inlist:7"),
+            hline(
+                "star_job",
+                "relax_initial_irradiation",
+                ".true.",
+                "inlist:8",
+            ),
+            hline("star_job", "relax_irradiation_min_steps", "20", "inlist:9"),
+            hline(
+                "star_job",
+                "relax_irradiation_max_yrs_dt",
+                "1d0",
+                "inlist:10",
+            ),
+            hline("star_job", "relax_to_this_irrad_flux", "1d8", "inlist:11"),
+            hline(
+                "star_job",
+                "set_initial_surface_rotation_v",
+                ".true.",
+                "inlist:12",
+            ),
+            hline("star_job", "new_surface_rotation_v", "50d0", "inlist:13"),
+            hline("star_job", "set_initial_omega", ".false.", "inlist:14"),
+            hline("star_job", "new_omega", "1d-5", "inlist:15"),
+            hline(
+                "star_job",
+                "near_zams_relax_omega_div_omega_crit",
+                ".true.",
+                "inlist:16",
+            ),
+            hline("star_job", "relax_omega_max_yrs_dt", "1d4", "inlist:17"),
+            hline(
+                "star_job",
+                "remove_initial_center_by_temperature",
+                "2d6",
+                "inlist:18",
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let cfg = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.89),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = cfg.receipt_expectations();
+    let get = |n: &str| {
+        exps.iter()
+            .find(|e| e.name == n)
+            .unwrap_or_else(|| panic!("missing expectation {n}: {exps:?}"))
+    };
+    assert_eq!(
+        get("set_initial_tau_factor").value,
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(
+        get("set_initial_surface_rotation_v").value,
+        ReceiptValue::Bool(true)
+    );
+    assert_eq!(
+        get("relax_omega_max_yrs_dt").value,
+        ReceiptValue::Float(1.0e4)
+    );
+    assert!(get("relax_omega_max_yrs_dt").waiting_on.is_some());
+    assert_eq!(
+        get("remove_initial_center_by_temperature").value,
+        ReceiptValue::Float(2.0e6)
+    );
+    // Not claimed yet: the relaxation starts do not record these before the
+    // first check, so they stay on the list warned about by name.
+    for unclaimed in [
+        "relax_initial_tau_factor",
+        "relax_to_this_tau_factor",
+        "relax_core",
+        "new_core_mass",
+        "relax_core_years_for_dt",
+        "relax_initial_irradiation",
+        "relax_irradiation_min_steps",
+        "relax_irradiation_max_yrs_dt",
+        "relax_to_this_irrad_flux",
+        "new_surface_rotation_v",
+    ] {
+        assert!(
+            exps.iter().all(|e| e.name != unclaimed),
+            "unexpected {unclaimed}"
+        );
+    }
+    // Disabled / inactive entries must not be expected.
+    for absent in ["relax_initial_core", "set_initial_omega", "new_omega"] {
+        assert!(exps.iter().all(|e| e.name != absent), "unexpected {absent}");
+    }
+}
+
+#[test]
+fn receipt_expectations_include_batch7_lifecycle_and_3a() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        RECEIPTED_CONTROLS, UNRECEIPTED_HONOURED,
+    };
+    use spyres_next_lab::intake::CaseConfig;
+    use spyres_next_star::receipts::ReceiptValue;
+
+    assert_eq!(
+        spyres_next_lab::intake::receipt_coverage::coverage_counts(),
+        (RECEIPTED_CONTROLS.len(), UNRECEIPTED_HONOURED.len())
+    );
+
+    let hline =
+        |g, n, v, s| line(g, n, v, s, Class::Honoured("test".to_owned()));
+    let report = spyres_next_lab::intake::Report {
+        header: std::path::PathBuf::from("inlist"),
+        lines: vec![
+            hline("star_job", "load_saved_model", ".true.", "inlist:1"),
+            hline("star_job", "load_model_filename", "'start.mod'", "inlist:2"),
+            hline(
+                "star_job",
+                "save_model_when_terminate",
+                ".true.",
+                "inlist:3",
+            ),
+            hline("star_job", "save_model_filename", "'final.mod'", "inlist:4"),
+            hline("star_job", "set_initial_age", ".true.", "inlist:5"),
+            hline("star_job", "set_initial_model_number", ".true.", "inlist:6"),
+            hline("star_job", "set_initial_dt", ".true.", "inlist:7"),
+            hline(
+                "star_job",
+                "set_initial_cumulative_energy_error",
+                ".true.",
+                "inlist:8",
+            ),
+            hline(
+                "star_job",
+                "set_uniform_initial_composition",
+                ".true.",
+                "inlist:9",
+            ),
+            hline("star_job", "create_initial_model", ".false.", "inlist:10"),
+            hline("star_job", "use_3a_fl87", ".true.", "inlist:11"),
+            hline(
+                "controls",
+                "relax_hard_limits_after_retry",
+                ".true.",
+                "inlist:12",
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let cfg = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.89),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = cfg.receipt_expectations();
+    let get = |n: &str| {
+        exps.iter()
+            .find(|e| e.name == n)
+            .unwrap_or_else(|| panic!("missing expectation {n}: {exps:?}"))
+    };
+    assert_eq!(get("load_saved_model").value, ReceiptValue::Bool(true));
+    assert_eq!(get("load_model_filename").value, ReceiptValue::Present);
+    // Not claimed until every runner writes the final model: the binary
+    // runner does not yet, so both stay on the list warned about by name.
+    for name in ["save_model_when_terminate", "save_model_filename"] {
+        assert!(exps.iter().all(|e| e.name != name), "{name}: {exps:?}");
+    }
+    assert_eq!(get("use_3a_fl87").value, ReceiptValue::Bool(true));
+    assert_eq!(
+        get("relax_hard_limits_after_retry").value,
+        ReceiptValue::Bool(true)
+    );
+    assert!(exps.iter().all(|e| e.name != "create_initial_model"));
+    assert!(exps.iter().all(|e| e.name != "new_cumulative_energy_error"));
+}
+
+#[test]
+fn receipt_expectations_include_batch5_and_batch6_off_default() {
+    use spyres_next_star::receipts::ReceiptValue;
+
+    let hline =
+        |g, n, v, s| line(g, n, v, s, Class::Honoured("test".to_owned()));
+    let report = Report {
+        header: PathBuf::from("inlist"),
+        lines: vec![
+            hline("controls", "do_premix_heating", ".true.", "inlist:1"),
+            hline("controls", "do_phase_separation", ".true.", "inlist:2"),
+            hline(
+                "controls",
+                "do_phase_separation_heating",
+                ".true.",
+                "inlist:3",
+            ),
+            hline("controls", "do_starspots", ".true.", "inlist:4"),
+            hline("controls", "use_superad_reduction", ".false.", "inlist:5"),
+            hline(
+                "controls",
+                "use_time_centered_eps_grav",
+                ".true.",
+                "inlist:6",
+            ),
+            hline(
+                "controls",
+                "include_composition_in_eps_grav",
+                ".true.",
+                "inlist:7",
+            ),
+            hline("controls", "remove_mixing_glitches", ".true.", "inlist:8"),
+            hline(
+                "controls",
+                "remove_embedded_semiconvection",
+                ".true.",
+                "inlist:9",
+            ),
+            hline(
+                "controls",
+                "overshoot_zone_type(1)",
+                "'burn_H'",
+                "inlist:10",
+            ),
+            hline(
+                "controls",
+                "predictive_zone_type(1)",
+                "'burn_H'",
+                "inlist:11",
+            ),
+            hline("controls", "use_simple_es_for_kap", ".true.", "inlist:12"),
+            hline("controls", "use_op_mono_alt_get_kap", ".true.", "inlist:13"),
+            hline("kap", "aesopus_filename", "'AESOPUS_AGSS09'", "inlist:14"),
+            hline("controls", "screening_mode", "'chugunov'", "inlist:15"),
+            hline("controls", "stop_at_phase_c_burn", ".true.", "inlist:16"),
+            hline("controls", "stop_at_phase_ne_burn", ".true.", "inlist:17"),
+            hline("controls", "stop_at_phase_o_burn", ".true.", "inlist:18"),
+            hline("controls", "stop_at_phase_tp_agb", ".true.", "inlist:19"),
+            hline("controls", "stop_near_zams", ".true.", "inlist:20"),
+            hline("controls", "use_other_alpha_mlt", ".true.", "inlist:21"),
+            hline(
+                "controls",
+                "use_dprad_dm_form_of_t_gradient_eqn",
+                ".false.",
+                "inlist:22",
+            ),
+            hline("controls", "use_momentum_outer_bc", ".false.", "inlist:23"),
+            hline(
+                "controls",
+                "use_compression_outer_bc",
+                ".false.",
+                "inlist:24",
+            ),
+            hline(
+                "controls",
+                "use_fixed_vsurf_outer_bc",
+                ".false.",
+                "inlist:25",
+            ),
+            hline("controls", "use_other_wind", ".false.", "inlist:26"),
+            hline("controls", "atm_irradiated_opacity", "'fixed'", "inlist:27"),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    let case = CaseConfig {
+        config: StarConfig::new("basic.net", 0.02, 1.8),
+        stops: CaseStops::default(),
+        report,
+        start_model: None,
+    };
+    let exps = case.receipt_expectations();
+    let get = |n: &str| {
+        exps.iter()
+            .find(|e| e.name == n)
+            .unwrap_or_else(|| panic!("missing expectation {n}: {exps:?}"))
+    };
+    for name in [
+        "do_premix_heating",
+        "do_phase_separation",
+        "do_phase_separation_heating",
+        "do_starspots",
+        "use_time_centered_eps_grav",
+        "include_composition_in_eps_grav",
+        "remove_mixing_glitches",
+        "remove_embedded_semiconvection",
+        "use_simple_es_for_kap",
+        "use_op_mono_alt_get_kap",
+        "stop_at_phase_c_burn",
+        "stop_at_phase_ne_burn",
+        "stop_at_phase_o_burn",
+        "stop_at_phase_tp_agb",
+        "use_other_alpha_mlt",
+    ] {
+        assert_eq!(get(name).value, ReceiptValue::Bool(true), "{name}");
+    }
+    assert!(exps.iter().all(|e| e.name != "stop_near_zams"), "unclaimed");
+    for name in [
+        "use_superad_reduction",
+        "use_dprad_dm_form_of_t_gradient_eqn",
+        "use_momentum_outer_bc",
+        "use_compression_outer_bc",
+        "use_fixed_vsurf_outer_bc",
+        "use_other_wind",
+    ] {
+        assert_eq!(get(name).value, ReceiptValue::Bool(false), "{name}");
+    }
+    assert_eq!(get("overshoot_zone_type").value, ReceiptValue::Present);
+    assert_eq!(get("predictive_zone_type").value, ReceiptValue::Present);
+    assert_eq!(
+        get("aesopus_filename").value,
+        ReceiptValue::Str("aesopus_agss09".to_owned())
+    );
+    assert_eq!(
+        get("screening_mode").value,
+        ReceiptValue::Str("chugunov".to_owned())
+    );
+    assert_eq!(
+        get("atm_irradiated_opacity").value,
+        ReceiptValue::Str("fixed".to_owned())
+    );
+}
+
+#[test]
+fn receipt_batch8_counts_rsp_mismatch_and_cli_intake() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        RECEIPTED_CONTROLS, UNRECEIPTED_HONOURED,
+    };
+    use spyres_next_lab::star_run::check_rsp_receipts;
+    use spyres_next_star::receipts::{
+        Expectation, ReceiptHandle, FINDING_MISMATCH,
+    };
+
+    assert_eq!(
+        spyres_next_lab::intake::receipt_coverage::coverage_counts(),
+        (RECEIPTED_CONTROLS.len(), UNRECEIPTED_HONOURED.len())
+    );
+    for (group, name) in [
+        ("controls", "mlt_make_surface_no_mixing"),
+        ("controls", "op_mono_method"),
+        ("controls", "use_other_cgrav"),
+        ("controls", "use_other_mesh_delta_coeff_factor"),
+        ("eos", "use_simple_skye_blends"),
+        ("star_job", "near_zams_relax_initial_surface_rotation_v"),
+        ("star_job", "near_zams_relax_omega_div_omega_crit"),
+        ("star_job", "remove_center_set_zero_v_center"),
+        ("controls", "rsp_relax_initial_model"),
+        ("controls", "use_other_rsp_build_model"),
+        ("controls", "use_other_rsp_linear_analysis"),
+        ("star_job", "create_rsp_model"),
+    ] {
+        assert!(
+            RECEIPTED_CONTROLS
+                .iter()
+                .any(|c| c.group == group && c.name == name),
+            "missing from RECEIPTED_CONTROLS: {group}.{name}"
+        );
+        assert!(
+            UNRECEIPTED_HONOURED
+                .iter()
+                .all(|c| !(c.group == group && c.name == name)),
+            "still in UNRECEIPTED_HONOURED: {group}.{name}"
+        );
+    }
+
+    // RSP receipt check: happy path + mismatch break tests.
+    let exps = vec![
+        Expectation {
+            group: "star_job",
+            name: "create_rsp_model".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "rsp_relax_initial_model".to_owned(),
+            value: ReceiptValue::Bool(false),
+            source: "inlist:2".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "use_other_rsp_build_model".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:3".to_owned(),
+            waiting_on: None,
+        },
+        Expectation {
+            group: "controls",
+            name: "use_other_rsp_linear_analysis".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:4".to_owned(),
+            waiting_on: None,
+        },
+    ];
+    let rc_ok = ReceiptHandle::new(exps.clone());
+    check_rsp_receipts(&rc_ok, true, false, true, true)
+        .expect("matching RSP receipts must pass");
+
+    let rc_bad_relax = ReceiptHandle::new(vec![Expectation {
+        group: "controls",
+        name: "rsp_relax_initial_model".to_owned(),
+        value: ReceiptValue::Bool(false),
+        source: "inlist:2".to_owned(),
+        waiting_on: None,
+    }]);
+    let err_relax = check_rsp_receipts(&rc_bad_relax, true, true, false, false)
+        .expect_err("mismatched rsp_relax_initial_model must fail");
+    assert!(err_relax.contains(FINDING_MISMATCH), "{err_relax}");
+    assert!(err_relax.contains("rsp_relax_initial_model"), "{err_relax}");
+
+    let rc_bad_create = ReceiptHandle::new(exps);
+    let err_create =
+        check_rsp_receipts(&rc_bad_create, false, false, true, true)
+            .expect_err("mismatched create_rsp_model must fail");
+    assert!(err_create.contains(FINDING_MISMATCH), "{err_create}");
+    assert!(err_create.contains("create_rsp_model"), "{err_create}");
+
+    // Off-default built-CLI intake check via CARGO_BIN_EXE_star_run.
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_b8_cli_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let work = dir.join("work");
+    let out = dir.join("out");
+    std::fs::create_dir_all(&work).expect("mkdir work");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    let timing = mesa.join("star/test_suite/timing");
+    std::fs::copy(timing.join("standard_zams.mod"), work.join("zams.mod"))
+        .expect("copy zams.mod");
+    std::fs::create_dir_all(work.join("src")).expect("mkdir src");
+    std::fs::copy(
+        timing.join("src/run_star_extras.f90"),
+        work.join("src/run_star_extras.f90"),
+    )
+    .expect("copy run_star_extras.f90");
+    let inlist = work.join("inlist_b8");
+    std::fs::write(
+        &inlist,
+        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'zams.mod'\n/\n\
+         &kap\n  use_type2_opacities = .false.\n/\n\
+         &eos\n  use_simple_skye_blends = .true.\n/\n\
+         &controls\n  mlt_make_surface_no_mixing = .true.\n/\n",
+    )
+    .expect("write inlist");
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let output = cmd
+        .current_dir(&work)
+        .env("MESA_DIR", &mesa)
+        .env("STAR_START", "mod")
+        .env("STAR_INLISTS", &inlist)
+        .args(["-", out.to_str().expect("out str"), "control", "1"])
+        .output()
+        .expect("run star_run");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let run_txt =
+        std::fs::read_to_string(out.join("run.txt")).unwrap_or_default();
+    let intake_txt =
+        std::fs::read_to_string(out.join("intake.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        output.status.success(),
+        "star_run failed:\nstderr:\n{stderr}\nrun.txt:\n{run_txt}"
+    );
+    assert!(!run_txt.contains("CFG_RECEIPT_"), "{run_txt}");
+    assert!(
+        intake_txt.contains("honoured\t&controls\tmlt_make_surface_no_mixing"),
+        "{intake_txt}"
+    );
+    assert!(
+        intake_txt.contains("honoured\t&eos\tuse_simple_skye_blends"),
+        "{intake_txt}"
+    );
+}
+
+#[test]
+fn report_summary_and_full_split_used_handed_over_and_start_counts() {
+    use spyres_next_lab::intake::receipt_coverage::{
+        taken_at, taken_at_counts, TakenAt,
+    };
+
+    assert_eq!(taken_at_counts(), (24, 92, 14));
+    assert_eq!(taken_at("controls", "hot_wind_scheme"), Some(TakenAt::Used));
+    assert_eq!(
+        taken_at("controls", "mlt_option"),
+        Some(TakenAt::HandedOver)
+    );
+    assert_eq!(
+        taken_at("star_job", "years_for_initial_dt"),
+        Some(TakenAt::Start)
+    );
+    assert_eq!(TakenAt::Used.label(), "used");
+    assert_eq!(TakenAt::HandedOver.label(), "handed over");
+    assert_eq!(TakenAt::Start.label(), "start");
+
+    let report = Report {
+        header: PathBuf::from("inlist"),
+        lines: vec![
+            line(
+                "controls",
+                "hot_wind_scheme",
+                "'Dutch'",
+                "inlist:1",
+                Class::Honoured("wind".to_owned()),
+            ),
+            line(
+                "controls",
+                "mlt_option",
+                "'Cox'",
+                "inlist:2",
+                Class::Honoured("mlt".to_owned()),
+            ),
+            line(
+                "star_job",
+                "years_for_initial_dt",
+                "1.0d2",
+                "inlist:3",
+                Class::Honoured("dt".to_owned()),
+            ),
+        ],
+        allowed: Vec::new(),
+        absent: Vec::new(),
+        replacements: Vec::new(),
+        warnings: Vec::new(),
+        live_dangerously: false,
+    };
+    assert_eq!(report.receipt_taken_counts(), (1, 1, 1));
+    let expected = "case receipted by site: used 1, handed over 1, start 1";
+    assert!(report.summary().contains(expected), "{}", report.summary());
+    assert!(report.full().contains(expected), "{}", report.full());
+}
+
+#[test]
+fn star_run_warns_by_name_on_unreceipted_user_setting() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("skipping: missing {}", zams.display());
+        return;
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_unrcpt_warn_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_unreceipted_warn");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+         /\n\
+         &kap\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           mesh_delta_coeff = 0.8d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run unreceipted warn");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt = std::fs::read_to_string(out.join("run.txt")).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "star_run failed: {stderr}");
+    let run_txt = run_txt.expect("run.txt written");
+    assert!(
+        stderr.contains("WARNING [CFG_UNRECEIPTED_SETTING]"),
+        "missing warning tag on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("mesh_delta_coeff"),
+        "missing mesh_delta_coeff on stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains("user-set setting(s) without a runtime receipt:"),
+        "missing summary line on stderr: {stderr}"
+    );
+    assert!(
+        run_txt.contains("WARNING [CFG_UNRECEIPTED_SETTING]"),
+        "missing warning tag in run.txt: {run_txt}"
+    );
+    assert!(
+        run_txt.contains("mesh_delta_coeff"),
+        "missing mesh_delta_coeff in run.txt: {run_txt}"
+    );
+    assert!(
+        run_txt.contains("user-set setting(s) without a runtime receipt:"),
+        "missing summary line in run.txt: {run_txt}"
+    );
+}
+
+#[test]
+fn star_run_silent_when_all_user_settings_are_receipted() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
+    if !zams.is_file() {
+        eprintln!("skipping: missing {}", zams.display());
+        return;
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_unrcpt_silent_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90"),
+        dir.join("src/run_star_extras.f90"),
+    )
+    .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_all_receipted");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .false.\n\
+           load_saved_model = .false.\n\
+           set_initial_dt = .true.\n\
+           years_for_initial_dt = 1d-4\n\
+         /\n\
+         &kap\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           mixing_length_alpha = 2.0d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run all receipted");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt = std::fs::read_to_string(out.join("run.txt")).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "star_run failed: {stderr}");
+    let run_txt = run_txt.expect("run.txt written");
+    assert!(
+        !stderr.contains("CFG_UNRECEIPTED_SETTING"),
+        "unexpected warning on stderr: {stderr}"
+    );
+    assert!(
+        !run_txt.contains("CFG_UNRECEIPTED_SETTING"),
+        "unexpected warning in run.txt: {run_txt}"
     );
 }

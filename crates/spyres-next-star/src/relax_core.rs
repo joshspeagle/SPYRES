@@ -130,6 +130,32 @@ impl RelaxCore {
         let current = state.inner.m / M_SUN;
         (self.new_core_mass - current).abs() <= 1e-12 * self.new_core_mass
     }
+
+    /// Records the core-relax settings consumed by this operation on `rc`
+    /// (called against the run's live handle, not `relax`'s fork).
+    pub fn record_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/relax_core.rs:133";
+        rc.take("relax_core", ReceiptValue::Bool(true), "RelaxCore", at);
+        rc.take(
+            "relax_initial_core",
+            ReceiptValue::Bool(true),
+            "RelaxCore",
+            at,
+        );
+        rc.take(
+            "new_core_mass",
+            ReceiptValue::Float(self.new_core_mass),
+            "RelaxCore",
+            at,
+        );
+        rc.take(
+            "relax_core_years_for_dt",
+            ReceiptValue::Float(self.relax_core_years_for_dt),
+            "RelaxCore",
+            at,
+        );
+    }
 }
 
 impl RelaxOp for RelaxCore {

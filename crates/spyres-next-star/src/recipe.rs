@@ -346,9 +346,22 @@ pub struct StarConfig {
     /// burn's nuclear energy apart by more than this fraction
     /// ([`crate::compose::Composer::mismatch_gate`]). `None`: every try.
     pub mismatch_gate: Option<f64>,
+    /// Opt-in `STAR_BURN_ROW=compose`: reuses [`CorrectorPass::Response`]
+    /// with multi-sweep compose-structure consistency checking, binding
+    /// heat fallback where `|reaction heat| > 1e3 * |net heat|`, and
+    /// half-step retry when sweeps do not converge.
+    pub burn_row_compose: bool,
+    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose`
+    /// (`STAR_BURN_ROW_CELL_TOL`, default `0.01`; summed rule stays `0.01`).
+    pub burn_row_cell_tol: f64,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
+    /// MESA's `use_momentum_outer_BC` (`hydro_eqns.f90:782-794`,
+    /// `hydro_momentum.f90:38-55`): do not offset `P_bc` to the outer cell
+    /// centre and replace `set_Psurf_BC` with `do_surf_momentum_eqn`
+    /// (`T_bc` stays offset to the cell centre).
+    pub momentum_outer_bc: bool,
     /// The outer boundary ([`crate::surface::Surface`]): grey (default,
     /// for runs that name it or have no case) or MESA's `T_tau`
     /// atmosphere, which the case intake sets for `atm_option = 'T_tau'`.
@@ -1100,7 +1113,10 @@ impl StarConfig {
             winds: crate::winds::WindControls::default(),
             corrector: CorrectorPass::HeldD,
             mismatch_gate: None,
+            burn_row_compose: false,
+            burn_row_cell_tol: crate::response::BURN_ROW_GAP_TOL,
             surface_half_cell: true,
+            momentum_outer_bc: false,
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
             live: None,
@@ -1255,7 +1271,8 @@ impl StarConfig {
     /// refused there.
     #[must_use]
     pub fn response_unscheduled(&self) -> bool {
-        self.mesa_limits && self.veto == f64::INFINITY
+        self.mesa_limits
+            && (self.veto == f64::INFINITY || self.burn_row_compose)
     }
 
     /// The controller used after the schedule: none of its own under
@@ -1357,8 +1374,10 @@ impl StarConfig {
                 Some("needs a step schedule or MESA's limits without a veto (refused under the lab's error control)")
             } else if !self.coupled_composition {
                 Some("needs the coupled composition solve")
-            } else if self.passes != 2 {
+            } else if !self.burn_row_compose && self.passes != 2 {
                 Some("needs exactly two passes")
+            } else if self.burn_row_compose && self.passes < 2 {
+                Some("STAR_BURN_ROW=compose needs at least two sweeps")
             } else {
                 None
             };
@@ -1489,6 +1508,9 @@ impl StarConfig {
         composer.burn_record = composer
             .response
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
+        composer.burn_row_compose = self.burn_row_compose;
+        composer.burn_row_cell_tol = self.burn_row_cell_tol;
+        composer.burn_row_max_sweeps = self.passes.max(2);
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
         composer.block = self.compose_block.clone();
@@ -2025,6 +2047,18 @@ impl StarConfig {
         // convective boundary locations.
         let need_eps_nuc_limit =
             self.mesa_limits && !self.mesa_controls.dlog_eps_nuc_off();
+        if let Some(rc) = &self.receipts {
+            if self.mesa_limits {
+                rc.take(
+                    "relax_hard_limits_after_retry",
+                    crate::receipts::ReceiptValue::Bool(
+                        self.mesa_controls.relax_hard_limits_after_retry,
+                    ),
+                    "StarConfig::components",
+                    "crates/spyres-next-star/src/recipe.rs:1958",
+                );
+            }
+        }
         // The mixing's convective boundaries feed the remesher's
         // `convective_bdy` mesh function and `check_dlog_eps_nuc_change`.
         let conv_bdys = ((self.remesh && self.mesh_conv_bdy.is_some())
@@ -2149,6 +2183,17 @@ impl StarConfig {
                     eos.clone(),
                 );
                 s.surface_half_cell = self.surface_half_cell;
+                s.momentum_outer_bc = self.momentum_outer_bc;
+                if let Some(rc) = &self.receipts {
+                    rc.take(
+                        "use_momentum_outer_bc",
+                        crate::receipts::ReceiptValue::Bool(
+                            s.momentum_outer_bc,
+                        ),
+                        "StarConfig::components",
+                        "crates/spyres-next-star/src/recipe.rs:2186",
+                    );
+                }
                 s.surface = self.surface;
                 if let Some(rc) = &self.receipts {
                     use crate::receipts::ReceiptValue;
@@ -2163,6 +2208,12 @@ impl StarConfig {
                         rc.take(
                             "set_tau_factor",
                             ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
+                            "set_initial_tau_factor",
+                            ReceiptValue::Bool(true),
                             "StarConfig::components",
                             at,
                         );
@@ -2526,6 +2577,12 @@ impl StarConfig {
                             at,
                         );
                         rc.take(
+                            "overshoot_zone_type",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.take(
                             "overshoot_f",
                             ReceiptValue::Present,
                             "StarConfig::components",
@@ -2539,6 +2596,12 @@ impl StarConfig {
                             "StarConfig::components",
                             at,
                         );
+                        rc.take(
+                            "predictive_zone_type",
+                            ReceiptValue::Present,
+                            "StarConfig::components",
+                            at,
+                        );
                     }
                     rc.take(
                         "do_conv_premix",
@@ -2546,6 +2609,133 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
+                    if let Some(pm) = self.premix {
+                        rc.take(
+                            "do_premix_heating",
+                            ReceiptValue::Bool(pm.heating),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "do_premix_heating",
+                            "do_conv_premix is on",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "do_phase_separation",
+                        ReceiptValue::Bool(self.phase_separation.is_some()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if let Some(ps) = self.phase_separation {
+                        rc.take(
+                            "do_phase_separation_heating",
+                            ReceiptValue::Bool(ps.heating),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "do_phase_separation_heating",
+                            "do_phase_separation is on",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "do_starspots",
+                        ReceiptValue::Bool(self.do_starspots),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_superad_reduction",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_time_centered_eps_grav",
+                        ReceiptValue::Bool(self.time_centered_local_work),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "include_composition_in_eps_grav",
+                        ReceiptValue::Bool(
+                            self.start_energy == StartEnergy::Held,
+                        ),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "remove_mixing_glitches",
+                        ReceiptValue::Bool(self.glitches.is_some()),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if let Some(g) = self.glitches {
+                        rc.take(
+                            "remove_embedded_semiconvection",
+                            ReceiptValue::Bool(
+                                g.remove_embedded_semiconvection,
+                            ),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "remove_embedded_semiconvection",
+                            "remove_mixing_glitches is on",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
+                    rc.take(
+                        "use_dprad_dm_form_of_t_gradient_eqn",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_compression_outer_bc",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_fixed_vsurf_outer_bc",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    rc.take(
+                        "use_other_wind",
+                        ReceiptValue::Bool(false),
+                        "StarConfig::components",
+                        at,
+                    );
+                    if matches!(
+                        self.surface,
+                        crate::surface::Surface::Irradiated(_)
+                    ) {
+                        rc.take(
+                            "atm_irradiated_opacity",
+                            ReceiptValue::Str("fixed".to_owned()),
+                            "StarConfig::components",
+                            at,
+                        );
+                    } else {
+                        rc.wait(
+                            "atm_irradiated_opacity",
+                            "atm_option is 'irradiated_grey'",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
                     rc.take(
                         "use_t_tau_gradr_factor",
                         ReceiptValue::Bool(self.t_tau_gradr_factor),
@@ -2601,6 +2791,16 @@ impl StarConfig {
                 }
                 t.t_mix_limit = self.t_mix_limit;
                 t.surface_no_mixing = self.surface_no_mixing;
+                if let Some(rc) = &self.receipts {
+                    rc.take(
+                        "mlt_make_surface_no_mixing",
+                        crate::receipts::ReceiptValue::Bool(
+                            t.surface_no_mixing,
+                        ),
+                        "StarConfig::components",
+                        "crates/spyres-next-star/src/recipe.rs:2603",
+                    );
+                }
                 t.t_tau_gradr = match (self.t_tau_gradr_factor, &self.surface) {
                     (true, crate::surface::Surface::TTau(s)) => {
                         Some(crate::photosphere::TTauGradr {
@@ -2703,6 +2903,9 @@ impl StarConfig {
                                 .collect()
                         },
                         calls: Arc::new(std::sync::Mutex::new(Vec::new())),
+                        last_core_e_over_amu_g: Arc::new(
+                            std::sync::Mutex::new(None),
+                        ),
                         form_eps: self.diffusion_heat() != 0.0,
                         calls_per_step: self.diffusion_calls,
                         enabled: Arc::new(std::sync::atomic::AtomicBool::new(
@@ -2839,6 +3042,7 @@ impl StarConfig {
             corrector,
             mismatch_gate,
             surface_half_cell,
+            momentum_outer_bc,
             surface,
             irradiation,
             live,
@@ -2931,6 +3135,8 @@ impl StarConfig {
             cache_target,
             cache_composition_sensitivity,
             compose_stop,
+            burn_row_compose,
+            burn_row_cell_tol,
             energy_check,
             row_micro,
             structure_eps_nuc_factor,
@@ -3032,6 +3238,7 @@ impl StarConfig {
             ("corrector", d(corrector)),
             ("mismatch_gate", d(mismatch_gate)),
             ("surface_half_cell", d(surface_half_cell)),
+            ("momentum_outer_bc", d(momentum_outer_bc)),
             ("surface", surface.describe()),
             (
                 "irradiation",
@@ -3141,6 +3348,8 @@ impl StarConfig {
                 d(cache_composition_sensitivity),
             ),
             ("compose_stop", d(compose_stop)),
+            ("burn_row_compose", d(burn_row_compose)),
+            ("burn_row_cell_tol", d(burn_row_cell_tol)),
             ("energy_check", d(energy_check)),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),

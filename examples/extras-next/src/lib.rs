@@ -16,21 +16,29 @@
 mod alpha;
 mod check_pulse_atm;
 mod diffusion_smoothness;
+mod dynamo_15m;
 mod extended_cp;
 mod gyre_in_mesa;
 mod make_co_wd;
 mod make_env;
 mod make_sdb;
 mod ns_cgrav;
+mod op_mono_check;
 mod output_only;
+mod own_check;
 mod pulses;
 mod redo;
 mod rotation;
 mod rsp;
 mod rsp_crossing;
 mod rsp_gyre;
+mod semiconvection_check;
 mod stops;
 mod t_tau_gradr;
+mod thermohaline_1m;
+mod w2_hooks;
+mod wd_acc_small_dm;
+mod wd_diffusion_check;
 mod xtra_coeff_os;
 
 use std::fmt::Write as _;
@@ -43,6 +51,7 @@ pub use diffusion_smoothness::{
     diffusion_smoothness_metrics, DiffusionSmoothness, SmoothnessMetrics,
     SMOOTHNESS_LIMIT, SMOOTHNESS_WINDOW,
 };
+pub use dynamo_15m::Dynamo15M;
 pub use extended_cp::{
     extended_penetration_profile, peclet_gradt_fraction,
     ExtendedConvectivePenetration,
@@ -57,19 +66,29 @@ pub use make_co_wd::{
 pub use make_env::MakeEnv;
 pub use make_sdb::MakeSdb;
 pub use ns_cgrav::TovGravity;
+pub use op_mono_check::OpMonoCheck;
 pub use output_only::{Declared, DECLARED};
+pub use own_check::{evaluate_checks, RangeCheck};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use rsp::{RspCase, RspVerdict};
 pub use rsp_crossing::{pchip_eval, RspCheck2ndCrossing, RSP_CHECK_2ND_DECL};
 pub use rsp_gyre::{apply_gyre_modes, GyreModeData, RspGyre};
+pub use semiconvection_check::SemiconvectionCheck;
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, NovaBurst, RcrbStar, ShockStop, WdAic,
     WdAicCentre,
 };
 pub use t_tau_gradr::TTauGradr;
+pub use thermohaline_1m::Thermohaline1M;
+pub use w2_hooks::{
+    eval_brott_wind, eval_magnetic_braking_torque, BrottWind, JdotLsCheck,
+    MagneticBraking,
+};
+pub use wd_acc_small_dm::{check_accretion_profile, WdAccSmallDmCheck};
+pub use wd_diffusion_check::WdDiffusionCheck;
 pub use xtra_coeff_os::{OneSolarPreMsToWd, XtraCoeffOs};
 
 /// The values of the case's `x_*ctrl` entries that hooks read, by intake
@@ -78,6 +97,11 @@ pub trait CaseValues {
     /// The value of `name` as text, `None` when the intake has no line
     /// for it.
     fn value(&self, name: &str) -> Option<String>;
+
+    /// The case folder (beside the header inlist), if known.
+    fn case_dir(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 /// The hook set of the case in directory `case` (the test-suite
@@ -134,8 +158,35 @@ pub fn hooks_for(
     if case == "conserve_angular_momentum" {
         return Ok(Some(Box::new(ConserveAngularMomentum::default())));
     }
+    if case == "magnetic_braking" {
+        return Ok(Some(Box::new(MagneticBraking::from_values(values)?)));
+    }
+    if case == "double_bh" {
+        return Ok(Some(Box::new(BrottWind::default())));
+    }
+    if case == "jdot_ls_check" {
+        return Ok(Some(Box::new(JdotLsCheck)));
+    }
     if case == "diffusion_smoothness" {
         return Ok(Some(Box::new(DiffusionSmoothness::from_values(values)?)));
+    }
+    if case == "15M_dynamo" {
+        return Ok(Some(Box::new(Dynamo15M::from_values(values))));
+    }
+    if case == "1M_thermohaline" {
+        return Ok(Some(Box::new(Thermohaline1M)));
+    }
+    if case == "semiconvection" {
+        return Ok(Some(Box::new(SemiconvectionCheck)));
+    }
+    if case == "wd_diffusion" {
+        return Ok(Some(Box::new(WdDiffusionCheck::from_values(values))));
+    }
+    if case == "wd_acc_small_dm" {
+        return Ok(Some(Box::new(WdAccSmallDmCheck::from_values(values))));
+    }
+    if case == "1.4M_ms_op_mono" {
+        return Ok(Some(Box::new(OpMonoCheck)));
     }
     if matches!(
         case,
@@ -156,8 +207,14 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 42] = [
+pub const HOOKED: [&str; 51] = [
+    "1.4M_ms_op_mono",
+    "15M_dynamo",
     "1M_pre_ms_to_wd",
+    "1M_thermohaline",
+    "semiconvection",
+    "wd_acc_small_dm",
+    "wd_diffusion",
     "c13_pocket",
     "extended_convective_penetration",
     "hse_riemann",
@@ -199,6 +256,9 @@ pub const HOOKED: [&str; 42] = [
     "gyre_in_mesa_rsg",
     "gyre_in_mesa_spb",
     "gyre_in_mesa_wd",
+    "magnetic_braking",
+    "double_bh",
+    "jdot_ls_check",
 ];
 
 struct Unset;
