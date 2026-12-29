@@ -97,6 +97,42 @@ pub type RowEval = ((Derived, NetOut), Option<ShiftStats>, Option<Vec<bool>>);
 /// and output `net_out`. `step` sets the sample's phase.
 ///
 /// # Errors
+/// Applies `rec.hist[k] + rec.beta * val[k]` (and `*= rec.beta` on partials)
+/// to a **raw** network evaluation `eps_nuc` on active BDF2 zones. Never call
+/// on `net_out.eps_nuc` copied from `physics.rs`'s scratch buffer, which
+/// already carries the BDF2 transform.
+pub(crate) fn apply_bdf2_heat(
+    bdf2_heat: Option<&crate::compose::SharedBdf2Heat>,
+    state: &State,
+    net: &mut NetOut,
+) {
+    let Some(cell) = bdf2_heat else {
+        return;
+    };
+    let Ok(rec) = cell.lock() else {
+        return;
+    };
+    let nz = state.n_zones();
+    if rec.dm.len() != nz
+        || rec.hist.len() != nz
+        || rec.active.len() != nz
+        || rec
+            .dm
+            .iter()
+            .zip(&state.dm)
+            .any(|(a, b)| a.to_bits() != b.to_bits())
+    {
+        return;
+    }
+    for k in 0..nz {
+        if rec.active[k] {
+            net.eps_nuc.val[k] = rec.hist[k] + rec.beta * net.eps_nuc.val[k];
+            net.eps_nuc.d_ln_rho[k] *= rec.beta;
+            net.eps_nuc.d_ln_t[k] *= rec.beta;
+        }
+    }
+}
+
 /// On a provider failure.
 #[allow(clippy::too_many_lines)]
 pub fn row_micro(
@@ -107,8 +143,26 @@ pub fn row_micro(
     net: (&ThermoBatch, &NetOut),
     step: u64,
 ) -> Result<RowEval, StarError> {
+    row_micro_with_bdf2(micro, mode, state, held, net, step, None)
+}
+
+/// As [`row_micro`], applying `bdf2_heat` **once** only to fresh network
+/// evaluations (never double-applying on zones copied from `physics.rs`'s
+/// scratch buffer, which already holds `hist + beta * f_live`).
+#[allow(clippy::too_many_lines)]
+pub fn row_micro_with_bdf2(
+    micro: &Micro,
+    mode: RowMicro,
+    state: &State,
+    held: &Derived,
+    net: (&ThermoBatch, &NetOut),
+    step: u64,
+    bdf2_heat: Option<&crate::compose::SharedBdf2Heat>,
+) -> Result<RowEval, StarError> {
     let RowMicro::Shifted { limit, stride } = mode else {
-        return Ok((micro.evaluate(state)?, None, None));
+        let mut eval = micro.evaluate(state)?;
+        apply_bdf2_heat(bdf2_heat, state, &mut eval.1);
+        return Ok((eval, None, None));
     };
     let (net_in, net_out) = net;
     let nz = state.n_zones();
@@ -125,7 +179,9 @@ pub fn row_micro(
             guarded: nz,
             ..ShiftStats::default()
         };
-        return Ok((micro.evaluate(state)?, Some(all), None));
+        let mut eval = micro.evaluate(state)?;
+        apply_bdf2_heat(bdf2_heat, state, &mut eval.1);
+        return Ok((eval, Some(all), None));
     }
     let mut d = Derived {
         eos: held.eos.clone(),
@@ -199,10 +255,30 @@ pub fn row_micro(
     if zones.is_empty() {
         return Ok(((d, n), Some(tally), Some(exact)));
     }
-    let (fd, fnet) = micro.evaluate_batch(
+    let (fd, mut fnet) = micro.evaluate_batch(
         &subset(&micro.net.species, state, &zones),
         state.model_number,
     )?;
+    if let Some(rec) = bdf2_heat.and_then(|c| c.lock().ok()) {
+        if rec.dm.len() == nz
+            && rec.hist.len() == nz
+            && rec.active.len() == nz
+            && rec
+                .dm
+                .iter()
+                .zip(&state.dm)
+                .all(|(a, b)| a.to_bits() == b.to_bits())
+        {
+            for (i, &k) in zones.iter().enumerate() {
+                if rec.active[k] {
+                    fnet.eps_nuc.val[i] =
+                        rec.hist[k] + rec.beta * fnet.eps_nuc.val[i];
+                    fnet.eps_nuc.d_ln_rho[i] *= rec.beta;
+                    fnet.eps_nuc.d_ln_t[i] *= rec.beta;
+                }
+            }
+        }
+    }
     let (mut num, mut den) = (0.0, 0.0);
     for (i, &k) in zones.iter().enumerate() {
         if sampled[k] {
@@ -317,5 +393,67 @@ pub(crate) fn subset(
         zbar,
         x,
         eta: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compose::Bdf2HeatRecord;
+    use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn bdf2_apply_runs_once_matching_reused_solver_scratch() {
+        let s = State {
+            dm: vec![1.0e30, 2.0e30],
+            ..State::default()
+        };
+        let rec = Arc::new(Mutex::new(Bdf2HeatRecord {
+            dm: s.dm.clone(),
+            eps: vec![0.0, 0.0],
+            hist: vec![3.0e10, 4.0e10],
+            active: vec![true, false],
+            beta: 2.0 / 3.0,
+        }));
+        let raw_val = [9.0e10_f64, 5.0e10_f64];
+        let raw_dr = [1.5e10_f64, 2.0e10_f64];
+        let raw_dt = [1.8e11_f64, 3.0e10_f64];
+
+        // Fresh path: apply_bdf2_heat transforms raw -> hist + beta * raw once.
+        let mut fresh = NetOut {
+            n_species: 1,
+            eps_nuc: Field {
+                val: raw_val.to_vec(),
+                d_ln_rho: raw_dr.to_vec(),
+                d_ln_t: raw_dt.to_vec(),
+            },
+            ..NetOut::default()
+        };
+        apply_bdf2_heat(Some(&rec), &s, &mut fresh);
+
+        // Reused scratch path (physics.rs already transformed it once):
+        let scratch = NetOut {
+            n_species: 1,
+            eps_nuc: Field {
+                val: vec![3.0e10 + (2.0 / 3.0) * 9.0e10, 5.0e10],
+                d_ln_rho: vec![(2.0 / 3.0) * 1.5e10, 2.0e10],
+                d_ln_t: vec![(2.0 / 3.0) * 1.8e11, 3.0e10],
+            },
+            ..NetOut::default()
+        };
+        for k in 0..2 {
+            assert!(
+                (fresh.eps_nuc.val[k] - scratch.eps_nuc.val[k]).abs()
+                    <= 1.0e-15 * scratch.eps_nuc.val[k].abs()
+            );
+            assert!(
+                (fresh.eps_nuc.d_ln_rho[k] - scratch.eps_nuc.d_ln_rho[k]).abs()
+                    <= 1.0e-15 * scratch.eps_nuc.d_ln_rho[k].abs()
+            );
+            assert!(
+                (fresh.eps_nuc.d_ln_t[k] - scratch.eps_nuc.d_ln_t[k]).abs()
+                    <= 1.0e-15 * scratch.eps_nuc.d_ln_t[k].abs()
+            );
+        }
     }
 }

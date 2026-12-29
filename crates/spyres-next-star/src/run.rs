@@ -31,7 +31,7 @@ use crate::mlt::{Convection, MltOption};
 use crate::physics::{abar_zbar, face_mixing_thermo, thermo_batch, CellData};
 use crate::recipe::{StarConfig, StarRecipe};
 use crate::remesh::{PlanInputs, RemapRecord};
-use crate::rowmicro::{row_micro, RowMicro, ShiftStats};
+use crate::rowmicro::{row_micro_with_bdf2, RowMicro, ShiftStats};
 use crate::species::{Species, StarNetwork};
 
 /// The microphysics of the recipe, for outputs and replay checks.
@@ -2859,36 +2859,6 @@ fn accepted_split(
     micro.split_heat(&r, state.model_number)
 }
 
-fn apply_bdf2_heat(
-    bdf2_heat: Option<&crate::compose::SharedBdf2Heat>,
-    state: &State,
-    net: &mut NetOut,
-) {
-    let Some(cell) = bdf2_heat else {
-        return;
-    };
-    let Ok(rec) = cell.lock() else {
-        return;
-    };
-    let nz = state.n_zones();
-    if rec.dm.len() != nz
-        || rec.hist.len() != nz
-        || rec.active.len() != nz
-        || rec
-            .dm
-            .iter()
-            .zip(&state.dm)
-            .any(|(a, b)| a.to_bits() != b.to_bits())
-    {
-        return;
-    }
-    for k in 0..nz {
-        if rec.active[k] {
-            net.eps_nuc.val[k] = rec.hist[k] + rec.beta * net.eps_nuc.val[k];
-        }
-    }
-}
-
 /// The row microphysics of the engine's accepted state
 /// ([`crate::rowmicro`]) and, with the energy check, the step's balance
 /// from them, both into `rec`; `prev` is the step's start state when it is
@@ -2908,15 +2878,15 @@ fn measure(
     bdf2_heat: Option<&crate::compose::SharedBdf2Heat>,
 ) -> Result<Measured, StarError> {
     let t = Instant::now();
-    let (mut eval, shift, exact) = row_micro(
+    let (eval, shift, exact) = row_micro_with_bdf2(
         micro,
         cfg.row_micro,
         engine.state(),
         engine.derived(),
         engine.physics_scratch().network(),
         step,
+        bdf2_heat,
     )?;
-    apply_bdf2_heat(bdf2_heat, engine.state(), &mut eval.1);
     rec.row = (t.elapsed().as_secs_f64(), shift);
     if !cfg.energy_check {
         return Ok((eval, exact));
