@@ -52,10 +52,7 @@ fn case_run_extended_convective_penetration_two_steps() {
     let header = mesa.join(
         "star/test_suite/extended_convective_penetration/inlist_extended_convective_penetration_header",
     );
-    if !header.is_file() {
-        eprintln!("skipping: missing {}", header.display());
-        return;
-    }
+    assert!(header.is_file(), "missing {}", header.display());
     let out = TempOut::new("ecp");
     let res = clean_case_cmd(&header)
         .env("MESA_DIR", &mesa)
@@ -71,6 +68,14 @@ fn case_run_extended_convective_penetration_two_steps() {
     let run_txt =
         std::fs::read_to_string(out.0.join("run.txt")).expect("run.txt");
     assert!(run_txt.contains("receipts:"), "{run_txt}");
+    assert!(
+        run_txt.contains(
+            "after_evolve says: extended_convective_penetration: end checks not reached"
+        ),
+        "{run_txt}"
+    );
+    assert!(!run_txt.contains("GOOD"), "{run_txt}");
+    assert!(!run_txt.contains("BAD"), "{run_txt}");
 }
 
 #[test]
@@ -78,10 +83,7 @@ fn case_run_1m_pre_ms_to_wd_start_logs_replacement_declarations() {
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let header =
         mesa.join("star/test_suite/1M_pre_ms_to_wd/inlist_start_header");
-    if !header.is_file() {
-        eprintln!("skipping: missing {}", header.display());
-        return;
-    }
+    assert!(header.is_file(), "missing {}", header.display());
     let out = TempOut::new("1mwd");
     let res = clean_case_cmd(&header)
         .env("MESA_DIR", &mesa)

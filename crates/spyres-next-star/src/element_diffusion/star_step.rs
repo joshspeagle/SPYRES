@@ -140,21 +140,32 @@ impl DiffusionCall {
                 self.eos_s * 1e3,
                 self.wall_s * 1e3
             ),
+            (Some((lo, hi)), None) => format!(
+                "skipped: region {lo}..={hi} has fewer than two cells \
+                 (MESA n <= 1)"
+            ),
             _ => "skipped: dt below diffusion_dt_limit".to_owned(),
         }
     }
 }
 
-/// A region `lo..=hi` of at least three cells, or the error: MESA's
-/// smoothing of the typical charges needs three (`#288`), and an empty
-/// region (`lo > hi`) has nothing to diffuse; MESA checks neither.
-fn check_region(lo: usize, hi: usize) -> Result<(), String> {
-    if hi < lo + 2 {
+/// Classifies a diffusion region `lo..=hi`:
+/// - `Ok(false)` when `hi <= lo` (empty/inverted or single-cell,
+///   matching MESA's `if (n <= 1) return` at `diffusion.f90:246-254`),
+///   so diffusion is skipped cleanly without error;
+/// - `Err(...)` when the region has exactly two cells, because MESA's
+///   typical-charge smoothing needs at least three (`#288`);
+/// - `Ok(true)` when the region has at least three cells.
+fn check_region(lo: usize, hi: usize) -> Result<bool, String> {
+    if hi <= lo {
+        return Ok(false);
+    }
+    if hi - lo < 2 {
         return Err(format!(
             "diffusion region {lo}..={hi} has fewer than three cells (#288)"
         ));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// MESA's diffusion region, first and last cell (0-based), from the cell
@@ -288,10 +299,11 @@ fn limit_coeffs(
 ///
 /// # Errors
 ///
-/// When the region has fewer than three cells (none, or too few for
-/// MESA's smoothing of the typical charges; MESA does not check), a face
-/// needs a blended limit, the EOS fails, or the
-/// operator does not finish.
+/// When the region has exactly two cells (too few for MESA's smoothing
+/// of the typical charges; MESA does not check), a face needs a blended
+/// limit, the EOS fails, or the operator does not finish. Empty,
+/// inverted, or single-cell regions (`hi <= lo`) skip cleanly, matching
+/// MESA's `if (n <= 1) return` (`diffusion.f90:246-254`).
 // `dlnp_dm`, `dlnt_dm`: the operator's own field names.
 #[allow(
     clippy::too_many_lines,
@@ -365,7 +377,16 @@ pub fn diffuse<M: MathPolicy>(
     let merge_hi = resolve_core_merge(core_merge, lo, nz, &m_face);
     let hi0 = merge_hi.unwrap_or(hi_region);
     let merge_bottom = merge_hi.is_some();
-    check_region(lo, hi0)?;
+    if !check_region(lo, hi0)? {
+        return Ok(DiffusionCall {
+            region: Some((lo, hi0)),
+            stepped: None,
+            eos_s: 0.0,
+            wall_s: t_call.elapsed().as_secs_f64(),
+            eps_wd_sedimentation: Vec::new(),
+            core_e_over_amu_g: None,
+        });
+    }
     // Plasma coupling (micro.f90), abar and zbar per cell.
     let mut abar = vec![0.0; nz];
     let mut gam = vec![0.0; nz];
@@ -825,15 +846,19 @@ mod tests {
         advance, assemble, class_masses, Column, FaceCoefficients,
     };
 
-    /// Guards [`check_region`]: an empty region and regions of one and
-    /// two cells are refused with the region named, three cells pass.
+    /// Guards [`check_region`]: empty/inverted (including `309..=183`) and
+    /// single-cell regions skip cleanly (`Ok(false)`, matching MESA's
+    /// `if (n <= 1) return` at `diffusion.f90:246-254`), two-cell regions
+    /// are refused with the region named (`#288`), and three-cell regions
+    /// proceed (`Ok(true)`).
     #[test]
-    fn an_empty_one_cell_or_two_cell_region_is_refused_and_three_cells_pass() {
-        for (lo, hi) in [(5, 4), (5, 5), (5, 6)] {
-            let e = check_region(lo, hi).expect_err("refused");
-            assert!(e.contains(&format!("{lo}..={hi}")), "{e}");
+    fn empty_and_one_cell_regions_skip_two_cells_refused_three_pass() {
+        for (lo, hi) in [(5, 4), (309, 183), (5, 5)] {
+            assert_eq!(check_region(lo, hi), Ok(false), "region {lo}..={hi}");
         }
-        assert!(check_region(5, 7).is_ok());
+        let e = check_region(5, 6).expect_err("two-cell region refused");
+        assert!(e.contains("5..=6"), "{e}");
+        assert_eq!(check_region(5, 7), Ok(true));
     }
 
     #[test]

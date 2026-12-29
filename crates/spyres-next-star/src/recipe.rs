@@ -19,7 +19,7 @@ use spyres_next_engine::budget::ErrorSource;
 use spyres_next_engine::dial::SpeedPreset;
 use spyres_next_engine::error::ConfigError;
 use spyres_next_engine::newton::{EvalBackoff, ModularNewton};
-use spyres_next_engine::noop::{AlwaysRefresh, NoEvents};
+use spyres_next_engine::noop::{NoEvents, ReuseOnSubsequentSweep};
 use spyres_next_engine::time::Rails;
 use spyres_next_engine::{Components, EngineSettings, Nuclide, Recipe};
 use spyres_next_micro::{Chunked, KapSource, OracleEos, OracleKap, OracleNeu};
@@ -41,8 +41,12 @@ use crate::time::{
 
 /// Newton solver: remaining-error termination, a fresh Jacobian every
 /// iteration, trust region on the logarithms.
-pub type StarNewton =
-    ModularNewton<BlockThomas, RemainingError, AlwaysRefresh, TrustRegion>;
+pub type StarNewton = ModularNewton<
+    BlockThomas,
+    RemainingError,
+    ReuseOnSubsequentSweep,
+    TrustRegion,
+>;
 
 /// The first-star recipe.
 #[derive(Debug, Clone, Copy, Default)]
@@ -351,9 +355,17 @@ pub struct StarConfig {
     /// heat fallback where `|reaction heat| > 1e3 * |net heat|`, and
     /// half-step retry when sweeps do not converge.
     pub burn_row_compose: bool,
-    /// Per-cell relative tolerance for `STAR_BURN_ROW=compose`
+    /// Weighted-share per-cell tolerance for `STAR_BURN_ROW=compose`:
+    /// `|gap_k| * dm_k <= cell_tol * sum_j(|e_c[j]| * dm_j)`
     /// (`STAR_BURN_ROW_CELL_TOL`, default `0.01`; summed rule stays `0.01`).
     pub burn_row_cell_tol: f64,
+    /// L1 sum tolerance for `STAR_BURN_ROW=compose`:
+    /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
+    /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
+    pub burn_row_l1_tol: f64,
+    /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: diagnostic per-round trace
+    /// at `worst_cell`. Default `None` (zero overhead).
+    pub burn_row_trace_model: Option<u64>,
     /// Grey boundary at the outer cell's centre (`true`, default) or at
     /// the photosphere `tau = 2/3` ([`StarStructure::surface_half_cell`]).
     pub surface_half_cell: bool,
@@ -1115,6 +1127,8 @@ impl StarConfig {
             mismatch_gate: None,
             burn_row_compose: false,
             burn_row_cell_tol: crate::response::BURN_ROW_GAP_TOL,
+            burn_row_l1_tol: crate::response::BURN_ROW_L1_TOL,
+            burn_row_trace_model: None,
             surface_half_cell: true,
             momentum_outer_bc: false,
             surface: crate::surface::Surface::Grey,
@@ -1510,6 +1524,8 @@ impl StarConfig {
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
         composer.burn_row_compose = self.burn_row_compose;
         composer.burn_row_cell_tol = self.burn_row_cell_tol;
+        composer.burn_row_l1_tol = self.burn_row_l1_tol;
+        composer.burn_row_trace_model = self.burn_row_trace_model;
         composer.burn_row_max_sweeps = self.passes.max(2);
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
         composer.scheme_record = Some(Arc::new(std::sync::Mutex::new(None)));
@@ -1918,6 +1934,7 @@ impl StarConfig {
                 "needs the second pass on every try, where the edge is read \
                  from the solved structure, and that pass is only triggered",
             ),
+            CorrectorPass::Response(_) if self.burn_row_compose => None,
             CorrectorPass::Response(_) => Some(
                 "needs the second pass on every try, where the edge is read \
                  from the solved structure, and the response corrector skips \
@@ -2430,7 +2447,7 @@ impl StarConfig {
                 RemainingError::with_prediction(
                     self.guess == Guess::PredictOneIteration,
                 ),
-                AlwaysRefresh,
+                ReuseOnSubsequentSweep::new(self.burn_row_compose),
                 TrustRegion::default(),
                 self.max_newton_iterations,
             )
@@ -2481,10 +2498,10 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
-                    rc.take(
-                        "mlt_option",
-                        ReceiptValue::Str(mlt_name.to_owned()),
-                        "StarConfig::components",
+                    record_mlt_option_receipt(
+                        rc,
+                        mlt_name,
+                        self.steps_before_use_tdc,
                         at,
                     );
                     rc.take(
@@ -2569,26 +2586,11 @@ impl StarConfig {
                             at,
                         );
                     }
-                    if !self.overshoot.sets.is_empty() {
-                        rc.take(
-                            "overshoot_scheme",
-                            ReceiptValue::Present,
-                            "StarConfig::components",
-                            at,
-                        );
-                        rc.take(
-                            "overshoot_zone_type",
-                            ReceiptValue::Present,
-                            "StarConfig::components",
-                            at,
-                        );
-                        rc.take(
-                            "overshoot_f",
-                            ReceiptValue::Present,
-                            "StarConfig::components",
-                            at,
-                        );
-                    }
+                    record_overshoot_receipts(
+                        rc,
+                        !self.overshoot.sets.is_empty(),
+                        at,
+                    );
                     if self.predictive.is_on() {
                         rc.take(
                             "predictive_mix",
@@ -3137,6 +3139,8 @@ impl StarConfig {
             compose_stop,
             burn_row_compose,
             burn_row_cell_tol,
+            burn_row_l1_tol,
+            burn_row_trace_model,
             energy_check,
             row_micro,
             structure_eps_nuc_factor,
@@ -3350,6 +3354,8 @@ impl StarConfig {
             ("compose_stop", d(compose_stop)),
             ("burn_row_compose", d(burn_row_compose)),
             ("burn_row_cell_tol", d(burn_row_cell_tol)),
+            ("burn_row_l1_tol", d(burn_row_l1_tol)),
+            ("burn_row_trace_model", d(burn_row_trace_model)),
             ("energy_check", d(energy_check)),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
@@ -3507,6 +3513,67 @@ fn opacity_setting(
     }
     s.push(')');
     s
+}
+
+/// Records overshoot receipts when parameter sets are active, or when sets are
+/// empty **only** if every user-set `overshoot_scheme` is blank (`''`, skipped
+/// as in `overshoot.f90:97`). Leaves them untaken if a non-blank scheme was
+/// requested but produced no active set, so step-1 verification stops the run.
+pub(crate) fn record_overshoot_receipts(
+    rc: &crate::receipts::ReceiptHandle,
+    active: bool,
+    at: &'static str,
+) {
+    use crate::receipts::ReceiptValue;
+    let pairs = if active {
+        [
+            ("overshoot_scheme", ReceiptValue::Present),
+            ("overshoot_zone_type", ReceiptValue::Present),
+            ("overshoot_f", ReceiptValue::Present),
+        ]
+    } else if matches!(
+        rc.expectation_value("overshoot_scheme"),
+        Some(ReceiptValue::Str(ref s)) if s.is_empty()
+    ) {
+        [
+            ("overshoot_scheme", ReceiptValue::Str(String::new())),
+            ("overshoot_zone_type", ReceiptValue::Present),
+            ("overshoot_f", ReceiptValue::Present),
+        ]
+    } else {
+        return;
+    };
+    let routine = if active {
+        "StarConfig::components"
+    } else {
+        "StarConfig::components (overshoot disabled)"
+    };
+    for (key, val) in pairs {
+        rc.take(key, val, routine, at);
+    }
+}
+
+/// Records the `mlt_option` receipt, explicitly marking the MESA-mandated
+/// override when `steps_before_use_TDC > 0` selects `Cox`/`TDC` regardless of
+/// the inlist's `MLT_option` (`evolve.f90:390-396`, `controls.defaults:2339`).
+fn record_mlt_option_receipt(
+    rc: &crate::receipts::ReceiptHandle,
+    mlt_name: &str,
+    steps_before_use_tdc: u64,
+    at: &'static str,
+) {
+    use crate::receipts::ReceiptValue;
+    let actual = ReceiptValue::Str(mlt_name.to_owned());
+    if steps_before_use_tdc > 0 && mlt_name == "tdc" {
+        rc.record_override(
+            "mlt_option",
+            ReceiptValue::Present,
+            actual.clone(),
+            "steps_before_use_TDC > 0 overrides MLT_option (evolve.f90:390-396, controls.defaults:2339)",
+            at,
+        );
+    }
+    rc.take("mlt_option", actual, "StarConfig::components", at);
 }
 
 #[cfg(test)]
@@ -3797,5 +3864,125 @@ mod tests {
         let on_copy = on_cfg.clone();
         assert!(on_copy.core_edge);
         assert!(on_copy.validate_core_edge().is_ok());
+    }
+
+    #[test]
+    fn steps_before_use_tdc_records_mlt_option_override() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+
+        let exp = || {
+            vec![Expectation {
+                group: "controls",
+                name: "mlt_option".to_owned(),
+                value: ReceiptValue::Str("henyey".to_owned()),
+                source: "inlist_timing:60".to_owned(),
+                waiting_on: None,
+            }]
+        };
+        let rc_on = ReceiptHandle::new(exp());
+        super::record_mlt_option_receipt(
+            &rc_on,
+            "tdc",
+            100,
+            concat!(file!(), ":", line!()),
+        );
+        assert!(rc_on
+            .verify_after_step1()
+            .expect("override must satisfy receipt")
+            .is_some());
+
+        let rc_off = ReceiptHandle::new(exp());
+        super::record_mlt_option_receipt(
+            &rc_off,
+            "tdc",
+            0,
+            concat!(file!(), ":", line!()),
+        );
+        assert!(
+            rc_off.verify_after_step1().is_err(),
+            "mismatch without steps_before_use_tdc must still fail"
+        );
+    }
+
+    #[test]
+    fn core_edge_and_bdf2_stay_on_under_burn_row_compose() {
+        let mut cfg = StarConfig {
+            core_edge_use: CoreEdgeUse::WhereItApplies,
+            corrector: super::CorrectorPass::Response(
+                crate::response::ResponseCorrector::default(),
+            ),
+            burn_row_compose: true,
+            passes: 4,
+            ..StarConfig::new("basic.net", 0.02, 1.89)
+        };
+        let line = cfg.resolve_core_edge();
+        assert!(
+            line.as_deref()
+                .is_some_and(|s| s.contains("core edge where it applies: on")),
+            "unexpected resolve_core_edge line: {line:?}"
+        );
+        assert!(cfg.core_edge);
+        assert!(cfg.bdf2_burn);
+        assert!(cfg.validate_core_edge().is_ok());
+    }
+
+    #[test]
+    fn overshoot_receipts_are_taken_when_sets_are_empty_and_scheme_is_blank() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        let exps = [
+            ("overshoot_scheme", ReceiptValue::Str(String::new())),
+            ("overshoot_zone_type", ReceiptValue::Present),
+            ("overshoot_f", ReceiptValue::Present),
+        ]
+        .into_iter()
+        .map(|(name, value)| Expectation {
+            group: "controls",
+            name: name.to_owned(),
+            value,
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        })
+        .collect();
+        let rc = ReceiptHandle::new(exps);
+        super::record_overshoot_receipts(
+            &rc,
+            false,
+            concat!(file!(), ":", line!()),
+        );
+        assert!(rc.verify_after_step1().is_ok());
+    }
+
+    #[test]
+    fn overshoot_receipts_fail_when_sets_are_empty_and_scheme_is_exponential() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        for scheme_val in [
+            ReceiptValue::Str("exponential".to_owned()),
+            ReceiptValue::Present,
+        ] {
+            let exps = [
+                ("overshoot_scheme", scheme_val),
+                ("overshoot_zone_type", ReceiptValue::Present),
+                ("overshoot_f", ReceiptValue::Present),
+            ]
+            .into_iter()
+            .map(|(name, value)| Expectation {
+                group: "controls",
+                name: name.to_owned(),
+                value,
+                source: "inlist:1".to_owned(),
+                waiting_on: None,
+            })
+            .collect();
+            let rc = ReceiptHandle::new(exps);
+            super::record_overshoot_receipts(
+                &rc,
+                false,
+                concat!(file!(), ":", line!()),
+            );
+            let errs = rc
+                .verify_after_step1()
+                .expect_err("non-blank scheme with empty sets must fail");
+            assert_eq!(errs.len(), 3, "unexpected violations: {errs:?}");
+        }
     }
 }

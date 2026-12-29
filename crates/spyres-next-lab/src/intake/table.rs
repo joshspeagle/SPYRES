@@ -3380,16 +3380,12 @@ const RSP_HONOURED: &[&str] = &[
     "rsp_kick_vsurf_km_per_sec",
     "rsp_fraction_1st_overtone",
     "rsp_fraction_2nd_overtone",
-    "rsp_avel",
-    "rsp_arnd",
     "rsp_nmodes",
     "rsp_mode_for_setting_periodlin",
-    "rsp_default_periodlin",
     "rsp_target_steps_per_cycle",
     "rsp_initial_dt_factor",
     "rsp_v_div_cs_threshold_for_dt_limit",
     "rsp_max_dt_times_min_dr_div_cs",
-    "rsp_max_dt_times_min_rad_diff_time",
     "rsp_max_dt",
     "rsp_use_prad_for_psurf",
     "rsp_tau_surf_for_atm_grey_with_kap",
@@ -3526,6 +3522,50 @@ fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
                     "default .false. (grey-atmosphere P_surf off)".to_owned(),
                 )),
                 None => Some(refused(name, "must be logical")),
+            }
+        }
+        ("controls", "rsp_avel") | ("controls", "rsp_arnd") if rsp_on => {
+            match real(get(name)) {
+                Some(v) if v == 0.0 => Some(Class::Inert(if name == "rsp_avel" {
+                    "at MESA default 0.0 (rsp_avel not yet wired in spyres-next-rsp)"
+                } else {
+                    "at MESA default 0.0 (rsp_arnd not yet wired in spyres-next-rsp)"
+                })),
+                Some(v) => Some(refused(
+                    name,
+                    &format!(
+                        "{name} = {v} is not yet wired in spyres-next-rsp (only default 0.0 supported)"
+                    ),
+                )),
+                None => Some(refused(name, "must be a number")),
+            }
+        }
+        ("controls", "rsp_default_periodlin") if rsp_on => {
+            match real(get(name)) {
+                Some(v) if v == 34_560.0 => Some(Class::Inert(
+                    "at MESA default 34560.0 (rsp_default_periodlin not yet wired in spyres-next-rsp)",
+                )),
+                Some(v) => Some(refused(
+                    name,
+                    &format!(
+                        "rsp_default_periodlin = {v} is not yet wired in spyres-next-rsp (only default 34560.0 supported)"
+                    ),
+                )),
+                None => Some(refused(name, "must be a number")),
+            }
+        }
+        ("controls", "rsp_max_dt_times_min_rad_diff_time") if rsp_on => {
+            match real(get(name)) {
+                Some(v) if v <= 0.0 => Some(Class::Inert(
+                    "disabled (<= 0.0; rsp_max_dt_times_min_rad_diff_time not yet wired in spyres-next-rsp)",
+                )),
+                Some(v) => Some(refused(
+                    name,
+                    &format!(
+                        "rsp_max_dt_times_min_rad_diff_time = {v} is not yet wired in spyres-next-rsp (only disabled <= 0.0 supported)"
+                    ),
+                )),
+                None => Some(refused(name, "must be a number")),
             }
         }
         ("controls", n) if rsp_on && RSP_OUTPUT_ONLY.contains(&n) => {

@@ -3741,6 +3741,10 @@ struct MeshHandles {
     diffusion_enabled: Option<Arc<AtomicBool>>,
     /// End-of-run `mixing_type` snapshot (`None` on non-hooked runs).
     end_classes: Option<Arc<std::sync::Mutex<Vec<crate::mlt::MixClass>>>>,
+    /// End-of-run mixing/gradient snapshot (`None` unless
+    /// `other_adjust_mlt_gradt_fraction` is installed).
+    end_mix_diag:
+        Option<Arc<std::sync::Mutex<Option<crate::hooks::EndMixDiag>>>>,
     /// Rotation mixing products (`D_ES`, `D_ST`, `nu_ST`) when rotating.
     rot_products: Option<
         Arc<std::sync::Mutex<Option<crate::rotation_hook::RotationProducts>>>,
@@ -3995,6 +3999,12 @@ fn star_engine(
         comps.transport.mixing.end_classes = Some(Arc::clone(&slot));
         slot
     });
+    let end_mix_diag =
+        (track_end_classes && hook_rules.gradt_fraction.is_some()).then(|| {
+            let slot = Arc::new(std::sync::Mutex::new(None));
+            comps.transport.mixing.end_mix_diag = Some(Arc::clone(&slot));
+            slot
+        });
     let diffusion_core_field = comps
         .transport
         .diffusion
@@ -4023,6 +4033,7 @@ fn star_engine(
             .as_ref()
             .map(|d| Arc::clone(&d.enabled)),
         end_classes,
+        end_mix_diag,
         rot_products,
         diffusion_core_field,
     };
@@ -4489,12 +4500,37 @@ pub(crate) fn evolve_core_stoppable(
             "evolve_core",
             at,
         );
-        rc.take(
-            "use_other_torque",
-            ReceiptValue::Bool(hook_rules.other_torque.is_some()),
-            "evolve_core",
-            at,
-        );
+        if relax {
+            rc.wait(
+                "use_other_torque",
+                "post-relax evolution with rotation",
+                "evolve_core",
+                at,
+            );
+        } else if cfg.rotation.is_none() && cfg.near_zams_rotation.is_some() {
+            rc.wait(
+                "use_other_torque",
+                "rotation start (near_zams_rotation)",
+                "evolve_core",
+                at,
+            );
+        } else {
+            rc.take(
+                "use_other_torque",
+                ReceiptValue::Bool(hook_rules.other_torque.is_some()),
+                "evolve_core",
+                at,
+            );
+            if cfg.rotation.is_some() {
+                if let Err(violations) = rc.verify_key_taken("use_other_torque")
+                {
+                    return Err(StarError::Model(format!(
+                        "receipt check failed when rotation turned on:\n{}",
+                        crate::receipts::format_violations(&violations)
+                    )));
+                }
+            }
+        }
         rc.take(
             "use_other_alpha_mlt",
             crate::receipts::ReceiptValue::Bool(hook_rules.alpha.is_some()),
@@ -5101,6 +5137,44 @@ pub(crate) fn evolve_core_stoppable(
         }
         row.log_lnuc =
             mesa_log_lnuc(&engine.state().dm, &eps_step, &cur_eval.1.eps_cats);
+        if crate::diag::edge_probe() && rec.dt > 0.0 {
+            let cur = engine.state();
+            let k_edge = crate::diag::core_edge();
+            if k_edge != usize::MAX
+                && k_edge < cur.n_zones()
+                && prev.n_zones() == cur.n_zones()
+            {
+                if let Some(fast) = micro.eos.fast() {
+                    if let Ok(eps_x) =
+                        crate::element_diffusion::transport::eps_diffusion(
+                            fast,
+                            cur,
+                            &prev.x,
+                            cur.x.n_species(),
+                            rec.dt,
+                        )
+                    {
+                        let dl_mix: f64 = (k_edge..cur.n_zones())
+                            .map(|k| cur.dm[k] * eps_x[k])
+                            .sum();
+                        let l_core = cur.lum[k_edge];
+                        let ratio = if l_core.abs() > 0.0 {
+                            dl_mix / l_core
+                        } else {
+                            f64::NAN
+                        };
+                        crate::diag::set(
+                            "dl_mix_probe",
+                            format!(
+                                "model={} k_edge={k_edge} dL_mix={dl_mix:+.4e} \
+                                 L_core={l_core:.4e} ratio={ratio:+.4e}",
+                                cur.model_number
+                            ),
+                        );
+                    }
+                }
+            }
+        }
         if let Some(c) = &mesh.core {
             let core = c.lock().map_or(f64::NAN, |mut g| {
                 core::mem::replace(&mut *g, f64::NAN)
@@ -5565,8 +5639,12 @@ pub(crate) fn evolve_core_stoppable(
     };
     // The run that stops for the near-ZAMS rotation start goes on after
     // the relax: MESA's `extras_after_evolve` comes once, at the end.
-    let ending = match hooks.filter(|_| stop_kind != StopKind::NearZamsRotation)
-    {
+    // An externally stopped run (`SIGTERM`/`SIGINT`) is never judged by
+    // `extras_after_evolve`.
+    let ending = match hooks.filter(|_| {
+        stop_kind != StopKind::NearZamsRotation
+            && stop_kind != StopKind::External
+    }) {
         Some(h) => {
             let report = crate::report::Report::new(
                 engine.state(),
@@ -5591,6 +5669,11 @@ pub(crate) fn evolve_core_stoppable(
                     }
                 }
             }
+            if let Some(em) = &mesh.end_mix_diag {
+                if let Ok(guard) = em.lock() {
+                    diags.mix_diag.clone_from(&*guard);
+                }
+            }
             if let Some(dc) = &mesh.diffusion_core_field {
                 if let Ok(guard) = dc.lock() {
                     diags.core_e_over_amu_g = *guard;
@@ -5608,6 +5691,16 @@ pub(crate) fn evolve_core_stoppable(
         }
         None => None,
     };
+    if !relax && stop_kind != StopKind::NearZamsRotation {
+        if let Some(rc) = &cfg.receipts {
+            if let Err(violations) = rc.verify_key_taken("use_other_torque") {
+                return Err(StarError::Model(format!(
+                    "receipt check failed at end of run:\n{}",
+                    crate::receipts::format_violations(&violations)
+                )));
+            }
+        }
+    }
     Ok(RunOutput {
         history,
         steps,

@@ -53,6 +53,7 @@ impl ConvectiveMixing {
         prof: &[FaceMix<P>],
         glc: &[f64],
         dt: f64,
+        out_conv_bdy_loc: Option<&mut Vec<usize>>,
     ) -> Result<(MixTable, Vec<MixBdy>, Option<OvershootSet>), EngineError>
     {
         self.overshoot.check().map_err(mix_error)?;
@@ -116,6 +117,9 @@ impl ConvectiveMixing {
         let mut core_set = None;
         if self.overshoot.is_on() {
             let b = t.locate_convection_boundaries(&self.overshoot.burn);
+            if let Some(loc_out) = out_conv_bdy_loc {
+                loc_out.clone_from(&b.loc);
+            }
             let other = self.other_overshoot.as_ref().map(|s| &s.0);
             if self.edge_hydrogen(state).is_some() {
                 core_set = crate::overshoot::core_set(&t, &b, &self.overshoot);
@@ -134,6 +138,9 @@ impl ConvectiveMixing {
                 )
             }
             .map_err(mix_error)?;
+        } else if let Some(loc_out) = out_conv_bdy_loc {
+            let b = t.locate_convection_boundaries(&self.overshoot.burn);
+            loc_out.clone_from(&b.loc);
         }
         if let Some(md) = &self.min_d_mix {
             let nz = state.n_zones();

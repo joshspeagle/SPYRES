@@ -316,9 +316,14 @@ impl RelaxOp for RelaxIrradiation {
         // not call `setup_before_relax`.
         ctl.setup_before_relax = false;
         // `s% max_years_for_timestep = relax_irradiation_max_yrs_dt`
-        // (`:1789`); `max_timestep` is left as it is.
+        // (`:1789`); MESA applies it only when `> 0` (`evolve.f90:2062,
+        // 2250`, `init.f90:910, 1052`), so keep `cfg.max_dt_yr` when unset
+        // (`<= 0`, default `-1`, `star_job.defaults:1436`), as
+        // `relax_omega.rs` does. `max_timestep` is left as it is.
         cfg.mesa_controls.max_years_for_timestep = self.max_yrs_dt;
-        cfg.max_dt_yr = self.max_yrs_dt;
+        if self.max_yrs_dt > 0.0 {
+            cfg.max_dt_yr = self.max_yrs_dt;
+        }
         cfg.irradiation = self.old;
         let live = live_of(cfg);
         live.update(|v| v.irradiation = self.old);
@@ -409,5 +414,27 @@ mod tests {
     fn irradiation_min_steps_zero_refused() {
         let i = Irradiation::default();
         assert!(RelaxIrradiation::new(i, i, 0, 0.1).is_err());
+    }
+
+    #[test]
+    fn irradiation_non_positive_max_yrs_dt_leaves_max_dt_yr_unset() {
+        let i = Irradiation::default();
+        let start = State::default();
+        for max_yrs_dt in [-1.0, 0.0] {
+            let mut op = RelaxIrradiation::new(i, i, 5, max_yrs_dt).unwrap();
+            let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+            cfg.max_dt_yr = 1.0e6;
+            let mut ctl = RelaxControls::mesa();
+            op.configure(&mut cfg, &mut ctl, &start).unwrap();
+            assert_eq!(cfg.mesa_controls.max_years_for_timestep, max_yrs_dt);
+            assert_eq!(cfg.max_dt_yr, 1.0e6);
+        }
+        let mut op = RelaxIrradiation::new(i, i, 5, 0.5).unwrap();
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.max_dt_yr = 1.0e6;
+        let mut ctl = RelaxControls::mesa();
+        op.configure(&mut cfg, &mut ctl, &start).unwrap();
+        assert_eq!(cfg.mesa_controls.max_years_for_timestep, 0.5);
+        assert_eq!(cfg.max_dt_yr, 0.5);
     }
 }

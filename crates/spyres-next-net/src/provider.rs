@@ -524,6 +524,27 @@ impl CompiledNetwork {
         self.out_factors
     }
 
+    /// Screening mode evaluated by the active network's compiled screening
+    /// plan (derived from the evaluator rather than hardcoded at receipt time).
+    #[must_use]
+    pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
+        match &self.net {
+            Kind::General(n) => n.screening_mode(),
+            Kind::Approx21(n) => n.screening_mode(),
+        }
+    }
+
+    /// MESA control string matching [`Self::screening_mode`].
+    #[must_use]
+    pub const fn screening_mode_name(&self) -> &'static str {
+        match self.screening_mode() {
+            spyres_rates::ScreeningMode::Chugunov => "chugunov",
+            spyres_rates::ScreeningMode::Extended => "extended",
+            spyres_rates::ScreeningMode::Salpeter => "salpeter",
+            spyres_rates::ScreeningMode::NoScreening => "none",
+        }
+    }
+
     /// Sets MESA's `use_3a_fl87` (`star_job`, `star/private/net.f90:685`):
     /// triple alpha from Fushiki and Lamb (1987) in place of the network's
     /// rate, in every evaluation path ([`crate::net::CompiledNet::set_use_3a_fl87`],

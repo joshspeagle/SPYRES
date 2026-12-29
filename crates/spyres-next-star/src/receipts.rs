@@ -619,6 +619,19 @@ impl ReceiptHandle {
         book.accepted_ids.clone_from(&src.accepted_ids);
         book.live_dangerously = src.live_dangerously;
         book.overrides.clone_from(&src.overrides);
+        // Preserve already-`Taken` `star_job` start-action claims across
+        // relax forks — including before step 1 finishes (e.g. near-ZAMS
+        // rotation relax inside model 1) — so the relax handle does not
+        // report completed start actions as missing.
+        for exp in &src.expectations {
+            if exp.group == "star_job" {
+                let key = exp.name.to_ascii_lowercase();
+                if let Some(claim @ Claim::Taken { .. }) = src.claims.get(&key)
+                {
+                    book.claims.insert(key, claim.clone());
+                }
+            }
+        }
         Self {
             book: Arc::new(Mutex::new(book)),
             fast: Arc::new(FastStepChecks {
@@ -665,6 +678,20 @@ impl ReceiptHandle {
             .claims
             .get(&name.to_ascii_lowercase())
             .cloned()
+    }
+
+    /// Returns the expected value registered for `name` (case-insensitive),
+    /// if any.
+    #[must_use]
+    pub fn expectation_value(&self, name: &str) -> Option<ReceiptValue> {
+        let key = name.to_ascii_lowercase();
+        self.book
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .expectations
+            .iter()
+            .find(|e| e.name.to_ascii_lowercase() == key)
+            .map(|e| e.value.clone())
     }
 
     /// Returns the override recorded for `name` (case-insensitive), if any.
@@ -827,6 +854,75 @@ impl ReceiptHandle {
             .accept_finding(finding_id);
     }
 
+    /// Verifies that `name` (if expected) is no longer `Claim::Waiting` or
+    /// missing, returning a violation if it was never taken by the end of the
+    /// run (or when the gated feature turned on).
+    ///
+    /// # Errors
+    /// Returns a `NotTaken` or `ValueMismatch` violation for `name`.
+    pub fn verify_key_taken(
+        &self,
+        name: &str,
+    ) -> Result<(), Vec<ReceiptViolation>> {
+        let book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
+        let key = name.to_ascii_lowercase();
+        let Some(exp) = book
+            .expectations
+            .iter()
+            .find(|e| e.name.to_ascii_lowercase() == key)
+        else {
+            return Ok(());
+        };
+        let violation = match book.claims.get(&key) {
+            None | Some(Claim::Waiting { .. }) => Some(ReceiptViolation {
+                severity: Severity::Error,
+                finding_id: FINDING_NOT_TAKEN,
+                bypassable: true,
+                group: exp.group,
+                name: exp.name.clone(),
+                expected: exp.value.clone(),
+                source: exp.source.clone(),
+                kind: ViolationKind::NotTaken,
+            }),
+            Some(Claim::Taken {
+                routine,
+                at,
+                value: actual,
+            }) => {
+                if book.overrides.contains_key(&key)
+                    || exp.value.matches(actual)
+                {
+                    None
+                } else {
+                    Some(ReceiptViolation {
+                        severity: Severity::Error,
+                        finding_id: FINDING_MISMATCH,
+                        bypassable: true,
+                        group: exp.group,
+                        name: exp.name.clone(),
+                        expected: exp.value.clone(),
+                        source: exp.source.clone(),
+                        kind: ViolationKind::ValueMismatch {
+                            actual: actual.clone(),
+                            routine,
+                            at,
+                        },
+                    })
+                }
+            }
+        };
+        let Some(v) = violation else {
+            return Ok(());
+        };
+        if v.bypassable
+            && (book.live_dangerously
+                || book.accepted_ids.contains(v.finding_id))
+        {
+            return Ok(());
+        }
+        Err(vec![v])
+    }
+
     /// Runs [`ReceiptBook::verify_after_step1`].
     ///
     /// # Errors
@@ -873,6 +969,41 @@ impl ReceiptHandle {
     }
 }
 
+#[cfg(test)]
+mod key_taken_tests {
+    use super::*;
+
+    #[test]
+    fn verify_key_taken_rejects_waiting_and_mismatch_and_accepts_match() {
+        let exp = Expectation {
+            group: "controls",
+            name: "use_other_torque".to_owned(),
+            value: ReceiptValue::Bool(true),
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        };
+        let rc = ReceiptHandle::new(vec![exp]);
+        rc.wait("use_other_torque", "rotation", "evolve_core", "run.rs:1");
+        assert!(rc.verify_key_taken("use_other_torque").is_err());
+
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(false),
+            "evolve_core",
+            "run.rs:1",
+        );
+        assert!(rc.verify_key_taken("use_other_torque").is_err());
+
+        rc.take(
+            "use_other_torque",
+            ReceiptValue::Bool(true),
+            "evolve_core",
+            "run.rs:1",
+        );
+        assert!(rc.verify_key_taken("use_other_torque").is_ok());
+    }
+}
+
 /// Formats a list of [`ReceiptViolation`]s for error output.
 #[must_use]
 pub fn format_violations(violations: &[ReceiptViolation]) -> String {
@@ -881,4 +1012,43 @@ pub fn format_violations(violations: &[ReceiptViolation]) -> String {
         .map(ToString::to_string)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod relax_fork_tests {
+    use super::*;
+
+    #[test]
+    fn fork_for_relax_preserves_taken_star_job_before_step1_check() {
+        let taken_exp = Expectation {
+            group: "star_job",
+            name: "change_initial_z".to_owned(),
+            value: ReceiptValue::Present,
+            source: "inlist:1".to_owned(),
+            waiting_on: None,
+        };
+        let untaken_exp = Expectation {
+            group: "star_job",
+            name: "new_z".to_owned(),
+            value: ReceiptValue::Float(0.02),
+            source: "inlist:2".to_owned(),
+            waiting_on: None,
+        };
+        let rc = ReceiptHandle::new(vec![taken_exp, untaken_exp]);
+        rc.take(
+            "change_initial_z",
+            ReceiptValue::Present,
+            "init_mod",
+            "init_mod.rs:1",
+        );
+        assert!(!rc.is_checked());
+
+        let fork = rc.fork_for_relax();
+        let err = fork
+            .verify_after_step1()
+            .expect_err("untaken star_job must still fail on fork");
+        assert_eq!(err.len(), 1, "unexpected violations: {err:?}");
+        assert_eq!(err[0].name, "new_z");
+        assert_eq!(err[0].finding_id, FINDING_NOT_TAKEN);
+    }
 }

@@ -206,6 +206,9 @@ pub trait RelaxOp {
         start_dt
     }
 
+    /// Records receipts consumed by this operation on the relax fork's handle.
+    fn record_op_receipts(&self, _rc: &crate::receipts::ReceiptHandle) {}
+
     /// Physics MESA has during this relax that this engine leaves out,
     /// named in the run's output.
     fn missing(&self) -> &[&'static str] {
@@ -337,12 +340,32 @@ fn relax_config(
     let mut c = cfg.clone();
     c.receipts = cfg.receipts.as_ref().map(ReceiptHandle::fork_for_relax);
     if let Some(rc) = &c.receipts {
+        let at = concat!(file!(), ":", line!());
+        let why = "evolution after relax";
         rc.wait(
             "years_for_initial_dt",
             "evolution start after relax (relax.f90:188)",
             "relax_config",
-            "crates/spyres-next-star/src/relax.rs:340",
+            at,
         );
+        for cond in c.stops.conditions() {
+            rc.wait(cond.control(), why, "relax_config", at);
+        }
+        for key in [
+            "max_model_number",
+            "max_number_retries",
+            "when_to_stop_rtol",
+            "when_to_stop_atol",
+            "xa_central_lower_limit",
+            "xa_central_lower_limit_species",
+            "xa_central_upper_limit",
+            "xa_central_upper_limit_species",
+            "power_he_burn_upper_limit",
+            "power_nuc_burn_upper_limit",
+            "max_abs_rel_run_e_err",
+        ] {
+            rc.wait(key, why, "relax_config", at);
+        }
     }
     let mut swapped = Vec::new();
     // A relax keeps the form it asks for, with or without a mass change
@@ -445,7 +468,19 @@ fn relax_config(
     // `max_age` 1d50 and no stop conditions: the relax mode of the loop.
     c.stops = crate::stops::Stops::default();
     if ctl.setup_before_relax {
+        let old_mtf = c.mesa_controls.max_timestep_factor;
         c.mesa_controls.max_timestep_factor = ctl.max_timestep_factor;
+        if old_mtf.to_bits() != ctl.max_timestep_factor.to_bits() {
+            if let Some(rc) = &c.receipts {
+                rc.record_override(
+                    "max_timestep_factor",
+                    ReceiptValue::Float(old_mtf),
+                    ReceiptValue::Float(ctl.max_timestep_factor),
+                    "setup_before_relax overrides max_timestep_factor",
+                    concat!(file!(), ":", line!()),
+                );
+            }
+        }
         c.max_growth = ctl
             .max_timestep_factor
             .max(c.mesa_controls.max_timestep_factor_at_high_t);
@@ -580,8 +615,8 @@ fn record_turn_off_winds_receipts(
         }
     };
     let ov_float = |key: &str, old: f64, new: f64| {
+        let to = ReceiptValue::Float(new);
         if old.to_bits() != new.to_bits() {
-            let to = ReceiptValue::Float(new);
             rc.record_override(
                 key,
                 ReceiptValue::Float(old),
@@ -589,8 +624,8 @@ fn record_turn_off_winds_receipts(
                 reason,
                 at,
             );
-            rc.take(key, to, "relax_config", at);
         }
+        rc.take(key, to, "relax_config", at);
     };
     ov_scheme("cool_wind_rgb_scheme", old_w.cool_wind_rgb_scheme);
     ov_scheme("cool_wind_agb_scheme", old_w.cool_wind_agb_scheme);
@@ -652,6 +687,16 @@ fn record_turn_off_winds_receipts(
     ov_float("mass_change", old_w.mass_change, 0.0);
     ov_float("max_wind", old_w.max_wind, 0.0);
     ov_float("min_wind", old_w.min_wind, 0.0);
+    ov_float(
+        "cool_wind_full_on_t",
+        old_w.cool_wind_full_on_t,
+        def.cool_wind_full_on_t,
+    );
+    ov_float(
+        "hot_wind_full_on_t",
+        old_w.hot_wind_full_on_t,
+        def.hot_wind_full_on_t,
+    );
     if old_w.max_t_center_for_any_mass_loss.to_bits()
         != def.max_t_center_for_any_mass_loss.to_bits()
     {
@@ -778,6 +823,9 @@ pub fn relax<P: MathPolicy>(
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
     let (run_cfg, swapped) = relax_config(&run_cfg, &ctl);
+    if let Some(rc) = &run_cfg.receipts {
+        op.record_op_receipts(rc);
+    }
     for line in &swapped {
         eprintln!("relax {name}: {line}");
     }

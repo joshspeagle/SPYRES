@@ -92,6 +92,8 @@ struct Try {
     /// Per face: radiative with its own composition in the structure of
     /// every pass so far (the first is the step's start).
     radiative: Vec<bool>,
+    /// Per face: own-composition `gradr - grad_ad` at the start of the try.
+    own_ex_start: Vec<f64>,
 }
 
 /// Why [`EdgeMem::apply`] gives no edge.
@@ -326,6 +328,35 @@ fn clear_outside(a: &mut [f64], classes: &[MixClass], mut k: usize) {
     }
 }
 
+/// Removes the coefficients of faces from `k_out` outward that the plain
+/// scheme mixed with the core, stopping at rotational, semiconvective, or
+/// thermohaline layers and at genuinely convective exterior faces
+/// (`!rad_now[k] && classes[k] == MixClass::Convective` for `k < k_out`) so
+/// cells outside `m1` continue mixing with their own neighbours.
+fn clear_outside_of_core(
+    a: &mut [f64],
+    classes: &[MixClass],
+    rad_now: &[bool],
+    k_out: usize,
+) {
+    let own_mixing = |c: MixClass| {
+        matches!(
+            c,
+            MixClass::Rotation
+                | MixClass::Semiconvective
+                | MixClass::Thermohaline
+        )
+    };
+    let mut k = k_out;
+    while k > 0 && !own_mixing(classes[k]) && a[k] > 0.0 {
+        if k < k_out && !rad_now[k] && classes[k] == MixClass::Convective {
+            break;
+        }
+        a[k] = 0.0;
+        k -= 1;
+    }
+}
+
 impl EdgeInputs<'_> {
     /// Mass (g) of the edge by the law, for hydrogen `x` per cell.
     fn law(&self, dm: &[f64], x: &[f64]) -> f64 {
@@ -345,6 +376,17 @@ impl EdgeInputs<'_> {
             let w = dm[k] / (dm[k - 1] + dm[k]);
             out[k] = self.grad_rad[k]
                 <= w * self.grad_ad[k - 1] + (1.0 - w) * self.grad_ad[k];
+        }
+        out
+    }
+
+    /// Own-composition `gradr - grad_ad` at each face (`NaN` at face 0).
+    fn own_excess(&self, dm: &[f64]) -> Vec<f64> {
+        let mut out = vec![f64::NAN; dm.len()];
+        for k in 1..dm.len() {
+            let w = dm[k] / (dm[k - 1] + dm[k]);
+            out[k] = self.grad_rad[k]
+                - (w * self.grad_ad[k - 1] + (1.0 - w) * self.grad_ad[k]);
         }
         out
     }
@@ -482,7 +524,8 @@ impl EdgeMem {
                         .iter()
                         .map(|v| f64::from(u8::from(*v)))
                         .collect::<Vec<f64>>(),
-                );
+                )
+                .vec(&t.own_ex_start);
         }
         w.count(self.last_fallback_faces)
             .count(self.fallback_faces_total);
@@ -514,6 +557,7 @@ impl EdgeMem {
                 m1: r.num()?,
                 xc1: r.num()?,
                 radiative: r.vec()?.iter().map(|v| *v != 0.0).collect(),
+                own_ex_start: r.vec()?,
             })
         } else {
             None
@@ -570,6 +614,57 @@ impl EdgeMem {
         let flat = flat_from(x);
         let excess = inputs.excess(&state.dm, flat);
         let law = edge_law(&m, &excess);
+        if crate::diag::edge_probe() {
+            let k_edge = (1..nz).rev().find(|&k| m[k] >= law).unwrap_or(nz - 1);
+            let k_lo = k_edge.saturating_sub(10).max(1);
+            let k_hi = (k_edge + 10).min(nz - 1);
+            let rad_now = inputs.radiative(&state.dm);
+            // Going outward means decreasing k (k + 1 -> k): count an outer
+            // core-edge zero only when excess FALLS across zero going outward
+            // and the face just outside (k) is stable ('R').
+            let mut zeros = 0_usize;
+            let mut crossings = Vec::new();
+            for k in (k_lo..k_hi).rev() {
+                let falling = excess[k + 1] > 0.0 && excess[k] <= 0.0;
+                let rising = excess[k + 1] <= 0.0 && excess[k] > 0.0;
+                if falling || rising {
+                    let dir = if falling { "FALLING" } else { "RISING" };
+                    let out_state = if rad_now[k] { 'R' } else { 'C' };
+                    if falling && rad_now[k] {
+                        zeros += 1;
+                    }
+                    crossings.push(format!("{}->{k}:{dir}:{out_state}", k + 1));
+                }
+            }
+            let zlabel = match zeros {
+                0 => "NONE".to_owned(),
+                1 => "ONE".to_owned(),
+                n => format!("SEVERAL({n})"),
+            };
+            let k0 =
+                if k_edge + 1 < nz && (m[k_edge] - m[k_edge + 1]).abs() > 0.0 {
+                    (excess[k_edge] - excess[k_edge + 1])
+                        / (m[k_edge] - m[k_edge + 1])
+                } else {
+                    f64::NAN
+                };
+            let vals: Vec<String> = (k_lo..=k_hi)
+                .map(|k| {
+                    let r = if rad_now[k] { 'R' } else { 'C' };
+                    format!("{k}:{r}:{:+.3e}", excess[k])
+                })
+                .collect();
+            crate::diag::set(
+                "edge_probe",
+                format!(
+                    "model={} law={law:.6e} k_edge={k_edge} k0={k0:+.3e} \
+                     zeros={zlabel} crossings=[{}] d_b=[{}]",
+                    state.model_number,
+                    crossings.join(","),
+                    vals.join(",")
+                ),
+            );
+        }
         if !later {
             let m0 = match &self.past {
                 Some(p)
@@ -592,6 +687,7 @@ impl EdgeMem {
                 m1: m0,
                 xc1: xc,
                 radiative: vec![true; nz],
+                own_ex_start: inputs.own_excess(&state.dm),
             });
         }
         let past = self.past;
@@ -599,9 +695,9 @@ impl EdgeMem {
             return Ok(None);
         };
         t.passes += 1;
-        for (was, now) in
-            t.radiative.iter_mut().zip(inputs.radiative(&state.dm))
-        {
+        let rad_now = inputs.radiative(&state.dm);
+        let own_ex_now = inputs.own_excess(&state.dm);
+        for (was, &now) in t.radiative.iter_mut().zip(&rad_now) {
             *was &= now;
         }
         let xc0 = t.x0[nz - 1];
@@ -624,28 +720,101 @@ impl EdgeMem {
         t.m1 = m1;
         t.xc1 = xc1;
         #[allow(clippy::float_cmp)]
-        if m1 == law {
-            // A face without excess is not crossed: where the excess falls
-            // from 1e11 to -1e-3 over a cell, the law's edge equals the
-            // mass of that face to rounding.
-            let crossed = (1..nz).rev().find(|&k| {
-                m[k] > t.m0 && m[k] <= m1 && excess[k] > 0.0 && t.radiative[k]
-            });
-            if let Some(face) = crossed {
-                let detail = format!(
-                    "core edge refused: pass {} from {:.6e} g to {:.6e} g \
-                     crosses face {face} at {:.6e} g, radiative since the \
-                     start of the step",
-                    t.passes, t.m0, m1, m[face]
-                );
-                crate::diag::set("edge_refused", detail.clone());
-                return Err(EdgeError::NotConnected { face, detail });
-            }
-        }
+        let crossed_face = (m1 == law)
+            .then(|| {
+                // A face without excess is not crossed: `edge_law` stops at the
+                // first outward zero where `excess <= 0.0`. Where
+                // `excess[face] > 0.0` with core composition even though
+                // `t.radiative[face]` was true on unmixed composition (e.g. a
+                // thin radiative shell outside a growing core), allow the edge
+                // to cross and mix that cell into the core, recording a
+                // diagnostic with all three safety checks instead of failing.
+                (1..nz).rev().find(|&k| {
+                    m[k] > t.m0
+                        && m[k] <= m1
+                        && excess[k] > 0.0
+                        && t.radiative[k]
+                })
+            })
+            .flatten();
+        let emit_crossed = |face: usize,
+                            mode: &str,
+                            fuel_ok: bool,
+                            fuel_detail: String,
+                            a_now: &[f64]| {
+            let ex_in = (face + 1 < nz).then_some(excess[face + 1]);
+            let ex_out = (face > 0).then(|| excess[face - 1]);
+            let falls_outward = ex_in.is_none_or(|e| excess[face] < e)
+                && ex_out.is_none_or(|e| e < excess[face]);
+            let k_outside = (0..nz).rev().find(|&k| m[k] > m1);
+            let m_kout = k_outside.map(|ko| m[ko]);
+            let out_rad = k_outside.map(|ko| rad_now[ko]);
+            let out_ex = k_outside.map(|ko| excess[ko]);
+            let out_own_pre =
+                k_outside.and_then(|ko| t.own_ex_start.get(ko).copied());
+            let out_own_post = k_outside.map(|ko| own_ex_now[ko]);
+            let a_out_nbr =
+                k_outside.filter(|&ko| ko > 0).map(|ko| a_now[ko - 1]);
+            let outside_stable =
+                k_outside.is_none_or(|ko| excess[ko] <= 0.0 && rad_now[ko]);
+            let tag = |ok: bool| if ok { "PASS" } else { "FAIL" };
+            let fmt_opt = |v: Option<f64>| {
+                v.map_or_else(|| "none".to_string(), |x| format!("{x:+.3e}"))
+            };
+            let fmt_mass = |v: Option<f64>| {
+                v.map_or_else(|| "none".to_string(), |x| format!("{x:.6e}"))
+            };
+            let fmt_a = |v: Option<f64>| {
+                v.map_or_else(|| "none".to_string(), |x| format!("{x:.3e}"))
+            };
+            let detail = format!(
+                "core edge crossed radiative face: pass {} from {:.6e} g to {:.6e} g \
+                 crosses face {face} at {:.6e} g (excess {:+.3e} > 0, mode={mode}); \
+                 (1) excess_falls_outward={} (in={} face={:+.3e} out={}); \
+                 (2) outside_stable={} (k_out={} m_kout={} out_rad={} out_ex={} own_ex_pre={} own_ex_post={} a_out_nbr={}); \
+                 (3) no_upgradient_fuel={} ({fuel_detail})",
+                t.passes,
+                t.m0,
+                m1,
+                m[face],
+                excess[face],
+                tag(falls_outward),
+                fmt_opt(ex_in),
+                excess[face],
+                fmt_opt(ex_out),
+                tag(outside_stable),
+                k_outside
+                    .map_or_else(|| "none".to_string(), |ko| ko.to_string()),
+                fmt_mass(m_kout),
+                out_rad.map_or_else(|| "none".to_string(), |r| r.to_string()),
+                fmt_opt(out_ex),
+                fmt_opt(out_own_pre),
+                fmt_opt(out_own_post),
+                fmt_a(a_out_nbr),
+                tag(fuel_ok),
+            );
+            crate::diag::set("edge_crossed_radiative", detail);
+        };
         if let Some(o) = &inputs.over {
             // The strip left behind (or taken in) over the step is mixed for
             // half of it on average: the edge at the middle of the step.
             o.apply(state, &m, 0.5 * (t.m0 + m1), classes, a)?;
+            if let Some(face) = crossed_face {
+                let x_out = t.x0[face - 1];
+                let x_in = t.x0[face];
+                let dx = x_out - x_in;
+                let a_face = a[face];
+                let fuel_ok = a_face >= 0.0 && dx >= -1.0e-12;
+                emit_crossed(
+                    face,
+                    "overshoot",
+                    fuel_ok,
+                    format!(
+                        "X_out={x_out:.6e} X_in={x_in:.6e} dX={dx:+.3e} a={a_face:.3e}"
+                    ),
+                    a,
+                );
+            }
             crate::diag::set(
                 "edge",
                 format!(
@@ -696,18 +865,22 @@ impl EdgeMem {
             };
             big = big.max(conv_a).max(EDGE_FULL_MIX_RATE * state.dm[k] / dt);
         }
-        clear_outside(a, classes, k_out);
+        clear_outside_of_core(a, classes, &rad_now, k_out);
         let mut flux = 0.0;
         let mut fallback_faces = 0_usize;
+        let mut face_capture: Option<(f64, f64)> = None;
         for k in k_out..nz - 1 {
             flux += state.dm[k] * (t.x0[k] - target[k]);
+            let d = target[k] - target[k + 1];
+            if crossed_face == Some(k + 1) {
+                face_capture = Some((flux, d));
+            }
             if m[k + 1] <= lo && m[k] <= lo {
                 // Both sides fully mixed.
                 a[k + 1] =
                     a[k + 1].max(EDGE_FULL_MIX_RATE * state.dm[k + 1] / dt);
                 continue;
             }
-            let d = target[k] - target[k + 1];
             a[k + 1] = if flux.abs() <= EDGE_ZERO_FLUX_REL * state.dm[k] {
                 0.0
             } else if d * flux > 0.0 && (flux / d).is_finite() {
@@ -718,6 +891,35 @@ impl EdgeMem {
                 }
                 big
             };
+        }
+        if let Some(face) = crossed_face {
+            let (flux_face, d_face) = face_capture.unwrap_or((0.0, 0.0));
+            let x_out = t.x0[face - 1];
+            let x_in = t.x0[face];
+            let dx = x_out - x_in;
+            // Both flanking cells of `face` lie inside the new core `m1` when
+            // `m[face - 1] <= m1`, so `d = 0` by construction whether growing
+            // or retreating; check `flux * dX >= 0` against the start of the
+            // step. On the outermost partly-mixed face (`m[face] <= m1 < m[face - 1]`),
+            // require `d * flux > 0` (or zero flux).
+            let interior = m[face - 1] <= m1;
+            let fuel_ok = if interior {
+                flux_face * dx >= 0.0
+            } else {
+                flux_face.abs() <= EDGE_ZERO_FLUX_REL * state.dm[face - 1]
+                    || d_face * flux_face > 0.0
+            };
+            emit_crossed(
+                face,
+                "edge",
+                fuel_ok,
+                format!(
+                    "interior={interior} X_out={x_out:.6e} X_in={x_in:.6e} dX={dx:+.3e} \
+                     flux={flux_face:+.3e} d={d_face:+.3e} a={:.3e}",
+                    a[face]
+                ),
+                a,
+            );
         }
         self.last_fallback_faces = fallback_faces;
         self.fallback_faces_total += fallback_faces;
@@ -927,9 +1129,15 @@ mod tests {
             for k in 10..20 {
                 if own_unstable {
                     second[k] = 0.5;
+                } else if k == 19 {
+                    // Radiative as it is; excess = 0.29/0.6 - 0.4 = +0.0833
+                    // (< excess[20] = +0.10), falling outward.
+                    (second[k], kap2[k]) = (0.29, 0.6);
                 } else {
-                    // Radiative as it is; 0.5 at the core's opacity.
-                    (second[k], kap2[k]) = (0.3, 0.6);
+                    // Strictly stable outside the crossed face (excess < 0);
+                    // linear zero sits at m = 21.5, strictly between faces
+                    // 19 (m = 21) and 18 (m = 22).
+                    (second[k], kap2[k]) = (0.19, 0.6);
                 }
             }
             let i2 = EdgeInputs {
@@ -940,9 +1148,37 @@ mod tests {
             e.apply(&s, &x, &classes, i2, 1.0, &mut a)
         };
         assert!(run(true).is_ok());
+        // A radiative face with excess > 0 under core composition is now
+        // crossed and mixed into the core cleanly (no NotConnected error),
+        // while a face with excess <= 0 still stops `edge_law` cleanly.
+        crate::diag::enable(true);
+        let _ = crate::diag::take();
+        let crossed =
+            run(false).expect("radiative face with excess > 0 allowed");
+        assert!(crossed.is_some());
+        let diags = crate::diag::take();
+        crate::diag::enable(false);
+        let msg = diags
+            .iter()
+            .find(|(k, _)| *k == "edge_crossed_radiative")
+            .map(|(_, v)| v.as_str())
+            .expect("edge_crossed_radiative diagnostic must be recorded");
         assert!(
-            matches!(run(false), Err(EdgeError::NotConnected { .. })),
-            "accepted an edge across radiative matter"
+            msg.contains("crosses face 19"),
+            "expected face 19 in diagnostic, got: {msg}"
+        );
+        assert!(
+            msg.contains("(1) excess_falls_outward=PASS")
+                && msg.contains("(2) outside_stable=PASS")
+                && msg.contains("(3) no_upgradient_fuel=PASS"),
+            "expected all 3 checks PASS in diagnostic, got: {msg}"
+        );
+        assert!(
+            msg.contains("m_kout=")
+                && msg.contains("own_ex_pre=")
+                && msg.contains("own_ex_post=")
+                && msg.contains("interior="),
+            "expected v3 fields in diagnostic, got: {msg}"
         );
     }
 
@@ -1521,5 +1757,123 @@ mod tests {
         assert!(mean_resistance(f64::NAN, 2.0, 1.0).is_err());
         assert!(mean_resistance(1.0, f64::NAN, 1.0).is_err());
         assert!(mean_resistance(1.0, 2.0, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn overshoot_exact_convergence_and_real_tail_sizes() {
+        // Exercises our own `mean_resistance` (harmonic face conductance for
+        // D(z) = D0 exp(-z / scale), scale = f H_P / 2 = w / 2) together with
+        // `solve_implicit` across N = 200, 400, 800, 1600 vs N_ref = 16000 and
+        // real-star tail cell sizes dr/w from a 7 Msun AGB envelope (2.66)
+        // and a 16 Msun MS core (0.09..0.76, 1.16..2.30).
+        let run_step = |n: usize, len: f64, w: f64, ratio: f64| -> (f64, f64) {
+            let scale = 0.5 * w;
+            let d0_h = ratio * w * w;
+            let dz = len / n as f64;
+            let mut dm = vec![dz; n + 1];
+            dm[0] = 1.0e20;
+            let mut x0 = vec![0.0; n + 1];
+            x0[0] = 1.0;
+            let mut a = vec![0.0; n + 2];
+            let r0 = mean_resistance(0.0, 0.5 * dz, scale).expect("r0");
+            a[1] = (d0_h / (0.5 * dz)) / r0;
+            for k in 2..=n {
+                let za = (k - 2) as f64 * dz + 0.5 * dz;
+                let zb = za + dz;
+                let rk = mean_resistance(za, zb, scale).expect("rk");
+                a[k] = (d0_h / dz) / rk;
+            }
+            let x = solve_implicit(&dm, &a, 1.0, &x0);
+            let mixed_mass: f64 = x[1..].iter().map(|xi| xi * dz).sum();
+            if ratio <= 100.0 {
+                // `a[1] * (x[0] - x[1])` cancels ~log10(a[1]) digits against
+                // x[0] = 1.0 when `a[1]` is huge (e.g. ratio = 5.745e7), so
+                // cross-check boundary flux directly only up to ratio = 100.
+                let flux = a[1] * (x[0] - x[1]);
+                assert!(
+                    (mixed_mass - flux).abs() <= 1.0e-10 * mixed_mass.max(1.0)
+                );
+            }
+            (mixed_mass, x[0])
+        };
+
+        let w = 1.0;
+        for ratio in [0.1_f64, 1.0, 100.0] {
+            let s0 = w / (ratio * w * w).sqrt();
+            let zm = w * (1.0 / s0).ln();
+            let len = (zm + 12.0).max(8.0) * w;
+            let (f_ref, x0_ref) = run_step(16_000, len, w, ratio);
+            assert!((x0_ref - 1.0).abs() <= 1.0e-10);
+            let mut rel_errs = Vec::new();
+            for n in [200_usize, 400, 800, 1600] {
+                let (f_n, x0_n) = run_step(n, len, w, ratio);
+                assert!((x0_n - 1.0).abs() <= 1.0e-10);
+                rel_errs.push((f_n - f_ref).abs() / f_ref);
+            }
+            // Harmonic FV converges at 2nd order (~4x error drop per doubling).
+            for pair in rel_errs.windows(2) {
+                let order_ratio = pair[0] / pair[1];
+                assert!(
+                    (3.5..=4.5).contains(&order_ratio),
+                    "ratio={ratio} errs={rel_errs:?} order_ratio={order_ratio}"
+                );
+            }
+        }
+
+        // Real-star tail dr/w sizes including a 7 Msun AGB envelope (dr/w=2.66,
+        // dt/tau_mix=5.745e7) and a 16 Msun MS core (0.09..2.30).
+        for ratio in [1.0_f64, 100.0, 5.745e7] {
+            let s0 = w / (ratio * w * w).sqrt();
+            let zm = w * (1.0 / s0).ln();
+            let len = (zm + 18.0).max(12.0) * w;
+            let (f_ref, _) = run_step(16_000, len, w, ratio);
+            for dr_w in
+                [0.09_f64, 0.25, 0.50, 0.76, 1.00, 1.16, 2.30, 2.60, 2.66]
+            {
+                let n = ((len / (dr_w * w)).round() as usize).max(10);
+                let len_eff = n as f64 * dr_w * w;
+                let (f_n, _) = run_step(n, len_eff, w, ratio);
+                let rel = (f_n - f_ref).abs() / f_ref;
+                eprintln!(
+                    "OVERSHOOT_REAL_TAIL ratio={ratio:.3e} dr_w={dr_w:.2} n={n} flux_rel_err={rel:.3e}"
+                );
+                if dr_w <= 0.25 {
+                    assert!(
+                        rel < 2.0e-2,
+                        "expected <2% flux error at dr/w={dr_w}, ratio={ratio}: {rel}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exterior_convective_zone_keeps_ordinary_mixing_outside_core() {
+        let nz = 10;
+        let dm = vec![1.0; nz];
+        let x0 = vec![0.7, 0.7, 0.65, 0.55, 0.4, 0.3, 0.3, 0.3, 0.3, 0.3];
+        // Edge at mass 4.4 inside cell 5 (`k_out = 5`, radiative face 5);
+        // exterior faces 4 and 3 are genuinely convective (`grad_rad > grad_ad`).
+        let (mut gr, kap, gad, lt) = linear_inputs(nz, &dm, 4.4);
+        gr[4] = 0.55;
+        gr[3] = 0.55;
+        let inputs = EdgeInputs {
+            grad_rad: &gr,
+            kap: &kap,
+            grad_ad: &gad,
+            ln_t: &lt,
+            over: None,
+        };
+        let s = state_of(&dm, &x0, 0.0, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        let mut a = vec![5.0e3; nz + 1];
+        let m = EdgeMem::default()
+            .apply(&s, &x0, &classes, inputs, 1.0, &mut a)
+            .expect("edge apply")
+            .expect("edge mass");
+        assert!((m - 4.4).abs() <= 1e-12);
+        assert_eq!(a[5], 0.0);
+        assert_eq!(a[4], 5.0e3);
+        assert_eq!(a[3], 5.0e3);
     }
 }

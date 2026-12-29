@@ -80,10 +80,7 @@ fn case_run_make_env_records_years_for_initial_dt_receipt() {
 
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let header = mesa.join("star/test_suite/make_env/inlist_env_header");
-    if !header.is_file() {
-        eprintln!("skipping: missing {}", header.display());
-        return;
-    }
+    assert!(header.is_file(), "missing {}", header.display());
     let out = std::env::temp_dir()
         .join(format!("spyres_make_env_rcpt_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);

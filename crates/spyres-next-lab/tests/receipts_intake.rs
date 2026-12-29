@@ -406,10 +406,7 @@ fn initial_model_start_records_years_for_initial_dt_before_relax() {
     let header = mesa.join(
         "star/test_suite/make_brown_dwarf/inlist_make_brown_dwarf_header",
     );
-    if !header.is_file() {
-        eprintln!("skipping: missing {}", header.display());
-        return;
-    }
+    assert!(header.is_file(), "missing {}", header.display());
     let case = CaseConfig::read(&header, &mesa).expect("read make_brown_dwarf");
     let mut req = case
         .initial_model_start()
@@ -449,10 +446,7 @@ fn zams_start_records_years_for_initial_dt() {
 
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
-    if !zams.is_file() {
-        eprintln!("skipping: missing {}", zams.display());
-        return;
-    }
+    assert!(zams.is_file(), "missing {}", zams.display());
     let dir = std::env::temp_dir()
         .join(format!("spyres_zams_rcpt_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -765,7 +759,7 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
 
     let (r, u) = receipt_coverage::coverage_counts();
     assert_eq!(r, 130);
-    assert_eq!(u, 771);
+    assert_eq!(u, 762);
     let seen_r: std::collections::HashSet<_> =
         receipt_coverage::RECEIPTED_CONTROLS
             .iter()
@@ -789,7 +783,7 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     use spyres_next_star::receipts::ReceiptValue;
 
     assert_eq!(RECEIPTED_CONTROLS.len(), 130);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 771);
+    assert_eq!(UNRECEIPTED_HONOURED.len(), 762);
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
@@ -884,6 +878,60 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
         find("new_z").map(|e| &e.value),
         Some(&ReceiptValue::Float(0.014))
     );
+}
+
+#[test]
+fn overshoot_scheme_expectation_distinguishes_blank_from_exponential() {
+    use spyres_next_star::receipts::ReceiptValue;
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_ov_scheme_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+
+    let blank = dir.join("inlist_blank");
+    std::fs::write(
+        &blank,
+        "&star_job\n/\n&controls\n\
+           overshoot_scheme(1) = ''\n\
+           overshoot_zone_type(1) = 'burn_H'\n\
+           overshoot_f(1) = 0.014d0\n\
+         /\n",
+    )
+    .expect("write blank");
+    let cfg_blank = CaseConfig::read(&blank, &mesa).expect("read blank");
+    let exps_blank = cfg_blank.receipt_expectations();
+    assert_eq!(
+        exps_blank
+            .iter()
+            .find(|e| e.name == "overshoot_scheme")
+            .map(|e| &e.value),
+        Some(&ReceiptValue::Str(String::new()))
+    );
+
+    let active = dir.join("inlist_exp");
+    std::fs::write(
+        &active,
+        "&star_job\n/\n&controls\n\
+           overshoot_scheme(1) = 'exponential'\n\
+           overshoot_zone_type(1) = 'burn_H'\n\
+           overshoot_zone_loc(1) = 'core'\n\
+           overshoot_bdy_loc(1) = 'top'\n\
+           overshoot_f(1) = 0.014d0\n\
+           overshoot_f0(1) = 0.004d0\n\
+         /\n",
+    )
+    .expect("write active");
+    let cfg_active = CaseConfig::read(&active, &mesa).expect("read active");
+    let exps_active = cfg_active.receipt_expectations();
+    assert_eq!(
+        exps_active
+            .iter()
+            .find(|e| e.name == "overshoot_scheme")
+            .map(|e| &e.value),
+        Some(&ReceiptValue::Present)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -1506,10 +1554,7 @@ fn star_run_warns_by_name_on_unreceipted_user_setting() {
 
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
-    if !zams.is_file() {
-        eprintln!("skipping: missing {}", zams.display());
-        return;
-    }
+    assert!(zams.is_file(), "missing {}", zams.display());
     let dir = std::env::temp_dir()
         .join(format!("spyres_unrcpt_warn_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1561,12 +1606,16 @@ fn star_run_warns_by_name_on_unreceipted_user_setting() {
         "missing warning tag on stderr: {stderr}"
     );
     assert!(
-        stderr.contains("mesh_delta_coeff"),
-        "missing mesh_delta_coeff on stderr: {stderr}"
-    );
-    assert!(
-        stderr.contains("user-set setting(s) without a runtime receipt:"),
+        stderr.contains("accepted; this version does not yet prove at run time that they are used:"),
         "missing summary line on stderr: {stderr}"
+    );
+    assert_eq!(
+        stderr
+            .lines()
+            .filter(|l| l.contains("CFG_UNRECEIPTED_SETTING"))
+            .count(),
+        1,
+        "stderr should emit exactly one summary line: {stderr}"
     );
     assert!(
         run_txt.contains("WARNING [CFG_UNRECEIPTED_SETTING]"),
@@ -1577,8 +1626,8 @@ fn star_run_warns_by_name_on_unreceipted_user_setting() {
         "missing mesh_delta_coeff in run.txt: {run_txt}"
     );
     assert!(
-        run_txt.contains("user-set setting(s) without a runtime receipt:"),
-        "missing summary line in run.txt: {run_txt}"
+        run_txt.contains("accepted; this version does not yet prove at run time that it is used"),
+        "missing per-setting wording in run.txt: {run_txt}"
     );
 }
 
@@ -1588,10 +1637,7 @@ fn star_run_silent_when_all_user_settings_are_receipted() {
 
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let zams = mesa.join("data/star_data/zams_models/zams_z2m2_y28.data");
-    if !zams.is_file() {
-        eprintln!("skipping: missing {}", zams.display());
-        return;
-    }
+    assert!(zams.is_file(), "missing {}", zams.display());
     let dir = std::env::temp_dir()
         .join(format!("spyres_unrcpt_silent_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -1645,5 +1691,68 @@ fn star_run_silent_when_all_user_settings_are_receipted() {
     assert!(
         !run_txt.contains("CFG_UNRECEIPTED_SETTING"),
         "unexpected warning in run.txt: {run_txt}"
+    );
+}
+
+#[test]
+fn pre_ms_relax_with_max_model_number_passes_receipts() {
+    use std::process::Command;
+
+    let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
+    let tmpl =
+        mesa.join("star/test_suite/1.3M_ms_high_Z/src/run_star_extras.f90");
+    assert!(tmpl.is_file(), "missing template {}", tmpl.display());
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_prems_maxm_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).expect("mkdir out");
+    std::fs::create_dir_all(dir.join("src")).expect("mkdir src");
+    std::fs::copy(&tmpl, dir.join("src/run_star_extras.f90"))
+        .expect("copy template run_star_extras.f90");
+    let inlist = dir.join("inlist_prems_maxm");
+    std::fs::write(
+        &inlist,
+        "&star_job\n\
+           create_pre_main_sequence_model = .true.\n\
+           pre_ms_relax_num_steps = 2\n\
+           pre_ms_relax_to_start_radiative_core = .false.\n\
+         /\n\
+         &kap\n\
+           Zbase = 0.02d0\n\
+           use_type2_opacities = .false.\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           initial_z = 0.02d0\n\
+           max_model_number = 5\n\
+           mixing_length_alpha = 2.0d0\n\
+         /\n",
+    )
+    .expect("write inlist");
+
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_star_run"));
+    for (k, _) in std::env::vars() {
+        if k.starts_with("STAR_") {
+            cmd.env_remove(k);
+        }
+    }
+    let res = cmd
+        .env("STAR_INLISTS", &inlist)
+        .env("MESA_DIR", &mesa)
+        .args(["-", out.to_str().expect("utf8 out"), "control", "1"])
+        .output()
+        .expect("run star_run pre-MS with max_model_number");
+    let stderr = String::from_utf8_lossy(&res.stderr).into_owned();
+    let run_txt =
+        std::fs::read_to_string(out.join("run.txt")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.status.success(), "star_run failed: {stderr}\n{run_txt}");
+    assert!(
+        !stderr.contains("CFG_RECEIPT")
+            && !stderr.contains("receipt check failed")
+            && !run_txt.contains("CFG_RECEIPT")
+            && !run_txt.contains("receipt check failed"),
+        "unexpected receipt failure: stderr={stderr}\nrun_txt={run_txt}"
     );
 }

@@ -2391,7 +2391,13 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     let has_later_structure = stages[stage_idx + 1..]
                         .iter()
                         .any(|s| s.op == SplitOp::Structure);
-                    self.structure_solve(h, has_later_structure, &mut terms)?;
+                    let subsequent_sweep = self.structure_solves > 0;
+                    self.structure_solve(
+                        h,
+                        has_later_structure,
+                        subsequent_sweep,
+                        &mut terms,
+                    )?;
                     early_stopped_structure =
                         self.components.newton.last_stopped_early();
                     self.after_structure(comp)?;
@@ -2472,6 +2478,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         &mut self,
         dt: f64,
         has_later_structure: bool,
+        subsequent_sweep: bool,
         terms: &mut Vec<EstimatorTerm>,
     ) -> Result<(), EngineError> {
         let Self {
@@ -2563,6 +2570,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                     rows: &mut *rows,
                 };
                 newton.solve_context(has_later_structure);
+                newton.set_subsequent_sweep(subsequent_sweep);
                 let res = newton.solve(
                     &mut system,
                     linear,

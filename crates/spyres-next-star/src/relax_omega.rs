@@ -156,6 +156,10 @@ impl RelaxOp for RelaxUniformOmega {
         "relax_uniform_omega"
     }
 
+    fn record_op_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        self.record_receipts(rc);
+    }
+
     fn skip(&self, start: &State) -> Option<String> {
         // `if (.not. s% rotation_flag) return` (`relax.f90:1261`).
         start.j_rot.as_ref()?;
@@ -217,7 +221,19 @@ impl RelaxOp for RelaxUniformOmega {
         // `mix_factor = 0` and `am_D_mix_factor = 0` (`:1286-1289`).
         ctl.mixing = false;
         if let Some(run) = cfg.rotation_run.as_mut() {
+            let old_am = run.mix.am_d_mix_factor;
             run.mix.am_d_mix_factor = 0.0;
+            if old_am.to_bits() != 0.0_f64.to_bits() {
+                if let Some(rc) = &cfg.receipts {
+                    rc.record_override(
+                        "am_d_mix_factor",
+                        crate::receipts::ReceiptValue::Float(old_am),
+                        crate::receipts::ReceiptValue::Float(0.0),
+                        "relax_uniform_omega zeroes am_D_mix_factor (relax.f90:1286-1289)",
+                        concat!(file!(), ":", line!()),
+                    );
+                }
+            }
         } else {
             return Err("the run does not evolve rotation".into());
         }
