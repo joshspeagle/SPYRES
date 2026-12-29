@@ -2568,8 +2568,65 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
                             let (first, gn, target) = groups[gidx];
                             let dln_t =
                                 (out.ln_t[first] - reconstructed[first]).abs();
+                            let ns = out.x.n_species();
+                            let mut b_tp = ThermoBatch {
+                                first_zone: first,
+                                ln_rho: out.ln_rho[first..first + gn].to_vec(),
+                                ln_t: reconstructed[first..first + gn].to_vec(),
+                                abar: Vec::with_capacity(gn),
+                                zbar: Vec::with_capacity(gn),
+                                x: SpeciesMajor::zeros(ns, gn),
+                                eta: Vec::new(),
+                            };
+                            for c in 0..gn {
+                                for s in 0..ns {
+                                    b_tp.x.set(s, c, out.x.get(s, first + c));
+                                }
+                                let (a, z) = abar_zbar(
+                                    &self.net.species,
+                                    &out.x,
+                                    first + c,
+                                );
+                                b_tp.abar.push(a);
+                                b_tp.zbar.push(z);
+                            }
+                            let mut b_tp10 = b_tp.clone();
+                            for t in &mut b_tp10.ln_t {
+                                *t -= crate::consts::LN10;
+                            }
+                            let e_tp: f64 = self
+                                .eos_batch(
+                                    BatchKey::new(
+                                        out.model_number,
+                                        PLAN_CHUNK + 650,
+                                    ),
+                                    &b_tp,
+                                )?
+                                .e
+                                .val
+                                .iter()
+                                .enumerate()
+                                .map(|(c, &v)| out.dm[first + c] * v)
+                                .sum();
+                            let e_tp10: f64 = self
+                                .eos_batch(
+                                    BatchKey::new(
+                                        out.model_number,
+                                        PLAN_CHUNK + 651,
+                                    ),
+                                    &b_tp10,
+                                )?
+                                .e
+                                .val
+                                .iter()
+                                .enumerate()
+                                .map(|(c, &v)| out.dm[first + c] * v)
+                                .sum();
+                            let diff = e_tp - target;
+                            let heat = e_tp - e_tp10;
+                            let ratio = diff / heat;
                             eprintln!(
-                                "DEGEN_SPLIT model={} parent={k} first={first} n={gn} target={target:.6e} dlnT={dln_t:.3e}",
+                                "DEGEN_SPLIT model={} parent={k} first={first} n={gn} dlnT={dln_t:.3e} diff={diff:.3e} heat={heat:.3e} diff_over_heat={ratio:.3e}",
                                 from.model_number,
                             );
                             gidx += 1;
