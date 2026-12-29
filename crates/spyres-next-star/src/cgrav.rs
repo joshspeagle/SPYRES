@@ -217,6 +217,7 @@ mod tests {
             lum: c(1e34),
             gradr_factor: 1.0,
             starspot: None,
+            thermo: None,
             cgrav,
         }
     }
@@ -248,6 +249,7 @@ mod tests {
             opacity: crate::surface::TTauOpacity::Fixed,
             pextra_factor: 0.0,
             tau_factor: 100.0,
+            tau_base: crate::surface::TTauRelation::Eddington.tau_base(),
             surface_no_mixing: false,
         };
         let c = spyres_next_num::Plain::<spyres_next_num::Exact>::new;

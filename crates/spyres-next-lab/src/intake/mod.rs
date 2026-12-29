@@ -1203,13 +1203,18 @@ impl CaseConfig {
         }
         if dt_switch_on {
             if let Some(l) = dt_line {
-                out.push(Expectation {
-                    group: l.group,
-                    name: "years_for_initial_dt".to_owned(),
-                    value: ReceiptValue::parse_fortran(&l.value),
-                    source: l.source.clone(),
-                    waiting_on: None,
-                });
+                let value = ReceiptValue::parse_fortran(&l.value);
+                let positive = matches!(value, ReceiptValue::Float(v) if v > 0.0)
+                    || matches!(value, ReceiptValue::Int(i) if i > 0);
+                if positive {
+                    out.push(Expectation {
+                        group: l.group,
+                        name: "years_for_initial_dt".to_owned(),
+                        value,
+                        source: l.source.clone(),
+                        waiting_on: None,
+                    });
+                }
             }
         }
         out

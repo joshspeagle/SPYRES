@@ -1029,7 +1029,7 @@ mod tests {
         HENYEY_Y,
     };
     use super::{grad_t_and_y, ZetaForm};
-    use crate::consts::{A_RAD, C_LIGHT, FOUR_PI};
+    use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
     use crate::dual::Dual;
     use spyres_next_num::{Exact, Plain, Real};
 

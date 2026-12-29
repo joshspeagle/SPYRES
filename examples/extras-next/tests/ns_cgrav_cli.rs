@@ -65,10 +65,11 @@ fn run_case_cli(
     for key in expected_honoured {
         let lower = intake.to_ascii_lowercase();
         assert!(
-            lower
-                .lines()
-                .any(|l| l.contains("honoured") && l.contains(key)),
-            "{case} intake.txt missing honoured `{key}`:\n{intake}"
+            lower.lines().any(|l| {
+                let mut cols = l.split('\t');
+                cols.next() == Some("read") && cols.nth(1) == Some(*key)
+            }),
+            "{case} intake.txt missing honoured (`read`) `{key}`:\n{intake}"
         );
     }
     let _ = fs::remove_dir_all(&tmp);
@@ -88,7 +89,7 @@ fn ns_c_cli_honours_cgrav_and_pc_limits() {
 fn ns_h_cli_honours_cgrav_and_skye_blend_controls() {
     run_case_cli(
         "ns_h",
-        "inlist_to_steady_h_burn_header",
+        "inlist_add_he_layer_header",
         Some("benchmarks/history_harness/replacements/star/ns_h.toml"),
         &[
             "use_other_cgrav",
