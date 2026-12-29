@@ -836,6 +836,33 @@ fn a_nonzero_omega_target_sets_the_start_rotation() {
 }
 
 #[test]
+fn set_initial_omega_div_omega_crit_honours_keys_and_sets_start() {
+    let job =
+        "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n  \
+               set_initial_omega_div_omega_crit = .true.\n  \
+               new_omega_div_omega_crit = 0.2d0\n";
+    let c = assert_evolved(
+        "omega_crit_start",
+        job,
+        "",
+        &[
+            "change_rotation_flag",
+            "new_rotation_flag",
+            "set_initial_omega_div_omega_crit",
+            "new_omega_div_omega_crit",
+        ],
+    );
+    assert_eq!(
+        c.config.rotation_run.as_ref().unwrap().start,
+        Some(
+            spyres_next_star::rotation_run::UniformOmega::OmegaDivOmegaCrit(
+                0.2
+            )
+        )
+    );
+}
+
+#[test]
 fn a_relax_omega_switch_is_refused_by_its_name() {
     let job = format!("{ZERO_ON}  relax_omega = .true.\n");
     let c = Scratch::new("relax", &job, "", &[]).without_d_es().read();

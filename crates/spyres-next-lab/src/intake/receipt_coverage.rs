@@ -474,6 +474,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "star_job",
+        name: "set_initial_omega_div_omega_crit",
+        receipted_at: "crates/spyres-next-star/src/rotation_run.rs:148",
+    },
+    ReceiptedControl {
+        group: "star_job",
         name: "set_initial_tau_factor",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:2083",
     },

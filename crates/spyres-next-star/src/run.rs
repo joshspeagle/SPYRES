@@ -3886,6 +3886,7 @@ fn star_engine(
             tau_surf,
         );
         hook.doing_relax = relax;
+        hook.brunt_b_smoothing = cfg.brunt_b_smoothing;
         hook.phot_surface = match &cfg.surface {
             crate::surface::Surface::TTau(t) => Some((
                 t.relation,

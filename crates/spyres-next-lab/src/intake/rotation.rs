@@ -320,6 +320,16 @@ const EVOLVED: &[(&str, &str, &str)] = &[
         "new_surface_rotation_v",
         "run_star_support.f90:2150-2165",
     ),
+    (
+        "star_job",
+        "set_omega_div_omega_crit",
+        "run_star_support.f90:2167-2176",
+    ),
+    (
+        "star_job",
+        "set_initial_omega_div_omega_crit",
+        "run_star_support.f90:2178-2188",
+    ),
     ("controls", "d_dsi_factor", "mix_info.f90:1625-1634"),
     ("controls", "d_sh_factor", "mix_info.f90:1625-1634"),
     ("controls", "d_ssi_factor", "mix_info.f90:1625-1634"),
@@ -1000,19 +1010,26 @@ pub fn run_settings(
         stop_for_bad_nums: d.stop_for_bad_nums,
     };
     // Each switch that is on replaces the last uniform omega, in MESA's
-    // order (run_star_support.f90:2138-2165).
+    // order (run_star_support.f90:2138-2188).
     let mut start = None;
-    for (switch, surface) in [
-        ("set_omega", false),
-        ("set_initial_omega", false),
-        ("set_surface_rotation_v", true),
-        ("set_initial_surface_rotation_v", true),
+    for (switch, kind) in [
+        ("set_omega", 0),
+        ("set_initial_omega", 0),
+        ("set_surface_rotation_v", 1),
+        ("set_initial_surface_rotation_v", 1),
+        ("set_omega_div_omega_crit", 2),
+        ("set_initial_omega_div_omega_crit", 2),
     ] {
         if flag(v, switch) {
-            start = Some(if surface {
-                UniformOmega::SurfaceV(number(v, "new_surface_rotation_v"))
-            } else {
-                UniformOmega::Omega(number(v, "new_omega"))
+            start = Some(match kind {
+                0 => UniformOmega::Omega(number(v, "new_omega")),
+                1 => {
+                    UniformOmega::SurfaceV(number(v, "new_surface_rotation_v"))
+                }
+                _ => UniformOmega::OmegaDivOmegaCrit(number(
+                    v,
+                    "new_omega_div_omega_crit",
+                )),
             });
         }
     }
@@ -1069,10 +1086,17 @@ pub(crate) fn classify(
     cfg: &mut StarConfig,
 ) -> Option<Class> {
     // The near-ZAMS settings are honoured only where the engine runs
-    // that start; elsewhere nothing it ports reads them.
+    // that start; elsewhere nothing it ports reads them (except
+    // `new_omega_div_omega_crit`, which `set_*_omega_div_omega_crit` also
+    // reads).
+    let omega_crit_set = group == "star_job"
+        && name == "new_omega_div_omega_crit"
+        && (flag(v, "set_omega_div_omega_crit")
+            || flag(v, "set_initial_omega_div_omega_crit"));
     let honoured = evolved_at(group, name).filter(|_| {
         !(group == "star_job" && NEAR_ZAMS_ONLY.contains(&name))
             || near_zams_start(v).is_some()
+            || omega_crit_set
     });
     let only = rotation_only(group, name);
     if honoured.is_none() && only.is_none() {
