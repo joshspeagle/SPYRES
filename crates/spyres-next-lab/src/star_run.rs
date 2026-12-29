@@ -3657,6 +3657,12 @@ pub fn run_with(
     );
     let _ = writeln!(
         txt,
+        "safeguards: energy-solve Newton steps clamped or midpointed {} (largest raw |dln T| {:e})",
+        sg.energy_clamps,
+        sg.energy_clamp_max_shift,
+    );
+    let _ = writeln!(
+        txt,
         "composition block solve: LU, quiet threshold {:?}; quiet zones summed over iterations {}",
         cfg.compose_block.quiet, sg.quiet_zones
     );
