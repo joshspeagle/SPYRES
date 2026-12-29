@@ -408,7 +408,8 @@ impl StarHooks for GyreInMesa {
         {
             eprintln!(
                 "gyre_in_mesa: eps_grav unavailable at model {model} \
-                 (remeshed or zero-dt step); skipping non-adiabatic call"
+                 (no post-remesh start state or zero-dt step); \
+                 skipping non-adiabatic call"
             );
             return Ok(StepAction::Continue);
         }

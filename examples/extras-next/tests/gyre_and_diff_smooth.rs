@@ -10,7 +10,7 @@ use spyres_extras_next::{
 use spyres_next_astero::gyre::compute_grad_t_and_brunt_n2;
 use spyres_next_engine::micro::{EosOut, Field, KapOut, NetOut, NeuOut};
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
-use spyres_next_star::hooks::{FinishView, GyreAux, StarHooks};
+use spyres_next_star::hooks::{EndView, FinishView, GyreAux, StarHooks};
 use spyres_next_star::mlt::{
     Convection, Criterion, MltOption, ZetaForm, HENYEY_NU, HENYEY_Y,
 };
@@ -154,12 +154,55 @@ fn diffusion_smoothness_distinguishes_literal_bug_from_3pt_stencil() {
     assert_eq!(mf.stencil_3pt, 0.0);
     assert!(mf.literal_good && mf.stencil_good);
 
-    let hook = DiffusionSmoothness::from_values(&MapVals(&[(
+    let mut hook = DiffusionSmoothness::from_values(&MapVals(&[(
         "x_integer_ctrl(1)",
         "1",
     )]))
     .expect("parse");
     assert_eq!(hook.part, 1);
+
+    // after_evolve verdict: unavailable -> Err, steep (BAD literal) -> Err,
+    // linear (GOOD literal) -> Ok.
+    let (state, species, _, _, _) = test_star();
+    let report = Report::new(&state, &species, &[], ReportControls::default());
+    let unavail = EndView {
+        state: &state,
+        species: &species,
+        report: &report,
+        stop: "max_age",
+        brunt_n2_comp: None,
+    };
+    let err_u = hook
+        .after_evolve(&unavail)
+        .expect_err("unavailable brunt_n2_comp must fail");
+    assert!(
+        err_u.contains("0 checked") && err_u.contains("BAD"),
+        "{err_u}"
+    );
+
+    let bad_view = EndView {
+        brunt_n2_comp: Some(&steep),
+        ..unavail
+    };
+    let err_b = hook
+        .after_evolve(&bad_view)
+        .expect_err("literal >= 5e-2 must fail even when stencil_3pt < 5e-2");
+    assert!(err_b.contains("BAD"), "{err_b}");
+
+    let good_view = EndView {
+        brunt_n2_comp: Some(&n2),
+        ..unavail
+    };
+    let ok_end = hook
+        .after_evolve(&good_view)
+        .expect("literal < 5e-2 must pass")
+        .expect("ending");
+    assert!(ok_end.lines[0].contains("GOOD"), "{:?}", ok_end.lines);
+    assert!(
+        ok_end.lines[1].contains("note (not verdict)"),
+        "{:?}",
+        ok_end.lines
+    );
 }
 
 #[test]

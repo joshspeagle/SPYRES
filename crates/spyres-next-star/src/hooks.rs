@@ -175,8 +175,9 @@ pub struct GyreAux<'a> {
     /// Photospheric radius `R_phot` (`cm`).
     pub r_phot_cm: f64,
     /// Gravothermal energy generation rate `eps_grav` (`erg g^-1 s^-1`,
-    /// surface first, length `nz`) when `prev` shares the mesh with the
-    /// accepted state and `dt > 0`; `None` on remeshed or zero-`dt` steps.
+    /// surface first, length `nz`) when `dt > 0` and a start state on the
+    /// accepted mesh is available (either `prev` on same-mesh steps or
+    /// `engine.remeshed_start()` on remeshed steps); `None` otherwise.
     pub eps_grav: Option<&'a [f64]>,
     /// Angular velocity profile `omega` (`rad s^-1`, surface first, length
     /// `nz`) when the accepted state carries `j_rot`; `None` for non-rotating

@@ -4393,18 +4393,35 @@ pub(crate) fn evolve_core(
                     }
                     _ => r_surf,
                 };
-                let eps_grav = if same_mesh
-                    && dt > 0.0
+                let eps_grav = if dt <= 0.0 {
+                    None
+                } else if same_mesh
                     && prev.n_zones() == engine.state().n_zones()
                 {
                     Some(step_eps_grav(
                         &micro,
                         &prev,
+                        None,
                         engine.state(),
                         &cur_eval.0,
                         kept.as_ref(),
                         dt,
                     )?)
+                } else if let Some((s1, d1)) = engine.remeshed_start() {
+                    if s1.n_zones() == engine.state().n_zones() {
+                        let d1_at = at_state(s1, d1);
+                        Some(step_eps_grav(
+                            &micro,
+                            s1,
+                            Some(&d1_at),
+                            engine.state(),
+                            &cur_eval.0,
+                            None,
+                            dt,
+                        )?)
+                    } else {
+                        None
+                    }
                 } else {
                     None
                 };
@@ -4768,12 +4785,15 @@ fn ledoux_eos_arc(
 }
 
 /// Computes cell gravothermal energy rate `eps_grav` (`erg g^-1 s^-1`,
-/// surface first) for a same-mesh accepted step with `dt > 0`, matching
+/// surface first) for an accepted step with `dt > 0`, matching
 /// `energy_balance_of`'s definition `(e_prev - e_cur) / dt - P (1/rho_cur -
-/// 1/rho_prev) / dt`.
+/// 1/rho_prev) / dt`. On a remeshed step the caller passes the post-remesh
+/// start state `(s1, d1)` from `engine.remeshed_start()` (matching MESA's
+/// `pulse_gyre.f90:191-202` using `energy_start`/`lnd_start`).
 fn step_eps_grav(
     micro: &Micro,
     prev: &State,
+    d_prev: Option<&Derived>,
     cur: &State,
     d_cur: &Derived,
     kept: Option<&(State, (Derived, NetOut))>,
@@ -4781,25 +4801,30 @@ fn step_eps_grav(
 ) -> Result<Vec<f64>, StarError> {
     let nz = cur.n_zones();
     let e_prev_owned;
-    let e_prev: &[f64] = match kept {
-        Some((ks, (kd, _)))
-            if ks.model_number == prev.model_number && ks.n_zones() == nz =>
-        {
-            &kd.eos.e.val
-        }
-        _ => {
-            let b = thermo_batch(&micro.net.species, prev);
-            let mut out = EosOut::default();
-            Provider::<Exact>::eval_batch(
-                &micro.eos,
-                BatchKey::new(cur.model_number, 10),
-                &b,
-                &mut out,
-                &mut (),
-                &mut CostCounters::default(),
-            )?;
-            e_prev_owned = out.e.val;
-            &e_prev_owned
+    let e_prev: &[f64] = if let Some(dp) = d_prev {
+        &dp.eos.e.val
+    } else {
+        match kept {
+            Some((ks, (kd, _)))
+                if ks.model_number == prev.model_number
+                    && ks.n_zones() == nz =>
+            {
+                &kd.eos.e.val
+            }
+            _ => {
+                let b = thermo_batch(&micro.net.species, prev);
+                let mut out = EosOut::default();
+                Provider::<Exact>::eval_batch(
+                    &micro.eos,
+                    BatchKey::new(cur.model_number, 10),
+                    &b,
+                    &mut out,
+                    &mut (),
+                    &mut CostCounters::default(),
+                )?;
+                e_prev_owned = out.e.val;
+                &e_prev_owned
+            }
         }
     };
     let mut eps_grav = Vec::with_capacity(nz);

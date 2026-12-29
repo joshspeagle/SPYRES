@@ -2,14 +2,16 @@
 //! `diffusion_smoothness` end-of-run check
 //! (`star/test_suite/diffusion_smoothness/src/run_star_extras.f90:70-101`).
 //!
-//! Reports **both**:
-//! - the **literal** MESA `run_star_extras.f90:84-91` loop (where `N200 = N2m1`
-//!   precedes `N2p1 = N200`, so `N2p1 == N200` on every iteration and the
-//!   summand reduces to the first difference `0.5 * |n2(k) - N200| / N200`:
+//! Reports MESA's **literal** `run_star_extras.f90:84-91` loop as the verdict
+//! (returning `Err` on `literal >= 5e-2` or unavailable `brunt_N2_composition_term`):
+//! - `N200 = N2m1` precedes `N2p1 = N200`, so `N2p1 == N200` on every iteration
+//!   and the summand reduces to the first difference `0.5 * |n2(k) - N200| / N200`:
 //!   `0.5 * |n2(nz-2) - n2(nz)| / n2(nz)` on the first iteration and
-//!   `0.5 * |n2(k) - n2(k+1)| / n2(k+1)` thereafter),
-//! - the **intended** 3-point second-difference stencil
-//!   `|0.5 * (N2(k) + N2(k+2)) - N2(k+1)| / N2(k+1)`.
+//!   `0.5 * |n2(k) - n2(k+1)| / n2(k+1)` thereafter.
+//!
+//! Also prints the intended 3-point second-difference stencil
+//! `|0.5 * (N2(k) + N2(k+2)) - N2(k+1)| / N2(k+1)` as an informational note
+//! only (not part of the verdict).
 
 use spyres_next_star::hooks::{
     ControlDecl, ControlUse, Declaration, EndView, Ending, StarHooks,
@@ -142,40 +144,38 @@ impl StarHooks for DiffusionSmoothness {
         }
         let Some(n2_comp) = view.brunt_n2_comp else {
             let line = "diffusion_smoothness: brunt_N2_composition_term \
-                        unavailable at end of run (NO EVIDENCE)";
+                        unavailable at end of run (0 checked, BAD)";
             eprintln!("{line}");
-            return Ok(Some(Ending {
-                values: Vec::new(),
-                lines: vec![line.to_owned()],
-            }));
+            return Err(line.to_owned());
         };
         let m = diffusion_smoothness_metrics(n2_comp)?;
         let lit_tag = if m.literal_good { "GOOD" } else { "BAD" };
-        let s3_tag = if m.stencil_good { "GOOD" } else { "BAD" };
         let msg = if m.literal_good {
             "brunt_N2_composition_term is smooth enough"
         } else {
             "avg d2N2 is too large"
         };
         let line1 = format!(
-            "diffusion_smoothness literal={:.6e} limit={SMOOTHNESS_LIMIT:.1e} \
-             [{lit_tag}] ({msg})",
-            m.literal
+            "diffusion_smoothness: {} checked, literal={:.6e} \
+             limit={SMOOTHNESS_LIMIT:.1e} [{lit_tag}] ({msg})",
+            m.count, m.literal
         );
-        let line2 = format!(
-            "diffusion_smoothness stencil_3pt={:.6e} limit={SMOOTHNESS_LIMIT:.1e} \
-             [{s3_tag}] (n={}, terms={})",
+        let note = format!(
+            "diffusion_smoothness note (not verdict): \
+             stencil_3pt={:.6e} (n={}, terms={})",
             m.stencil_3pt, SMOOTHNESS_WINDOW, m.count
         );
         eprintln!("{line1}");
-        eprintln!("{line2}");
+        eprintln!("{note}");
+        if !m.literal_good {
+            return Err(line1);
+        }
         Ok(Some(Ending {
             values: vec![
                 ("sum_d2N2_div_150_literal", m.literal),
-                ("sum_d2N2_div_150_stencil_3pt", m.stencil_3pt),
                 ("limit", SMOOTHNESS_LIMIT),
             ],
-            lines: vec![line1, line2],
+            lines: vec![line1, note],
         }))
     }
 }
