@@ -395,7 +395,11 @@ fn mesa_include_fallbacks() -> Vec<std::path::PathBuf> {
 /// `other_x` (the switch's name without `use_`) at the case's own.
 fn pointer_lines(text: &str, switch: &str) -> Vec<usize> {
     let routine = switch.trim_start_matches("use_");
-    let target = if routine == "other_kap" {
+    let target = if switch == "use_other_mesh_functions" {
+        // MESA `star/other/other_mesh_functions.f90:23-30` binds this switch
+        // via `how_many_other_mesh_fcns` and `other_mesh_fcn_data`.
+        "%how_many_other_mesh_fcns=>".to_owned()
+    } else if routine == "other_kap" {
         "%other_kap_get=>".to_owned()
     } else {
         format!("%{routine}=>")
@@ -476,9 +480,10 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // (`use_other_alpha_mlt`), `ns_he`, `ns_c` and `ns_h`
     // (`use_other_cgrav`), `accreted_material_j` (`use_other_adjust_mdot`),
     // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`),
-    // `other_physics_hooks` (7 src/inc-enabled switches), plus the `rsp_*`
-    // hooks.
-    assert_eq!(hooked, 26);
+    // `other_physics_hooks` (8 src/inc-enabled switches),
+    // `simplex_solar_calibration` (`use_other_mesh_functions`), plus
+    // the `rsp_*` hooks.
+    assert_eq!(hooked, 27);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

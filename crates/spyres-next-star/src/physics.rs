@@ -945,6 +945,18 @@ struct ZoneConst {
     /// Optional per-face `adjust_mlt_gradT_fraction` in `[0, 1]`
     /// (`f * grad_ad + (1 - f) * grad_rad`; `None`: unadjusted).
     gradt_fraction: Option<f64>,
+    /// MESA's `mlt_Pturb_factor` (`controls.defaults:2296`, `0.0` when off).
+    mlt_pturb_factor: f64,
+    /// Held `mlt_vc_old` at this face (`cm s^-1`), `0.0` when off/unavailable.
+    mlt_vc_old: f64,
+    /// Held `mlt_vc_old` at the inner face (`cm s^-1`), `0.0` when off/unavailable.
+    mlt_vc_old_in: f64,
+    /// MESA's `include_mlt_Pturb_in_thermodynamic_gradients`
+    /// (`controls_dev.defaults:212`).
+    include_mlt_pturb_in_thermo: bool,
+    /// Held face `gamma1` (`star_utils.f90:3955`) when
+    /// `include_mlt_pturb_in_thermo` is enabled (`1.0` otherwise).
+    gamma1_face: f64,
 }
 
 /// MESA's `do1_mlt_2` at the zone's outer face from its inputs `face`:
@@ -1377,13 +1389,46 @@ fn zone_rows<R: Real, E: Extras>(
             } else {
                 c(z.gradr_factor) + c(z.gradr_dlnr) * dlnr
             };
-            let face =
+            let mut face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
                     .with_gradr_factor_val(gradr_val)
                     .with_starspot(z.starspot_face)
                     .with_cgrav(z.cgrav);
+            let p_face_eos = face.p;
+            let (d_pturb, pturb_thermo) =
+                if z.mlt_pturb_factor > 0.0 && z.mlt_vc_old > 0.0 {
+                    let rho_out = o.ln_rho.exp();
+                    let d_p = crate::mlt::mlt_d_pturb_face(
+                        z.mlt_pturb_factor,
+                        z.mlt_vc_old,
+                        rho_out,
+                        rho,
+                    );
+                    let p_th = if z.include_mlt_pturb_in_thermo {
+                        let alfa = z.dm_out / (z.dm_out + z.dm);
+                        let rho_face = c(alfa) * rho + c(1.0 - alfa) * rho_out;
+                        let pt = crate::mlt::mlt_pturb_face(
+                            z.mlt_pturb_factor,
+                            z.mlt_vc_old,
+                            rho_face,
+                        );
+                        // `star_utils.f90:3953-3958` and `turb_support.f90:246-248`.
+                        face.grad_ad = crate::mlt::mlt_pturb_grada_face(
+                            face.grad_ad,
+                            p_face_eos,
+                            c(z.gamma1_face),
+                            pt,
+                        );
+                        face.p = p_face_eos + pt;
+                        Some(pt)
+                    } else {
+                        None
+                    };
+                    (Some(d_p), p_th)
+                } else {
+                    (None, None)
+                };
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), own.ln_t)?;
-            let p_face = face.p;
             let r = own.ln_r.exp();
             let r2 = r * r;
             let dm_bar = 0.5 * (z.dm_out + z.dm);
@@ -1414,14 +1459,29 @@ fn zone_rows<R: Real, E: Extras>(
                     (r, dm_bar),
                 )
             });
-            let hydro =
-                momentum_row_with(o.ln_p.exp(), p, p_face, dp_hse, accel);
+            // `hydro_momentum.f90:142,232-245`: add `d_mlt_Pturb` to momentum row.
+            let dp_hse_mom = match d_pturb {
+                Some(d) => dp_hse + d,
+                None => dp_hse,
+            };
+            let hydro = momentum_row_with(
+                o.ln_p.exp(),
+                p,
+                p_face_eos,
+                dp_hse_mom,
+                accel,
+            );
+            // `hydro_temperature.f90:413-420`: include `mlt_Pturb` in `Ppoint`.
+            let p_point = match pturb_thermo {
+                Some(pt) => p_face_eos + pt,
+                None => p_face_eos,
+            };
             let tgrad = t_gradient_row(
                 t_out,
                 t_own,
                 face.t,
                 fc.grad_t,
-                dp_hse / p_face,
+                dp_hse / p_point,
             );
             (hydro, tgrad)
         }
@@ -1546,6 +1606,33 @@ fn cell_eps_grav<R: Real>(
                 (c(b.b * b.de) - c(b.a) * (own.e - c(z.e_start))) / c(z.dt)
             }
         };
+        let (pturb_out, pturb_in) = if z.mlt_pturb_factor > 0.0 {
+            let p_o = out.and_then(|o| {
+                (z.mlt_vc_old > 0.0).then(|| {
+                    let alfa = t.dm_out / (t.dm_out + t.dm);
+                    let rf = c(alfa) * rho + c(1.0 - alfa) * o.ln_rho.exp();
+                    crate::mlt::mlt_pturb_face(
+                        z.mlt_pturb_factor,
+                        z.mlt_vc_old,
+                        rf,
+                    )
+                })
+            });
+            let p_i = inn.and_then(|i| {
+                (z.mlt_vc_old_in > 0.0).then(|| {
+                    let alfa = t.dm / (t.dm + t.dm_in);
+                    let rf = c(alfa) * i.ln_rho.exp() + c(1.0 - alfa) * rho;
+                    crate::mlt::mlt_pturb_face(
+                        z.mlt_pturb_factor,
+                        z.mlt_vc_old_in,
+                        rf,
+                    )
+                })
+            });
+            (p_o, p_i)
+        } else {
+            (None, None)
+        };
         de_dt
             - total_energy_terms(
                 t,
@@ -1553,6 +1640,7 @@ fn cell_eps_grav<R: Real>(
                 own.ln_p,
                 own.ln_r,
                 inn.map(|i| (i.ln_p, i.ln_r)),
+                (pturb_out, pturb_in),
             )
     } else if let Some((ln_rho0, ln_t0)) = z.eps_grav_start {
         std_eps_grav(own, ln_rho0, ln_t0, z.dt)
@@ -1589,9 +1677,18 @@ fn total_energy_terms<R: Real>(
     ln_p: R,
     ln_r: R,
     inn: Option<(R, R)>,
+    (pturb_out, pturb_in): (Option<R>, Option<R>),
 ) -> R {
     if let Some(b) = &z.bdf {
-        return total_energy_terms_bdf(z, b, ln_p_out, ln_p, ln_r, inn);
+        return total_energy_terms_bdf(
+            z,
+            b,
+            ln_p_out,
+            ln_p,
+            ln_r,
+            inn,
+            (pturb_out, pturb_in),
+        );
     }
     let c = R::cst;
     let p = ln_p.exp();
@@ -1604,6 +1701,11 @@ fn total_energy_terms<R: Real>(
             let alfa = z.dm_out / (z.dm_out + z.dm);
             c(alfa) * p + c(1.0 - alfa) * lp.exp()
         }
+    };
+    // `hydro_energy.f90:757-762,862-866`: add `mlt_Pturb` to face pressure.
+    let p_face = match pturb_out {
+        Some(pt) => p_face + pt,
+        None => p_face,
     };
     let w_out = face_work(
         p_face,
@@ -1618,6 +1720,10 @@ fn total_energy_terms<R: Real>(
         let dr_in = r_in - c(z.r_start_in);
         let alfa = z.dm / (z.dm + z.dm_in);
         let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
+        let p_face_in = match pturb_in {
+            Some(pt) => p_face_in + pt,
+            None => p_face_in,
+        };
         w_in = face_work(
             p_face_in,
             r_in,
@@ -1666,6 +1772,7 @@ fn total_energy_terms_bdf<R: Real>(
     ln_p: R,
     ln_r: R,
     inn: Option<(R, R)>,
+    (pturb_out, pturb_in): (Option<R>, Option<R>),
 ) -> R {
     let c = R::cst;
     let p = ln_p.exp();
@@ -1687,6 +1794,10 @@ fn total_energy_terms_bdf<R: Real>(
             c(alfa) * p + c(1.0 - alfa) * lp.exp()
         }
     };
+    let p_face = match pturb_out {
+        Some(pt) => p_face + pt,
+        None => p_face,
+    };
     let w_out = p_face * c(FOUR_PI) * r * r * disp / c(z.dt);
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
@@ -1695,6 +1806,10 @@ fn total_energy_terms_bdf<R: Real>(
             face((z.m_in, z.g_in), r_in, z.r_start_in, b.r_prev_in);
         let alfa = z.dm / (z.dm + z.dm_in);
         let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
+        let p_face_in = match pturb_in {
+            Some(pt) => p_face_in + pt,
+            None => p_face_in,
+        };
         w_in = p_face_in * c(FOUR_PI) * r_in * r_in * disp_in / c(z.dt);
         dpe = dpe + dpe_in;
     }
@@ -1854,6 +1969,7 @@ pub fn total_energy_rates_cgrav(
                 (k + 1 < nz).then(|| {
                     (Plain::new(ln_p[k + 1]), Plain::new(ln_r[k + 1]))
                 }),
+                (None, None),
             )
             .val()
         })
@@ -2187,6 +2303,11 @@ pub struct StarStructure {
     pub atm_micro: Option<crate::surface_solve::AtmMicro>,
     /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`).
     pub starspots: Option<crate::mlt::Starspots>,
+    /// MESA's `mlt_Pturb_factor` (`controls.defaults:2296`, `0.0` default).
+    pub mlt_pturb_factor: f64,
+    /// MESA's `include_mlt_Pturb_in_thermodynamic_gradients`
+    /// (`controls_dev.defaults:212`, `false` default).
+    pub include_mlt_pturb_in_thermodynamic_gradients: bool,
     /// True while evolving a relaxation (`s% doing_relax`).
     pub doing_relax: bool,
     /// True until the first step of the run is accepted
@@ -2788,6 +2909,8 @@ impl StarStructure {
             tdc_start: None,
             steps_before_use_tdc: 0,
             tdc_shared: None,
+            mlt_pturb_factor: 0.0,
+            include_mlt_pturb_in_thermodynamic_gradients: false,
             time_scheme: TimeScheme::BackwardEuler,
             bdf_history_fault: 0.0,
             bdf_flip_share: BDF2_FLIP_SHARE,
@@ -3044,6 +3167,12 @@ impl StarStructure {
     ) -> ZoneConst {
         let mut z =
             self.zone_const_phot::<P>(ctx.dt, ctx.trial, ctx.derived, k);
+        if z.mlt_pturb_factor > 0.0 && z.include_mlt_pturb_in_thermo && k > 0 {
+            let alfa = z.dm_out / (z.dm_out + z.dm);
+            let g0 = ctx.derived.eos.gamma1.val[k];
+            let gm = ctx.derived.eos.gamma1.val[k - 1];
+            z.gamma1_face = alfa * g0 + (1.0 - alfa) * gm;
+        }
         if let Some(vz) = z.vel.as_mut() {
             let nb = ctx.layout.block_size();
             let off = ctx.layout.offset(VarClass::Structure(StructVar::LnR));
@@ -3231,6 +3360,28 @@ impl StarStructure {
                 .gradt_fraction_slot
                 .as_ref()
                 .and_then(|s| s.get(k)),
+            mlt_pturb_factor: self.mlt_pturb_factor,
+            mlt_vc_old: if self.mlt_pturb_factor > 0.0 {
+                self.tdc_start
+                    .as_ref()
+                    .and_then(|t| t.step(k, ctx_dt))
+                    .map_or(0.0, |s| s.vc_start)
+            } else {
+                0.0
+            },
+            mlt_vc_old_in: if self.mlt_pturb_factor > 0.0
+                && k + 1 < trial.n_zones()
+            {
+                self.tdc_start
+                    .as_ref()
+                    .and_then(|t| t.step(k + 1, ctx_dt))
+                    .map_or(0.0, |s| s.vc_start)
+            } else {
+                0.0
+            },
+            include_mlt_pturb_in_thermo: self
+                .include_mlt_pturb_in_thermodynamic_gradients,
+            gamma1_face: 1.0,
         }
     }
 
@@ -6079,6 +6230,7 @@ mod energy_form_tests {
                     Plain::new(x[1]),
                     Plain::new(x[2]),
                     (k + 1 < 6).then(|| (Plain::new(x[3]), Plain::new(x[4]))),
+                    (None, None),
                 )
                 .val()
             };
@@ -6088,6 +6240,7 @@ mod energy_form_tests {
                 D5::var(x[1], 1),
                 D5::var(x[2], 2),
                 (k + 1 < 6).then(|| (D5::var(x[3], 3), D5::var(x[4], 4))),
+                (None, None),
             );
             for i in 0..5 {
                 let h = 1e-6;
@@ -6213,6 +6366,7 @@ mod energy_form_tests {
                     Plain::new(x[1]),
                     Plain::new(x[2]),
                     (k + 1 < 6).then(|| (Plain::new(x[3]), Plain::new(x[4]))),
+                    (None, None),
                 )
                 .val()
             };
@@ -6222,6 +6376,7 @@ mod energy_form_tests {
                 D5::var(x[1], 1),
                 D5::var(x[2], 2),
                 (k + 1 < 6).then(|| (D5::var(x[3], 3), D5::var(x[4], 4))),
+                (None, None),
             );
             for i in 0..5 {
                 let h = 1e-6;
@@ -6781,6 +6936,45 @@ mod eps_mdot_corrector_tests {
         )
         .expect_err("eps_grav with eps_mdot_factor != 0 must refuse");
         assert!(err.to_string().contains("eps_mdot_factor != 0"));
+    }
+
+    #[test]
+    fn mlt_pturb_momentum_and_energy_zero_when_off() {
+        use spyres_next_num::{Plain, Real};
+        type P = Plain<Exact>;
+
+        let pt_off = crate::mlt::mlt_pturb_face(0.0, 2.0e5, P::new(1.0e-3));
+        let dp_off = crate::mlt::mlt_d_pturb_face(
+            0.0,
+            2.0e5,
+            P::new(1.0e-3),
+            P::new(2.0e-3),
+        );
+        assert_eq!(pt_off.val(), 0.0);
+        assert_eq!(dp_off.val(), 0.0);
+
+        let p_out = P::new(1.0e6);
+        let p_own = P::new(2.0e6);
+        let p_face = P::new(1.5e6);
+        let dp_hse = P::new(1.0e6);
+        let d_pturb = crate::mlt::mlt_d_pturb_face(
+            1.0,
+            3.0e4,
+            P::new(1.0e-3),
+            P::new(2.0e-3),
+        );
+        let base = super::momentum_row_with(p_out, p_own, p_face, dp_hse, None);
+        let with = super::momentum_row_with(
+            p_out,
+            p_own,
+            p_face,
+            dp_hse + d_pturb,
+            None,
+        );
+        assert!(
+            ((with.val() - base.val()) - d_pturb.val() / p_face.val()).abs()
+                <= 1.0e-15
+        );
     }
 
     #[test]

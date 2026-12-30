@@ -333,6 +333,9 @@ pub struct ConvectiveMixing {
     /// and `gradr(k) > grada(k)` with the cell's `grada`
     /// (`mesh_plan.f90:643-649, 785-797`).
     pub mesa_faces: Option<Arc<Mutex<Vec<[bool; 2]>>>>,
+    /// Optional per-face `[gradr, grada]` snapshot for
+    /// `StarHooks::other_mesh_functions` (`nz`, surface first).
+    pub mesh_grads: Option<Arc<Mutex<Vec<[f64; 2]>>>>,
     /// Optional shared per-face mixing classes read by `other_mesh_delta_coeff_factor`.
     pub mesh_mix_classes: Option<Arc<Mutex<Vec<MixClass>>>>,
     /// The convective boundaries of the step's mixing, located after
@@ -1304,6 +1307,13 @@ impl ConvectiveMixing {
                 }));
             }
         }
+        if let Some(f) = &self.mesh_grads {
+            if let Ok(mut v) = f.lock() {
+                let grada = &derived.eos.grad_ad.val;
+                v.clear();
+                v.extend((0..nz).map(|k| [prof[k].1.grad_rad.val(), grada[k]]));
+            }
+        }
         if let Some(f) = &self.face_sig {
             if let Ok(mut v) = f.lock() {
                 v.clone_from(&a);
@@ -1384,6 +1394,7 @@ impl ConvectiveMixing {
             mixed_faces: None,
             mesh_mix_classes: None,
             mesa_faces: None,
+            mesh_grads: None,
             conv_bdys: None,
             face_sig: None,
             face_d: None,
@@ -1446,6 +1457,7 @@ impl ConvectiveMixing {
             mixed_faces: None,
             mesh_mix_classes: None,
             mesa_faces: None,
+            mesh_grads: None,
             conv_bdys: None,
             face_sig: None,
             face_d: None,

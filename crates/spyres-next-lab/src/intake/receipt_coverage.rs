@@ -737,6 +737,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
 /// Every other `(group, base_name)` that intake can classify `Class::Honoured`.
 pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     UnreceiptedControl {
+        group: "colors",
+        name: "use_colors",
+        used_at: "crates/spyres-next-lab/src/colors_out.rs:248",
+    },
+    UnreceiptedControl {
         group: "controls",
         name: "accrete_given_mass_fractions",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2196",
@@ -4810,6 +4815,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "star_job",
         name: "set_cumulative_energy_error_each_relax",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:300",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "set_cumulative_energy_error_each_step_if_age_less_than",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4451",
     },
     UnreceiptedControl {
         group: "star_job",

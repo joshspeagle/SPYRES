@@ -882,9 +882,18 @@ impl PartialEq for MesaFaces {
     }
 }
 
+impl std::fmt::Debug for StarMesh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StarMesh")
+            .field("enabled", &self.enabled)
+            .field("other_mesh_functions", &self.other_mesh_functions.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 /// The star's mesh: remeshing by MESA's mesh functions, and winds through
 /// [`WindMesh`].
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 #[allow(clippy::struct_excessive_bools)] // lab probe switches
 pub struct StarMesh {
     /// Mass change (winds).
@@ -899,6 +908,10 @@ pub struct StarMesh {
     /// Optional `other_mesh_delta_coeff_factor` callback applied to
     /// `delta_max` during remesh planning.
     pub other_mesh_factor: Option<crate::hooks::OtherMeshDeltaFactorSlot>,
+    /// Optional `other_mesh_functions` callback and its `[gradr, grada]` slot.
+    pub other_mesh_functions: Option<crate::hooks::OtherMeshRule>,
+    /// Per-face `[gradr, grada]` written by mixing for `other_mesh_functions`.
+    pub mesh_grads: Option<Arc<Mutex<Vec<[f64; 2]>>>>,
     /// The case's `other_cgrav` ([`crate::cgrav`]): the potential-energy
     /// balance of a remesh reads its held profile by cell index, as MESA
     /// reads `cgrav(k)` before and after the remesh (`adjust_mesh.f90:129`,
@@ -1184,6 +1197,8 @@ impl StarMesh {
             enabled,
             alpha_slot: None,
             other_mesh_factor: None,
+            other_mesh_functions: None,
+            mesh_grads: None,
             cgrav: None,
             rotation: None,
             eos: enabled.then(|| {
@@ -1270,6 +1285,51 @@ impl StarMesh {
                     message,
                 })?;
         Ok(delta)
+    }
+
+    fn eval_other_mesh_function(
+        &self,
+        state: &State,
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        let Some(rule) = &self.other_mesh_functions else {
+            return Ok(None);
+        };
+        let nz = state.n_zones();
+        let (gradr, grada) = if let Some(slot) = &self.mesh_grads {
+            let g = slot
+                .lock()
+                .map_err(|_| err("mesh_grads lock poisoned".to_owned()))?;
+            if g.is_empty() {
+                // Before the first mixing pass (step 0 remesh), `gradr`/`grada`
+                // have not been snapshotted yet.
+                return Ok(None);
+            }
+            if g.len() != nz {
+                return Err(err(format!(
+                    "other_mesh_functions: mesh_grads has {} entries for {nz} zones",
+                    g.len()
+                )));
+            }
+            let gr: Vec<f64> = g.iter().map(|p| p[0]).collect();
+            let ga: Vec<f64> = g.iter().map(|p| p[1]).collect();
+            (gr, ga)
+        } else {
+            return Err(err(
+                "other_mesh_functions: mesh_grads slot unset".to_owned()
+            ));
+        };
+        let mut buf = vec![0.0; nz];
+        let view = crate::hooks::OtherMeshView {
+            state,
+            species: &self.net.species,
+            gradr: &gradr,
+            grada: &grada,
+        };
+        rule(&view, &mut buf).map_err(|m| EngineError::Component {
+            component: "star-mesh",
+            message: m,
+        })?;
+        Ok(Some(buf))
     }
 
     fn delta_max(
@@ -1403,6 +1463,9 @@ impl StarMesh {
         // The composition functions follow; MESA floors their targets
         // (`is_xa_function`, `mesh_plan.f90:643-649`).
         if let Some(v) = self.conv_bdy_function(state)? {
+            funcs.push(v);
+        }
+        if let Some(v) = self.eval_other_mesh_function(state)? {
             funcs.push(v);
         }
         let first_xa = funcs.len();
@@ -1589,6 +1652,10 @@ impl StarMesh {
             is_log_t.push(false);
         }
         if let Some(v) = self.conv_bdy_function(state)? {
+            funcs.push(v);
+            is_log_t.push(false);
+        }
+        if let Some(v) = self.eval_other_mesh_function(state)? {
             funcs.push(v);
             is_log_t.push(false);
         }

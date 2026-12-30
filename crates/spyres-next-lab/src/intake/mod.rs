@@ -624,6 +624,33 @@ pub fn history_columns_not_written(
 }
 
 /// The library's typed value of a namelist value.
+fn parse_override_value(raw: &str) -> Result<ControlValue, String> {
+    let s = raw.trim();
+    if s.eq_ignore_ascii_case(".true.") || s.eq_ignore_ascii_case(".t.") {
+        return Ok(ControlValue::Logical(true));
+    }
+    if s.eq_ignore_ascii_case(".false.") || s.eq_ignore_ascii_case(".f.") {
+        return Ok(ControlValue::Logical(false));
+    }
+    if let Some(inner) = s
+        .strip_prefix('\'')
+        .and_then(|t| t.strip_suffix('\''))
+        .or_else(|| s.strip_prefix('"').and_then(|t| t.strip_suffix('"')))
+    {
+        return Ok(ControlValue::String(inner.to_owned()));
+    }
+    if let Ok(i) = s.parse::<i64>() {
+        return Ok(ControlValue::Integer(i));
+    }
+    let norm = s.replace(['d', 'D'], "e");
+    if let Ok(x) = norm.parse::<f64>() {
+        if x.is_finite() {
+            return Ok(ControlValue::Float(x));
+        }
+    }
+    Err(format!("cannot parse namelist literal '{s}'"))
+}
+
 fn typed(v: &ControlValue) -> MesaValue {
     match v {
         ControlValue::Logical(b) => MesaValue::Logical(*b),
@@ -749,8 +776,82 @@ impl CaseConfig {
         tdc: bool,
         declared_other_torque: bool,
     ) -> Result<Self, ConfigError> {
+        Self::read_with_defaults_torque_and_overrides(
+            defaults,
+            header,
+            tdc,
+            declared_other_torque,
+            &[],
+        )
+    }
+
+    /// As [`Self::read_with_torque`], applying `overrides` (supplied by case
+    /// hooks) before intake classification and recording each override's
+    /// `source` verbatim in [`Report::lines`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], or if an override value has invalid syntax or type.
+    pub fn read_with_overrides(
+        header: &Path,
+        mesa_dir: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+        overrides: &[spyres_next_star::hooks::ControlOverride],
+    ) -> Result<Self, ConfigError> {
+        let defaults = Defaults::load(mesa_dir)?;
+        Self::read_with_defaults_torque_and_overrides(
+            &defaults,
+            header,
+            tdc,
+            declared_other_torque,
+            overrides,
+        )
+    }
+
+    /// As [`Self::read_with_defaults_torque`], applying `overrides` before
+    /// classification and recording each override's `source` verbatim in
+    /// [`Report::lines`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], or if an override value has invalid syntax or type.
+    pub fn read_with_defaults_torque_and_overrides(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+        overrides: &[spyres_next_star::hooks::ControlOverride],
+    ) -> Result<Self, ConfigError> {
         let types = read::member_types();
-        let (entries, absent) = read_all(header, &types)?;
+        let (mut entries, absent) = read_all(header, &types)?;
+        let mut override_sources: std::collections::HashMap<
+            (&'static str, String, usize),
+            String,
+        > = std::collections::HashMap::new();
+        for ov in overrides {
+            let name = ov.name.to_ascii_lowercase();
+            let val = parse_override_value(&ov.value).map_err(|why| {
+                ConfigError::InvalidSetting {
+                    name: "control_override",
+                    value: format!(
+                        "{}.{} = {}: {why}",
+                        ov.group, name, ov.value
+                    ),
+                }
+            })?;
+            let key = ov.subscript.unwrap_or(1);
+            override_sources
+                .insert((ov.group, name.clone(), key), ov.source.clone());
+            entries.push(read::Entry {
+                group: ov.group,
+                name,
+                subscript: ov.subscript,
+                value: val,
+                file: PathBuf::from(&ov.source),
+                line: 0,
+            });
+        }
         let replacements = levels::find_replacements(&entries);
         let eff = Effective::new(&entries);
         let values =
@@ -809,6 +910,12 @@ impl CaseConfig {
                         }
                     }
                 });
+                let source = override_sources
+                    .get(&(group, n.clone(), k))
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        entry.map_or_else(|| "default".to_owned(), read::source)
+                    });
                 lines.push(Line {
                     group,
                     name: if rank == 0 {
@@ -819,8 +926,7 @@ impl CaseConfig {
                     value: value
                         .as_ref()
                         .map_or_else(|| "(unset)".to_owned(), show),
-                    source: entry
-                        .map_or_else(|| "default".to_owned(), read::source),
+                    source,
                     class,
                 });
             }
@@ -1469,6 +1575,7 @@ impl CaseConfig {
                     | "use_accreted_material_j"
                     | "use_other_cgrav"
                     | "use_other_mesh_delta_coeff_factor"
+                    | "use_other_mesh_functions"
                     | "use_other_rsp_build_model"
                     | "use_other_rsp_linear_analysis"
                     | "create_rsp_model"
@@ -1736,9 +1843,8 @@ fn colors_gate_lines(entries: &[read::Entry]) -> Vec<Line> {
                     name: "use_colors".to_owned(),
                     value: ".true.".to_owned(),
                     source: e.file.display().to_string(),
-                    class: Class::OutputMissing(
-                        "synthetic photometry (&colors SEDs/CSVs) is not \
-                         written by spyres-next-rsp"
+                    class: Class::Honoured(
+                        "synthetic photometry via spyres-colors (&colors)"
                             .to_owned(),
                     ),
                 }];
@@ -2139,6 +2245,7 @@ const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
         "use_other_mesh_delta_coeff_factor",
         "other_mesh_delta_coeff_factor",
     ),
+    ("use_other_mesh_functions", "other_mesh_functions"),
     ("use_other_cgrav", "cgrav"),
     ("use_other_rsp_build_model", "rsp_build_model"),
     ("use_other_rsp_linear_analysis", "rsp_linear_analysis"),

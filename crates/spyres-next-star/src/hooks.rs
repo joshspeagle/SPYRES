@@ -290,6 +290,28 @@ pub struct EndDiags {
     /// Maximum `|v| / c_s` across all zones at end of run (`vel`, or `u`
     /// when `u_flag` is active).
     pub max_abs_v_div_cs: Option<f64>,
+    /// End-of-run adiabatic sound speed per cell (`cm s^-1`, surface first),
+    /// populated only when [`StarHooks::wants_csound`] is `true`.
+    pub csound: Option<Vec<f64>>,
+}
+
+/// A namelist control override supplied by a case's extras before intake
+/// classification (for example, a calibration driver overriding initial
+/// composition, mass, MLT alpha, and overshoot from its own namelist).
+/// Every applied override is recorded in the intake report with its `source`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ControlOverride {
+    /// Namelist group (`"star_job"`, `"controls"`, `"eos"`, or `"kap"`).
+    pub group: &'static str,
+    /// Lower-case member name without array subscript.
+    pub name: String,
+    /// Optional 1-based array subscript (`None` for scalars).
+    pub subscript: Option<usize>,
+    /// Raw Fortran namelist literal (e.g. `".true."`, `"1.9446893445d0"`,
+    /// `"'exponential'"`).
+    pub value: String,
+    /// Provenance recorded verbatim in `intake.txt` (e.g. file and line).
+    pub source: String,
 }
 
 /// What [`StarHooks::after_evolve`] sees: the last state of the run and
@@ -882,6 +904,10 @@ pub struct OtherMeshView<'a> {
     pub state: &'a State,
     /// Species table matching `state.x`.
     pub species: &'a Species,
+    /// Radiative temperature gradient `gradr` per face (surface first, `nz`).
+    pub gradr: &'a [f64],
+    /// Adiabatic temperature gradient `grada` per cell (surface first, `nz`).
+    pub grada: &'a [f64],
 }
 
 /// MESA's `other_mesh_functions` hook, adding custom spacing gradients to
@@ -933,6 +959,18 @@ pub trait StarHooks {
     /// for runs that do not read them).
     fn wants_startup_net(&self) -> bool {
         false
+    }
+
+    /// Whether [`Self::after_evolve`] needs [`EndDiags::csound`] populated
+    /// (`false` by default, so other runs pay zero extra evaluation cost).
+    fn wants_csound(&self) -> bool {
+        false
+    }
+
+    /// Optional namelist overrides applied before intake classification and
+    /// recorded in `intake.txt` with their provenance (empty by default).
+    fn control_overrides(&self) -> Vec<ControlOverride> {
+        Vec::new()
     }
 
     /// Whether [`Self::finish_step`] needs [`FinishView::gyre_aux`] computed

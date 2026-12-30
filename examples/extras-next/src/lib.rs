@@ -44,6 +44,7 @@ mod rsp;
 mod rsp_crossing;
 mod rsp_gyre;
 mod semiconvection_check;
+pub mod simplex_solar_calibration;
 mod stops;
 mod t_tau_gradr;
 mod thermohaline_1m;
@@ -107,6 +108,10 @@ pub use rsp::{RspCase, RspVerdict};
 pub use rsp_crossing::{pchip_eval, RspCheck2ndCrossing, RSP_CHECK_2ND_DECL};
 pub use rsp_gyre::{apply_gyre_modes, GyreModeData, RspGyre};
 pub use semiconvection_check::SemiconvectionCheck;
+pub use simplex_solar_calibration::{
+    calc_solar_cs_rms, gradr_grada_mesh_fcn, parse_solar_csound_data,
+    SimplexSolarHooks, SIMPLEX_SOLAR_DECL,
+};
 pub use stops::{
     has_ignited, rcrb_nzhi, signed_log, wd_aic_test, CburnInward,
     CepheidBlueLoop, InertPartStop, NovaBurst, RcrbStar, ShockStop, WdAic,
@@ -221,6 +226,9 @@ pub fn hooks_for(
     if case == "semiconvection" {
         return Ok(Some(Box::new(SemiconvectionCheck)));
     }
+    if case == "simplex_solar_calibration" {
+        return Ok(Some(Box::new(SimplexSolarHooks::from_values(values)?)));
+    }
     if case == "wd_diffusion" {
         return Ok(Some(Box::new(WdDiffusionCheck::from_values(values))));
     }
@@ -270,7 +278,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 61] = [
+pub const HOOKED: [&str; 62] = [
     "other_physics_hooks",
     "accreted_material_j",
     "adjust_net",
@@ -284,6 +292,7 @@ pub const HOOKED: [&str; 61] = [
     "1M_pre_ms_to_wd",
     "1M_thermohaline",
     "semiconvection",
+    "simplex_solar_calibration",
     "wd_acc_small_dm",
     "wd_diffusion",
     "c13_pocket",

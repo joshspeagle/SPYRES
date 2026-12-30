@@ -553,6 +553,11 @@ pub struct StarConfig {
     pub first_model_of_run: bool,
     /// MESA's `do_starspots` (`controls.defaults:4771`, default `.false.`).
     pub do_starspots: bool,
+    /// MESA's `mlt_Pturb_factor` (`controls.defaults:2296`, default `0.0`).
+    pub mlt_pturb_factor: f64,
+    /// MESA's `include_mlt_Pturb_in_thermodynamic_gradients`
+    /// (`controls_dev.defaults:212`, default `.false.`).
+    pub include_mlt_pturb_in_thermodynamic_gradients: bool,
     /// Starspot filling factor `fspot` (`0.0..=1.0`, default `0.0`).
     pub fspot: f64,
     /// Starspot temperature contrast `xspot` (`0.5..=1.0`, default `1.0`).
@@ -798,6 +803,11 @@ pub struct StarConfig {
     /// default on, `#2225`). An independent check of the solve; timing
     /// comparisons may turn it off in every arm.
     pub energy_check: bool,
+    /// MESA's `set_cumulative_energy_error_each_step_if_age_less_than` (`yr`)
+    /// paired with `new_cumulative_energy_error` (`erg`,
+    /// `run_star_support.f90:636-640`): resets `cumulative_energy_error` at
+    /// the start of each step while `star_age < age_limit_yr`.
+    pub reset_cum_e_err_below_age_yr: Option<(f64, f64)>,
     /// How the history row and the energy check get the accepted state's
     /// microphysics ([`crate::rowmicro::RowMicro`], default the engine's
     /// held values shifted to first order, with a guard and a rotating
@@ -1250,6 +1260,8 @@ impl StarConfig {
             remesh_once: false,
             first_model_of_run: false,
             do_starspots: false,
+            mlt_pturb_factor: 0.0,
+            include_mlt_pturb_in_thermodynamic_gradients: false,
             fspot: 0.0,
             xspot: 1.0,
             mesh_mesa_planner: false,
@@ -1336,6 +1348,7 @@ impl StarConfig {
             rotation_run: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
             energy_check: true,
+            reset_cum_e_err_below_age_yr: None,
             row_micro: crate::rowmicro::RowMicro::default(),
             structure_eps_nuc_factor: 1.0,
             eps_nuc_factor: 1.0,
@@ -2589,6 +2602,9 @@ impl StarConfig {
                 s.burn_scheme.clone_from(&composer.scheme_record);
                 s.op_split.clone_from(&op_split);
                 s.sticky = sticky;
+                s.mlt_pturb_factor = self.mlt_pturb_factor;
+                s.include_mlt_pturb_in_thermodynamic_gradients =
+                    self.include_mlt_pturb_in_thermodynamic_gradients;
                 s.tdc_hold = crate::tdc_hold::TdcHold::new(
                     self.tdc_hold,
                     self.tdc_hold_after_iter,
@@ -3317,6 +3333,8 @@ impl StarConfig {
             remesh_once,
             first_model_of_run,
             do_starspots,
+            mlt_pturb_factor,
+            include_mlt_pturb_in_thermodynamic_gradients,
             fspot,
             xspot,
             mesh_mesa_planner,
@@ -3381,6 +3399,7 @@ impl StarConfig {
             burn_row_l1_tol,
             burn_row_trace_model,
             energy_check,
+            reset_cum_e_err_below_age_yr,
             row_micro,
             structure_eps_nuc_factor,
             eps_nuc_factor,
@@ -3553,6 +3572,11 @@ impl StarConfig {
             ("remesh_once", d(remesh_once)),
             ("first_model_of_run", d(first_model_of_run)),
             ("do_starspots", d(do_starspots)),
+            ("mlt_pturb_factor", d(mlt_pturb_factor)),
+            (
+                "include_mlt_pturb_in_thermodynamic_gradients",
+                d(include_mlt_pturb_in_thermodynamic_gradients),
+            ),
             ("fspot", d(fspot)),
             ("xspot", d(xspot)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
@@ -3622,6 +3646,13 @@ impl StarConfig {
             ("burn_row_l1_tol", d(burn_row_l1_tol)),
             ("burn_row_trace_model", d(burn_row_trace_model)),
             ("energy_check", d(energy_check)),
+            (
+                "reset_cum_e_err_below_age_yr",
+                reset_cum_e_err_below_age_yr.map_or_else(
+                    || "none".to_owned(),
+                    |(a, v)| format!("({a}, {v})"),
+                ),
+            ),
             ("row_micro", d(row_micro)),
             ("structure_eps_nuc_factor", d(structure_eps_nuc_factor)),
             ("eps_nuc_factor", d(eps_nuc_factor)),

@@ -1388,10 +1388,6 @@ const OFF_SWITCHES: &[(&str, &str)] = &[
     ("use_starting_composition_for_kap", "micro.f90:589"),
     ("use_mass_corrections", "hydro_momentum.f90, brunt.f90:139"),
     ("use_superad_reduction", "turb_support.f90:346"),
-    (
-        "include_mlt_pturb_in_thermodynamic_gradients",
-        "hydro_temperature.f90:413",
-    ),
     ("use_compression_outer_bc", "hydro_eqns.f90"),
     ("use_zero_pgas_outer_bc", "hydro_eqns.f90"),
     ("use_fixed_psurf_outer_bc", "hydro_eqns.f90"),
@@ -4636,6 +4632,33 @@ pub fn classify(
                         .map_or_else(|| "?".to_owned(), |z| z.to_string())
                 )))
             }
+            "set_cumulative_energy_error_each_step_if_age_less_than" => {
+                let age_yr = match real(get(name)) {
+                    Some(x) if x.is_finite() => x,
+                    _ => return Some(refused(name, "must be a finite real")),
+                };
+                let new_val = match v.get(
+                    "star_job",
+                    "new_cumulative_energy_error",
+                    1,
+                ) {
+                    Some(raw) => match real(Some(raw)) {
+                        Some(x) if x.is_finite() => x,
+                        _ => {
+                            return Some(refused(
+                                "new_cumulative_energy_error",
+                                "must be a finite real",
+                            ));
+                        }
+                    },
+                    None => 0.0,
+                };
+                cfg.reset_cum_e_err_below_age_yr =
+                    (age_yr > 0.0).then_some((age_yr, new_val));
+                Some(Class::Honoured(format!(
+                    "resets cumulative_energy_error to {new_val} while star_age < {age_yr} yr (run_star_support.f90:636-640)"
+                )))
+            }
             "set_cumulative_energy_error_at_step" if !at_default(name) => {
                 let limit = real(v.get("controls", "max_abs_rel_run_e_err", 1));
                 let stop_off = limit.is_none_or(|x| x <= 0.0 || x >= 1e99);
@@ -5020,10 +5043,29 @@ pub fn classify(
             }
         }
         "mlt_pturb_factor" => {
-            if real(get(name)) == Some(0.0) {
-                Class::Honoured("no MLT turbulent pressure".to_owned())
-            } else {
-                refused(name, "MLT turbulent pressure is not implemented")
+            match real(get(name)) {
+                Some(x) if x.is_finite() && x >= 0.0 => {
+                    cfg.mlt_pturb_factor = x;
+                    if x == 0.0 {
+                        Class::Honoured("no MLT turbulent pressure".to_owned())
+                    } else {
+                        Class::Honoured(format!(
+                            "MLT turbulent pressure with factor {x} using held mlt_vc_old (hydro_momentum.f90:232-245, hydro_energy.f90:757-762,862-866)"
+                        ))
+                    }
+                }
+                _ => refused(name, "must be a finite real >= 0"),
+            }
+        }
+        "include_mlt_pturb_in_thermodynamic_gradients" => {
+            match flag(get(name)) {
+                Some(b) => {
+                    cfg.include_mlt_pturb_in_thermodynamic_gradients = b;
+                    Class::Honoured(format!(
+                        "include_mlt_Pturb_in_thermodynamic_gradients = {b} (star_utils.f90:3953-3958, turb_support.f90:246-248, hydro_temperature.f90:413-420)"
+                    ))
+                }
+                None => refused(name, "must be logical"),
             }
         }
         "alt_scale_height_flag" => {

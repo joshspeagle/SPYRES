@@ -979,6 +979,7 @@ dependencies = [
  "ctrlc",
  "spyres-atm",
  "spyres-chem",
+ "spyres-colors",
  "spyres-const",
  "spyres-math",
  "spyres-next-binary",

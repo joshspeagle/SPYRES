@@ -436,6 +436,61 @@ pub fn starspot_tweak_gradr<R: Real>(p: R, grad_rad: R, s: StarspotFace) -> R {
     grad_rad / (x4 * c(s.fspot) + c(1.0 - s.fspot))
 }
 
+/// MLT turbulent pressure at face `k > 1` (`dyn cm^-2`,
+/// `star/private/star_utils.f90:3426`, `turb_support.f90:247`,
+/// `hydro_energy.f90:760`): `factor * vc_old^2 * rho_face / 3`.
+///
+/// Holds `vc_old` (`mlt_vc_old`) constant with no AD through convective speed;
+/// AD propagates only through `rho_face`. Returns `0` when `factor <= 0` or
+/// `vc_old <= 0`.
+#[must_use]
+#[inline]
+pub fn mlt_pturb_face<R: Real>(factor: f64, vc_old: f64, rho_face: R) -> R {
+    if factor > 0.0 && vc_old > 0.0 {
+        R::cst(factor * vc_old * vc_old / 3.0) * rho_face
+    } else {
+        R::cst(0.0)
+    }
+}
+
+/// Difference in MLT turbulent pressure across face `k > 1` (`dyn cm^-2`,
+/// `star/private/hydro_momentum.f90:232-245`):
+/// `factor * vc_old^2 * (rho_out - rho_own) / 3`.
+///
+/// Holds `vc_old` (`mlt_vc_old`) constant; AD propagates only through
+/// `rho_out` and `rho_own`. Returns `0` when `factor <= 0` or `vc_old <= 0`.
+#[must_use]
+#[inline]
+pub fn mlt_d_pturb_face<R: Real>(
+    factor: f64,
+    vc_old: f64,
+    rho_out: R,
+    rho_own: R,
+) -> R {
+    if factor > 0.0 && vc_old > 0.0 {
+        R::cst(factor * vc_old * vc_old / 3.0) * (rho_out - rho_own)
+    } else {
+        R::cst(0.0)
+    }
+}
+
+/// Adjusts the face adiabatic gradient for MLT turbulent pressure when
+/// `include_mlt_Pturb_in_thermodynamic_gradients` is enabled
+/// (`star/private/star_utils.f90:3953-3958`):
+/// `alpha = pturb / (p * gamma1)`,
+/// `grada_face = grada * (p + pturb) / (p * (1 + alpha))`.
+#[must_use]
+#[inline]
+pub fn mlt_pturb_grada_face<R: Real>(
+    grad_ad: R,
+    p: R,
+    gamma1: R,
+    pturb: R,
+) -> R {
+    let alpha = pturb / (p * gamma1);
+    grad_ad * (p + pturb) / (p * (R::cst(1.0) + alpha))
+}
+
 impl<R> FaceIn<R> {
     /// The same inputs with the gravitational constant `cgrav`
     /// ([`FaceIn::cgrav`]).
@@ -1049,9 +1104,9 @@ pub(crate) fn cubic_root<R: Real>(a0: R, d: R) -> R {
 #[cfg(test)]
 mod tests {
     use super::{
-        cubic_root, mlt, mlt_criterion, mlt_criterion_with, Convection,
-        Criterion, FaceIn, FaceOut, LedouxMlt, MixClass, MltOption, HENYEY_NU,
-        HENYEY_Y,
+        cubic_root, mlt, mlt_criterion, mlt_criterion_with, mlt_d_pturb_face,
+        mlt_pturb_face, mlt_pturb_grada_face, Convection, Criterion, FaceIn,
+        FaceOut, LedouxMlt, MixClass, MltOption, HENYEY_NU, HENYEY_Y,
     };
     use super::{grad_t_and_y, ZetaForm};
     use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, G};
@@ -1633,5 +1688,41 @@ mod tests {
         let (hi, hm) = (h(ZetaForm::Identity), h(ZetaForm::Mesa));
         assert!(rel(hi.1.val(), hm.1.val()) <= bound);
         assert_eq!(hi.0.v_c.val().to_bits(), hm.0.v_c.val().to_bits());
+    }
+
+    #[test]
+    fn mlt_pturb_helpers_match_mesa_and_zero_when_off() {
+        assert_eq!(mlt_pturb_face(0.0, 1.0e5, P::new(2.0)).val(), 0.0);
+        assert_eq!(
+            mlt_d_pturb_face(0.0, 1.0e5, P::new(1.0), P::new(3.0)).val(),
+            0.0
+        );
+        assert_eq!(mlt_pturb_face(1.0, 0.0, P::new(2.0)).val(), 0.0);
+
+        let f = 1.5;
+        let vc = 3.0e4;
+        let rho_out = P::new(1.0e-3);
+        let rho_own = P::new(2.0e-3);
+        let rho_face = P::new(1.5e-3);
+        let pturb = mlt_pturb_face(f, vc, rho_face);
+        let want_p = f * vc * vc * rho_face.val() / 3.0;
+        assert!((pturb.val() - want_p).abs() <= 1.0e-12 * want_p);
+
+        let dpturb = mlt_d_pturb_face(f, vc, rho_out, rho_own);
+        let want_dp = f * vc * vc * (rho_out.val() - rho_own.val()) / 3.0;
+        assert!((dpturb.val() - want_dp).abs() <= 1.0e-12 * want_dp.abs());
+
+        let p = P::new(1.0e6);
+        let gamma1 = P::new(5.0 / 3.0);
+        let ga = P::new(0.4);
+        let ga_adj = mlt_pturb_grada_face(ga, p, gamma1, pturb);
+        let alpha = pturb.val() / (p.val() * gamma1.val());
+        let want_ga =
+            ga.val() * (p.val() + pturb.val()) / (p.val() * (1.0 + alpha));
+        assert!((ga_adj.val() - want_ga).abs() <= 1.0e-14);
+        assert_eq!(
+            mlt_pturb_grada_face(ga, p, gamma1, P::new(0.0)).val(),
+            ga.val()
+        );
     }
 }

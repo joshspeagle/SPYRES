@@ -18,6 +18,7 @@
 
 pub mod binary_inlist;
 pub mod binary_run;
+pub mod colors_out;
 pub mod intake;
 pub mod json;
 pub mod ledger;

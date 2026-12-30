@@ -1,4 +1,5 @@
 group	name	domain	status	case_for_change_test	n_steps	cannot_matter_reason	last_verdict
+colors	use_colors	start_misc	pass_label	custom_colors	5	-	PASS_LABEL
 controls	accrete_given_mass_fractions	mass_loss_winds	passed	timing	5	-	PASS
 controls	accrete_same_as_surface	mass_loss_winds	passed	timing	5	-	PASS
 controls	accreted_material_j	rotation	passed	accreted_material_j	5	19 diff cols, num_iters:4; 0.0d0 errored loudly (bdy_j <= 0)	PASS
@@ -948,6 +949,7 @@ star_job	save_model_filename	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANG
 star_job	save_model_number	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	save_model_when_terminate	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	set_cumulative_energy_error_each_relax	rotation	refused_by_name	1M_thermohaline	5	-	REFUSED_BY_NAME
+star_job	set_cumulative_energy_error_each_step_if_age_less_than	solver_timestep	pass_label	timing	5	-	PASS_LABEL
 star_job	set_initial_age	start_misc	pass_label	timing	5	-	PASS_LABEL
 star_job	set_initial_cumulative_energy_error	solver_timestep	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	set_initial_dt	solver_timestep	passed	timing	5	-	PASS

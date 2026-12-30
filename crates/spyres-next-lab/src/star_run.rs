@@ -2513,8 +2513,19 @@ fn run_inner(
                 );
                 hooks = f(&name, &read.report)?;
                 if let Some(h) = &hooks {
-                    if crate::intake::decl_handles_other_torque(h.declaration())
-                    {
+                    let overrides = h.control_overrides();
+                    let need_torque = crate::intake::decl_handles_other_torque(
+                        h.declaration(),
+                    );
+                    if !overrides.is_empty() {
+                        read = crate::intake::CaseConfig::read_with_overrides(
+                            Path::new(header),
+                            &spyres_utils::resolve_mesa_test_inputs_dir(),
+                            tdc,
+                            need_torque,
+                            &overrides,
+                        )?;
+                    } else if need_torque {
                         read = crate::intake::CaseConfig::read_with_torque(
                             Path::new(header),
                             &spyres_utils::resolve_mesa_test_inputs_dir(),
@@ -4101,13 +4112,61 @@ fn run_inner(
     let stopped_at_age = std::cell::Cell::new(false);
     let last_age_yr = std::cell::Cell::new(0.0_f64);
     let last_steps = std::cell::Cell::new(0_u64);
-    let history_stream = std::cell::RefCell::new(HistoryStream::new(
+    let colors_writer: Option<crate::colors_out::ColorsWriter> = match &inlists
+    {
+        Some(h) => {
+            let hp = Path::new(h);
+            match crate::colors_out::parse_colors_namelist(hp)? {
+                Some(cs) => {
+                    let cw = crate::colors_out::ColorsWriter::load(
+                        &cs,
+                        hp.parent(),
+                        &mesa_dir.display().to_string(),
+                    )?;
+                    eprintln!(
+                        "colors: loaded {} columns ({})",
+                        cw.column_names().len(),
+                        cw.column_names().join(", ")
+                    );
+                    let _ = writeln!(
+                        preamble,
+                        "colors: loaded {} columns ({})",
+                        cw.column_names().len(),
+                        cw.column_names().join(", ")
+                    );
+                    Some(cw)
+                }
+                None => None,
+            }
+        }
+        None => None,
+    };
+    let colors_start_vals: Option<Vec<f64>> = match &colors_writer {
+        Some(cw) => Some(cw.eval_state(
+            &start,
+            &species_now.borrow(),
+            start.model_number,
+            false,
+        )?),
+        None => None,
+    };
+    let mut history_stream_raw = HistoryStream::new(
         out.join("LOGS/history.data"),
         header.clone(),
         std::time::Duration::from_secs(10),
-    ));
+    );
+    if let Some(cw) = &colors_writer {
+        history_stream_raw.set_extra_columns(cw.column_names().to_vec());
+    }
+    let history_stream = std::cell::RefCell::new(history_stream_raw);
+    let colors_err = std::cell::RefCell::new(None::<String>);
     let mut on_start = |row: &spyres_next_star::run::HistoryRow| {
-        if history_stream.borrow_mut().write_row(row).is_err() {
+        let extra = colors_start_vals.as_deref().unwrap_or(&[]);
+        if history_stream
+            .borrow_mut()
+            .write_row_with_extra(row, extra)
+            .is_err()
+        {
             run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     };
@@ -4118,7 +4177,32 @@ fn run_inner(
             if signal_stop.load(std::sync::atomic::Ordering::Relaxed) {
                 run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            if history_stream.borrow_mut().write_row(row).is_err() {
+            let extra_buf = if let Some(cw) = &colors_writer {
+                let write_csv = cw.make_csv
+                    && profile_interval
+                        .map_or(true, |n| st.model_number % n == 0);
+                match cw.eval_state(
+                    st,
+                    &species_now.borrow(),
+                    st.model_number,
+                    write_csv,
+                ) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        *colors_err.borrow_mut() = Some(e);
+                        run_stop
+                            .store(true, std::sync::atomic::Ordering::Relaxed);
+                        return;
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            if history_stream
+                .borrow_mut()
+                .write_row_with_extra(row, &extra_buf)
+                .is_err()
+            {
                 run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 return;
             }
@@ -4583,6 +4667,9 @@ fn run_inner(
     drop(live_energy_file);
     let _ = on_start;
     history_stream.borrow_mut().finish()?;
+    if let Some(e) = colors_err.into_inner() {
+        return Err(e.into());
+    }
     if let Some(e) = net_err {
         return Err(e.into());
     }
@@ -4591,8 +4678,14 @@ fn run_inner(
     // `intake.txt` and as a count in the log: a missing output does not
     // change the star, so it is no refusal (`#2225`).
     if let (Some(c), Some(header)) = (&case, &inlists) {
-        let written =
+        let mut written =
             spyres_next_star::run::history_columns(res.history.first());
+        let color_owned: Vec<String> = colors_writer
+            .as_ref()
+            .map_or_else(Vec::new, |cw| cw.column_names().to_vec());
+        for col in &color_owned {
+            written.push(col.as_str());
+        }
         let missing = crate::intake::history_columns_not_written(
             &c.report,
             Path::new(header),
@@ -5693,6 +5786,7 @@ pub struct HistoryStream {
     header: Vec<(String, String)>,
     writer: Option<std::io::BufWriter<std::fs::File>>,
     schema: (bool, bool, bool, bool),
+    extra_cols: Vec<String>,
     last_flush: std::time::Instant,
     flush_interval: std::time::Duration,
     rows: u64,
@@ -5751,11 +5845,35 @@ impl HistoryStream {
             header,
             writer: None,
             schema: (false, false, false, false),
+            extra_cols: Vec::new(),
             last_flush: std::time::Instant::now(),
             flush_interval,
             rows: 0,
             err: None,
         }
+    }
+
+    /// Configures optional trailing columns (e.g. `&colors` magnitudes)
+    /// appended after every history row; must be called before the first row.
+    pub fn set_extra_columns(&mut self, names: Vec<String>) {
+        self.extra_cols = names;
+    }
+
+    fn append_extra_header(&self, mut hdr: String) -> String {
+        if self.extra_cols.is_empty() {
+            return hdr;
+        }
+        let mut lines: Vec<String> = hdr.lines().map(str::to_owned).collect();
+        if lines.len() >= 6 {
+            let base = lines[4].split_whitespace().count();
+            for (i, name) in self.extra_cols.iter().enumerate() {
+                push_history_cell(&mut lines[4], &(base + i + 1).to_string());
+                push_history_cell(&mut lines[5], name);
+            }
+            hdr = lines.join("\n");
+            hdr.push('\n');
+        }
+        hdr
     }
 
     fn rewrite_with_schema(
@@ -5775,9 +5893,13 @@ impl HistoryStream {
             .iter()
             .map(|(k, v)| (k.as_str(), v.clone()))
             .collect();
-        let mut out = render_history_header(&hdr_refs, Some(sample));
+        let mut out = self.append_extra_header(render_history_header(
+            &hdr_refs,
+            Some(sample),
+        ));
         let base_n = spyres_next_star::run::COLUMNS.len();
         let old = self.schema;
+        let extra_n = self.extra_cols.len();
         for line in existing.lines().skip(6) {
             if line.trim().is_empty() {
                 continue;
@@ -5787,7 +5909,8 @@ impl HistoryStream {
                 + usize::from(old.0)
                 + usize::from(old.1)
                 + 4 * usize::from(old.2)
-                + usize::from(old.3);
+                + usize::from(old.3)
+                + extra_n;
             if toks.len() != need {
                 return Err(format!(
                     "rewrite {}: expected {need} columns, got {}",
@@ -5836,6 +5959,11 @@ impl HistoryStream {
                 let cell = if old.3 { toks[idx] } else { "NaN" };
                 push_history_cell(&mut out, cell);
             }
+            if extra_n > 0 {
+                for tok in &toks[toks.len() - extra_n..] {
+                    push_history_cell(&mut out, tok);
+                }
+            }
             out.push('\n');
         }
         let tmp = self.path.with_extension("data.tmp");
@@ -5865,6 +5993,20 @@ impl HistoryStream {
         &mut self,
         row: &spyres_next_star::run::HistoryRow,
     ) -> Result<(), String> {
+        self.write_row_with_extra(row, &[])
+    }
+
+    /// As [`Self::write_row`], appending `extra` trailing values matching
+    /// [`Self::set_extra_columns`].
+    ///
+    /// # Errors
+    /// Returns the I/O error immediately on the first failed create, write,
+    /// rewrite, or flush so callers can abort without running on a full disk.
+    pub fn write_row_with_extra(
+        &mut self,
+        row: &spyres_next_star::run::HistoryRow,
+        extra: &[f64],
+    ) -> Result<(), String> {
         use std::io::Write as _;
         if let Some(e) = &self.err {
             return Err(e.clone());
@@ -5879,7 +6021,10 @@ impl HistoryStream {
                         .iter()
                         .map(|(k, v)| (k.as_str(), v.clone()))
                         .collect();
-                    let hdr = render_history_header(&hdr_refs, Some(row));
+                    let hdr = self.append_extra_header(render_history_header(
+                        &hdr_refs,
+                        Some(row),
+                    ));
                     if let Err(e) = w.write_all(hdr.as_bytes()) {
                         let msg = format!("write {}: {e}", self.path.display());
                         self.err = Some(msg.clone());
@@ -5909,7 +6054,15 @@ impl HistoryStream {
             }
         }
         if let Some(w) = self.writer.as_mut() {
-            let line = render_history_row(&row_norm);
+            let mut line = render_history_row(&row_norm);
+            if !self.extra_cols.is_empty() {
+                line.pop();
+                for i in 0..self.extra_cols.len() {
+                    let v = extra.get(i).copied().unwrap_or(f64::NAN);
+                    push_history_cell(&mut line, &format!("{v:.16e}"));
+                }
+                line.push('\n');
+            }
             if let Err(e) = w.write_all(line.as_bytes()) {
                 let msg = format!("write {}: {e}", self.path.display());
                 self.err = Some(msg.clone());

@@ -3644,6 +3644,20 @@ fn run_stops(
     Ok(stops)
 }
 
+/// Resets `cum_e_err` to `new_val` at the start of a step while `age_s / YEAR`
+/// is strictly below `age_limit_yr` (`run_star_support.f90:636-640`).
+fn maybe_reset_cum_e_err(
+    rule: Option<(f64, f64)>,
+    age_s: f64,
+    cum_e_err: &mut f64,
+) {
+    if let Some((age_limit_yr, new_val)) = rule {
+        if age_s / YEAR < age_limit_yr {
+            *cum_e_err = new_val;
+        }
+    }
+}
+
 /// The stop conditions on the accepted `state` (species `species`) with
 /// the step's nuclear heating per cell and its row's category powers
 /// `(eps, eps_cats)` ([`step_eps_nuc`]) and step record `rec`, whose energy
@@ -4283,6 +4297,7 @@ struct HookRules {
     overshoot: Option<crate::hooks::OtherOvershootRule>,
     gradt_fraction: Option<crate::hooks::OtherGradTFractionRule>,
     mesh_delta_factor: Option<crate::hooks::OtherMeshDeltaFactorRule>,
+    other_mesh_functions: Option<crate::hooks::OtherMeshRule>,
     other_torque: Option<crate::hooks::OtherTorqueRule>,
 }
 
@@ -4373,6 +4388,22 @@ fn star_engine(
         );
         comps.transport.mesh_mix_classes = Some(Arc::clone(&slot.mixing_type));
         comps.mesh.other_mesh_factor = Some(slot);
+    }
+    if let Some(rule) = hook_rules.other_mesh_functions.clone() {
+        let grads = Arc::new(std::sync::Mutex::new(Vec::new()));
+        comps.transport.mesh_grads = Some(Arc::clone(&grads));
+        comps.mesh.mesh_grads = Some(grads);
+        comps.mesh.other_mesh_functions = Some(rule);
+    }
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "use_other_mesh_functions",
+            crate::receipts::ReceiptValue::Bool(
+                comps.mesh.other_mesh_functions.is_some(),
+            ),
+            "star_engine",
+            "crates/spyres-next-star/src/run.rs:4217",
+        );
     }
     if let Some(rc) = &cfg.receipts {
         rc.take(
@@ -5183,6 +5214,9 @@ pub(crate) fn evolve_core_stoppable(
         mesh_delta_factor: hooks
             .as_deref()
             .and_then(crate::hooks::StarHooks::other_mesh_delta_coeff_factor),
+        other_mesh_functions: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_mesh_functions),
         other_torque: hooks
             .as_deref()
             .and_then(crate::hooks::StarHooks::other_torque),
@@ -5670,6 +5704,11 @@ pub(crate) fn evolve_core_stoppable(
         let redone_before = *engine.redone_work();
         let backoffs0 = engine.eval_backoffs();
         let prev = engine.state().clone();
+        maybe_reset_cum_e_err(
+            cfg.reset_cum_e_err_below_age_yr,
+            prev.age,
+            &mut cum_e_err,
+        );
         let generation = mesh.generation.load(Ordering::Acquire);
         let t0 = Instant::now();
         let tm0 = timers::snapshot();
@@ -6971,6 +7010,27 @@ pub(crate) fn evolve_core_stoppable(
                 }
                 diags.max_abs_v_div_cs = Some(max_mach);
             }
+            if h.wants_csound() {
+                let end_eval = micro
+                    .evaluate(engine.state())
+                    .map_err(|e| StarError::Model(e.to_string()))?;
+                let eos = &end_eval.0.eos;
+                let nz = engine.state().n_zones();
+                let cs: Vec<f64> = (0..nz)
+                    .map(|k| {
+                        let cs2 = eos.gamma1.val[k]
+                            * Exact::exp(
+                                eos.ln_p.val[k] - engine.state().ln_rho[k],
+                            );
+                        if cs2 > 0.0 && cs2.is_finite() {
+                            cs2.sqrt()
+                        } else {
+                            0.0
+                        }
+                    })
+                    .collect();
+                diags.csound = Some(cs);
+            }
             h.after_evolve(&crate::hooks::EndView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -7669,5 +7729,18 @@ mod mdot_redo_fix_tests {
 
         cfg.u_flag = Some(false);
         assert!(super::config_for_start_u(&cfg, &with_u).is_none());
+    }
+
+    #[test]
+    fn maybe_reset_cum_e_err_resets_only_below_age_limit() {
+        let mut e = 1.25e42_f64;
+        let rule = Some((4.0e7, 0.0));
+        super::maybe_reset_cum_e_err(rule, 3.9e7 * YEAR, &mut e);
+        assert_eq!(e, 0.0);
+        e = 2.5e42;
+        super::maybe_reset_cum_e_err(rule, 4.0e7 * YEAR, &mut e);
+        assert_eq!(e, 2.5e42);
+        super::maybe_reset_cum_e_err(None, 1.0e5 * YEAR, &mut e);
+        assert_eq!(e, 2.5e42);
     }
 }

@@ -510,6 +510,7 @@ version = "0.1.0"
 dependencies = [
  "ctrlc",
  "spyres-chem",
+ "spyres-colors",
  "spyres-const",
  "spyres-math",
  "spyres-next-binary",
