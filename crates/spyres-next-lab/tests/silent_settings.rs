@@ -115,13 +115,17 @@ impl Drop for Scratch {
 
 #[test]
 fn each_silent_setting_follows_the_switch_it_depends_on() {
-    // Ledoux without B: refused. Ledoux with B: honoured.
+    // Ledoux without B: now honoured (and not refused) on `calculate_brunt_b`.
     let s = Scratch::new(
         "brunt",
         "  use_Ledoux_criterion = .true.\n  calculate_Brunt_B = .false.\n",
     );
     let c = s.read();
-    assert!(c.report.refused_keys().contains("calculate_brunt_b"));
+    assert!(!c.report.refused_keys().contains("calculate_brunt_b"));
+    assert!(matches!(
+        class_of(&c, "calculate_brunt_b"),
+        Class::Honoured(_)
+    ));
     // gradT_excess_f1 is no longer explained by the switch once it is on.
     let s = Scratch::new(
         "excess",

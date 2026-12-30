@@ -37,12 +37,12 @@ use spyres_next_engine::micro::NetOut;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_num::MathPolicy;
 
-use crate::consts::YEAR;
+use crate::consts::{M_SUN, YEAR};
 use crate::error::ToyError as StarError;
 use crate::hooks::{Declaration, FinishView, StarHooks, StepAction, StepEdit};
 use crate::mlt::MltOption;
 use crate::recipe::{CorrectorPass, StarConfig};
-use crate::run::{HistoryRow, StopKind};
+use crate::run::{HistoryRow, StepRecord, StopKind};
 use crate::species::Species;
 
 /// What MESA's relax loop changes for its own run, before the operation's
@@ -215,6 +215,12 @@ pub trait RelaxOp {
         None
     }
 
+    /// Target stellar mass (`Msun`) for progress reporting, if this relax
+    /// targets a specific mass.
+    fn progress_target(&self) -> Option<f64> {
+        None
+    }
+
     /// Physics MESA has during this relax that this engine leaves out,
     /// named in the run's output.
     fn missing(&self) -> &[&'static str] {
@@ -245,6 +251,9 @@ pub struct RelaxOutput {
     /// configuration, one line each (also printed); the caller's
     /// configuration keeps them.
     pub swapped: Vec<String>,
+    /// Progress lines emitted during the relax (`step == 1` and every 20
+    /// steps).
+    pub progress_lines: Vec<String>,
     /// Wall time (s).
     pub wall_s: f64,
 }
@@ -828,6 +837,74 @@ mod tests {
         let (out, _) = relax_config(&cfg, &RelaxControls::mesa());
         assert!(out.receipts.unwrap().verify_after_step1().is_ok());
     }
+
+    #[test]
+    fn format_relax_progress_prints_target_or_none() {
+        let with_target = format_relax_progress(
+            "relax_mass",
+            20,
+            150.123_456,
+            Some(120.5),
+            1.23e8,
+            2,
+            5,
+            7,
+            12.345,
+        );
+        assert_eq!(
+            with_target,
+            "relax relax_mass progress: step=20 mass=150.123456 \
+             target=120.500000 dt=1.230e8 tries=2 retries=5 rounds=7 wall=12.35s"
+        );
+        let no_target = format_relax_progress(
+            "relax_num_steps",
+            1,
+            2.0,
+            None,
+            1.0e5,
+            1,
+            0,
+            4,
+            0.12,
+        );
+        assert!(no_target.contains("target=none"));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn format_relax_progress(
+    name: &str,
+    step: u64,
+    mass_msun: f64,
+    target_msun: Option<f64>,
+    dt_s: f64,
+    tries: u64,
+    retries: u64,
+    rounds: u64,
+    wall_s: f64,
+) -> String {
+    let target =
+        target_msun.map_or_else(|| "none".to_owned(), |t| format!("{t:.6}"));
+    format!(
+        "relax {name} progress: step={step} mass={mass_msun:.6} \
+         target={target} dt={dt_s:.3e} tries={tries} retries={retries} \
+         rounds={rounds} wall={wall_s:.2}s"
+    )
+}
+
+fn append_line_flushed(path: &std::path::Path, line: &str) {
+    use std::io::Write as _;
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{line}");
+        let _ = f.flush();
+    }
 }
 
 /// Relaxes `start` by `op` under `cfg` (MESA's `do_internal_evolve`).
@@ -843,6 +920,22 @@ pub fn relax<P: MathPolicy>(
     start: State,
     op: &mut dyn RelaxOp,
 ) -> Result<(RelaxOutput, StarConfig), StarError> {
+    relax_live::<P>(cfg, start, op, None, None)
+}
+
+/// [`relax`], also appending and flushing each progress line (`step == 1`
+/// and every 20 steps) to `run_txt` and checking `stop_flag` between relax
+/// steps so timed-out or interrupted relaxes retain their progress.
+///
+/// # Errors
+/// As [`relax`], and when `stop_flag` interrupts the relax before completion.
+pub fn relax_live<P: MathPolicy>(
+    cfg: &StarConfig,
+    start: State,
+    op: &mut dyn RelaxOp,
+    run_txt: Option<&std::path::Path>,
+    stop_flag: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<(RelaxOutput, StarConfig), StarError> {
     crate::run::guard_inner_boundary(&start.inner, 0.0)?;
     let name = op.name();
     if let Some(why) = op.skip(&start) {
@@ -856,6 +949,7 @@ pub fn relax<P: MathPolicy>(
                 stop: format!("{name} skipped: {why}"),
                 missing: Vec::new(),
                 swapped: Vec::new(),
+                progress_lines: Vec::new(),
                 wall_s: 0.0,
             },
             cfg.clone(),
@@ -876,6 +970,7 @@ pub fn relax<P: MathPolicy>(
     for line in &swapped {
         eprintln!("relax {name}: {line}");
     }
+    let target = op.progress_target();
     let (age, model, dt) = (start.age, start.model_number, start.dt);
     let mut s0 = start;
     s0.model_number = 0;
@@ -891,13 +986,43 @@ pub fn relax<P: MathPolicy>(
         pending: StepEdit::default(),
         end: None,
     };
-    let out = crate::run::evolve_core(
+    let mut progress_lines = Vec::new();
+    let mut step = 0_u64;
+    let mut cum_retries = 0_u64;
+    let t0 = std::time::Instant::now();
+    let on_step = |row: &HistoryRow, _rec: &StepRecord, state: &State| {
+        step += 1;
+        cum_retries += row.num_retries;
+        if step == 1 || step % 20 == 0 {
+            let mass_msun =
+                (state.inner.m + state.dm.iter().sum::<f64>()) / M_SUN;
+            let line = format_relax_progress(
+                name,
+                step,
+                mass_msun,
+                target,
+                row.dt,
+                row.num_retries + 1,
+                cum_retries,
+                row.num_iters,
+                t0.elapsed().as_secs_f64(),
+            );
+            eprintln!("{line}");
+            if let Some(p) = run_txt {
+                append_line_flushed(p, &line);
+            }
+            progress_lines.push(line);
+        }
+    };
+    let out = crate::run::evolve_core_stoppable(
         &run_cfg,
         s0,
         (0.0, u64::MAX),
-        |_, _, _| {},
+        |_| {},
+        on_step,
         Some(&mut driver),
         true,
+        stop_flag,
     )?;
     let missing = driver.op.missing().to_vec();
     match driver.end.take() {
@@ -937,6 +1062,7 @@ pub fn relax<P: MathPolicy>(
             stop: out.stop,
             missing,
             swapped,
+            progress_lines,
             wall_s: out.wall_s,
         },
         end_cfg,

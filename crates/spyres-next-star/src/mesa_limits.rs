@@ -2236,11 +2236,21 @@ impl MesaLimits {
                     abs_du_div_cs(u_start, &sound.cs, &sound.cs_start);
                 // q of every face, from the centre.
                 let xmstar: f64 = s1.dm.iter().sum();
+                let mstar = s1.inner.m + xmstar;
+                let remnant_mass = if c
+                    .check_remnant_only_for_dt_div_min_dr_div_cs_limit
+                {
+                    mstar - crate::report::ejecta_mass_g(s1, crate::consts::G)
+                } else {
+                    mstar
+                };
                 let mut q = vec![0.0; nz];
+                let mut m_face = vec![0.0; nz];
                 let mut acc = 0.0;
                 for i in (0..nz).rev() {
                     acc += s1.dm[i];
                     q[i] = acc / xmstar;
+                    m_face[i] = s1.inner.m + acc;
                 }
                 #[allow(
                     clippy::cast_possible_truncation,
@@ -2251,6 +2261,9 @@ impl MesaLimits {
                     - 1;
                 let mut best = 1e99;
                 for i in k_min..nz.saturating_sub(1) {
+                    if m_face[i] > remnant_mass {
+                        continue;
+                    }
                     if q[i] > c.max_q_for_dt_div_min_dr_div_cs_limit {
                         continue;
                     }

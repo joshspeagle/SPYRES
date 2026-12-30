@@ -449,6 +449,9 @@ pub struct ConvectiveMixing {
     /// Why the Ledoux composition term could not be built, if it could
     /// not; the mixing reports it when it refuses the step.
     pub ledoux_unavailable: Option<String>,
+    /// Whether `calculate_Brunt_B` is enabled (`hydro_vars.f90:1087`).
+    /// When `false`, `gradL_composition_term` is zero everywhere.
+    pub calculate_brunt_b: bool,
     /// MESA's overshooting at the convective boundaries (`#2225`, P3a;
     /// no sets, MESA's default: none, and the plain path).
     pub overshoot: Overshoot,
@@ -608,8 +611,12 @@ impl ConvectiveMixing {
         let gradr_face =
             crate::rotation::gradr_factors::<P>(self.rotation.as_ref(), state)
                 .map_err(fail)?;
-        let glc = match (&self.conv.criterion, &self.ledoux) {
-            (Criterion::Ledoux(_), Some(l)) => {
+        let glc = match (
+            &self.conv.criterion,
+            &self.ledoux,
+            self.calculate_brunt_b,
+        ) {
+            (Criterion::Ledoux(_), Some(l), true) => {
                 crate::ledoux_term::composition_term::<P>(
                     state,
                     derived,
@@ -618,13 +625,14 @@ impl ConvectiveMixing {
                 )
                 .map_err(fail)?
             }
-            (Criterion::Ledoux(_), None) => {
+            (Criterion::Ledoux(_), None, true) => {
                 return Err(fail(
                     "the Ledoux criterion needs its composition term"
                         .to_owned(),
                 ))
             }
-            (Criterion::Schwarzschild, _) => Vec::new(),
+            (Criterion::Ledoux(_), _, false)
+            | (Criterion::Schwarzschild, _, _) => Vec::new(),
         };
         let nz = state.n_zones();
         let alpha = match &self.alpha_slot {
@@ -760,13 +768,18 @@ impl ConvectiveMixing {
                 },
             )?,
         };
-        let glc = match (&self.conv.criterion, &mut self.ledoux) {
-            (Criterion::Schwarzschild, None) => Vec::new(),
-            (Criterion::Ledoux(_), Some(l)) => {
+        let glc = match (
+            &self.conv.criterion,
+            &mut self.ledoux,
+            self.calculate_brunt_b,
+        ) {
+            (Criterion::Schwarzschild, None, _)
+            | (Criterion::Ledoux(_), _, false) => Vec::new(),
+            (Criterion::Ledoux(_), Some(l), true) => {
                 l.cgrav.clone_from(&self.cgrav_face);
                 l.term::<P>(state, derived, dt)?
             }
-            (Criterion::Ledoux(_), None) => {
+            (Criterion::Ledoux(_), None, true) => {
                 return Err(EngineError::Component {
                     component: "star-convective-mixing",
                     message: format!(
@@ -777,7 +790,7 @@ impl ConvectiveMixing {
                     ),
                 })
             }
-            (Criterion::Schwarzschild, Some(_)) => {
+            (Criterion::Schwarzschild, Some(_), _) => {
                 return Err(EngineError::Component {
                     component: "star-convective-mixing",
                     message: "a Ledoux composition term under the Schwarzschild criterion".into(),
@@ -1393,6 +1406,7 @@ impl ConvectiveMixing {
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
+            calculate_brunt_b: true,
             predictive: None,
             premix: None,
             overshoot: Overshoot::default(),
@@ -1452,6 +1466,7 @@ impl ConvectiveMixing {
             conv_core_gap_dq_limit: 0.0,
             ledoux: None,
             ledoux_unavailable: None,
+            calculate_brunt_b: true,
             predictive: None,
             premix: None,
             overshoot: Overshoot::default(),

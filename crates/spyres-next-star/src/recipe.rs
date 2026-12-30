@@ -287,6 +287,9 @@ pub struct StarConfig {
     /// = 2`, `threshold_for_smooth_brunt_B = 0`, `controls.defaults:7936,
     /// 7949`).
     pub brunt_b_smoothing: crate::ledoux::Smoothing,
+    /// Whether `calculate_Brunt_B` is enabled (`hydro_vars.f90:1087`,
+    /// default `true`). When `false`, Ledoux uses zero composition term `B`.
+    pub calculate_brunt_b: bool,
     /// Target of the mean weighted absolute change of the structure
     /// unknowns per step (`varcontrol`).
     pub varcontrol_target: f64,
@@ -1143,6 +1146,7 @@ impl StarConfig {
                 num_cells: 2,
                 threshold: 0.0,
             },
+            calculate_brunt_b: true,
             varcontrol_target: 1e-3,
             burn_target: 0.02,
             newton_target: 1e-6,
@@ -1619,7 +1623,9 @@ impl StarConfig {
         &self,
         eos: &OracleEos,
     ) -> Result<Option<crate::mixing::LedouxTerm>, String> {
-        if !matches!(self.conv.criterion, Criterion::Ledoux(_)) {
+        if !self.calculate_brunt_b
+            || !matches!(self.conv.criterion, Criterion::Ledoux(_))
+        {
             return Ok(None);
         }
         let e = spyres_next_eos::FastEos::with_config(
@@ -2993,6 +2999,7 @@ impl StarConfig {
                 t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
                 t.ledoux = ledoux;
                 t.ledoux_unavailable = ledoux_unavailable;
+                t.calculate_brunt_b = self.calculate_brunt_b;
                 t.predictive = predictive;
                 t.premix = premix;
                 let table_core = match self.core_definition {
@@ -3193,6 +3200,7 @@ impl StarConfig {
             steps_before_use_tdc,
             ledoux_smoothing,
             brunt_b_smoothing,
+            calculate_brunt_b,
             varcontrol_target,
             burn_target,
             newton_target,
@@ -3601,6 +3609,9 @@ impl StarConfig {
         }
         if amr.use_split_merge_amr {
             v.push(("amr", d(amr)));
+        }
+        if !calculate_brunt_b {
+            v.push(("calculate_brunt_b", d(calculate_brunt_b)));
         }
         if *skye_solid_mixing_rule != spyres_eos::SkyeSolidMixingRule::Pc {
             v.push(("skye_solid_mixing_rule", d(skye_solid_mixing_rule)));

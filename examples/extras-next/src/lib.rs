@@ -31,6 +31,7 @@ mod op_mono_check;
 mod other_physics_hooks;
 mod output_only;
 mod own_check;
+mod pisn;
 mod pulses;
 mod redo;
 mod relax_composition_j_entropy;
@@ -85,6 +86,7 @@ pub use other_physics_hooks::{
 };
 pub use output_only::{Declared, DECLARED};
 pub use own_check::{evaluate_checks, RangeCheck};
+pub use pisn::{gamma1_integral, Pisn};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
 pub use relax_composition_j_entropy::RelaxCompositionJEntropy;
@@ -142,6 +144,9 @@ pub fn hooks_for(
     }
     if case == "rsp_gyre" {
         return Ok(Some(Box::new(RspGyre::from_values(values)?)));
+    }
+    if case == "pisn" {
+        return Ok(Some(Box::new(Pisn::from_values(values)?)));
     }
     if case == "1M_pre_ms_to_wd" {
         return Ok(Some(Box::new(OneSolarPreMsToWd::default())));
@@ -244,7 +249,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 57] = [
+pub const HOOKED: [&str; 58] = [
     "other_physics_hooks",
     "accreted_material_j",
     "conv_core_cpm",
@@ -260,6 +265,7 @@ pub const HOOKED: [&str; 57] = [
     "c13_pocket",
     "extended_convective_penetration",
     "hse_riemann",
+    "pisn",
     "wd_aic",
     "5M_cepheid_blue_loop",
     "cburn_inward",

@@ -367,6 +367,7 @@ controls	log_l_lower_limit	stops_limits	passed	timing_stop	5	-	PASS
 controls	log_l_upper_limit	stops_limits	passed	timing_stop	5	-	PASS
 controls	log_max_temp_upper_limit	stops_limits	passed	timing_stop	5	-	PASS
 controls	log_psurf_upper_limit	stops_limits	passed	timing_stop	5	-	PASS
+controls	log_rsurf_upper_limit	stops_limits	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	log_teff_lower_limit	stops_limits	passed	timing_stop	5	-	PASS
 controls	log_teff_upper_limit	stops_limits	passed	timing_stop	5	-	PASS
 controls	logt_max_for_min_xa_hard_limit	stops_limits	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
@@ -419,6 +420,7 @@ controls	max_wind	mass_loss_winds	passed	hot_cool_wind	5	-	PASS
 controls	max_years_for_timestep	stops_limits	passed	timing_10	10	-	PASS
 controls	mdot_omega_power	rotation	pass_weak	16M_tams_10	10	-	PASS_WEAK
 controls	mdot_revise_factor	mass_loss_winds	fail_rc	accreted_material_j	5	rc 1/1: both 1.1/5.0 hit 100 tries; mdot_redo rejected the try	FAIL_RC
+controls	merge_amr_max_abs_du_div_cs	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	merge_if_dlnr_too_small	timestep_solver	fail_no_change	12m_s15	15	-	FAIL_NO_CHANGE
 controls	mesh_adjust_get_t_from_e	mesh_remesh	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	mesh_delta_coeff	mesh_remesh	passed	timing	5	-	PASS
@@ -552,6 +554,7 @@ controls	reaction_neuqs_factor	net_burn	refused_by_name	12m_s5	5	-	REFUSED_BY_NA
 controls	reimers_scaling_factor	mass_loss_winds	passed	timing_10	10	-	PASS
 controls	relax_hard_limits_after_retry	start_misc	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 controls	remesh_max_allowed_logt	mesh_remesh	fail_rc	12m_s5	5	-	FAIL_RC
+controls	remnant_mass_min_limit	stops_limits	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	remove_embedded_semiconvection	mixing_overshoot	fail_no_change	semiconv	5	-	FAIL_NO_CHANGE
 controls	remove_mixing_glitches	mixing_overshoot	passed	16M_tams_10	10	-	PASS
 controls	remove_small_d_limit	mixing_overshoot	passed	16M_tams_10	10	-	PASS
@@ -652,11 +655,16 @@ controls	smooth_d_ssi	rotation	pass_weak	16M_tams_10	10	-	PASS_WEAK
 controls	smooth_d_st	rotation	passed	conserve_J	10	-	PASS
 controls	smooth_nu_st	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	solver_iters_timestep_limit	timestep_solver	fail_no_change	timing_10	10	-	FAIL_NO_CHANGE
+controls	split_merge_amr_avoid_repeated_remesh	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_hybrid_zoning	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_log_zoning	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_max_iters	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_maxlong	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_maxshort	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_nz_baseline	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_nz_r_core	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_okay_to_split_nz	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_r_core_cm	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	st_angsml	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	st_angsmt	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	star_mass_max_limit	stops_limits	passed	timing_stop	5	-	PASS
@@ -839,6 +847,8 @@ star_job	change_rotation_flag	rotation	passed	conserve_angular_momentum	10	-	PAS
 star_job	change_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
 star_job	change_z	net_burn	passed	timing	5	-	PASS
+star_job	chem_name1	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	chem_name2	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	core_avg_eps	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	core_avg_rho	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	create_initial_model	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
@@ -896,6 +906,9 @@ star_job	relax_to_this_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	remove_center_adjust_l_center	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	remove_center_set_zero_v_center	net_burn	passed	12m_s5	5	-	PASS
 star_job	remove_initial_center_by_temperature	start_relax	fail_base_rc	12m_s5	5	-	FAIL_BASE_RC
+star_job	replace_element_nzhi	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	replace_element_nzlo	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	replace_initial_element	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	required_termination_code_string	start_misc	skipped	-	0	crates/spyres-next-lab/src/star_run.rs:4070 Checked against actual termination code -> stop_ok/stop_wrong	SKIPPED
 star_job	run_star_extras.f90	extras	skipped	-	0	crates/spyres-next-lab/src/intake/extras.rs:239 Fortran hook file, not a namelist control	SKIPPED
 star_job	save_model_filename	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE

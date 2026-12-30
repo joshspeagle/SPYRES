@@ -979,6 +979,21 @@ fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
     (grad_rad, h_p)
 }
 
+/// The luminosity radiation carries per unit temperature gradient at a face
+/// (erg s^-1), `K = L / grad_rad` with `grad_rad` as [`gradr_hp`] forms it
+/// (its `gradr_factor` and starspot tweak included): `16 pi a c G m T^4 /
+/// (3 kap P)` before those factors. It does not depend on `L`, so
+/// `K grad_T` is the radiative luminosity for any sign of `L`, zero
+/// included.
+pub fn radiative_l_per_gradient<R: Real>(f: &FaceIn<R>) -> R {
+    // `grad_rad` is proportional to `L`: its value at `L = 1` is `1 / K`.
+    let unit = FaceIn {
+        lum: R::cst(1.0),
+        ..*f
+    };
+    R::cst(1.0) / gradr_hp(&unit).0
+}
+
 /// Positive real root of `a0 x^3 + x^2 + x - d = 0` (`a0, d > 0`), by
 /// Cardano's formula in the form that stays real for every `a0 > 0`.
 pub(crate) fn cubic_root<R: Real>(a0: R, d: R) -> R {

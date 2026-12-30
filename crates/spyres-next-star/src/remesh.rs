@@ -959,6 +959,9 @@ pub struct StarMesh {
     /// What the last remap did, for a driver's balance of the remap
     /// ([`RemapRecord`]); written by each remap, taken by the driver.
     pub remap_record: Arc<Mutex<Option<RemapRecord>>>,
+    /// The split and merge temperature solves accepted at their rounding
+    /// floor since the driver last took them ([`AmrStalls`]).
+    pub amr_stalls: Arc<Mutex<AmrStalls>>,
     /// The cell masses and specific energies of the state the last remap
     /// started from ([`OldEnergy`]), for the structure's BDF2 history
     /// ([`crate::physics::TimeScheme::Bdf2`]); written by each remap and
@@ -1208,6 +1211,7 @@ impl StarMesh {
             skip_first_plan: false,
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
+            amr_stalls: Arc::default(),
             old_energy: Arc::new(Mutex::new(None)),
             merged_ln_t_fault: 0.0,
             mesa_planner: false,
@@ -2616,6 +2620,7 @@ impl StarMesh {
             species: &'a crate::species::Species,
             model_number: u64,
             next_key: u32,
+            stalls: AmrStalls,
         }
 
         impl crate::amr::AmrEos for StarMeshAmrEos<'_> {
@@ -2633,9 +2638,8 @@ impl StarMesh {
                     x_sm.set(s, 0, xv);
                 }
                 let (abar, zbar) = abar_zbar(self.species, &x_sm, 0);
-                let mut ln_t = ln_t_guess;
                 let ln_rho = Exact::ln(rho);
-                for _iter in 0..30_u32 {
+                let (ln_t, stalled) = amr_ln_t(target_e, ln_t_guess, |ln_t| {
                     let b = ThermoBatch {
                         first_zone: cell,
                         ln_rho: vec![ln_rho],
@@ -2660,23 +2664,14 @@ impl StarMesh {
                         &mut (),
                         &mut w,
                     )
-                    .map_err(|e| format!("AMR EOS: {e}"))?;
-                    let r = out.e.val[0] - target_e;
-                    if r.abs() <= 1.0e-13 * target_e.abs() {
-                        return Ok(ln_t);
-                    }
-                    let de = out.e.d_ln_t[0];
-                    if !(de.is_finite() && de != 0.0) {
-                        return Err(format!(
-                            "AMR EOS: singular de/dlnT at cell {cell}"
-                        ));
-                    }
-                    let step = (-r / de).clamp(-MAX_DLNT_STEP, MAX_DLNT_STEP);
-                    ln_t += step;
+                    .map_err(|e| e.to_string())?;
+                    Ok((out.e.val[0], out.e.d_ln_t[0]))
+                })
+                .map_err(|e| format!("AMR EOS: {e} at cell {cell}"))?;
+                if let Some(rel) = stalled {
+                    self.stalls.add(rel);
                 }
-                Err(format!(
-                    "AMR EOS: lnT inversion did not converge at cell {cell}"
-                ))
+                Ok(ln_t)
             }
         }
 
@@ -2685,6 +2680,7 @@ impl StarMesh {
             species: &self.net.species,
             model_number: state.model_number,
             next_key: 0,
+            stalls: AmrStalls::default(),
         };
         let stats = crate::amr::remesh_split_merge(
             &mut amr_state,
@@ -2692,6 +2688,9 @@ impl StarMesh {
             &mut adapter,
         )
         .map_err(err)?;
+        if let Ok(mut held) = self.amr_stalls.lock() {
+            held.merge(adapter.stalls);
+        }
         if stats.num_split == 0
             && stats.num_merge == 0
             && stats.emergency_splits == 0
@@ -4557,6 +4556,78 @@ fn pack_active_batch(
 /// `-r / de > 700`, overflowing `exp(ln T)` to `inf`.
 const MAX_DLNT_STEP: f64 = 1.0;
 
+/// Relative energy residual the split and merge temperature solve asks for.
+const AMR_E_TOL: f64 = 1e-13;
+
+/// Largest relative energy residual accepted when the solve has stopped
+/// improving. The EOS energy carries rounding of about `1e-13` of itself
+/// (measured floor `1.1e-13`), so [`AMR_E_TOL`] is not always reachable;
+/// MESA stops at `1e-11 ln 10` (`mesh_adjust.f90:1635-1637`,
+/// `num/private/mod_root.f90:100-105`).
+const AMR_E_STALL_TOL: f64 = 1e-12;
+
+/// Split and merge temperature solves accepted above [`AMR_E_TOL`], at
+/// their rounding floor.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct AmrStalls {
+    /// Number of cell solves.
+    pub cells: u64,
+    /// Largest relative energy residual accepted.
+    pub max_rel: f64,
+}
+
+impl AmrStalls {
+    fn add(&mut self, rel: f64) {
+        self.merge(Self {
+            cells: 1,
+            max_rel: rel,
+        });
+    }
+
+    /// Adds `other`'s solves.
+    pub fn merge(&mut self, other: Self) {
+        self.cells += other.cells;
+        self.max_rel = self.max_rel.max(other.max_rel);
+    }
+}
+
+/// `ln T` at which `eval(ln T) = (e, de/dlnT)` gives the specific energy
+/// `target_e` (erg g^-1), by Newton steps from `guess`, to [`AMR_E_TOL`].
+/// When the residual stops falling, the best point is taken if it is
+/// within [`AMR_E_STALL_TOL`], and its relative residual returned too.
+///
+/// # Errors
+/// `eval`'s, a singular derivative, and no convergence in 30 rounds.
+fn amr_ln_t(
+    target_e: f64,
+    guess: f64,
+    mut eval: impl FnMut(f64) -> Result<(f64, f64), String>,
+) -> Result<(f64, Option<f64>), String> {
+    let mut ln_t = guess;
+    let mut best: Option<(f64, f64)> = None;
+    for _ in 0..30_u32 {
+        let (e, de) = eval(ln_t)?;
+        let r = e - target_e;
+        let rel = (r / target_e).abs();
+        if rel <= AMR_E_TOL {
+            return Ok((ln_t, None));
+        }
+        if let Some((at, least)) = best {
+            if rel >= least {
+                return Ok((at, Some(least)));
+            }
+        }
+        if rel <= AMR_E_STALL_TOL {
+            best = Some((ln_t, rel));
+        }
+        if !(de.is_finite() && de != 0.0) {
+            return Err("singular de/dlnT".to_owned());
+        }
+        ln_t += (-r / de).clamp(-MAX_DLNT_STEP, MAX_DLNT_STEP);
+    }
+    Err("lnT inversion did not converge".to_owned())
+}
+
 /// Safeguarded Newton step for a remesh energy-solve group.
 ///
 /// Rejects non-positive/NaN `de` and non-finite raw shifts `-r / de`. When
@@ -4802,6 +4873,36 @@ mod tests {
             .collect();
         eos.e.d_ln_t = vec![de; p.ln_t.len()];
         eos
+    }
+
+    /// `e = exp(3 ln T)` whose value carries an error of `noise` (relative)
+    /// that changes sign from call to call.
+    fn noisy(noise: f64) -> impl FnMut(f64) -> Result<(f64, f64), String> {
+        let mut sign = 1.0;
+        move |ln_t| {
+            sign = -sign;
+            let e = <Exact as spyres_next_num::MathPolicy>::exp(3.0 * ln_t);
+            Ok((e * (1.0 + sign * noise), 3.0 * e))
+        }
+    }
+
+    #[test]
+    fn the_amr_temperature_solve_accepts_a_rounding_floor_and_reports_it() {
+        let target = <Exact as spyres_next_num::MathPolicy>::exp(3.0 * 1.2);
+        let (ln_t, stalled) = super::amr_ln_t(target, 1.0, noisy(0.0)).unwrap();
+        assert!((ln_t - 1.2).abs() <= 1e-13 && stalled.is_none());
+        let (ln_t, stalled) =
+            super::amr_ln_t(target, 1.0, noisy(3e-13)).unwrap();
+        let rel = stalled.expect("stalled");
+        assert!(rel > 1e-13 && rel <= 1e-12, "{rel:e}");
+        assert!((ln_t - 1.2).abs() <= 1e-12);
+    }
+
+    #[test]
+    fn the_amr_temperature_solve_refuses_a_floor_above_1e_12() {
+        let target = <Exact as spyres_next_num::MathPolicy>::exp(3.0 * 1.2);
+        let got = super::amr_ln_t(target, 1.0, noisy(5e-12));
+        assert!(got.is_err(), "{got:?}");
     }
 
     /// A group of two equal cells split from one cell of the 1.3 Msun

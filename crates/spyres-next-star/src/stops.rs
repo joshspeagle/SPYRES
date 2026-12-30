@@ -32,7 +32,7 @@ use std::fmt;
 use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy};
 
-use crate::consts::{FOUR_PI, LN10, L_SUN, M_SUN, SIGMA_SB, YEAR};
+use crate::consts::{FOUR_PI, LN10, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
 use crate::error::ToyError as StarError;
 use crate::report::{Report, ReportControls};
 use crate::species::Species;
@@ -54,11 +54,15 @@ pub enum Quantity {
     LogCenterRho,
     /// `log_max_temperature`: the largest `lnT/ln10` of any cell.
     LogMaxT,
+    /// `log_surface_radius`: `log10(R_surf / R_sun)` (`do_one_utils.f90:1025`).
+    LogRsurf,
     /// `center_gamma`: `center_value(gam)`, the plasma coupling
     /// ([`Report::center_gamma`], `do_one_utils.f90:651`).
     CenterGamma,
     /// `star_mass` (Msun).
     StarMass,
+    /// `remnant_mass` (Msun, `do_one_utils.f90:885`).
+    RemnantMass,
     /// `star_mass - he_core_mass` (Msun, `do_one_utils.f90:912`).
     EnvelopeMass,
     /// `he_core_mass` (Msun).
@@ -249,6 +253,7 @@ pub const KINDS: &[Kind] = &[
     k("hb_limit", 874, Below, Compare),
     k("star_mass_min_limit", 877, AtMost, Compare),
     k("star_mass_max_limit", 881, AtLeast, Compare),
+    k("remnant_mass_min_limit", 885, AtMost, Compare),
     // With the species of `star_species_mass_<min|max>_limit_iso`.
     k(
         "star_species_mass_min_limit",
@@ -265,6 +270,7 @@ pub const KINDS: &[Kind] = &[
     k("teff_upper_limit", 962, AtLeast, Compare),
     k("log_teff_lower_limit", 1005, AtMost, Compare),
     k("log_teff_upper_limit", 1009, AtLeast, Compare),
+    k("log_rsurf_upper_limit", 1025, AtLeast, Compare),
     k("log_psurf_lower_limit", 1029, AtMost, Compare),
     k("log_psurf_upper_limit", 1033, AtLeast, Compare),
     k("log_l_lower_limit", 1045, AtMost, Compare),
@@ -308,6 +314,7 @@ pub fn mesa_termination_code(control: &str) -> Option<&'static str> {
         "hb_limit" => "HB_limit",
         "star_mass_min_limit" => "star_mass_min_limit",
         "star_mass_max_limit" => "star_mass_max_limit",
+        "remnant_mass_min_limit" => "remnant_mass_min_limit",
         "star_species_mass_min_limit" => "star_species_mass_min_limit",
         "star_species_mass_max_limit" => "star_species_mass_max_limit",
         "envelope_mass_limit" => "envelope_mass_limit",
@@ -318,6 +325,7 @@ pub fn mesa_termination_code(control: &str) -> Option<&'static str> {
         "teff_upper_limit" => "Teff_upper_limit",
         "log_teff_lower_limit" => "log_Teff_lower_limit",
         "log_teff_upper_limit" => "log_Teff_upper_limit",
+        "log_rsurf_upper_limit" => "log_Rsurf_upper_limit",
         "log_psurf_lower_limit" => "log_Psurf_lower_limit",
         "log_psurf_upper_limit" => "log_Psurf_upper_limit",
         "log_l_lower_limit" => "log_L_lower_limit",
@@ -380,6 +388,7 @@ impl Kind {
             "he_core_mass_limit" => Q::HeCoreMass,
             "co_core_mass_limit" => Q::CoCoreMass,
             "he_layer_mass_lower_limit" => Q::HeLayerMass,
+            "remnant_mass_min_limit" => Q::RemnantMass,
             "fe_core_infall_limit" => Q::FeCoreInfall,
             "gamma_center_limit" => Q::CenterGamma,
             _ if c.starts_with("xa_central") => Q::CenterAvgX(sp),
@@ -390,6 +399,7 @@ impl Kind {
             _ if c.starts_with("star_mass") => Q::StarMass,
             _ if c.starts_with("teff") => Q::Teff,
             _ if c.starts_with("log_teff") => Q::LogTeff,
+            _ if c.starts_with("log_rsurf") => Q::LogRsurf,
             _ if c.starts_with("log_l_") => Q::LogL,
             _ if c.starts_with("log_psurf") => Q::LogSurfP,
             _ if c.starts_with("power_nuc") => Q::PowerNuc,
@@ -982,6 +992,7 @@ impl Measure for StateMeasure<'_> {
             Quantity::LogMaxT => {
                 s.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10
             }
+            Quantity::LogRsurf => Exact::log10(Exact::exp(s.ln_r[0]) / R_SUN),
             Quantity::StarMass => s.dm.iter().sum::<f64>() / M_SUN,
             Quantity::EnvelopeMass => {
                 (s.dm.iter().sum::<f64>() / M_SUN)
@@ -1078,6 +1089,7 @@ impl Measure for StateMeasure<'_> {
             Quantity::FeCoreInfall => {
                 self.report.fe_core_infall().map_err(failed)?
             }
+            Quantity::RemnantMass => self.report.remnant_mass(),
             Quantity::PhaseTpAgb => {
                 if self.lnuc.is_none() {
                     return Err(Unmeasured::NotInPhase);
@@ -1704,6 +1716,7 @@ mod tests {
             ("hb_limit", "HB_limit"),
             ("star_mass_min_limit", "star_mass_min_limit"),
             ("star_mass_max_limit", "star_mass_max_limit"),
+            ("remnant_mass_min_limit", "remnant_mass_min_limit"),
             ("star_species_mass_min_limit", "star_species_mass_min_limit"),
             ("star_species_mass_max_limit", "star_species_mass_max_limit"),
             ("envelope_mass_limit", "envelope_mass_limit"),
@@ -1714,6 +1727,7 @@ mod tests {
             ("teff_upper_limit", "Teff_upper_limit"),
             ("log_teff_lower_limit", "log_Teff_lower_limit"),
             ("log_teff_upper_limit", "log_Teff_upper_limit"),
+            ("log_rsurf_upper_limit", "log_Rsurf_upper_limit"),
             ("log_psurf_lower_limit", "log_Psurf_lower_limit"),
             ("log_psurf_upper_limit", "log_Psurf_upper_limit"),
             ("log_l_lower_limit", "log_L_lower_limit"),

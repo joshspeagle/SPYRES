@@ -2180,6 +2180,9 @@ pub struct RunOutput {
     /// Number of steps retried by
     /// `hard_limit_for_rel_error_in_energy_conservation`.
     pub energy_limit_retries: u64,
+    /// Split and merge temperature solves accepted at their rounding floor
+    /// ([`crate::remesh::AmrStalls`]).
+    pub amr_stalls: crate::remesh::AmrStalls,
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -2262,6 +2265,7 @@ impl RunOutput {
             brunt_n2_comp_err,
             energy_limit_caps,
             energy_limit_retries,
+            amr_stalls,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -2308,6 +2312,7 @@ impl RunOutput {
         self.brunt_n2_comp_err = brunt_n2_comp_err;
         self.energy_limit_caps += energy_limit_caps;
         self.energy_limit_retries += energy_limit_retries;
+        self.amr_stalls.merge(amr_stalls);
         self
     }
 }
@@ -4194,6 +4199,8 @@ struct MeshHandles {
     plan: Option<PlanSlot>,
     /// With remeshing, the record of the last remap.
     remap: Option<Arc<std::sync::Mutex<Option<RemapRecord>>>>,
+    /// The split and merge solves accepted at their rounding floor.
+    amr_stalls: Arc<std::sync::Mutex<crate::remesh::AmrStalls>>,
     /// Under BDF2, the structure's record of the accepted try's scheme.
     bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
     /// The composer's record of its latest try's scheme.
@@ -4558,6 +4565,7 @@ fn star_engine(
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
+        amr_stalls: Arc::clone(&comps.mesh.amr_stalls),
         bdf: comps.physics.bdf_record.clone(),
         burn: comps.physics.burn_scheme.clone(),
         core: comps.transport.core_mass.clone(),
@@ -5250,6 +5258,7 @@ pub(crate) fn evolve_core_stoppable(
     let mut run_retries = carried.run_retries;
     let mut energy_limit_caps: u64 = 0;
     let mut energy_limit_retries: u64 = 0;
+    let mut amr_stalls = crate::remesh::AmrStalls::default();
     let mut energy_receipt_recorded = false;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
@@ -5588,6 +5597,9 @@ pub(crate) fn evolve_core_stoppable(
                 break;
             }
         };
+        if let Ok(mut held) = mesh.amr_stalls.lock() {
+            amr_stalls.merge(std::mem::take(&mut *held));
+        }
         let w = diff(engine.work(), &before);
         let mut rec = StepRecord {
             model: engine.state().model_number,
@@ -6606,6 +6618,7 @@ pub(crate) fn evolve_core_stoppable(
         brunt_n2_comp_err,
         energy_limit_caps,
         energy_limit_retries,
+        amr_stalls,
     })
 }
 

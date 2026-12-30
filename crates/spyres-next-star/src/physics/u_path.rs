@@ -26,6 +26,16 @@
 //! `set_mixing_info` on the start model (`mix_info.f90:110-113`); here it
 //! is the convection's class at each face of the start state, evaluated
 //! with the try's step and start speeds ([`StarStructure::row_faces`]).
+//! Departure from MESA (`#2205`, proposed): there `L_rad = K grad_T`, with
+//! `K = L / grad_rad` formed from the face values
+//! ([`crate::mlt::radiative_l_per_gradient`]). MESA takes `L gradT /
+//! gradr` only where `gradr > 0` and `|gradr - gradT| > 1e-5 |gradr|`, and
+//! the whole `L` elsewhere (`star/private/hydro_temperature.f90:83-90`).
+//! Where `gradr > 0` the two agree (within `1e-5` where MESA's second test
+//! fails, since `gradT` is then `gradr`). Where a face whose convection
+//! coasts through a short step needs `L < 0`, MESA's row changes form with
+//! the sign of `L`: the Newton iterates jump between the two forms and the
+//! solve does not converge.
 //! MESA's later edits of the class (glitch removal, overshoot) are not
 //! applied: a removed glitch stays convective here.
 //!
@@ -41,11 +51,10 @@ use super::{
 };
 use crate::consts::{FOUR_PI, G, LN10, YEAR};
 use crate::dual::Dual;
-use crate::mlt::MixClass;
+use crate::mlt::{radiative_l_per_gradient, MixClass};
 use crate::riemann::{
     compression_bc, dprad_dm_row, dudt_row, face_work, hllc_face, kinetic_rate,
-    radius_row, radius_row_forced, takes_radiative_part, DpradFace, InnerFace,
-    Side,
+    radius_row, radius_row_forced, DpradFace, InnerFace, Side,
 };
 use crate::surface::Surface;
 use crate::velocity;
@@ -496,7 +505,11 @@ impl StarStructure {
                     .into(),
             ));
         }
-        if !self.eps_mdot.is_empty() || self.eps_mdot_factor != 0.0 {
+        // Refuse only when `eps_mdot` is actually active (`prepare_eps_mdot`
+        // populates `self.eps_mdot` whenever `eps_mdot_factor != 0` and
+        // `rec.mdot != 0` in `physics.rs:4874-4878`), so zero-mass-loss runs
+        // with default `eps_mdot_factor = 1` proceed cleanly.
+        if !self.eps_mdot.is_empty() {
             return Err(bad("u_flag with eps_mdot".into()));
         }
         if !self.rot_fp.is_empty() {
@@ -625,20 +638,17 @@ fn u_zone_rows<R: Real, E: Extras>(
                     .with_gradr_factor(z.gradr_factor)
                     .with_starspot(z.starspot_face);
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), cell.ln_t)?;
-            let rad_fraction = takes_radiative_part(
-                uz.log_t,
-                s.max_log_t_for_mlt,
-                uz.convective,
-                fc.grad_rad.val(),
-                fc.grad_t.val(),
-            )
-            .then(|| fc.grad_t / fc.grad_rad);
+            // Departure from MESA (`#2205`, proposed; module doc).
+            let l_rad = if uz.convective && uz.log_t <= s.max_log_t_for_mlt {
+                radiative_l_per_gradient(&face) * fc.grad_t
+            } else {
+                cell.lum
+            };
             let alfa = z.dm_out / (z.dm_out + z.dm);
             let temperature = dprad_dm_row(
                 DpradFace {
-                    lum: cell.lum,
+                    l_rad,
                     r,
-                    rad_fraction,
                     kap: cell.kap,
                     kap_out: o.c.kap,
                     t: t_own,

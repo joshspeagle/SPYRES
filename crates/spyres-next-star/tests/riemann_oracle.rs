@@ -18,7 +18,7 @@ use spyres_next_num::{Exact, Real};
 use spyres_next_star::dual::Dual;
 use spyres_next_star::riemann::{
     compression_bc, dprad_dm_row, dudt_row, dudt_scale, face_work, hllc_face,
-    takes_radiative_part, DpradFace, InnerFace, Side,
+    DpradFace, InnerFace, Side,
 };
 use spyres_star::controls::{StarControls, StarJobControls};
 use spyres_star::hydro::eqns::{
@@ -293,6 +293,23 @@ fn face_work_matches_the_frozen_engine() {
     }
 }
 
+/// Whether MESA takes the radiative part of `L` in the `dPrad/dm` row at a
+/// face (`hydro_temperature.f90:87-89`): `log T <= max_logT_for_mlt` of
+/// the cell below, the held mixing type convective, `gradr > 0` and
+/// `|gradr - gradT| > 1e-5 |gradr|`.
+fn takes_radiative_part(
+    log_t: f64,
+    max_log_t_for_mlt: f64,
+    convective: bool,
+    gradr: f64,
+    grad_t: f64,
+) -> bool {
+    log_t <= max_log_t_for_mlt
+        && convective
+        && gradr > 0.0
+        && (gradr - grad_t).abs() > gradr.abs() * 1e-5
+}
+
 #[test]
 fn dprad_rows_match_the_frozen_engine_radiative_and_convective() {
     for convective in [false, true] {
@@ -329,9 +346,12 @@ fn dprad_rows_match_the_frozen_engine_radiative_and_convective() {
         let alfa = m.dm[k - 1] / (m.dm[k - 1] + m.dm[k]);
         let row = dprad_dm_row(
             DpradFace {
-                lum: D::var(m.lum[k], I_L_00),
+                l_rad: if takes {
+                    D::var(m.lum[k], I_L_00) * D::cst(grad_t) / D::cst(gradr)
+                } else {
+                    D::var(m.lum[k], I_L_00)
+                },
                 r: D::var(m.ln_r[k], I_LNR_00).exp(),
-                rad_fraction: takes.then(|| D::cst(grad_t) / D::cst(gradr)),
                 kap: kap(k, I_LND_00, I_LNT_00),
                 kap_out: kap(k - 1, I_LND_M1, I_LNT_M1),
                 t: D::var(m.ln_t[k], I_LNT_00).exp(),

@@ -239,13 +239,13 @@ pub fn compression_bc<R: Real>(
 /// Inputs of [`dprad_dm_row`] at a face `k >= 1`.
 #[derive(Debug, Clone, Copy)]
 pub struct DpradFace<R> {
-    /// Luminosity at the face (erg s^-1).
-    pub lum: R,
+    /// Luminosity that radiation carries at the face (erg s^-1): the
+    /// face's `L`, or its radiative part `K grad_T`
+    /// ([`crate::mlt::radiative_l_per_gradient`]) where the held mixing
+    /// type is convective.
+    pub l_rad: R,
     /// Radius of the face (cm).
     pub r: R,
-    /// `gradT / gradr` where MESA takes the radiative part of `L`
-    /// (`hydro_temperature.f90:87-92`), else `None`.
-    pub rad_fraction: Option<R>,
     /// Opacity of the cell below (cm^2 g^-1).
     pub kap: R,
     /// Opacity of the cell above (cm^2 g^-1).
@@ -276,41 +276,19 @@ pub fn dprad_dm_row<R: Real>(
     let dm_bar = 0.5 * (dm_out + dm);
     let area = c(FOUR_PI) * f.r * f.r;
     let area2 = area * area;
-    let lrad = match f.rad_fraction {
-        Some(x) => f.lum * x,
-        None => f.lum,
-    };
     let kap_face = c(alfa) * f.kap + c(1.0 - alfa) * f.kap_out;
     let kap_face = if kap_face.val() < min_kap {
         c(min_kap)
     } else {
         kap_face
     };
-    let expected = c(-dm_bar) * kap_face * lrad / (c(C_LIGHT) * area2);
+    let expected = c(-dm_bar) * kap_face * f.l_rad / (c(C_LIGHT) * area2);
     let t4_out = (f.t_out * f.t_out) * (f.t_out * f.t_out);
     let t4 = (f.t * f.t) * (f.t * f.t);
     let p_rad_out = c(A_RAD / 3.0) * t4_out;
     let p_rad = c(A_RAD / 3.0) * t4;
     let actual = p_rad_out - p_rad;
     (expected - actual) / c(scale)
-}
-
-/// Whether MESA takes the radiative part of `L` in the `dPrad/dm` row at a
-/// face (`hydro_temperature.f90:87-89`): `log T <= max_logT_for_mlt` of
-/// the cell below, the held mixing type convective, `gradr > 0` and
-/// `|gradr - gradT| > 1e-5 |gradr|`.
-#[must_use]
-pub fn takes_radiative_part(
-    log_t: f64,
-    max_log_t_for_mlt: f64,
-    convective: bool,
-    gradr: f64,
-    grad_t: f64,
-) -> bool {
-    log_t <= max_log_t_for_mlt
-        && convective
-        && gradr > 0.0
-        && (gradr - grad_t).abs() > gradr.abs() * 1e-5
 }
 
 /// The work through a face per unit time (erg s^-1) (`eval1_work` with

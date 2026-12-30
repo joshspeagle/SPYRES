@@ -624,11 +624,6 @@ const OFF_RULES: &[OffRule] = &[
         "cell collapse times (velocities) are not passed to the limits",
     ),
     (
-        &["check_remnant_only_for_dt_div_min_dr_div_cs_limit"],
-        |c| !c.check_remnant_only_for_dt_div_min_dr_div_cs_limit,
-        "the remnant mass (star_utils.f90, get_remnant_mass) is not computed",
-    ),
-    (
         &["mix_factor"],
         #[allow(clippy::float_cmp)] // MESA's own default, exactly 1
         |c| c.mix_factor == 1.0 || c.mix_factor == 0.0,

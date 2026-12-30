@@ -16917,6 +16917,7 @@ python_name = "controls.use_dprad_dm_form_of_t_gradient_eqn"
 status = "ported"
 transform = "identity"
 evidence = "case:star/ccsn_IIp case:star/hse_riemann case:star/pisn"
+notes = "Departure from MESA 26.4.1 (dep-dprad-row-radiative-part, approval_status: proposed, proposed-v030, crates/spyres-next-star/src/mlt.rs::radiative_l_per_gradient, crates/spyres-next-star/src/physics/u_path.rs): MESA star/private/hydro_temperature.f90:83-90 takes L_rad = L gradT / gradr on a face with held convective mixing type only where gradr > 0 and |gradr - gradT| > 1e-5 |gradr|, and the whole L elsewhere. When coasting convection needs L < 0, MESA's row jumps form with the sign of L between Newton rounds. SPYRES forms K = L / gradr = 16 pi a c G m T^4 / (3 kap P) (over gradr_factor and starspot factors) without L and takes L_rad = K gradT on every such face (equal to 1e-13 where gradr > 0, to 1e-5 where MESA's second test fails). Evidence: crates/spyres-next-star/tests/dprad_radiative_part.rs."
 issues = []
 
 [[rows]]
@@ -17872,7 +17873,7 @@ python_name = "controls.use_split_merge_amr"
 status = "ported"
 transform = "identity"
 evidence = "case:star/ccsn_IIp case:star/hse_riemann case:star/pisn"
-notes = "Departure from MESA 26.4.1 (issue #2446, crates/spyres-next-star/src/amr.rs::split_xa_mass_conservative): MESA star/private/adjust_mesh_split_merge.f90:1194-1222 shares species by volume (split1_non_negative on dV, dVR, dVL) then clamps and renormalizes each half independently, changing sum(xa * dm) wherever density and composition both have a slope. SPYRES shares species by mass (X_L * dm_L + X_R * dm_R = X * dm) with one common gradient factor alpha in [0, 1] across all species so both halves stay in [0, 1] and sum to 1 without clamping or per-species resets."
+notes = "Departure from MESA 26.4.1 (issue #2446, crates/spyres-next-star/src/amr.rs::split_xa_mass_conservative): MESA star/private/adjust_mesh_split_merge.f90:1194-1222 shares species by volume (split1_non_negative on dV, dVR, dVL) then clamps and renormalizes each half independently, changing sum(xa * dm) wherever density and composition both have a slope. SPYRES shares species by mass (X_L * dm_L + X_R * dm_R = X * dm) with one common gradient factor alpha in [0, 1] across all species so both halves stay in [0, 1] and sum to 1 without clamping or per-species resets. Departure from MESA 26.4.1 (dep-amr-energy-floor, approval_status: proposed, proposed-v030, crates/spyres-next-star/src/remesh.rs::energy_resolution): when solving a remeshed group's temperature from its target energy, SPYRES stops and reports every cell accepted at its local rounding floor (2 * (0.5 * |de/dlnT| * ulp(lnT) + EOS interpolation rounding measured progressively across rings half = 2, 4, 8, 16)), emitting a REMESH_ERES line rather than iterating past float64/EOS resolution."
 issues = []
 
 [[rows]]

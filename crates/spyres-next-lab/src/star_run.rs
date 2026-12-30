@@ -35,6 +35,26 @@ use spyres_next_star::StarConfig;
 /// MESA judges the limit only after a step (`run_star_support.f90:210-211`),
 /// so a run takes at least one step even when its start model is already
 /// at the limit.
+/// Returns the termination string reported by `own_check`: `"max_model_number"`
+/// when `StopKind::StepLimit` fired because of the case's own
+/// `max_model_number` / `steps_to_take_before_terminate` limit rather than
+/// the caller's `arg_max_steps`.
+const fn effective_own_check_stop(
+    stop_kind: spyres_next_star::run::StopKind,
+    raw_stop: &str,
+    model_limit_steps: Option<u64>,
+    arg_max_steps: u64,
+) -> &str {
+    if matches!(stop_kind, spyres_next_star::run::StopKind::StepLimit) {
+        if let Some(ms) = model_limit_steps {
+            if ms <= arg_max_steps {
+                return "max_model_number";
+            }
+        }
+    }
+    raw_stop
+}
+
 const fn max_steps_for_model_limit(
     first_model: u64,
     max_model_number: u64,
@@ -426,6 +446,9 @@ fn run_relax_composition(
     spec: &crate::intake::start::RelaxCompositionSpec,
     loaded: &mut spyres_next_star::init_mod::LoadedModel,
     first_model_of_run: bool,
+    run_txt: &Path,
+    stop_flag: &std::sync::atomic::AtomicBool,
+    relax_log: &mut Vec<String>,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     use spyres_next_star::relax::RelaxOp as _;
     let sp =
@@ -442,11 +465,14 @@ fn run_relax_composition(
     )?;
     let mut rcfg = crate::intake::start::relax_config(cfg);
     rcfg.first_model_of_run = first_model_of_run;
-    let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+    let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
         &rcfg,
         loaded.state.clone(),
         &mut op,
+        Some(run_txt),
+        Some(stop_flag),
     )?;
+    relax_log.extend(ro.progress_lines);
     eprintln!(
         "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
         op.name(),
@@ -466,6 +492,9 @@ fn run_relax_angular_momentum(
     spec: &crate::intake::start::RelaxAngularMomentumSpec,
     loaded: &mut spyres_next_star::init_mod::LoadedModel,
     first_model_of_run: bool,
+    run_txt: &Path,
+    stop_flag: &std::sync::atomic::AtomicBool,
+    relax_log: &mut Vec<String>,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     use spyres_next_star::relax::RelaxOp as _;
     let profile =
@@ -480,11 +509,14 @@ fn run_relax_angular_momentum(
     )?;
     let mut rcfg = crate::intake::start::relax_config(cfg);
     rcfg.first_model_of_run = first_model_of_run;
-    let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+    let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
         &rcfg,
         loaded.state.clone(),
         &mut op,
+        Some(run_txt),
+        Some(stop_flag),
     )?;
+    relax_log.extend(ro.progress_lines);
     eprintln!(
         "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
         op.name(),
@@ -504,6 +536,9 @@ fn run_relax_entropy(
     spec: &crate::intake::start::RelaxEntropySpec,
     loaded: &mut spyres_next_star::init_mod::LoadedModel,
     first_model_of_run: bool,
+    run_txt: &Path,
+    stop_flag: &std::sync::atomic::AtomicBool,
+    relax_log: &mut Vec<String>,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     use spyres_next_star::relax::RelaxOp as _;
     let profile =
@@ -517,11 +552,14 @@ fn run_relax_entropy(
     )?;
     let mut rcfg = crate::intake::start::relax_config(cfg);
     rcfg.first_model_of_run = first_model_of_run;
-    let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+    let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
         &rcfg,
         loaded.state.clone(),
         &mut op,
+        Some(run_txt),
+        Some(stop_flag),
     )?;
+    relax_log.extend(ro.progress_lines);
     eprintln!(
         "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
         op.name(),
@@ -548,6 +586,9 @@ fn relax_surface(
     spec: &crate::intake::start::RelaxSurfaceSpec,
     loaded: &mut spyres_next_star::init_mod::LoadedModel,
     first_model_of_run: bool,
+    run_txt: &Path,
+    stop_flag: &std::sync::atomic::AtomicBool,
+    relax_log: &mut Vec<String>,
 ) -> Result<bool, Box<dyn std::error::Error>> {
     use spyres_next_star::relax::RelaxOp;
     use spyres_next_star::relax_surface::{RelaxIrradiation, RelaxTauFactor};
@@ -585,11 +626,14 @@ fn relax_surface(
     }
     let ran = !ops.is_empty();
     for mut op in ops {
-        let (ro, end_cfg) = spyres_next_star::relax::relax::<Exact>(
+        let (ro, end_cfg) = spyres_next_star::relax::relax_live::<Exact>(
             &relax_cfg,
             loaded.state.clone(),
             op.as_mut(),
+            Some(run_txt),
+            Some(stop_flag),
         )?;
+        relax_log.extend(ro.progress_lines);
         eprintln!(
             "relax {}: {} steps, {} retries, wall {:.2} s ({})",
             op.name(),
@@ -682,6 +726,77 @@ pub type HooksFor = dyn Fn(
     &str,
     &crate::intake::Report,
 ) -> Result<Option<Box<dyn StarHooks>>, String>;
+
+/// Applies MESA's `&star_job replace_initial_element`
+/// (`run_star_support.f90:2333-2354`, `adjust_xyz.f90:1356-1378`) to a loaded
+/// starting model.
+fn apply_replace_initial_element(
+    report: &crate::intake::Report,
+    loaded: &mut spyres_next_star::init_mod::LoadedModel,
+    sp: &Species,
+) -> Result<(), String> {
+    let job_get = |key: &str| {
+        report
+            .lines
+            .iter()
+            .rev()
+            .find(|l| l.group == "star_job" && l.name == key)
+            .map(|l| l.value.trim())
+    };
+    let on = job_get("replace_initial_element")
+        .is_some_and(|v| v.eq_ignore_ascii_case(".true."));
+    if !on {
+        return Ok(());
+    }
+    let clean_name = |key: &str| -> Result<String, String> {
+        let raw = job_get(key).ok_or_else(|| {
+            format!("&star_job replace_initial_element requires {key}")
+        })?;
+        let s = raw.trim_matches(|c| c == '\'' || c == '"').trim();
+        if s.is_empty() {
+            return Err(format!(
+                "&star_job replace_initial_element requires non-empty {key}"
+            ));
+        }
+        Ok(s.to_owned())
+    };
+    let c1 = clean_name("chem_name1")?;
+    let c2 = clean_name("chem_name2")?;
+    let s1 = sp.index(&c1).ok_or_else(|| {
+        format!("replace_initial_element: failed to find {c1} in network")
+    })?;
+    let s2 = sp.index(&c2).ok_or_else(|| {
+        format!("replace_initial_element: failed to find {c2} in network")
+    })?;
+    let nz = loaded.state.n_zones();
+    let parse_idx = |key: &str| -> Result<i64, String> {
+        match job_get(key) {
+            None => Ok(0),
+            Some(raw) => raw
+                .parse::<i64>()
+                .map_err(|e| format!("&star_job {key} = {raw:?}: {e}")),
+        }
+    };
+    let raw_lo = parse_idx("replace_element_nzlo")?;
+    let raw_hi = parse_idx("replace_element_nzhi")?;
+    let nzlo = if raw_lo <= 0 { 1 } else { raw_lo as usize };
+    let nzhi = if raw_hi <= 0 {
+        nz
+    } else {
+        (raw_hi as usize).min(nz)
+    };
+    if nzlo > nzhi || nzlo > nz {
+        return Ok(());
+    }
+    for k in (nzlo - 1)..nzhi {
+        let x1 = loaded.state.x.get(s1, k);
+        let x2 = loaded.state.x.get(s2, k);
+        loaded.state.x.set(s2, k, x1 + x2);
+        loaded.state.x.set(s1, k, 0.0);
+    }
+    eprintln!("replace_element {c1} by {c2} in section {nzlo}..={nzhi}");
+    Ok(())
+}
 
 /// The run's `STAR_*` overrides applied to `cfg` (the case's config, or the
 /// lab default without a case). Every override acts only when its variable
@@ -2245,6 +2360,9 @@ pub fn run_with(
     }
     let dir = Path::new(&a[1]);
     let out = Path::new(&a[2]);
+    let run_txt_path = out.join("run.txt");
+    let relax_stop_flag = install_stop_handler();
+    let mut relax_log: Vec<String> = Vec::new();
     let mode = a[3].as_str();
     let arg_max_steps: u64 = a[4].parse()?;
     // `STAR_INLISTS=<header inlist>` (`#2225`, L-v030-case-physics): the
@@ -2801,6 +2919,14 @@ pub fn run_with(
                 &spec.overrides,
                 cfg.receipts.as_ref(),
             );
+            if let Some(c) = &case {
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                apply_replace_initial_element(&c.report, &mut loaded, &sp)?;
+            }
             if let Some(rc) = &cfg.receipts {
                 use spyres_next_star::receipts::ReceiptValue;
                 let at = "crates/spyres-next-lab/src/star_run.rs:1995";
@@ -2829,6 +2955,9 @@ pub fn run_with(
                     rc_spec,
                     &mut loaded,
                     !relaxed_start,
+                    &run_txt_path,
+                    &relax_stop_flag,
+                    &mut relax_log,
                 )?;
             }
             if let Some(rx) = &spec.relax_to_xaccrete {
@@ -2847,11 +2976,14 @@ pub fn run_with(
                 // relax's first step does not remesh (`evolve.f90:1883`).
                 let mut rcfg = crate::intake::start::relax_config(&cfg);
                 rcfg.first_model_of_run = !relaxed_start;
-                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
                     &rcfg,
                     loaded.state,
                     &mut op,
+                    Some(&run_txt_path),
+                    Some(&relax_stop_flag),
                 )?;
+                relax_log.extend(ro.progress_lines);
                 relaxed_start = true;
                 eprintln!(
                     "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
@@ -2871,11 +3003,21 @@ pub fn run_with(
                     rj,
                     &mut loaded,
                     !relaxed_start,
+                    &run_txt_path,
+                    &relax_stop_flag,
+                    &mut relax_log,
                 )?;
             }
             if let Some(re) = &spec.profile_relaxes.entropy {
-                relaxed_start |=
-                    run_relax_entropy(&cfg, re, &mut loaded, !relaxed_start)?;
+                relaxed_start |= run_relax_entropy(
+                    &cfg,
+                    re,
+                    &mut loaded,
+                    !relaxed_start,
+                    &run_txt_path,
+                    &relax_stop_flag,
+                    &mut relax_log,
+                )?;
             }
             if let Some(rm) = &spec.relax_mass {
                 use spyres_next_star::relax::RelaxOp as _;
@@ -2914,11 +3056,14 @@ pub fn run_with(
                 // relax's first step does not remesh (`evolve.f90:1883`).
                 let mut rcfg = crate::intake::start::relax_config(&cfg);
                 rcfg.first_model_of_run = !relaxed_start;
-                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
                     &rcfg,
                     loaded.state,
                     &mut op,
+                    Some(&run_txt_path),
+                    Some(&relax_stop_flag),
                 )?;
+                relax_log.extend(ro.progress_lines);
                 relaxed_start = true;
                 eprintln!(
                     "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
@@ -2944,11 +3089,14 @@ pub fn run_with(
                 // (`relax.f90:2219-2224`, [`RelaxOp::skip`]).
                 let mut rcfg = crate::intake::start::relax_config(&cfg);
                 rcfg.first_model_of_run = !relaxed_start;
-                let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+                let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
                     &rcfg,
                     loaded.state,
                     &mut op,
+                    Some(&run_txt_path),
+                    Some(&relax_stop_flag),
                 )?;
+                relax_log.extend(ro.progress_lines);
                 relaxed_start |= ro.steps > 0;
                 eprintln!(
                     "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
@@ -2967,6 +3115,9 @@ pub fn run_with(
                 &spec.relax_surface,
                 &mut loaded,
                 !relaxed_start,
+                &run_txt_path,
+                &relax_stop_flag,
+                &mut relax_log,
             )?;
             Some(loaded)
         }
@@ -2997,6 +3148,9 @@ pub fn run_with(
                     rc_spec,
                     &mut lm,
                     !zams_relaxed,
+                    &run_txt_path,
+                    &relax_stop_flag,
+                    &mut relax_log,
                 )?;
             }
             if let Some(rj) = &spec.profile_relaxes.angular_momentum {
@@ -3005,10 +3159,24 @@ pub fn run_with(
                     rj,
                     &mut lm,
                     !zams_relaxed,
+                    &run_txt_path,
+                    &relax_stop_flag,
+                    &mut relax_log,
                 )?;
             }
             if let Some(re) = &spec.profile_relaxes.entropy {
-                let _ = run_relax_entropy(&cfg, re, &mut lm, !zams_relaxed)?;
+                let _ = run_relax_entropy(
+                    &cfg,
+                    re,
+                    &mut lm,
+                    !zams_relaxed,
+                    &run_txt_path,
+                    &relax_stop_flag,
+                    &mut relax_log,
+                )?;
+            }
+            if let Some(c) = &case {
+                apply_replace_initial_element(&c.report, &mut lm, &sp)?;
             }
             Some(lm)
         }
@@ -3073,8 +3241,10 @@ pub fn run_with(
             .map(|n| first_model.saturating_sub(1).saturating_add(n))
             .or(c.stops.max_model_number)
     });
-    let max_steps = match model_limit {
-        Some(m) => arg_max_steps.min(max_steps_for_model_limit(first_model, m)),
+    let model_limit_steps =
+        model_limit.map(|m| max_steps_for_model_limit(first_model, m));
+    let max_steps = match model_limit_steps {
+        Some(ms) => arg_max_steps.min(ms),
         None => arg_max_steps,
     };
     let dts: Vec<f64> = if let Some(lm) = &loaded_mod {
@@ -4693,12 +4863,18 @@ pub fn run_with(
             "crates/spyres-next-lab/src/star_run.rs:4070",
         );
     }
+    let own_stop = effective_own_check_stop(
+        res.stop_kind,
+        &res.stop,
+        model_limit_steps,
+        arg_max_steps,
+    );
     let own_line = format_own_check_line_with_hook_code(
         &case_label,
         res.stop_kind,
         res.ending.as_ref(),
         None,
-        &res.stop,
+        own_stop,
         res.hook_termination_code,
         &req_codes,
     );
@@ -4786,6 +4962,13 @@ pub fn run_with(
             &res.steps,
             res.energy_limit_caps,
             res.energy_limit_retries,
+        );
+    }
+    if cfg.amr.use_split_merge_amr {
+        let _ = writeln!(
+            txt,
+            "split-merge temperature solves accepted at the rounding floor (relative energy residual above 1e-13, at most 1e-12): {} cells, largest residual {:.3e}",
+            res.amr_stalls.cells, res.amr_stalls.max_rel
         );
     }
     if cfg.accrete_total_energy
@@ -5091,6 +5274,9 @@ pub fn run_with(
         for w in &c.report.warnings {
             let _ = writeln!(txt, "{w}");
         }
+    }
+    for l in &relax_log {
+        let _ = writeln!(txt, "{l}");
     }
     let _ = writeln!(txt, "missing or simplified in this run:");
     for m in spyres_next_star::missing(&cfg) {
@@ -6759,7 +6945,9 @@ mod tests {
             "own_check delta_case stop_wrong \
              actual=max_age required=xa_central_lower_limit"
         );
-        // StepLimit never falsely matches a required stop code.
+        // StepLimit never falsely matches a required stop code when our own
+        // step cap stopped the run, and matches `max_model_number` when the
+        // case's own model limit stopped it.
         let req_mmn = vec!["max_model_number".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
@@ -6772,6 +6960,42 @@ mod tests {
             ),
             "own_check delta_case stop_wrong \
              actual=max_steps_100 required=max_model_number"
+        );
+        let case_stop = super::effective_own_check_stop(
+            StopKind::StepLimit,
+            "max_steps 100",
+            Some(100),
+            100,
+        );
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "delta_case",
+                StopKind::StepLimit,
+                None,
+                None,
+                case_stop,
+                &req_mmn,
+            ),
+            "own_check delta_case stop_ok \
+             actual=max_model_number required=max_model_number"
+        );
+        let caller_stop = super::effective_own_check_stop(
+            StopKind::StepLimit,
+            "max_steps 30",
+            Some(100),
+            30,
+        );
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "delta_case",
+                StopKind::StepLimit,
+                None,
+                None,
+                caller_stop,
+                &req_mmn,
+            ),
+            "own_check delta_case stop_wrong \
+             actual=max_steps_30 required=max_model_number"
         );
         assert_eq!(
             format_own_check_line("omega_case", StopKind::CaseHook, None, None),

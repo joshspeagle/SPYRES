@@ -748,51 +748,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "implicit_mdot_boost",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:635",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "iwind_lambda",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:667",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "iwind_tolerance",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:658",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "max_mdot_redo_cnt",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:608",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "max_tries_for_implicit_wind",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:646",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "mdot_revise_factor",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:626",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "min_years_dt_for_redo_mdot",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:616",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "surf_omega_div_omega_crit_limit",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1188",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "surf_omega_div_omega_crit_tol",
-        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1199",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "accretion_dump_missing_metals_into_heaviest",
         used_at: "crates/spyres-next-star/src/accretion.rs:39",
     },
@@ -845,11 +800,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "adjust_j_q_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:477",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "adjust_tau_factor_to_surf_density",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:1609",
     },
     UnreceiptedControl {
         group: "controls",
@@ -985,11 +935,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "atm_t_tau_max_steps",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:1507",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "base_for_adjust_tau_factor_to_surf_density",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:1610",
     },
     UnreceiptedControl {
         group: "controls",
@@ -2273,6 +2218,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "implicit_mdot_boost",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:635",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "include_l_in_velocity_time_centering",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2229",
     },
@@ -2325,6 +2275,16 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "irradiation_flux",
         used_at: "crates/spyres-next-lab/src/intake/irradiation.rs:57",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "iwind_lambda",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:667",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "iwind_tolerance",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:658",
     },
     UnreceiptedControl {
         group: "controls",
@@ -2463,6 +2423,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "log_rsurf_upper_limit",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:2630",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "log_teff_lower_limit",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2449",
     },
@@ -2598,6 +2563,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "max_mdot_redo_cnt",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:608",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "max_model_number",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2391",
     },
@@ -2663,6 +2633,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "max_tries_for_implicit_wind",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:646",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "max_v_div_cs_for_convection",
         used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:25",
     },
@@ -2680,6 +2655,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "mdot_omega_power",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:449",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mdot_revise_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:626",
     },
     UnreceiptedControl {
         group: "controls",
@@ -2985,6 +2965,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "min_xa_hard_limit_for_hight",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:811",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_years_dt_for_redo_mdot",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:616",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3637,16 +3622,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2265",
     },
     UnreceiptedControl {
-        group: "star_job",
-        name: "set_tau_factor_after_core_c_burn",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:1606",
-    },
-    UnreceiptedControl {
-        group: "star_job",
-        name: "set_tau_factor_after_core_he_burn",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:1605",
-    },
-    UnreceiptedControl {
         group: "controls",
         name: "sig_min_factor_for_high_tcenter",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2217",
@@ -3710,6 +3685,31 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "solver_iters_timestep_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:318",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_avoid_repeated_remesh",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5041",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_hybrid_zoning",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5011",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_nz_r_core",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5025",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_okay_to_split_nz",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5036",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_r_core_cm",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5016",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3800,6 +3800,16 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "superad_reduction_limit",
         used_at: "crates/spyres-next-lab/src/intake/silent.rs:50",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "surf_omega_div_omega_crit_limit",
+        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1188",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "surf_omega_div_omega_crit_tol",
+        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1199",
     },
     UnreceiptedControl {
         group: "controls",
@@ -4303,8 +4313,28 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "star_job",
+        name: "adjust_tau_factor_to_surf_density",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:1609",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "base_for_adjust_tau_factor_to_surf_density",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:1610",
+    },
+    UnreceiptedControl {
+        group: "star_job",
         name: "change_z",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:4124",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "chem_name1",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3965",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "chem_name2",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3965",
     },
     UnreceiptedControl {
         group: "star_job",
@@ -4513,6 +4543,21 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "star_job",
+        name: "replace_element_nzhi",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3966",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "replace_element_nzlo",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3966",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "replace_initial_element",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3947",
+    },
+    UnreceiptedControl {
+        group: "star_job",
         name: "run_star_extras.f90",
         used_at: "crates/spyres-next-lab/src/intake/extras.rs:239",
     },
@@ -4568,6 +4613,16 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "star_job",
+        name: "set_tau_factor_after_core_c_burn",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:1606",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "set_tau_factor_after_core_he_burn",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:1605",
+    },
+    UnreceiptedControl {
+        group: "star_job",
         name: "set_uniform_initial_composition",
         used_at: "crates/spyres-next-star/src/init_mod.rs:1680",
     },
@@ -4608,6 +4663,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "merge_amr_max_abs_du_div_cs",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5098",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:492",
     },
@@ -4630,6 +4690,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "min_q_for_dt_div_min_dr_div_cs_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:488",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "remnant_mass_min_limit",
+        used_at: "crates/spyres-next-star/src/stops.rs:268",
     },
     UnreceiptedControl {
         group: "controls",

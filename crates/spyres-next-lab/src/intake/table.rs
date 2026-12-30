@@ -2560,6 +2560,12 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "split_merge_amr_max_iters"),
     ("controls", "split_merge_amr_maxlong"),
     ("controls", "split_merge_amr_maxshort"),
+    ("controls", "split_merge_amr_hybrid_zoning"),
+    ("controls", "split_merge_amr_r_core_cm"),
+    ("controls", "split_merge_amr_nz_r_core"),
+    ("controls", "split_merge_amr_okay_to_split_nz"),
+    ("controls", "split_merge_amr_avoid_repeated_remesh"),
+    ("controls", "merge_amr_max_abs_du_div_cs"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
     ("controls", "min_dq"),
@@ -2640,10 +2646,12 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "teff_upper_limit"),
     ("controls", "log_teff_lower_limit"),
     ("controls", "log_teff_upper_limit"),
+    ("controls", "log_rsurf_upper_limit"),
     ("controls", "log_l_lower_limit"),
     ("controls", "max_age"),
     ("controls", "star_mass_min_limit"),
     ("controls", "star_mass_max_limit"),
+    ("controls", "remnant_mass_min_limit"),
     ("controls", "star_species_mass_min_limit"),
     ("controls", "star_species_mass_min_limit_iso"),
     ("controls", "star_species_mass_max_limit"),
@@ -2685,6 +2693,11 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "remove_initial_center_by_temperature"),
     ("star_job", "remove_center_adjust_l_center"),
     ("star_job", "remove_center_set_zero_v_center"),
+    ("star_job", "replace_initial_element"),
+    ("star_job", "chem_name1"),
+    ("star_job", "chem_name2"),
+    ("star_job", "replace_element_nzlo"),
+    ("star_job", "replace_element_nzhi"),
     ("controls", "lgt_lo_for_set_new_abundances"),
     ("controls", "lgt_hi_for_set_new_abundances"),
     ("kap", "zbase"),
@@ -3860,6 +3873,19 @@ pub fn classify(
     if let Some(c) = super::output_only::classify(group, name, v) {
         return Some(c);
     }
+    if group == "controls" && name == "calculate_brunt_b" {
+        if let Some(want) = flag(v.get(group, name, 1)) {
+            cfg.calculate_brunt_b = want;
+            let ledoux = flag(v.get("controls", "use_ledoux_criterion", 1))
+                .unwrap_or(false);
+            if !want && ledoux {
+                return Some(Class::Honoured(
+                    "calculate_Brunt_B = .false.: sets gradL_composition_term = 0 (hydro_vars.f90:1087)"
+                        .to_owned(),
+                ));
+            }
+        }
+    }
     if let Some(c) = super::silent::classify(group, name, v) {
         return Some(c);
     }
@@ -3964,6 +3990,37 @@ pub fn classify(
                     "off: the network is never extended during the run (extend_net not called, run_star_support.f90:579-582)"
                         .to_owned(),
                 ))
+            }
+            "replace_initial_element" => {
+                if flag(v.get("star_job", name, 1)) == Some(true) {
+                    let c1 = text(v.get("star_job", "chem_name1", 1));
+                    let c2 = text(v.get("star_job", "chem_name2", 1));
+                    if c1.is_empty() || c2.is_empty() {
+                        Some(refused(
+                            name,
+                            "requires non-empty chem_name1 and chem_name2",
+                        ))
+                    } else {
+                        Some(Class::Honoured(format!(
+                            "replaces {c1} by {c2} on start model load (adjust_xyz.f90:1356-1378)"
+                        )))
+                    }
+                } else {
+                    Some(Class::AtDefault("replace_initial_element is off"))
+                }
+            }
+            "chem_name1" | "chem_name2" | "replace_element_nzlo"
+            | "replace_element_nzhi" => {
+                if flag(v.get("star_job", "replace_initial_element", 1))
+                    == Some(true)
+                {
+                    Some(Class::Honoured(
+                        "read with replace_initial_element (adjust_xyz.f90:1356-1378)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(Class::AtDefault("replace_initial_element is off"))
+                }
             }
             // MESA's default `.true.`: `extend_net` acts only on a run
             // whose network is `h_he_net` or `co_net` (`run_star_support.
@@ -4996,6 +5053,52 @@ pub fn classify(
                 Class::Honoured(format!("split_merge_amr_MaxShort = {c}"))
             } else {
                 refused(name, "must be finite and > 0")
+            }
+        }
+        "split_merge_amr_hybrid_zoning" => {
+            let on = flag(get(name))?;
+            cfg.amr.split_merge_amr_hybrid_zoning = on;
+            Class::Honoured(format!("split_merge_amr_hybrid_zoning = {on}"))
+        }
+        "split_merge_amr_r_core_cm" => {
+            let r = real(get(name))?;
+            if r.is_finite() && r >= 0.0 {
+                cfg.amr.split_merge_amr_r_core_cm = r;
+                Class::Honoured(format!("split_merge_amr_r_core_cm = {r:e}"))
+            } else {
+                refused(name, "must be finite and >= 0")
+            }
+        }
+        "split_merge_amr_nz_r_core" => {
+            let raw = real(get(name))?;
+            if raw.is_finite() && raw >= 0.0 {
+                #[allow(clippy::cast_possible_truncation)]
+                let n = raw.round() as i64;
+                cfg.amr.split_merge_amr_nz_r_core = n;
+                Class::Honoured(format!("split_merge_amr_nz_r_core = {n}"))
+            } else {
+                refused(name, "must be finite and >= 0")
+            }
+        }
+        "split_merge_amr_okay_to_split_nz" => {
+            let on = flag(get(name))?;
+            cfg.amr.split_merge_amr_okay_to_split_nz = on;
+            Class::Honoured(format!("split_merge_amr_okay_to_split_nz = {on}"))
+        }
+        "split_merge_amr_avoid_repeated_remesh" => {
+            let on = flag(get(name))?;
+            cfg.amr.split_merge_amr_avoid_repeated_remesh = on;
+            Class::Honoured(format!(
+                "split_merge_amr_avoid_repeated_remesh = {on}"
+            ))
+        }
+        "merge_amr_max_abs_du_div_cs" => {
+            let c = real(get(name))?;
+            if c.is_finite() {
+                cfg.amr.merge_amr_max_abs_du_div_cs = c;
+                Class::Honoured(format!("merge_amr_max_abs_du_div_cs = {c}"))
+            } else {
+                refused(name, "must be finite")
             }
         }
         "mesh_delta_coeff" => {

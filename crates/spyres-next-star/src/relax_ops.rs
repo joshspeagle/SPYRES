@@ -329,6 +329,10 @@ impl RelaxOp for RelaxMassScale {
         "relax_mass_scale"
     }
 
+    fn progress_target(&self) -> Option<f64> {
+        Some(self.new_mass)
+    }
+
     fn skip(&self, start: &State) -> Option<String> {
         // `:2219-2224`.
         let mass = (start.inner.m + start.dm.iter().sum::<f64>()) / M_SUN;
@@ -418,6 +422,11 @@ pub enum RelaxMassDecision {
     Continue {
         /// Prescribed `mass_change` (`Msun yr^-1`, negative for loss).
         mdot_msun_yr: f64,
+        /// MESA's `s% max_timestep = abs(new_mass - s% mstar) / mdot`
+        /// (`star/private/relax.f90:294`): `Some` when adding mass
+        /// (`mdot > 0`), `None` when removing mass (`mdot < 0`, where MESA
+        /// writes a negative `max_timestep` that disables the cap).
+        max_dt_s: Option<f64>,
     },
 }
 
@@ -447,6 +456,11 @@ pub fn relax_mass_step(
     if abs_diff < 1e-4 * new_mass_g || mdot.abs() < 1e-50 {
         return RelaxMassDecision::Finished;
     }
+    let max_dt_s = if mdot > 0.0 {
+        Some(abs_diff / mdot)
+    } else {
+        None
+    };
     let ramp: u64 = 12;
     if model_number < ramp {
         #[allow(clippy::cast_precision_loss)]
@@ -458,6 +472,7 @@ pub fn relax_mass_step(
     }
     RelaxMassDecision::Continue {
         mdot_msun_yr: mdot / (M_SUN / YEAR),
+        max_dt_s,
     }
 }
 
@@ -519,6 +534,10 @@ impl RelaxOp for RelaxMass {
         "relax_mass"
     }
 
+    fn progress_target(&self) -> Option<f64> {
+        Some(self.new_mass)
+    }
+
     fn skip(&self, start: &State) -> Option<String> {
         // `relax.f90:146-151`.
         let mass = (start.inner.m + start.dm.iter().sum::<f64>()) / M_SUN;
@@ -540,6 +559,11 @@ impl RelaxOp for RelaxMass {
         cfg.varcontrol_target = 1e-3;
         cfg.eps_mdot_factor = 0.0;
         cfg.external_mass_change = true;
+        // MESA overwrites `s% max_timestep` inside `relax_mass_check_model`
+        // (`relax.f90:294`) and restores it on exit (`do_internal_evolve`
+        // `:4197, 4254`); clear it here so mass loss is not clamped by the
+        // outer run's `max_timestep` (mass gain sets `edit.max_dt` per step).
+        cfg.mesa_controls.max_timestep = 0.0;
         ctl.dt_next = Some(start.dt.min(1e4 * YEAR));
         Ok(())
     }
@@ -572,8 +596,12 @@ impl RelaxOp for RelaxMass {
                 ));
                 Ok(RelaxAction::Finished)
             }
-            RelaxMassDecision::Continue { mdot_msun_yr } => {
+            RelaxMassDecision::Continue {
+                mdot_msun_yr,
+                max_dt_s,
+            } => {
                 edit.mass_change_msun_yr = Some(mdot_msun_yr);
+                edit.max_dt = max_dt_s;
                 Ok(RelaxAction::KeepGoing)
             }
         }
@@ -721,14 +749,14 @@ mod relax_mass_tests {
         // Explicit lg_max_abs_mdot = -7 -> max |mdot| = 1e-7 Msun/yr.
         // At model 12 (past ramp), un-capped and below 0.05*mstar/dt.
         match relax_mass_step(mstar, target, dt_next, dt, 12, -7.0) {
-            RelaxMassDecision::Continue { mdot_msun_yr } => {
+            RelaxMassDecision::Continue { mdot_msun_yr, .. } => {
                 assert!((mdot_msun_yr + 1e-7).abs() < 1e-20, "{mdot_msun_yr}");
             }
             RelaxMassDecision::Finished => panic!("expected Continue"),
         }
         // Ramp at model 6: multiplied by 1.1^(6 - 12).
         match relax_mass_step(mstar, target, dt_next, dt, 6, -7.0) {
-            RelaxMassDecision::Continue { mdot_msun_yr } => {
+            RelaxMassDecision::Continue { mdot_msun_yr, .. } => {
                 let expect = -1e-7 * Exact::pow(1.1, -6.0);
                 assert!((mdot_msun_yr - expect).abs() < 1e-20);
             }
@@ -738,7 +766,7 @@ mod relax_mass_tests {
         // gives 1e-3 Msun/yr; with dt = 1e3 yr, 0.05*1/1e3 = 5e-5 Msun/yr caps it.
         match relax_mass_step(mstar, target, 1.0 * YEAR, 1e3 * YEAR, 12, -100.0)
         {
-            RelaxMassDecision::Continue { mdot_msun_yr } => {
+            RelaxMassDecision::Continue { mdot_msun_yr, .. } => {
                 assert!((mdot_msun_yr + 5e-5).abs() < 1e-18, "{mdot_msun_yr}");
             }
             RelaxMassDecision::Finished => panic!("expected Continue"),
@@ -825,6 +853,109 @@ mod relax_mass_tests {
     fn relax_mass_and_relax_mass_scale_set_rho_from_volume_by_default() {
         assert!(RelaxMassScale::new(250.0, 2e-3, 1e-2).rho_from_volume);
         assert!(RelaxMass::new(0.15, -3.0).rho_from_volume);
+    }
+
+    #[test]
+    fn relax_mass_removing_mass_clears_max_timestep_and_leaves_no_step_cap() {
+        let mut s = State::default();
+        s.dm = vec![1.0 * M_SUN];
+        s.dt = 1e4 * YEAR;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.0);
+        cfg.mesa_controls.max_timestep = 1.0e7;
+        cfg.mesa_controls.max_years_for_timestep = 1.0e5;
+        let mut ctl = RelaxControls::mesa();
+        let mut op = RelaxMass::new(0.5, -2.0);
+        op.configure(&mut cfg, &mut ctl, &s).expect("configure");
+        assert_eq!(cfg.mesa_controls.max_timestep, 0.0);
+        assert_eq!(cfg.mesa_controls.max_years_for_timestep, 1.0e5);
+        match relax_mass_step(1.0 * M_SUN, 0.5 * M_SUN, 1.0e8, 1.0e8, 12, -2.0)
+        {
+            RelaxMassDecision::Continue { max_dt_s, .. } => {
+                assert_eq!(max_dt_s, None);
+            }
+            RelaxMassDecision::Finished => panic!("expected Continue"),
+        }
+    }
+
+    #[test]
+    fn relax_mass_adding_mass_caps_step_to_mass_diff_over_mdot() {
+        let mstar = 1.0 * M_SUN;
+        let target = 1.5 * M_SUN;
+        // Post-max_abs_mdot, pre-ramp rate: 1e-2 Msun/yr = 1e-2 * M_SUN / YEAR.
+        let expected_mdot = 1.0e-2 * M_SUN / YEAR;
+        let expected_cap = (target - mstar) / expected_mdot;
+        match relax_mass_step(mstar, target, 1.0e6, 1.0e6, 4, -2.0) {
+            RelaxMassDecision::Continue { max_dt_s, .. } => {
+                let cap = max_dt_s.expect("cap when adding mass");
+                assert!(
+                    (cap - expected_cap).abs() <= 1.0e-12 * expected_cap,
+                    "got {cap:e} want {expected_cap:e}"
+                );
+            }
+            RelaxMassDecision::Finished => panic!("expected Continue"),
+        }
+        let mut s = State::default();
+        s.dm = vec![mstar];
+        s.dt = 1.0e6;
+        s.age = 1.0e6;
+        s.model_number = 4;
+        let mut op = RelaxMass::new(1.5, -2.0);
+        op.prev_age = 0.0;
+        let mut edit = RelaxEdit::default();
+        let sp =
+            crate::species::Species::of_net_name("basic.net").expect("species");
+        let derived = spyres_next_engine::state::Derived::default();
+        let net = spyres_next_engine::micro::NetOut::default();
+        let row = crate::run::HistoryRow::default();
+        let cfg = StarConfig::new("basic.net", 0.02, 1.0);
+        let view = RelaxView {
+            state: &s,
+            species: &sp,
+            derived: &derived,
+            net: &net,
+            row: &row,
+            cfg: &cfg,
+        };
+        let act = op.check(&view, &mut edit).expect("check");
+        assert_eq!(act, RelaxAction::KeepGoing);
+        let cap = edit.max_dt.expect("edit.max_dt");
+        assert!(
+            (cap - expected_cap).abs() <= 1.0e-12 * expected_cap,
+            "got {cap:e} want {expected_cap:e}"
+        );
+    }
+
+    #[test]
+    fn relax_mass_restores_caller_max_timestep_on_every_exit() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.0);
+        cfg.mesa_controls.max_timestep = 1.0e7;
+        // (a) Skip exit: star already at new_mass.
+        let mut s = State::default();
+        s.dm = vec![1.0 * M_SUN];
+        let mut op_skip = RelaxMass::new(1.0, -2.0);
+        let (_, end_cfg) =
+            crate::relax::relax::<Exact>(&cfg, s.clone(), &mut op_skip)
+                .expect("skip exit");
+        assert_eq!(cfg.mesa_controls.max_timestep, 1.0e7);
+        assert_eq!(end_cfg.mesa_controls.max_timestep, 1.0e7);
+        // (b) Error exit: invalid negative target mass.
+        let mut op_err = RelaxMass::new(-1.0, -2.0);
+        assert!(crate::relax::relax::<Exact>(&cfg, s, &mut op_err).is_err());
+        assert_eq!(cfg.mesa_controls.max_timestep, 1.0e7);
+        // (c) Normal completed exit on a tiny toy model (1 step within 1e-4).
+        let toy =
+            spyres_next_toy::ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = spyres_next_toy::model::zams_model::<Exact>(&toy)
+            .expect("toy model")
+            .state;
+        start.dt = 1.0e3;
+        let m0 = (start.inner.m + start.dm.iter().sum::<f64>()) / M_SUN;
+        let mut op_done = RelaxMass::new(m0 * (1.0 - 5.0e-5), -2.0);
+        let (_, done_cfg) =
+            crate::relax::relax::<Exact>(&cfg, start, &mut op_done)
+                .expect("completed relax exit");
+        assert_eq!(cfg.mesa_controls.max_timestep, 1.0e7);
+        assert_eq!(done_cfg.mesa_controls.max_timestep, 1.0e7);
     }
 }
 

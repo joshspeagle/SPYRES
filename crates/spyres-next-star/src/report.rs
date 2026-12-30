@@ -15,6 +15,7 @@ use std::cell::OnceCell;
 
 use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
 use spyres_next_engine::state::State;
+use spyres_next_num::{Exact, MathPolicy};
 
 use crate::consts::{AVO, BOLTZM, LN10, L_SUN, M_SUN, PI, Q_ELECTRON};
 use crate::error::ToyError as StarError;
@@ -254,6 +255,13 @@ impl<'a> Report<'a> {
     pub fn mstar(&self) -> f64 {
         face_masses(&self.state.dm).first().copied().unwrap_or(0.0)
             + self.state.inner.m
+    }
+
+    /// MESA's `get_remnant_mass` (`Msun`, `star_utils.f90:1918-1921`):
+    /// total mass minus unbound ejecta mass above the local escape speed.
+    #[must_use]
+    pub fn remnant_mass(&self) -> f64 {
+        (self.mstar() - ejecta_mass_g(self.state, self.cgrav_surf)) / M_SUN
     }
 
     /// MESA's `surface_avg_x` of species `sp` (`None`: not in the network,
@@ -736,6 +744,55 @@ fn k_for_q(q: &[f64], bdy_q: f64) -> usize {
         }
     }
     nz
+}
+
+/// MESA's `get_ejecta_mass` (`g`, `star_utils.f90:1924-1966`): mass above
+/// the outermost face where velocity drops below local escape speed.
+#[must_use]
+pub fn ejecta_mass_g(state: &State, cgrav: f64) -> f64 {
+    if state.u.is_none() && state.vel.is_none() {
+        return 0.0;
+    }
+    let nz = state.n_zones();
+    if nz == 0 {
+        return 0.0;
+    }
+    let mf = face_masses(&state.dm);
+    let mut prev = 0.0_f64;
+    let mut prefix = 0.0_f64;
+    for k in 0..nz {
+        let v = if let Some(u) = state.u.as_deref() {
+            if k == 0 {
+                u[0]
+            } else {
+                0.5 * (u[k - 1] + u[k])
+            }
+        } else if let Some(vel) = state.vel.as_deref() {
+            vel[k]
+        } else {
+            0.0
+        };
+        let r_k = Exact::exp(state.ln_r[k]);
+        let m_k = state.inner.m + mf[k];
+        let vesc2 = 2.0 * cgrav * m_k / r_k;
+        if !(vesc2 > 0.0 && vesc2.is_finite()) {
+            return 0.0;
+        }
+        let ratio = v / vesc2.sqrt();
+        if ratio < 1.0 {
+            if k == 0 {
+                return 0.0;
+            }
+            let dm =
+                find0(0.0, prev - 1.0, state.dm[k - 1], ratio - 1.0).max(0.0);
+            return prefix + dm;
+        }
+        if k > 0 {
+            prefix += state.dm[k - 1];
+        }
+        prev = ratio;
+    }
+    prefix + state.dm[nz - 1]
 }
 
 /// `find0` (`num/public/num_lib.f90:517-534`): the zero of the line

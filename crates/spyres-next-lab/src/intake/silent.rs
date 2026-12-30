@@ -39,6 +39,7 @@ use super::Class;
 pub(crate) const KEYS: &[&str] = &[
     "calculate_brunt_b",
     "calculate_brunt_n2",
+    "gamma1_limit_max_q",
     "gradt_excess_f1",
     "d_dsi_factor",
     "d_omega_mixing_rate",
@@ -112,6 +113,12 @@ pub(crate) fn classify(
                         .to_owned(),
                 )
             }),
+        "gamma1_limit_max_q" => (real(v, "gamma1_limit").unwrap_or(-1.0)
+            <= 0.0)
+            .then_some(Class::AtDefault(
+                "only bounds set_min_gamma1 (report.f90:42); \
+                     gamma1_limit is off",
+            )),
         "gradt_excess_f1" => (flag(v, "okay_to_reduce_gradt_excess")
             == Some(false))
         .then_some(Class::AtDefault(
