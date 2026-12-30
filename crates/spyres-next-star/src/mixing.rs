@@ -1607,10 +1607,14 @@ impl Component for ConvectiveMixing {
         base
     }
 
-    /// The composer's per-zone memory ([`crate::compose::Composer::on_remesh`]).
+    /// The composer's per-zone memory ([`crate::compose::Composer::on_remesh`])
+    /// and any try-local rotational mixing caches.
     fn on_remesh(&mut self) {
         if let Some(c) = &self.composer {
             c.on_remesh();
+        }
+        if let Some(h) = &self.rotation_hook {
+            h.clear_try();
         }
     }
 
@@ -1632,9 +1636,9 @@ impl Component for ConvectiveMixing {
         self.first_pass = None;
     }
 
-    /// The composer's pass record ([`crate::compose::Composer::on_reject`])
-    /// and the first pass's diffusion coefficients: a redo repeats the try
-    /// at the same `age` and `dt`.
+    /// The composer's pass record ([`crate::compose::Composer::on_reject`]),
+    /// the first pass's diffusion coefficients, and any try-local rotational
+    /// mixing caches: a redo repeats the try at the same `age` and `dt`.
     fn on_reject(&mut self) {
         if let Some(c) = &self.composer {
             c.on_reject();
@@ -1642,11 +1646,17 @@ impl Component for ConvectiveMixing {
         if let Some(e) = &mut self.edge {
             e.reject();
         }
+        if let Some(h) = &self.rotation_hook {
+            h.clear_try();
+        }
         self.edge_acts = None;
         self.first_pass = None;
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        if let Some(h) = &self.rotation_hook {
+            h.clear_try();
+        }
         if let Some(e) = &mut self.edge {
             let mut r = crate::snap::Reader::new(data);
             let base = r.vec()?;

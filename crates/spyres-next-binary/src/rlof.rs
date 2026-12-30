@@ -29,6 +29,9 @@ pub enum MdotScheme {
     RocheLobe,
     /// Optically thin + thick Kolb & Ritter (1990) scheme (`"Kolb"`).
     Kolb,
+    /// Contact binary equipotential scheme (`"contact"`,
+    /// `binary/private/binary_mdot.f90:113-147`).
+    Contact,
 }
 
 /// Bracketed root-finding strategy matching `&binary_controls::solver_type`
@@ -367,19 +370,86 @@ impl ImplicitRitterSolver {
     ///
     /// Uses `f = 2 * (rl_relative_gap_donor + 0.5 * implicit_scheme_tolerance)`
     /// so converged solutions satisfy `-tol < (R - R_L) / R_L < 0`.
-    #[allow(clippy::float_cmp)]
     pub fn evaluate_roche_lobe_try(
         &mut self,
         current_mdot: f64,
         rl_relative_gap_donor: f64,
     ) -> ImplicitAction {
-        let mut new_mdot = current_mdot;
-        self.num_tries += 1;
-        if !rl_relative_gap_donor.is_finite() {
+        let tol = self.controls.implicit_scheme_tolerance;
+        let f = (rl_relative_gap_donor + 0.5 * tol) * 2.0;
+        self.evaluate_gap_residual_try(current_mdot, f)
+    }
+
+    /// Evaluates the dimensionless residual for `mdot_scheme = "contact"`
+    /// matching MESA `26.4.1` (`binary/private/binary_mdot.f90:113-147`).
+    ///
+    /// `q = m_accretor / m_donor`, `slope_contact = q^(-0.52)`. Returns
+    /// `(f, in_contact)`: when `in_contact` is `false`, falls back to the
+    /// detached/regular `roche_lobe` residual.
+    #[must_use]
+    pub fn contact_residual(
+        gap_donor: f64,
+        gap_accretor: f64,
+        m_donor: f64,
+        m_accretor: f64,
+        tol: f64,
+    ) -> (f64, bool) {
+        let q = m_accretor / m_donor;
+        let slope = q.powf(-0.52);
+        if gap_accretor < 0.0
+            && (gap_donor * slope - gap_accretor > tol || gap_donor < -tol)
+        {
+            ((gap_donor + 0.5 * tol) * 2.0, false)
+        } else if q < 1.0 {
+            (gap_donor * slope - gap_accretor, true)
+        } else {
+            (gap_donor - gap_accretor / slope, true)
+        }
+    }
+
+    /// Evaluates one completed try for `mdot_scheme = "contact"` matching
+    /// MESA `26.4.1` (`binary/private/binary_mdot.f90:113-147`).
+    pub fn evaluate_contact_try(
+        &mut self,
+        current_mdot: f64,
+        gap_donor: f64,
+        gap_accretor: f64,
+        m_donor: f64,
+        m_accretor: f64,
+    ) -> ImplicitAction {
+        if !(m_donor.is_finite()
+            && m_donor > 0.0
+            && m_accretor.is_finite()
+            && m_accretor > 0.0
+            && gap_donor.is_finite()
+            && gap_accretor.is_finite())
+        {
+            self.num_tries += 1;
             return ImplicitAction::Retry;
         }
         let tol = self.controls.implicit_scheme_tolerance;
-        let f = (rl_relative_gap_donor + 0.5 * tol) * 2.0;
+        let (f, _) = Self::contact_residual(
+            gap_donor,
+            gap_accretor,
+            m_donor,
+            m_accretor,
+            tol,
+        );
+        self.evaluate_gap_residual_try(current_mdot, f)
+    }
+
+    #[allow(clippy::float_cmp)]
+    fn evaluate_gap_residual_try(
+        &mut self,
+        current_mdot: f64,
+        f: f64,
+    ) -> ImplicitAction {
+        let mut new_mdot = current_mdot;
+        self.num_tries += 1;
+        if !f.is_finite() {
+            return ImplicitAction::Retry;
+        }
+        let tol = self.controls.implicit_scheme_tolerance;
         if f < 0.0 && current_mdot.abs() == 0.0 {
             return ImplicitAction::Accept(0.0);
         }
@@ -611,4 +681,55 @@ pub fn removed_surface_x(donor_state: &State, dm_remove: f64) -> Vec<f64> {
         }
     }
     xa
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+
+    #[test]
+    fn contact_residual_matches_mesa_branches_for_q_below_and_above_one() {
+        let tol = 2.0e-4;
+        // Detached: accretor underfills and donor below -tol.
+        let (f_det, in_c) = ImplicitRitterSolver::contact_residual(
+            -1.0e-2, -0.2, 70.0, 65.0, tol,
+        );
+        assert!(!in_c);
+        assert!((f_det - 2.0 * (-1.0e-2 + 0.5 * tol)).abs() <= 1.0e-15);
+        // Contact, q < 1.
+        let q_lo = 65.0_f64 / 70.0;
+        let slope_lo = q_lo.powf(-0.52);
+        let (f_lo, in_lo) =
+            ImplicitRitterSolver::contact_residual(0.05, 0.03, 70.0, 65.0, tol);
+        assert!(in_lo);
+        assert!((f_lo - (0.05 * slope_lo - 0.03)).abs() <= 1.0e-15);
+        // Contact, q >= 1.
+        let q_hi = 70.0_f64 / 65.0;
+        let slope_hi = q_hi.powf(-0.52);
+        let (f_hi, in_hi) =
+            ImplicitRitterSolver::contact_residual(0.05, 0.03, 65.0, 70.0, tol);
+        assert!(in_hi);
+        assert!((f_hi - (0.05 - 0.03 / slope_hi)).abs() <= 1.0e-15);
+    }
+
+    #[test]
+    fn evaluate_contact_try_accepts_detached_and_converged_contact() {
+        let ctl = RlofControls {
+            implicit_scheme_tolerance: 2.0e-4,
+            mdot_scheme: MdotScheme::Contact,
+            ..RlofControls::default()
+        };
+        let mut s = ImplicitRitterSolver::new(ctl.clone(), 1.2);
+        assert_eq!(
+            s.evaluate_contact_try(0.0, -0.05, -0.1, 70.0, 65.0),
+            ImplicitAction::Accept(0.0)
+        );
+        let mut s2 = ImplicitRitterSolver::new(ctl, 1.2);
+        let q = 65.0_f64 / 70.0;
+        let gap_a = 0.02 * q.powf(-0.52);
+        assert_eq!(
+            s2.evaluate_contact_try(-1.0e-6, 0.02, gap_a, 70.0, 65.0),
+            ImplicitAction::Accept(-1.0e-6)
+        );
+    }
 }

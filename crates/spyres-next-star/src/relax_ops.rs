@@ -802,7 +802,7 @@ mod relax_mass_tests {
 
     /// A three-cell state (surface first) whose densities are `dm / dV`
     /// of its faces, as MESA's start of step leaves them.
-    fn consistent_state() -> State {
+    pub(super) fn consistent_state() -> State {
         use spyres_next_engine::state::{InnerBoundary, SpeciesMajor};
         let mut s = State {
             dm: vec![1e33, 2e33, 4e33],
@@ -1970,5 +1970,268 @@ mod relax_profile_tests {
         // Non-positive knot refused.
         let bad = PmProfile::new(vec![0.0, 1.0], vec![0.0, 1.0e9]).unwrap();
         assert!(RelaxEntropy::new(bad, tau_yr, 1.0e-9, 100.0, 500).is_err());
+    }
+
+    #[test]
+    fn relax_z_and_relax_y_step_and_converge_within_range() {
+        use crate::species::Species;
+        let sp = Species::new(
+            vec!["h1".to_owned(), "he4".to_owned(), "c12".to_owned()],
+            vec![1.0, 4.0, 12.0],
+            vec![1.0, 2.0, 6.0],
+        )
+        .unwrap();
+        let mut st = super::relax_mass_tests::consistent_state();
+        st.x = spyres_next_engine::state::SpeciesMajor::zeros(3, 3);
+        for k in 0..3 {
+            st.x.set(0, k, 0.70);
+            st.x.set(1, k, 0.28);
+            st.x.set(2, k, 0.02);
+        }
+        let cfg = StarConfig::new("basic.net", 0.02, 1.0);
+        let derived = spyres_next_engine::state::Derived::default();
+        let mut rz = RelaxZ::new(1.0e-4, 1.0, 0.0, 1.0);
+        let mut ctl = RelaxControls::mesa();
+        let mut rcfg = cfg.clone();
+        rz.configure(&mut rcfg, &mut ctl, &st)
+            .expect("rz configure");
+        assert_eq!(ctl.max_dt, Some(YEAR));
+        let mut edit = RelaxEdit::default();
+        let net = spyres_next_engine::micro::NetOut::default();
+        let row = crate::run::HistoryRow::default();
+        let view = RelaxView {
+            state: &st,
+            species: &sp,
+            derived: &derived,
+            net: &net,
+            row: &row,
+            cfg: &rcfg,
+        };
+        let act = rz.check(&view, &mut edit).expect("rz check 1");
+        assert_eq!(act, RelaxAction::KeepGoing);
+        let next_st = edit.state.take().expect("rz state");
+        let z_mid =
+            crate::init_mod::eval_current_z_range(&next_st, &sp, 0, 2).unwrap();
+        assert!(z_mid < 0.02 && z_mid > 1.0e-4);
+
+        let mut ry = RelaxY::new(0.40, 0.05, 0.0, 1.0);
+        let mut ctl_y = RelaxControls::mesa();
+        ry.configure(&mut rcfg, &mut ctl_y, &st)
+            .expect("ry configure");
+        let mut edit_y = RelaxEdit::default();
+        let view_y = RelaxView {
+            state: &next_st,
+            species: &sp,
+            derived: &derived,
+            net: &net,
+            row: &row,
+            cfg: &rcfg,
+        };
+        let act_y = ry.check(&view_y, &mut edit_y).expect("ry check 1");
+        assert_eq!(act_y, RelaxAction::KeepGoing);
+        let next_y = edit_y.state.take().expect("ry state");
+        let y_mid =
+            crate::init_mod::eval_current_y_range(&next_y, &sp, 0, 2).unwrap();
+        assert!((y_mid - (0.28 / 0.98 * (1.0 - z_mid) + 0.05)).abs() < 1e-6);
+    }
+}
+
+/// Minimum `Z` floor used by `relax_Z` (`relax.f90:3578,3655`).
+const MIN_Z: f64 = 1e-12;
+/// Threshold in `ln Z` below which `relax_Z` jumps straight to `new_Z`
+/// (`relax.f90:3678`).
+const MIN_DLNZ: f64 = -30.0;
+
+/// `relax_Z` (`star/private/relax.f90:3536-3701`): moves mass-averaged `Z`
+/// in `q` range `[minq, maxq]` toward `new_z` in steps of `dlnz` in `ln Z`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxZ {
+    /// Target metallicity `new_Z`.
+    pub new_z: f64,
+    /// Maximum step `|d(ln Z)|` per model (`relax_dlnZ`).
+    pub dlnz: f64,
+    /// Lower mass coordinate `relax_Z_minq`.
+    pub minq: f64,
+    /// Upper mass coordinate `relax_Z_maxq`.
+    pub maxq: f64,
+}
+
+impl RelaxZ {
+    /// Creates a [`RelaxZ`] operation.
+    #[must_use]
+    pub const fn new(new_z: f64, dlnz: f64, minq: f64, maxq: f64) -> Self {
+        Self {
+            new_z,
+            dlnz,
+            minq,
+            maxq,
+        }
+    }
+}
+
+impl RelaxOp for RelaxZ {
+    fn name(&self) -> &'static str {
+        "relax_Z"
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        let _ = (cfg, start);
+        if !(0.0..=1.0).contains(&self.new_z) || !self.new_z.is_finite() {
+            return Err(format!("invalid new_Z {}", self.new_z));
+        }
+        if !(self.dlnz > 0.0 && self.dlnz.is_finite()) {
+            return Err(format!("invalid relax_dlnZ {}", self.dlnz));
+        }
+        // `before_evolve_relax_Z` (`relax.f90:3601-3605`).
+        ctl.max_dt = Some(YEAR);
+        ctl.dt_next = Some(YEAR);
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        let khi = crate::init_mod::k_for_q(view.state, self.minq);
+        let klo = crate::init_mod::k_for_q(view.state, self.maxq);
+        let current_z = crate::init_mod::eval_current_z_range(
+            view.state,
+            view.species,
+            klo,
+            khi,
+        )
+        .map_err(|e| e.to_string())?;
+        if (current_z - self.new_z).abs() <= 1e-6 * self.new_z {
+            return Ok(RelaxAction::Finished);
+        }
+        let lnz_target = Exact::ln(self.new_z.max(MIN_Z));
+        let lnz = Exact::ln(current_z.max(MIN_Z));
+        let step = self.dlnz.abs().min((lnz - lnz_target).abs());
+        let new_lnz = if lnz_target < lnz {
+            lnz - step
+        } else {
+            lnz + step
+        };
+        let next_z = if new_lnz >= MIN_DLNZ {
+            Exact::exp(new_lnz)
+        } else {
+            self.new_z
+        };
+        let mut next = view.state.clone();
+        crate::init_mod::set_z_range(&mut next, view.species, next_z, klo, khi)
+            .map_err(|e| e.to_string())?;
+        edit.state = Some(next);
+        edit.max_dt = Some(view.state.dt);
+        Ok(RelaxAction::KeepGoing)
+    }
+
+    fn record_op_receipts(&self, rc: &crate::receipts::ReceiptHandle) {
+        rc.take(
+            "new_z",
+            crate::receipts::ReceiptValue::Float(self.new_z),
+            "relax_Z",
+            "crates/spyres-next-star/src/relax_ops.rs",
+        );
+    }
+}
+
+/// `relax_Y` (`star/private/relax.f90:3704-3875`): moves mass-averaged `Y`
+/// in `q` range `[minq, maxq]` toward `new_y` in steps of `dy` (`relax_dY`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxY {
+    /// Target helium mass fraction `new_Y`.
+    pub new_y: f64,
+    /// Maximum step `|dY|` per model (`relax_dY`).
+    pub dy: f64,
+    /// Lower mass coordinate `relax_Y_minq`.
+    pub minq: f64,
+    /// Upper mass coordinate `relax_Y_maxq`.
+    pub maxq: f64,
+}
+
+impl RelaxY {
+    /// Creates a [`RelaxY`] operation.
+    #[must_use]
+    pub const fn new(new_y: f64, dy: f64, minq: f64, maxq: f64) -> Self {
+        Self {
+            new_y,
+            dy,
+            minq,
+            maxq,
+        }
+    }
+}
+
+impl RelaxOp for RelaxY {
+    fn name(&self) -> &'static str {
+        "relax_Y"
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        let _ = (cfg, start);
+        if !(0.0..=1.0).contains(&self.new_y) || !self.new_y.is_finite() {
+            return Err(format!("invalid new_Y {}", self.new_y));
+        }
+        if !(self.dy > 0.0 && self.dy.is_finite()) {
+            return Err(format!("invalid relax_dY {}", self.dy));
+        }
+        // `before_evolve_relax_Y` (`relax.f90:3765-3771`).
+        ctl.max_dt = Some(YEAR);
+        ctl.dt_next = Some(YEAR);
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        let khi = crate::init_mod::k_for_q(view.state, self.minq);
+        let klo = crate::init_mod::k_for_q(view.state, self.maxq);
+        let current_y = crate::init_mod::eval_current_y_range(
+            view.state,
+            view.species,
+            klo,
+            khi,
+        )
+        .map_err(|e| e.to_string())?;
+        if (current_y - self.new_y).abs() < 1e-10 {
+            return Ok(RelaxAction::Finished);
+        }
+        let diff = (current_y - self.new_y).abs();
+        let end_now = diff < self.dy;
+        let step = diff.min(self.dy.abs());
+        let next_y = if self.new_y >= current_y {
+            current_y + step
+        } else {
+            current_y - step
+        };
+        let mut next = view.state.clone();
+        crate::init_mod::set_y_range(&mut next, view.species, next_y, klo, khi)
+            .map_err(|e| e.to_string())?;
+        let actual_y = crate::init_mod::eval_current_y_range(
+            &next,
+            view.species,
+            klo,
+            khi,
+        )
+        .map_err(|e| e.to_string())?;
+        edit.state = Some(next);
+        if (actual_y - self.new_y).abs() < 1e-10 || end_now {
+            return Ok(RelaxAction::Finished);
+        }
+        edit.max_dt = Some(view.state.dt);
+        Ok(RelaxAction::KeepGoing)
     }
 }

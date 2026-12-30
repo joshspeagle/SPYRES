@@ -583,6 +583,12 @@ impl OpSplit {
             .map_err(|_| poisoned())
     }
 
+    /// Replaces the stored try record in unit tests without needing EOS tables.
+    #[cfg(test)]
+    pub(crate) fn set_record_for_test(&self, rec: SplitTry) {
+        *self.record.lock().expect("lock") = rec;
+    }
+
     /// `burn_avg_epsnuc` per cell and the cells it applies to, for the
     /// structure, when the last try burned a state of `nz` cells (a
     /// poisoned record is read as it stands).

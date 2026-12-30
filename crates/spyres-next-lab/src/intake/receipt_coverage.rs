@@ -5157,6 +5157,16 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         used_at: "crates/spyres-next-lab/src/intake/table.rs:4550",
     },
     UnreceiptedControl {
+        group: "controls",
+        name: "relax_dlnz",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5566",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "relax_dy",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5566",
+    },
+    UnreceiptedControl {
         group: "star_job",
         name: "use_w_div_wc_flag_with_rotation",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:284",

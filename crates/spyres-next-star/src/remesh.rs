@@ -2403,7 +2403,9 @@ fn split_mixed_faces(data: &[f64]) -> Result<(&[f64], Vec<bool>), String> {
 }
 
 /// `j_rot` and cell masses of the state entering a mass change.
-type EnteringRotation = (Vec<f64>, Vec<f64>);
+/// A try's entering `j_rot` (cm^2 s^-1), cell masses (g), and `ln_r`
+/// (before `update_radius`, matching `adjust_mass.f90:432, 513, 1242`).
+type EnteringRotation = (Vec<f64>, Vec<f64>, Vec<f64>);
 
 impl StarMesh {
     /// Before a try's mass change: with rotation, the mixing's factors of
@@ -2437,7 +2439,7 @@ impl StarMesh {
                     ));
                 }
                 r.record.record::<P>(&r.structure, state).map_err(fail)?;
-                Ok(Some((j.to_vec(), state.dm.clone())))
+                Ok(Some((j.to_vec(), state.dm.clone(), state.ln_r.clone())))
             }
         }
     }
@@ -2451,6 +2453,7 @@ impl StarMesh {
         state: &mut State,
         mut old_j: Vec<f64>,
         old_dm: &[f64],
+        old_ln_r: &[f64],
         dm: f64,
         accreted_j: f64,
     ) -> Result<(), EngineError> {
@@ -2489,10 +2492,30 @@ impl StarMesh {
         let mut j_controls = r.j_lost;
         if j_controls.use_accreted_material_j {
             j_controls.accreted_material_j = Some(accreted_j);
+        } else if accreted_j != 0.0 {
+            return Err(fail(format!(
+                "non-zero accreted_j ({accreted_j:e}) passed while \
+                 use_accreted_material_j is false"
+            )));
         }
-        let out =
-            crate::rotation_mass::carry_j_rot(&mut old_j, &change, &j_controls)
-                .map_err(fail)?;
+        let r_face: Vec<f64> = old_ln_r
+            .iter()
+            .map(|&l| spyres_next_num::Exact::exp(l))
+            .collect();
+        let m_face = crate::rotation::enclosed_masses(state);
+        let out = crate::rotation_mass::carry_j_rot_with_omega(
+            &mut old_j,
+            &change,
+            &j_controls,
+            &r_face,
+            &m_face,
+            &r.structure.controls,
+            crate::consts::G,
+        )
+        .map_err(fail)?;
+        if out.used_omega_fallback {
+            r.ledger.record_omega_fallback();
+        }
         r.adjust_j_q.set(state, dm, out.adjust_j_q);
         r.ledger.add_try(out.j_lost);
         state.j_rot = Some(old_j);
@@ -3379,8 +3402,15 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             rate,
             work,
         )?;
-        if let Some((old_j, old_dm)) = before {
-            self.carry_j_rot(state, old_j, &old_dm, dm, rate.accreted_j)?;
+        if let Some((old_j, old_dm, old_ln_r)) = before {
+            self.carry_j_rot(
+                state,
+                old_j,
+                &old_dm,
+                &old_ln_r,
+                dm,
+                rate.accreted_j,
+            )?;
         }
         // MESA sets the mixing information, `alpha_mlt` with it, on the
         // try's state after its mass change (`evolve.f90:569-632`,

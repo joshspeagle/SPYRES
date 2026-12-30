@@ -1736,6 +1736,16 @@ fn apply_env(
             .into());
         }
     }
+    // `STAR_BURN_ROW_SLOPES=cell|coupled`: the burn heat answers the
+    // structure cell by cell (default) or with the mixing between cells.
+    if let Some(w) = env.word("STAR_BURN_ROW_SLOPES", &["cell", "coupled"])? {
+        cfg.burn_row_coupled = w == "coupled";
+        if cfg.burn_row_coupled && !cfg.burn_row_compose {
+            return Err("STAR_BURN_ROW_SLOPES=coupled needs \
+                 STAR_BURN_ROW=compose"
+                .into());
+        }
+    }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
     // `STAR_PASSES=<n>` with `STAR_CORRECTOR=1`, `STAR_KEEP_D=1` (lab
     // probes of the coupling, `#2222`).
@@ -5634,6 +5644,11 @@ fn run_inner(
     if heat_ledger_line.starts_with("heat_ledger_check: WARN") {
         eprintln!("{heat_ledger_line}");
     }
+    let _ = writeln!(
+        txt,
+        "rotation_omega_fallback_tries: {}",
+        res.rotation_omega_fallback_tries
+    );
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     if let Some(c) = &case {
@@ -6192,6 +6207,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_BURN_ROW_SWEEPS", Form::Count),
     ("STAR_BURN_ROW_CELL_TOL", Form::Real),
     ("STAR_BURN_ROW_L1_TOL", Form::Real),
+    ("STAR_BURN_ROW_SLOPES", Form::Words(&["cell", "coupled"])),
     ("STAR_BURN_ROW_TRACE_MODEL", Form::Count),
     ("STAR_MISMATCH_GATE", Form::Real),
     ("STAR_DT_HISTORY", Form::Text),

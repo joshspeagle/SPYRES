@@ -218,3 +218,20 @@ fn a_rotating_run_with_the_corrector_on_every_try_completes() {
     let out = evolve::<Exact>(&cfg, s, 0.0, 3, |_, _, _| {}).expect("run");
     assert_eq!(out.steps.len(), 3);
 }
+
+#[test]
+fn clear_try_drops_stale_products_and_first_half_for_same_age_and_dt() {
+    let cfg = config(0);
+    let dt = 1e6 * YEAR;
+    let s0 = start(&cfg, dt);
+    let hook = hook_for(&s0, dt);
+    let rot = StructureRotation::default();
+    let mut a = s0.clone();
+    hook.first_half::<Exact>(&mut a, &rot, dt)
+        .expect("first half");
+    assert!(hook.products.lock().expect("products").is_some());
+    assert!(hook.first_half.lock().expect("first_half").is_some());
+    hook.clear_try();
+    assert!(hook.products.lock().expect("products").is_none());
+    assert!(hook.first_half.lock().expect("first_half").is_none());
+}

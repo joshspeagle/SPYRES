@@ -6,7 +6,8 @@ use std::sync::Arc;
 use spyres_next_micro::pool::Pool;
 
 use super::{
-    solve, solve_with, BlockFailure, BlockSystem, DecayBlock, Kernel, Settings,
+    solve, solve_with, BlockFailure, BlockSystem, DecayBlock, Factored, Kernel,
+    Settings,
 };
 use crate::dense::{lu_factor_n, lu_solve_n};
 
@@ -696,6 +697,29 @@ fn reused_buffers_poisoned_with_nan_give_the_bits_of_fresh_ones_across_zone_coun
                     "no buffer was returned for reuse"
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn kept_factors_solve_the_system_for_further_right_hand_sides() {
+    for n in [8, 13, 22] {
+        let sys = Arc::new(system(n, 300, 11));
+        let pool = Pool::new(2);
+        let serial = Factored::new(&sys, None).expect("factor");
+        let pooled = Factored::new(&sys, Some(&pool)).expect("factor");
+        for c in 0..4 {
+            let r = system(n, 300, 100 + c).r;
+            let x = serial.solve(&r);
+            assert_eq!(bits(&x), bits(&pooled.solve(&r)));
+            let one = BlockSystem {
+                n,
+                b: sys.b.clone(),
+                lo: sys.lo.clone(),
+                up: sys.up.clone(),
+                r,
+            };
+            assert!(residual(&one, &x) < 1e-10, "n={n}");
         }
     }
 }

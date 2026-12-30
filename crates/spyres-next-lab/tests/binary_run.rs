@@ -144,12 +144,24 @@ fn binary_extras_are_matched_or_refused() {
         "star_plus_point_mass",
         "evolve_both_stars",
         "wind_fed_bhhmxb",
+        "double_bh",
     ] {
         assert_eq!(check_binary_extras(&suite.join(c), &opts(&[])), Ok(()));
         assert!(check_binary_extras(&suite.join(c), &gr_opts).is_err());
     }
-    let e =
-        check_binary_extras(&suite.join("double_bh"), &opts(&[])).unwrap_err();
+    let unknown = std::env::temp_dir().join(format!(
+        "spyres-binary-unknown-extras-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&unknown);
+    fs::create_dir_all(unknown.join("src")).expect("mkdir src");
+    fs::write(
+        unknown.join("src/run_binary_extras.f90"),
+        "! unknown test extras\n",
+    )
+    .expect("write unknown extras");
+    let e = check_binary_extras(&unknown, &opts(&[])).unwrap_err();
+    let _ = fs::remove_dir_all(&unknown);
     assert!(e.contains("not known"), "{e}");
     assert!(check_binary_extras(&suite, &opts(&[])).is_err());
 }

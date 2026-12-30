@@ -213,4 +213,25 @@ pub trait RowContributor<P: MathPolicy> {
     /// norm sees this; the integrator's error estimate keeps its own
     /// weights. The default changes nothing.
     fn newton_weights(&self, _layout: &Layout, _x: &[f64], _w: &mut [f64]) {}
+
+    /// Whether [`RowContributor::jacobian_rest`] has a part beyond the
+    /// neighbouring zones. The default is `false`, so Newton skips the
+    /// product and GMRES without calling `jacobian_rest`.
+    fn has_jacobian_rest(&self) -> bool {
+        false
+    }
+
+    /// Writes into `out` the product with `v` of what this component's rows
+    /// depend on beyond the neighbouring zones, and returns `true`
+    /// ([`crate::newton::NonlinearSystem::jacobian_rest`]). The default has
+    /// no such part.
+    fn jacobian_rest(
+        &self,
+        _layout: &Layout,
+        _trial: &State,
+        _v: &[f64],
+        _out: &mut [f64],
+    ) -> bool {
+        false
+    }
 }

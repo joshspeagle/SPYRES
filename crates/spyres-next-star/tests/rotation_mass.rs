@@ -18,11 +18,12 @@ use spyres_next_star::mixing::ConvectiveMixing;
 use spyres_next_star::physics::face_masses;
 use spyres_next_star::remesh::StarMesh;
 use spyres_next_star::rotation::{
-    gradr_factors, MeshRotation, MixingRotationRecord, StructureRotation,
-    TryAdjustJq,
+    gradr_factors, i_rot, w_of_j, w_of_omega, MeshRotation,
+    MixingRotationRecord, RotationControls, StructureRotation, TryAdjustJq,
 };
 use spyres_next_star::rotation_mass::{
-    angular_momentum_removed, carry_j_rot, JLostControls, MassChange,
+    angular_momentum_removed, carry_j_rot, carry_j_rot_with_omega,
+    JLostControls, MassChange,
 };
 use spyres_next_star::run::Micro;
 use spyres_next_star::wind_mesh::{WindMassRule, WindMesh};
@@ -245,7 +246,7 @@ fn the_star_loses_the_removed_angular_momentum_or_the_surface_js_share() {
 }
 
 #[test]
-fn mass_gain_and_mismatched_inputs_are_refused_by_name() {
+fn mass_gain_without_accreted_j_requires_omega_fallback_and_matches_mesa() {
     let s = rotating();
     let nz = s.n_zones();
     let mut j = s.j_rot.clone().expect("j_rot");
@@ -260,8 +261,10 @@ fn mass_gain_and_mismatched_inputs_are_refused_by_name() {
         new_mstar: 1.0,
         m_center: 0.0,
     };
-    let e = carry_j_rot(&mut j, &c, &JLostControls::default()).unwrap_err();
-    assert!(e.contains("use_accreted_material_j"), "{e}");
+    let err = carry_j_rot(&mut j, &c, &JLostControls::default())
+        .expect_err("carry_j_rot must refuse mass gain without accreted j");
+    assert!(err.contains("carry_j_rot_with_omega"), "{err}");
+
     let short = &s.dm[..nz - 1];
     let c = MassChange {
         q: short,
@@ -270,6 +273,94 @@ fn mass_gain_and_mismatched_inputs_are_refused_by_name() {
     };
     let e = carry_j_rot(&mut j, &c, &JLostControls::default()).unwrap_err();
     assert!(e.contains("q for"), "{e}");
+
+    // Constant-omega fallback (`adjust_mass.f90:1199-1205, 1232-1257`):
+    // newly added outer shells with distinct radii inherit `omega_surf` and
+    // recompute `j_rot(k) = omega_surf * i_rot(r_k, w_k)`.
+    let old_dm = vec![10.0, 20.0, 30.0, 40.0];
+    let delta_m = 20.0;
+    let new_dm = vec![10.0, 20.0, 30.0, 60.0];
+    let old_x: f64 = old_dm.iter().sum();
+    let new_x: f64 = new_dm.iter().sum();
+    let mut q = vec![1.0_f64; new_dm.len()];
+    for k in 1..new_dm.len() {
+        q[k] = q[k - 1] - new_dm[k - 1] / new_x;
+    }
+    let r_face = vec![1.20e11, 1.10e11, 1.00e11, 0.90e11];
+    let m_face = vec![1.20e33, 1.15e33, 1.05e33, 0.80e33];
+    let c_gain = MassChange {
+        old_dm: &old_dm,
+        new_dm: &new_dm,
+        dm: &new_dm,
+        q: &q,
+        k_const_mass: 3,
+        delta_m,
+        old_mstar: old_x,
+        new_mstar: new_x,
+        m_center: 0.0,
+    };
+    // Exact check for simple_i_rot = true (`i_rot = 2/3 r^2`).
+    let simple_ctl = RotationControls {
+        simple_i_rot: true,
+        ..RotationControls::default()
+    };
+    let mut j_simple = vec![1.0e17, 1.2e17, 1.4e17, 1.6e17];
+    carry_j_rot_with_omega(
+        &mut j_simple,
+        &c_gain,
+        &JLostControls::default(),
+        &r_face,
+        &m_face,
+        &simple_ctl,
+        G,
+    )
+    .expect("simple omega fallback");
+    // q = [1.0, 0.9167, 0.75, 0.5], old/new = 100/120 = 0.8333 -> k_b = 2.
+    let k_b = q.iter().position(|&qk| qk <= old_x / new_x).expect("k_b");
+    let omega_b = j_simple[k_b] / i_rot::<Exact>(r_face[k_b], 0.0, true);
+    for k in 0..k_b {
+        let omega_k = j_simple[k] / i_rot::<Exact>(r_face[k], 0.0, true);
+        assert!(
+            (omega_k - omega_b).abs() / omega_b <= 1.0e-12,
+            "cell {k}: omega={omega_k:e} vs surf={omega_b:e}"
+        );
+        assert!(
+            (j_simple[k] - j_simple[k_b]).abs() > 0.0,
+            "cell {k}: j_rot must scale with r^2, not stay constant"
+        );
+    }
+
+    // Full Roche `set1_irot(..., .false.)` path matches `w_of_omega`.
+    let full_ctl = RotationControls::default();
+    let mut j_full = vec![1.0e17, 1.2e17, 1.4e17, 1.6e17];
+    carry_j_rot_with_omega(
+        &mut j_full,
+        &c_gain,
+        &JLostControls::default(),
+        &r_face,
+        &m_face,
+        &full_ctl,
+        G,
+    )
+    .expect("full omega fallback");
+    let w_b =
+        w_of_j::<Exact>(r_face[k_b], m_face[k_b], j_full[k_b], G, &full_ctl);
+    let omega_b_full = j_full[k_b] / i_rot::<Exact>(r_face[k_b], w_b, false);
+    for k in 0..k_b {
+        let w_k = w_of_omega::<Exact>(
+            r_face[k],
+            m_face[k],
+            omega_b_full,
+            G,
+            &full_ctl,
+        );
+        let want_j = omega_b_full * i_rot::<Exact>(r_face[k], w_k, false);
+        assert!(
+            (j_full[k] - want_j).abs() / want_j <= 1.0e-12,
+            "cell {k}: j={:e} vs want={want_j:e}",
+            j_full[k]
+        );
+    }
 }
 
 #[test]

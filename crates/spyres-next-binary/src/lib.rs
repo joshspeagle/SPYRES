@@ -29,6 +29,7 @@ pub mod jdot;
 pub mod orbit;
 pub mod ritter;
 pub mod rlof;
+pub mod roche_deformation;
 pub mod tides;
 pub mod timestep;
 
@@ -63,6 +64,11 @@ pub use rlof::{
     removed_surface_x, smooth_and_cap_explicit_mdot, update_change_factor,
     ImplicitAction, ImplicitRitterSolver, ImplicitSolverType, MdotScheme,
     RlofControls,
+};
+pub use roche_deformation::{
+    eval_synchronicity_switch, resolve_roche_data_dir, BinaryTidalDeformation,
+    RocheDeformationTables, RocheTable2D, DEFAULT_F_SYNC_SWITCH_FROM_ROT_DEFOR,
+    DEFAULT_F_SYNC_SWITCH_LIM, DEFAULT_F_SYNC_SWITCH_WIDTH, ROCHE_NUDGE,
 };
 pub use tides::{
     apply_initial_orbit_sync, compute_tidal_sync_step, eval_k_div_t_conv,

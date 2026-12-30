@@ -65,6 +65,34 @@ pub struct RelaxMassScaleSpec {
     pub rho_from_volume: bool,
 }
 
+/// `&star_job relax_Z` / `relax_initial_Z` (`run_star_support.f90:2386-2401`,
+/// `relax.f90:3536-3701`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxZSpec {
+    /// `new_Z`.
+    pub new_z: f64,
+    /// `relax_dlnZ` (`controls.defaults:11681`, `0.23025850929940459`).
+    pub dlnz: f64,
+    /// `relax_Z_minq` (`star_job.defaults:971`, `0`).
+    pub minq: f64,
+    /// `relax_Z_maxq` (`star_job.defaults:972`, `1`).
+    pub maxq: f64,
+}
+
+/// `&star_job relax_Y` / `relax_initial_Y` (`run_star_support.f90:2403-2418`,
+/// `relax.f90:3704-3875`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RelaxYSpec {
+    /// `new_Y`.
+    pub new_y: f64,
+    /// `relax_dY` (`controls.defaults:11670`, `0.005`).
+    pub dy: f64,
+    /// `relax_Y_minq` (`star_job.defaults:939`, `0`).
+    pub minq: f64,
+    /// `relax_Y_maxq` (`star_job.defaults:940`, `1`).
+    pub maxq: f64,
+}
+
 /// Refuses a mass-adding `relax_initial_mass` when
 /// `accrete_same_as_surface = .false.`.
 ///
@@ -1785,6 +1813,55 @@ fn parse_job_optional_f64(
         return Err(format!("&star_job {name} = {raw:?} must be finite"));
     }
     Ok(Some(val))
+}
+
+/// `relax_Z` / `relax_initial_Z` with `new_Z`, `relax_dlnZ`,
+/// `relax_Z_minq`, and `relax_Z_maxq` (`run_star_support.f90:2386-2401`).
+///
+/// # Errors
+/// Returns an error if `new_Z` is missing or outside `[0, 1]`, or if optional
+/// floats cannot be parsed.
+pub fn parse_relax_z(report: &Report) -> Result<Option<RelaxZSpec>, String> {
+    if !(job_bool(report, "relax_initial_z") || job_bool(report, "relax_z")) {
+        return Ok(None);
+    }
+    let new_z = parse_required_f64(report, "new_z")?;
+    if !(0.0..=1.0).contains(&new_z) {
+        return Err(format!(
+            "relax_initial_z / relax_z requires new_z in [0, 1], got {new_z}"
+        ));
+    }
+    Ok(Some(RelaxZSpec {
+        new_z,
+        dlnz: parse_opt_f64(report, "controls", "relax_dlnz")?
+            .unwrap_or(2.302_585_092_994_046e-1),
+        minq: parse_job_optional_f64(report, "relax_z_minq")?.unwrap_or(0.0),
+        maxq: parse_job_optional_f64(report, "relax_z_maxq")?.unwrap_or(1.0),
+    }))
+}
+
+/// `relax_Y` / `relax_initial_Y` with `new_Y`, `relax_dY`,
+/// `relax_Y_minq`, and `relax_Y_maxq` (`run_star_support.f90:2403-2418`).
+///
+/// # Errors
+/// Returns an error if `new_Y` is missing or outside `[0, 1]`, or if optional
+/// floats cannot be parsed.
+pub fn parse_relax_y(report: &Report) -> Result<Option<RelaxYSpec>, String> {
+    if !(job_bool(report, "relax_initial_y") || job_bool(report, "relax_y")) {
+        return Ok(None);
+    }
+    let new_y = parse_required_f64(report, "new_y")?;
+    if !(0.0..=1.0).contains(&new_y) {
+        return Err(format!(
+            "relax_initial_y / relax_y requires new_y in [0, 1], got {new_y}"
+        ));
+    }
+    Ok(Some(RelaxYSpec {
+        new_y,
+        dy: parse_opt_f64(report, "controls", "relax_dy")?.unwrap_or(0.005),
+        minq: parse_job_optional_f64(report, "relax_y_minq")?.unwrap_or(0.0),
+        maxq: parse_job_optional_f64(report, "relax_y_maxq")?.unwrap_or(1.0),
+    }))
 }
 
 /// `relax_initial_mass_scale` with `new_mass`, `dlgm_per_step` and

@@ -27,6 +27,12 @@ impl CaseValues for FromReport<'_> {
                     .iter()
                     .find(|l| l.group == "star_job" && l.name == name)
             })
+            .or_else(|| {
+                self.0
+                    .lines
+                    .iter()
+                    .find(|l| l.group == "kap" && l.name == name)
+            })
             .map(|l| l.value.clone())
     }
 
@@ -37,10 +43,31 @@ impl CaseValues for FromReport<'_> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    spyres_next_lab::binary_run::run_with_hooks(
+    let double_bh_ignore_rlof =
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let ignore_for_star = std::sync::Arc::clone(&double_bh_ignore_rlof);
+    let ignore_for_bin = std::sync::Arc::clone(&double_bh_ignore_rlof);
+    spyres_next_lab::binary_run::run_with_hooks_and_extras(
         &args,
-        Some(&|case: &str, report: &Report| {
+        Some(&move |case: &str, report: &Report| {
+            if case == "double_bh" {
+                let bw = spyres_extras_next::w2_hooks::BrottWind::from_values(
+                    &FromReport(report),
+                )?
+                .with_ignore_rlof_flag(std::sync::Arc::clone(&ignore_for_star));
+                return Ok(Some(Box::new(bw)));
+            }
             hooks_for(case, &FromReport(report))
+        }),
+        Some(&move |case: &str| {
+            if case == "double_bh" {
+                return Ok(Some(Box::new(
+                    spyres_extras_next::w2_hooks::DoubleBhExtras::new(
+                        std::sync::Arc::clone(&ignore_for_bin),
+                    ),
+                )));
+            }
+            Ok(None)
         }),
     )
 }

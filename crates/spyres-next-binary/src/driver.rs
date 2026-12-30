@@ -37,15 +37,18 @@ use spyres_next_star::hooks::OtherWindRule;
 use spyres_next_star::mixing::face_profile_with;
 use spyres_next_star::mlt::{Convection, MixClass, MltOption};
 use spyres_next_star::report::{Report, ReportControls};
-use spyres_next_star::run::{wind_mass_rate, wind_mass_rate_with_hook};
+use spyres_next_star::run::{
+    start_v_div_v_crit, wind_mass_rate, wind_mass_rate_with_hook,
+};
 use spyres_next_star::species::Species;
 use spyres_next_star::{StarConfig, StarError, StarRecipe};
 
 use crate::jdot::{
     cap_accretion_rate_with_radiation, check_jdot_mb_conditions,
     eval_bondi_hoyle_wind_fraction, eval_jdot_gr, eval_jdot_ls, eval_jdot_mb,
-    eval_jdot_ml, eval_kerr_r_isco_and_eq_mass, eval_mdot_edd, EddingtonParams,
-    MagneticBrakingLimits, MagneticBrakingParams, MassLossRates,
+    eval_jdot_missing_wind, eval_jdot_ml, eval_kerr_r_isco_and_eq_mass,
+    eval_mdot_edd, EddingtonParams, MagneticBrakingLimits,
+    MagneticBrakingParams, MassLossRates, MissingWindParams,
     SpinOrbitComponent, SpinOrbitState,
 };
 use crate::orbit::{
@@ -82,6 +85,9 @@ pub struct BinaryControls {
     pub do_jdot_ml: bool,
     /// Enable spin-orbit angular-momentum exchange (`do_jdot_ls`).
     pub do_jdot_ls: bool,
+    /// Enable missing accretor wind angular-momentum loss
+    /// (`do_jdot_missing_wind`, default `false`).
+    pub do_jdot_missing_wind: bool,
     /// Fraction of transferred mass lost from the donor vicinity
     /// (`mass_transfer_alpha`).
     pub mass_transfer_alpha: f64,
@@ -138,6 +144,30 @@ pub struct BinaryControls {
     pub sync_mode_1: SyncMode,
     /// Tidal strength multiplier (`Ftid_1`, default `1.0`).
     pub f_tid_1: f64,
+    /// Synchronize star 2 initially to orbital period
+    /// (`do_initial_orbit_sync_2`).
+    pub do_initial_orbit_sync_2: bool,
+    /// Tidal synchronization timescale law for star 2 (`sync_type_2`).
+    pub sync_type_2: SyncType,
+    /// Tidal angular-momentum deposition mode for star 2 (`sync_mode_2`).
+    pub sync_mode_2: SyncMode,
+    /// Tidal strength multiplier for star 2 (`Ftid_2`, default `1.0`).
+    pub f_tid_2: f64,
+    /// Terminate when either star overflows its Roche lobe at start
+    /// (`terminate_if_initial_overflow`, default `true`).
+    pub terminate_if_initial_overflow: bool,
+    /// Case-A mass-transfer `varcontrol_target` (`varcontrol_case_a`,
+    /// default `-1.0`, parsed and carried).
+    pub varcontrol_case_a: f64,
+    /// Case-B mass-transfer `varcontrol_target` (`varcontrol_case_b`,
+    /// default `-1.0`, parsed and carried).
+    pub varcontrol_case_b: f64,
+    /// Main-sequence `varcontrol_target` (`varcontrol_ms`,
+    /// default `-1.0`, parsed and carried).
+    pub varcontrol_ms: f64,
+    /// Post-MS `varcontrol_target` (`varcontrol_post_ms`,
+    /// default `-1.0`, parsed and carried).
+    pub varcontrol_post_ms: f64,
     /// Convective tidal damping exponent (`tidal_reduction`, default `2.0`).
     pub tidal_reduction: f64,
     /// Apply magnetic braking to the accretor as well as the donor
@@ -196,6 +226,18 @@ pub struct BinaryControls {
     /// Compute specific angular momentum of accreted material following
     /// A.3.3 of de Mink et al. (2013) (`do_j_accretion`, default `false`).
     pub do_j_accretion: bool,
+    /// Enable Roche-potential tidal distortion tables
+    /// (`use_tidal_deformation`, default `false`).
+    pub use_tidal_deformation: bool,
+    /// Fallback `initial_period_in_days` for synchronicity blending when
+    /// current period is unset (`<= 0`).
+    pub initial_period_in_days: f64,
+    /// Synchronicity sigmoid midpoint (`f_sync_switch_from_rot_defor`).
+    pub f_sync_switch_from_rot_defor: f64,
+    /// Synchronicity sigmoid width (`f_sync_switch_width`).
+    pub f_sync_switch_width: f64,
+    /// Synchronicity sigmoid cutoff (`f_sync_switch_lim`).
+    pub f_sync_switch_lim: f64,
     /// Controls for implicit conservative Ritter RLOF (used when `do_rlof` is
     /// `true`).
     pub rlof: RlofControls,
@@ -212,6 +254,7 @@ impl Default for BinaryControls {
             do_jdot_mb: true,
             do_jdot_ml: true,
             do_jdot_ls: false,
+            do_jdot_missing_wind: false,
             mass_transfer_alpha: 0.0,
             mass_transfer_beta: 0.0,
             mass_transfer_delta: 0.0,
@@ -233,6 +276,15 @@ impl Default for BinaryControls {
             sync_type_1: SyncType::HutConv,
             sync_mode_1: SyncMode::Uniform,
             f_tid_1: 1.0,
+            do_initial_orbit_sync_2: false,
+            sync_type_2: SyncType::HutConv,
+            sync_mode_2: SyncMode::Uniform,
+            f_tid_2: 1.0,
+            terminate_if_initial_overflow: true,
+            varcontrol_case_a: -1.0,
+            varcontrol_case_b: -1.0,
+            varcontrol_ms: -1.0,
+            varcontrol_post_ms: -1.0,
             tidal_reduction: 2.0,
             include_accretor_mb: false,
             magnetic_braking_gamma: 3.0,
@@ -253,6 +305,14 @@ impl Default for BinaryControls {
             do_rlof: false,
             ignore_rlof_flag: false,
             do_j_accretion: false,
+            use_tidal_deformation: false,
+            initial_period_in_days: 0.0,
+            f_sync_switch_from_rot_defor:
+                crate::roche_deformation::DEFAULT_F_SYNC_SWITCH_FROM_ROT_DEFOR,
+            f_sync_switch_width:
+                crate::roche_deformation::DEFAULT_F_SYNC_SWITCH_WIDTH,
+            f_sync_switch_lim:
+                crate::roche_deformation::DEFAULT_F_SYNC_SWITCH_LIM,
             rlof: RlofControls::default(),
             dt_reduction_factor_for_implicit_rlo: 0.5,
             donor_index: 0,
@@ -293,6 +353,8 @@ pub struct BinaryState {
     pub jdot_ml: f64,
     /// Last step `jdot_ls` (`g cm^2 s^-2`).
     pub jdot_ls: f64,
+    /// Last step `jdot_missing_wind` (`g cm^2 s^-2`).
+    pub jdot_missing_wind: f64,
     /// Last step total `jdot` (`g cm^2 s^-2`).
     pub jdot: f64,
     /// Whether magnetic braking was active for `[star 1, star 2]`.
@@ -357,6 +419,7 @@ impl BinaryState {
             jdot_mb: 0.0,
             jdot_ml: 0.0,
             jdot_ls: 0.0,
+            jdot_missing_wind: 0.0,
             jdot: 0.0,
             using_jdot_mb: [false, false],
             qconv_core: [0.0, 0.0],
@@ -412,6 +475,7 @@ impl BinaryState {
             jdot_mb: 0.0,
             jdot_ml: 0.0,
             jdot_ls: 0.0,
+            jdot_missing_wind: 0.0,
             jdot: 0.0,
             using_jdot_mb: [false, false],
             qconv_core: [0.0, 0.0],
@@ -612,6 +676,10 @@ pub struct BinaryStepRecord {
     /// Wind-fed accretion and Eddington-cap diagnostics when
     /// `do_wind_mass_transfer_1` is active on a point-mass step.
     pub wind_edd: Option<WindEddingtonDiag>,
+    /// Spin angular momentum removed by winds during this step
+    /// (`g cm^2 s^-1`, `0.0` on step 1 or when `do_jdot_ls` is off), matching
+    /// the wind terms in `default_jdot_ls` (`binary_jdot.f90:155-166`).
+    pub wind_am_loss: f64,
 }
 
 /// Outcome of one call to [`BinaryDriver::step`] or
@@ -674,7 +742,7 @@ pub fn advance_detached_orbit_step(
     inputs: &DetachedOrbitInputs,
     ctrl: &BinaryControls,
 ) -> Result<DetachedOrbitStep, BinaryKernelError> {
-    advance_orbit_impl(prev, inputs, ctrl, 0.0, None, None, false)
+    advance_orbit_impl(prev, inputs, ctrl, 0.0, None, None, None, false)
 }
 
 /// Advances a binary orbit over `inputs.dt` with explicit system mass-loss
@@ -702,11 +770,41 @@ pub fn advance_orbit_step_with_rates(
         mtransfer_rate,
         rates,
         spin_orbit,
+        None,
         allow_donor_rlof,
     )
 }
 
-#[allow(clippy::too_many_lines)]
+/// As [`advance_orbit_step_with_rates`], additionally applying MESA's
+/// `default_jdot_missing_wind` (`binary_jdot.f90:176-199`) when
+/// `ctrl.do_jdot_missing_wind` is `true` and `missing_wind` is provided.
+///
+/// # Errors
+/// As [`advance_orbit_step_with_rates`].
+#[allow(clippy::too_many_arguments)]
+pub fn advance_orbit_step_with_missing_wind(
+    prev: &BinaryState,
+    inputs: &DetachedOrbitInputs,
+    ctrl: &BinaryControls,
+    mtransfer_rate: f64,
+    rates: Option<MassLossRates>,
+    spin_orbit: Option<SpinOrbitState>,
+    missing_wind: Option<MissingWindParams>,
+    allow_donor_rlof: bool,
+) -> Result<DetachedOrbitStep, BinaryKernelError> {
+    advance_orbit_impl(
+        prev,
+        inputs,
+        ctrl,
+        mtransfer_rate,
+        rates,
+        spin_orbit,
+        missing_wind,
+        allow_donor_rlof,
+    )
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 fn advance_orbit_impl(
     prev: &BinaryState,
     inputs: &DetachedOrbitInputs,
@@ -714,6 +812,7 @@ fn advance_orbit_impl(
     mtransfer_rate: f64,
     rates: Option<MassLossRates>,
     spin_orbit: Option<SpinOrbitState>,
+    missing_wind: Option<MissingWindParams>,
     allow_donor_rlof: bool,
 ) -> Result<DetachedOrbitStep, BinaryKernelError> {
     if ctrl.donor_index > 1 {
@@ -794,8 +893,20 @@ fn advance_orbit_impl(
     } else {
         0.0
     };
-    let jdot = (jdot_gr + jdot_mb + mass_loss_jdot + spin_orbit_jdot)
-        * ctrl.jdot_multiplier;
+    let jdot_missing_wind =
+        if ctrl.do_jdot_missing_wind && !ctrl.is_point_mass_companion {
+            match missing_wind {
+                Some(mw) => eval_jdot_missing_wind(&mw)?,
+                None => 0.0,
+            }
+        } else {
+            0.0
+        };
+    // MESA `binary_jdot.f90:87-88` does not scale `jdot_ls` by
+    // `jdot_multiplier`.
+    let jdot = (jdot_gr + jdot_mb + mass_loss_jdot + jdot_missing_wind)
+        * ctrl.jdot_multiplier
+        + spin_orbit_jdot;
     let j_new = prev.angular_momentum_j + jdot * inputs.dt;
     if !(j_new.is_finite() && j_new > 0.0) {
         return Ok(DetachedOrbitStep::NegativeJ {
@@ -894,6 +1005,7 @@ fn advance_orbit_impl(
         jdot_mb,
         jdot_ml: mass_loss_jdot,
         jdot_ls: spin_orbit_jdot,
+        jdot_missing_wind,
         jdot,
         using_jdot_mb,
         qconv_core: inputs.qconv_core,
@@ -951,6 +1063,12 @@ pub struct BinaryDriver<E1: Extras, E2: Extras> {
     species: [Species; 2],
     star_wind_cfgs: [Option<StarConfig>; 2],
     other_wind_rules: [Option<OtherWindRule>; 2],
+    last_mstar_dot: [f64; 2],
+    tidal_slots: [Option<spyres_next_star::rotation::TidalSlot>; 2],
+    tidal_orbits: [Option<Arc<Mutex<TidalOrbitSnapshot>>>; 2],
+    j_ledgers: [Option<spyres_next_star::rotation::JLedger>; 2],
+    point_mass_i: usize,
+    eq_initial_bh_mass: f64,
 }
 
 impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
@@ -1006,17 +1124,220 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             species,
             star_wind_cfgs: [None, None],
             other_wind_rules: [None, None],
+            last_mstar_dot: [0.0, 0.0],
+            tidal_slots: [None, None],
+            tidal_orbits: [None, None],
+            j_ledgers: [None, None],
+            point_mass_i: 0,
+            eq_initial_bh_mass: 0.0,
         })
+    }
+
+    /// Installs per-star angular-momentum loss ledgers used by `do_jdot_ls`
+    /// to exclude wind angular-momentum loss from spin-orbit coupling.
+    #[must_use]
+    pub fn with_j_ledgers(
+        mut self,
+        ledgers: [Option<spyres_next_star::rotation::JLedger>; 2],
+    ) -> Self {
+        self.j_ledgers = ledgers;
+        self
+    }
+
+    fn reset_j_ledgers(&self) {
+        for l in self.j_ledgers.iter().flatten() {
+            l.reset_try();
+        }
+    }
+
+    /// Installs per-star orbital snapshots driving `other_torque` tidal
+    /// synchronization in two-star mode.
+    #[must_use]
+    pub fn with_tidal_orbits(
+        mut self,
+        orbits: [Option<Arc<Mutex<TidalOrbitSnapshot>>>; 2],
+    ) -> Self {
+        self.tidal_orbits = orbits;
+        self
+    }
+
+    /// Turns component `idx` (`1` or `2`) into a point-mass black hole
+    /// (`binary_set_point_mass_i`, `eq_initial_bh_mass = m(idx)`).
+    ///
+    /// # Errors
+    /// Returns [`BinaryDriverError::Config`] if `idx` is not `1` or `2`.
+    pub fn set_point_mass_i(
+        &mut self,
+        idx: usize,
+    ) -> Result<(), BinaryDriverError> {
+        if idx != 1 && idx != 2 {
+            return Err(BinaryDriverError::Config(format!(
+                "set_point_mass_i: expected 1 or 2, got {idx}"
+            )));
+        }
+        self.point_mass_i = idx;
+        self.eq_initial_bh_mass = self.state.m[idx - 1];
+        self.controls.is_point_mass_companion = true;
+        self.state.r[idx - 1] = 0.0;
+        if let Some(slot) = &self.tidal_slots[idx - 1] {
+            slot.set(None);
+        }
+        Ok(())
+    }
+
+    /// Active point-mass component (`0` = both stars evolving, `1` or `2`).
+    #[must_use]
+    pub const fn point_mass_i(&self) -> usize {
+        self.point_mass_i
+    }
+
+    /// Mass of the first component turned into a black hole (`g`).
+    #[must_use]
+    pub const fn eq_initial_bh_mass(&self) -> f64 {
+        self.eq_initial_bh_mass
+    }
+
+    /// Updates `controls.ignore_rlof_flag` (`binary_set_ignore_rlof_flag`).
+    pub fn set_ignore_rlof_flag(&mut self, flag: bool) {
+        self.controls.ignore_rlof_flag = flag;
+    }
+
+    /// Updates `controls.terminate_if_l2_overflow`.
+    pub fn set_terminate_if_l2_overflow(&mut self, flag: bool) {
+        self.controls.terminate_if_l2_overflow = flag;
+    }
+
+    /// Updates `controls.rlof.max_implicit_abs_mdot_msun_yr`.
+    pub fn set_max_implicit_abs_mdot(&mut self, val_msun_yr: f64) {
+        self.controls.rlof.max_implicit_abs_mdot_msun_yr = val_msun_yr;
+    }
+
+    /// Resets orbital period (`s`) and eccentricity, recomputing separation,
+    /// `J_orb`, and Roche-lobe radii (`binary_set_period_eccentricity`).
+    ///
+    /// # Errors
+    /// Returns [`BinaryDriverError::Kernel`] if the orbit parameters are
+    /// invalid.
+    pub fn set_period_eccentricity(
+        &mut self,
+        period_s: f64,
+        eccentricity: f64,
+    ) -> Result<(), BinaryDriverError> {
+        let mut next = BinaryState::from_period(
+            self.state.m,
+            self.state.r,
+            period_s,
+            eccentricity,
+        )?;
+        next.age = self.state.age;
+        next.model_number = self.state.model_number;
+        next.max_timestep_sec = self.state.max_timestep_sec;
+        next.change_factor = self.state.change_factor;
+        next.mtransfer_rate = self.state.mtransfer_rate;
+        next.env_mass_msun = self.state.env_mass_msun;
+        self.state = next;
+        Ok(())
+    }
+
+    fn update_tidal_orbit(&self, i: usize) -> Result<(), BinaryDriverError> {
+        let Some(slot) = &self.tidal_orbits[i] else {
+            return Ok(());
+        };
+        let first_model = self.state.model_number == 0;
+        let conv_env = if first_model {
+            None
+        } else {
+            let (st, dv, prods) = if i == 0 {
+                (
+                    self.star1.state(),
+                    self.star1.derived(),
+                    self.star1.products(),
+                )
+            } else {
+                (
+                    self.star2.state(),
+                    self.star2.derived(),
+                    self.star2.products(),
+                )
+            };
+            let nz = st.n_zones();
+            if prods.mix_type.len() == nz {
+                Some(conv_env_info_scan(st, &prods.mix_type)?)
+            } else {
+                let mix_types = convective_mix_types(st, dv, self.conv[i]);
+                Some(conv_env_info_scan(st, &mix_types)?)
+            }
+        };
+        let mut snap = slot.lock().map_err(|_| {
+            BinaryDriverError::Config("poisoned tidal orbit state".to_owned())
+        })?;
+        *snap = TidalOrbitSnapshot {
+            period_s: self.state.period,
+            separation_cm: self.state.separation,
+            m_companion_g: self.state.m[1 - i],
+            eccentricity: self.state.eccentricity,
+            doing_first_model_of_run: first_model,
+            conv_env,
+        };
+        Ok(())
+    }
+
+    /// Installs per-star [`spyres_next_star::rotation::TidalSlot`] handles
+    /// updated before each step when `controls.use_tidal_deformation` is
+    /// enabled.
+    #[must_use]
+    pub fn with_tidal_slots(
+        mut self,
+        slots: [Option<spyres_next_star::rotation::TidalSlot>; 2],
+    ) -> Self {
+        self.tidal_slots = slots;
+        self
+    }
+
+    fn update_tidal_slots(&self) -> Result<(), BinaryDriverError> {
+        if !self.controls.use_tidal_deformation {
+            for slot in self.tidal_slots.iter().flatten() {
+                slot.set(None);
+            }
+            return Ok(());
+        }
+        let c = &self.controls;
+        for (i, slot_opt) in self.tidal_slots.iter().enumerate() {
+            if self.point_mass_i == i + 1 {
+                if let Some(slot) = slot_opt {
+                    slot.set(None);
+                }
+                continue;
+            }
+            let slot = slot_opt.as_ref().ok_or_else(|| {
+                BinaryDriverError::Config(format!(
+                    "use_tidal_deformation is enabled, but star {} has no \
+                     tidal deformation slot attached",
+                    i + 1
+                ))
+            })?;
+            let other = 1 - i;
+            let td = crate::roche_deformation::BinaryTidalDeformation::new(
+                self.state.m[i],
+                self.state.m[other],
+                self.state.separation,
+                self.state.rl[i],
+                self.state.period,
+                c.initial_period_in_days,
+                c.f_sync_switch_from_rot_defor,
+                c.f_sync_switch_width,
+                c.f_sync_switch_lim,
+            )
+            .map_err(BinaryDriverError::Config)?;
+            slot.set(Some(td));
+        }
+        Ok(())
     }
 
     /// Sets optional per-star wind configurations `[star 1, star 2]`.
     #[must_use]
     pub fn with_wind_configs(mut self, cfgs: [Option<StarConfig>; 2]) -> Self {
-        let [c0, c1] = cfgs;
-        self.star_wind_cfgs = [
-            c0.filter(StarConfig::has_active_winds),
-            c1.filter(StarConfig::has_active_winds),
-        ];
+        self.star_wind_cfgs = cfgs;
         self
     }
 
@@ -1036,7 +1357,8 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
 
     /// Evaluates the configured stellar wind rate (`g s^-1`, negative for
     /// mass loss) for `star_idx` (`0` = star 1, `1` = star 2), passing its
-    /// installed [`OtherWindRule`] when present.
+    /// installed [`OtherWindRule`] and rotational wind boost inputs when
+    /// present.
     ///
     /// # Errors
     /// Returns [`BinaryDriverError::Config`] for `star_idx > 1`, or
@@ -1055,20 +1377,38 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         else {
             return Ok(0.0);
         };
-        let state = if star_idx == 0 {
-            self.star1.state()
-        } else {
-            self.star2.state()
-        };
         let rule = self.other_wind_rules[star_idx].as_ref();
-        let rate = if let Some(r) = rule {
+        if rule.is_none() && !wcfg.has_active_winds() {
+            return Ok(0.0);
+        }
+        let (state, derived) = if star_idx == 0 {
+            (self.star1.state(), self.star1.derived())
+        } else {
+            (self.star2.state(), self.star2.derived())
+        };
+        let rot = if wcfg.rotation_run.is_some() && state.j_rot.is_some() {
+            let v_div_v_crit =
+                start_v_div_v_crit(wcfg, state, &derived.kap.kap.val).map_err(
+                    |source| BinaryDriverError::Report {
+                        star: star_idx + 1,
+                        source,
+                    },
+                )?;
+            Some(spyres_next_star::winds::RotationalWindInputs {
+                v_div_v_crit,
+                mstar_dot_old: self.last_mstar_dot[star_idx],
+            })
+        } else {
+            None
+        };
+        let rate = if rule.is_some() || rot.is_some() {
             wind_mass_rate_with_hook::<Exact>(
                 wcfg,
                 state,
                 &self.species[star_idx],
                 None,
-                None,
-                Some(r),
+                rot,
+                rule,
             )
         } else {
             wind_mass_rate(wcfg, state, &self.species[star_idx])
@@ -1077,67 +1417,84 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             star: star_idx + 1,
             source,
         })?;
-        Ok(rate.map_or(0.0, |r| r.mdot))
+        Ok(rate.map_or(0.0, |r| r.mdot.min(0.0)))
     }
 
     fn apply_mass_rates(
         &mut self,
         mdot_donor: f64,
+        wind_rates: [f64; 2],
         dt_try: f64,
-    ) -> Result<(), BinaryDriverError> {
-        if !self.controls.do_rlof || self.controls.ignore_rlof_flag {
-            return Ok(());
-        }
+    ) -> Result<[f64; 2], BinaryDriverError> {
+        let rlof_mdot =
+            if self.controls.do_rlof && !self.controls.ignore_rlof_flag {
+                mdot_donor
+            } else {
+                0.0
+            };
         let d_i = self.controls.donor_index;
-        if mdot_donor == 0.0 {
+        let a_i = 1 - d_i;
+        let donor_net = rlof_mdot + wind_rates[d_i];
+        let acc_net = (-rlof_mdot) + wind_rates[a_i];
+        if donor_net == 0.0 && acc_net == 0.0 {
             self.star1.set_mass_rate(None).map_err(|source| {
                 BinaryDriverError::Engine { star: 1, source }
             })?;
             self.star2.set_mass_rate(None).map_err(|source| {
                 BinaryDriverError::Engine { star: 2, source }
             })?;
-            return Ok(());
+            return Ok([0.0, 0.0]);
         }
-        let donor_state = if d_i == 0 {
-            self.star1.state()
+        let (donor_state, acc_state) = if d_i == 0 {
+            (self.star1.state(), self.star2.state())
         } else {
-            self.star2.state()
+            (self.star2.state(), self.star1.state())
         };
-        let xa = removed_surface_x(donor_state, (-mdot_donor) * dt_try);
-        let a_i = 1 - d_i;
-        let accreted_j = if self.controls.do_j_accretion {
-            eval_accreted_material_j(
-                self.state.m[d_i],
-                self.state.m[a_i],
-                self.state.r[a_i],
-                self.state.separation,
-            )?
-            .accreted_j
-        } else {
-            0.0
-        };
-        let donor_rate = MassRate {
-            mdot: mdot_donor,
-            accreted_x: xa.clone(),
+        let donor_xa =
+            removed_surface_x(donor_state, (-donor_net).max(0.0) * dt_try);
+        let donor_rate = (donor_net != 0.0).then_some(MassRate {
+            mdot: donor_net,
+            accreted_x: donor_xa.clone(),
             accreted_j: 0.0,
-        };
-        let acc_rate = MassRate {
-            mdot: -mdot_donor,
-            accreted_x: xa,
-            accreted_j,
-        };
-        let (r1, r2) = if d_i == 0 {
-            (donor_rate, acc_rate)
+        });
+        let acc_rate = if acc_net == 0.0 {
+            None
+        } else if acc_net > 0.0 {
+            let accreted_j = if self.controls.do_j_accretion {
+                eval_accreted_material_j(
+                    self.state.m[d_i],
+                    self.state.m[a_i],
+                    self.state.r[a_i],
+                    self.state.separation,
+                )?
+                .accreted_j
+            } else {
+                0.0
+            };
+            Some(MassRate {
+                mdot: acc_net,
+                accreted_x: donor_xa,
+                accreted_j,
+            })
         } else {
-            (acc_rate, donor_rate)
+            Some(MassRate {
+                mdot: acc_net,
+                accreted_x: removed_surface_x(acc_state, (-acc_net) * dt_try),
+                accreted_j: 0.0,
+            })
+        };
+        let (r1, r2, out) = if d_i == 0 {
+            (donor_rate, acc_rate, [donor_net, acc_net])
+        } else {
+            (acc_rate, donor_rate, [acc_net, donor_net])
         };
         self.star1
-            .set_mass_rate(Some(r1))
+            .set_mass_rate(r1)
             .map_err(|source| BinaryDriverError::Engine { star: 1, source })?;
         self.star2
-            .set_mass_rate(Some(r2))
+            .set_mass_rate(r2)
             .map_err(|source| BinaryDriverError::Engine { star: 2, source })?;
-        Ok(())
+        Ok(out)
     }
 
     fn eval_explicit_ritter_mdot(
@@ -1186,6 +1543,13 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         external_dt_cap: Option<f64>,
     ) -> Result<BinaryOutcome, BinaryDriverError> {
         let t0 = Instant::now();
+        if self.point_mass_i != 0 {
+            return self.step_with_one_point_mass(
+                self.point_mass_i - 1,
+                external_dt_cap,
+            );
+        }
+        self.update_tidal_slots()?;
         let limits = &self.controls.jdot_mb_limits;
 
         // MESA 26.4.1 timing: snapshot (qconv_core, qconv_env) from the
@@ -1252,6 +1616,8 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             )?;
         }
         let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
+        let wind_rates = [self.eval_wind_rate(0)?, self.eval_wind_rate(1)?];
+        let has_wind = wind_rates[0] != 0.0 || wind_rates[1] != 0.0;
         // Take full engine snapshots before the mass-transfer try loop so
         // repeating a step with a different trial `mdot` restores every piece
         // of stellar state bit for bit.
@@ -1288,11 +1654,14 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                     min_dt: self.controls.min_dt_s,
                 });
             }
-            if do_rlof {
-                self.apply_mass_rates(mdot_try, dt_try)?;
-            }
+            let applied_mstar_dot = if do_rlof || has_wind {
+                self.apply_mass_rates(mdot_try, wind_rates, dt_try)?
+            } else {
+                [0.0, 0.0]
+            };
 
             // Try and assess star 1 first.
+            self.update_tidal_orbit(0)?;
             let s1_verdict =
                 match self.star1.try_step(&mut plan1).map_err(|source| {
                     BinaryDriverError::Engine { star: 1, source }
@@ -1340,6 +1709,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 self.star1.roll_back(&mut plan1, dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 1, source },
                 )?;
+                self.reset_j_ledgers();
                 if do_rlof {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
@@ -1355,6 +1725,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
 
             // Star 1 passed; try and assess star 2 at the same dt.
             star2_untried = false;
+            self.update_tidal_orbit(1)?;
             let s2_verdict =
                 match self.star2.try_step(&mut plan2).map_err(|source| {
                     BinaryDriverError::Engine { star: 2, source }
@@ -1398,6 +1769,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 self.star2.roll_back(&mut plan2, retry_dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 2, source },
                 )?;
+                self.reset_j_ledgers();
                 if do_rlof {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
@@ -1445,13 +1817,124 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 env_mass_msun,
                 dt: dt_try,
             };
+            let d_i = self.controls.donor_index;
+            let a_i = 1 - d_i;
+            let step_rates = if has_wind {
+                let alpha = self.controls.mass_transfer_alpha;
+                let beta = self.controls.mass_transfer_beta;
+                let delta = self.controls.mass_transfer_delta;
+                let gamma = self.controls.mass_transfer_gamma;
+                let tr_neg = mdot_try.min(0.0);
+                Some(MassLossRates {
+                    mdot_sys_tr_donor: tr_neg * alpha,
+                    mdot_sys_wind_donor: wind_rates[d_i].min(0.0),
+                    mdot_sys_tr_accretor: tr_neg * beta,
+                    mdot_sys_wind_accretor: wind_rates[a_i].min(0.0),
+                    mdot_sys_cct: tr_neg * delta,
+                    gamma_mt: gamma,
+                })
+            } else {
+                None
+            };
+            let missing_wind = if self.controls.do_jdot_missing_wind
+                && (do_rlof || has_wind)
+            {
+                let acc_state = if a_i == 0 {
+                    self.star1.trial_state()
+                } else {
+                    self.star2.trial_state()
+                };
+                acc_state
+                    .j_rot
+                    .as_deref()
+                    .and_then(|j| j.first())
+                    .copied()
+                    .map(|j_surf_accretor| {
+                        let eps = 1.0
+                            - self.controls.mass_transfer_alpha
+                            - self.controls.mass_transfer_beta
+                            - self.controls.mass_transfer_delta;
+                        MissingWindParams {
+                            is_point_mass: false,
+                            mstar_dot_accretor: applied_mstar_dot[a_i],
+                            mtransfer_rate: mdot_try,
+                            fixed_xfer_fraction: eps,
+                            mdot_system_wind_accretor: wind_rates[a_i].min(0.0),
+                            j_surf_accretor,
+                        }
+                    })
+            } else {
+                None
+            };
+            let spin_orbit = if self.controls.do_jdot_ls {
+                let s_old = [
+                    total_spin_j(self.star1.state())?,
+                    total_spin_j(self.star2.state())?,
+                ];
+                let s_new = [
+                    total_spin_j(self.star1.trial_state())?,
+                    total_spin_j(self.star2.trial_state())?,
+                ];
+                match (s_old[0], s_new[0], s_old[1], s_new[1]) {
+                    (Some(so0), Some(sn0), Some(so1), Some(sn1)) => {
+                        let s_old = [so0, so1];
+                        let s_new = [sn0, sn1];
+                        let mut am_removed = [0.0_f64; 2];
+                        for i in 0..2 {
+                            if applied_mstar_dot[i] < 0.0 {
+                                let Some(ledger) = self.j_ledgers[i].as_ref()
+                                else {
+                                    return Err(BinaryDriverError::Config(
+                                        format!(
+                                            "do_jdot_ls with rotation and mass \
+                                             loss on star {} \
+                                             (mstar_dot={:.3e} g/s < 0) \
+                                             requires with_j_ledgers",
+                                            i + 1,
+                                            applied_mstar_dot[i]
+                                        ),
+                                    ));
+                                };
+                                am_removed[i] = ledger.current_try();
+                            }
+                        }
+                        Some(SpinOrbitState {
+                            doing_first_model_of_run: self.state.model_number
+                                == 0,
+                            point_mass_i: 0,
+                            model_twins_flag: false,
+                            donor: SpinOrbitComponent {
+                                s_old: s_old[d_i],
+                                s_new: s_new[d_i],
+                                mstar_dot: applied_mstar_dot[d_i],
+                                am_removed: am_removed[d_i],
+                                mdot_system_wind: wind_rates[d_i].min(0.0),
+                            },
+                            accretor: SpinOrbitComponent {
+                                s_old: s_old[a_i],
+                                s_new: s_new[a_i],
+                                mstar_dot: applied_mstar_dot[a_i],
+                                am_removed: am_removed[a_i],
+                                mdot_system_wind: wind_rates[a_i].min(0.0),
+                            },
+                            dt: dt_try,
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let wind_am_loss =
+                spin_orbit.as_ref().map_or(0.0, spin_orbit_wind_am_loss);
             let mut adv = match advance_orbit_impl(
                 &self.state,
                 &orbit_in,
                 &self.controls,
                 mdot_try,
-                None,
-                None,
+                step_rates,
+                spin_orbit,
+                missing_wind,
                 do_rlof,
             )? {
                 DetachedOrbitStep::NegativeJ {
@@ -1505,9 +1988,51 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                     rlo_solver.change_factor =
                         self.controls.rlof.max_change_factor;
                 }
-                let explicit_mdot =
-                    self.eval_explicit_ritter_mdot(m_new, r_new, adv.next.rl)?;
-                match rlo_solver.evaluate_try(mdot_try, explicit_mdot) {
+                let action = match self.controls.rlof.mdot_scheme {
+                    MdotScheme::Ritter => {
+                        let explicit_mdot = self.eval_explicit_ritter_mdot(
+                            m_new,
+                            r_new,
+                            adv.next.rl,
+                        )?;
+                        rlo_solver.evaluate_try(mdot_try, explicit_mdot)
+                    }
+                    MdotScheme::Kolb => {
+                        let (st, drv) = if d_i == 0 {
+                            (
+                                self.star1.trial_state(),
+                                self.star1.trial_derived(),
+                            )
+                        } else {
+                            (
+                                self.star2.trial_state(),
+                                self.star2.trial_derived(),
+                            )
+                        };
+                        let explicit_mdot = eval_kolb_mdot_from_state(
+                            st,
+                            drv,
+                            m_new[d_i],
+                            m_new[a_i],
+                            r_new[d_i],
+                            adv.next.rl[d_i],
+                        )?;
+                        rlo_solver.evaluate_try(mdot_try, explicit_mdot)
+                    }
+                    MdotScheme::RocheLobe => rlo_solver
+                        .evaluate_roche_lobe_try(
+                            mdot_try,
+                            adv.next.rl_relative_gap[d_i],
+                        ),
+                    MdotScheme::Contact => rlo_solver.evaluate_contact_try(
+                        mdot_try,
+                        adv.next.rl_relative_gap[d_i],
+                        adv.next.rl_relative_gap[a_i],
+                        m_new[d_i],
+                        m_new[a_i],
+                    ),
+                };
+                match action {
                     ImplicitAction::Accept(accepted_mdot) => {
                         adv.next.mtransfer_rate = accepted_mdot;
                         adv.next.change_factor = update_change_factor(
@@ -1538,6 +2063,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                         self.star2.restore(snap2).map_err(|source| {
                             BinaryDriverError::Engine { star: 2, source }
                         })?;
+                        self.reset_j_ledgers();
                         plan1 = match self
                             .star1
                             .prepare_step_at_most(dt_try)
@@ -1622,6 +2148,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                                 star: 2,
                                 source,
                             })?;
+                        self.reset_j_ledgers();
                         mdot_try = self.state.mtransfer_rate;
                         rlo_solver = ImplicitRitterSolver::new(
                             self.controls.rlof.clone(),
@@ -1660,6 +2187,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 self.star2.roll_back(&mut plan2, retry_dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 2, source },
                 )?;
+                self.reset_j_ledgers();
                 if do_rlof {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
@@ -1713,8 +2241,10 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 mtransfer_rate: adv.next.mtransfer_rate,
                 step_mtransfer_rate: mdot_try,
                 wind_edd: None,
+                wind_am_loss,
             };
             self.state = adv.next;
+            self.last_mstar_dot = applied_mstar_dot;
 
             if let Some(reason) = adv.terminate {
                 return Ok(BinaryOutcome::Terminated {
@@ -1731,6 +2261,417 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             if let StepOutcome::Terminated { reason } = out2 {
                 return Ok(BinaryOutcome::Terminated {
                     reason: format!("star 2 terminated: {reason}"),
+                    record: Some(record),
+                });
+            }
+            return Ok(BinaryOutcome::Accepted(record));
+        }
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn step_with_one_point_mass(
+        &mut self,
+        pm: usize,
+        external_dt_cap: Option<f64>,
+    ) -> Result<BinaryOutcome, BinaryDriverError> {
+        let t0 = Instant::now();
+        let live = 1 - pm;
+        let star_num = live + 1;
+        self.update_tidal_slots()?;
+        let limits = &self.controls.jdot_mb_limits;
+        let (qc_live, qe_live) = if live == 0 {
+            conv_core_and_env_q(
+                self.star1.state(),
+                self.star1.derived(),
+                self.conv[0],
+                None,
+                limits.qlim_for_check_rad_core,
+                limits.qlim_for_check_conv_env,
+            )
+        } else {
+            conv_core_and_env_q(
+                self.star2.state(),
+                self.star2.derived(),
+                self.conv[1],
+                None,
+                limits.qlim_for_check_rad_core,
+                limits.qlim_for_check_conv_env,
+            )
+        };
+        let mut qconv_core = [0.0; 2];
+        let mut qconv_env = [0.0; 2];
+        qconv_core[live] = qc_live;
+        qconv_env[live] = qe_live;
+
+        let mut dt_cap = self.controls.max_dt_s;
+        if self.state.max_timestep_sec > 0.0 {
+            dt_cap = dt_cap.min(self.state.max_timestep_sec);
+        }
+        if let Some(ext) = external_dt_cap {
+            if !(ext.is_finite() && ext > 0.0) {
+                return Err(BinaryDriverError::Kernel(
+                    BinaryKernelError::InvalidInput("external_dt_cap"),
+                ));
+            }
+            dt_cap = dt_cap.min(ext);
+        }
+
+        let mut plan = {
+            let prep = if live == 0 {
+                self.star1.prepare_step_at_most(dt_cap)
+            } else {
+                self.star2.prepare_step_at_most(dt_cap)
+            };
+            match prep.map_err(|source| BinaryDriverError::Engine {
+                star: star_num,
+                source,
+            })? {
+                Prepared::Ready(p) => p,
+                Prepared::Terminated { reason } => {
+                    return Ok(BinaryOutcome::Terminated {
+                        reason,
+                        record: None,
+                    });
+                }
+            }
+        };
+
+        let live_wind = self.eval_wind_rate(live)?;
+        let mut retries = 0_u32;
+        loop {
+            let dt_try = plan.dt();
+            if dt_try < self.controls.min_dt_s {
+                return Err(BinaryDriverError::TimeStepTooSmall {
+                    dt: dt_try,
+                    min_dt: self.controls.min_dt_s,
+                });
+            }
+            if live_wind != 0.0 {
+                let st = if live == 0 {
+                    self.star1.state()
+                } else {
+                    self.star2.state()
+                };
+                let xa = removed_surface_x(st, (-live_wind).max(0.0) * dt_try);
+                let mr = Some(MassRate {
+                    mdot: live_wind,
+                    accreted_x: xa,
+                    accreted_j: 0.0,
+                });
+                let set = if live == 0 {
+                    self.star1.set_mass_rate(mr)
+                } else {
+                    self.star2.set_mass_rate(mr)
+                };
+                set.map_err(|source| BinaryDriverError::Engine {
+                    star: star_num,
+                    source,
+                })?;
+            } else {
+                let set = if live == 0 {
+                    self.star1.set_mass_rate(None)
+                } else {
+                    self.star2.set_mass_rate(None)
+                };
+                set.map_err(|source| BinaryDriverError::Engine {
+                    star: star_num,
+                    source,
+                })?;
+            }
+            self.update_tidal_orbit(live)?;
+            let verdict = if live == 0 {
+                match self.star1.try_step(&mut plan).map_err(|source| {
+                    BinaryDriverError::Engine { star: 1, source }
+                })? {
+                    TryResult::Finished(terms) => self
+                        .star1
+                        .assess_try(&mut plan, &terms)
+                        .map_err(|source| BinaryDriverError::Engine {
+                            star: 1,
+                            source,
+                        })?,
+                    TryResult::Retry { dt, cause } => {
+                        TryVerdict::Retry { dt, cause }
+                    }
+                }
+            } else {
+                match self.star2.try_step(&mut plan).map_err(|source| {
+                    BinaryDriverError::Engine { star: 2, source }
+                })? {
+                    TryResult::Finished(terms) => self
+                        .star2
+                        .assess_try(&mut plan, &terms)
+                        .map_err(|source| BinaryDriverError::Engine {
+                            star: 2,
+                            source,
+                        })?,
+                    TryResult::Retry { dt, cause } => {
+                        TryVerdict::Retry { dt, cause }
+                    }
+                }
+            };
+            if let TryVerdict::Retry { dt, cause } = verdict {
+                retries += 1;
+                if retries >= self.controls.max_tries {
+                    return Err(BinaryDriverError::TooManyTries {
+                        tries: self.controls.max_tries,
+                        dt,
+                        last_cause: Some(format!("star {star_num}: {cause:?}")),
+                    });
+                }
+                let rb = if live == 0 {
+                    self.star1.roll_back(&mut plan, dt, cause)
+                } else {
+                    self.star2.roll_back(&mut plan, dt, cause)
+                };
+                rb.map_err(|source| BinaryDriverError::Engine {
+                    star: star_num,
+                    source,
+                })?;
+                self.reset_j_ledgers();
+                continue;
+            }
+            let TryVerdict::Accept(mut acc) = verdict else {
+                unreachable!()
+            };
+
+            let (m_live, r_live, env_live) = if live == 0 {
+                let m = star_mass_g(self.star1.trial_state());
+                let r = star_radius_cm(self.star1.trial_state());
+                let env = star_env_mass_msun(
+                    1,
+                    m,
+                    self.star1.trial_state(),
+                    &self.species[0],
+                    self.controls.report_controls[0],
+                )?;
+                (m, r, env)
+            } else {
+                let m = star_mass_g(self.star2.trial_state());
+                let r = star_radius_cm(self.star2.trial_state());
+                let env = star_env_mass_msun(
+                    2,
+                    m,
+                    self.star2.trial_state(),
+                    &self.species[1],
+                    self.controls.report_controls[1],
+                )?;
+                (m, r, env)
+            };
+            let mut m_new = self.state.m;
+            m_new[live] = m_live;
+            let mut r_new = [0.0; 2];
+            r_new[live] = r_live;
+            let mut env_mass_msun =
+                [self.state.m[0] / MSUN, self.state.m[1] / MSUN];
+            env_mass_msun[live] = env_live;
+
+            let orbit_in = DetachedOrbitInputs {
+                m_new,
+                r_new,
+                qconv_core,
+                qconv_env,
+                env_mass_msun,
+                dt: dt_try,
+            };
+            let mut orb_ctrl = self.controls.clone();
+            orb_ctrl.donor_index = live;
+            let live_rates = (live_wind != 0.0).then_some(MassLossRates {
+                mdot_sys_tr_donor: 0.0,
+                mdot_sys_wind_donor: live_wind.min(0.0),
+                mdot_sys_tr_accretor: 0.0,
+                mdot_sys_wind_accretor: 0.0,
+                mdot_sys_cct: 0.0,
+                gamma_mt: self.controls.mass_transfer_gamma,
+            });
+            let spin_orbit = if self.controls.do_jdot_ls {
+                let (s_old_opt, s_new_opt) = if live == 0 {
+                    (
+                        total_spin_j(self.star1.state())?,
+                        total_spin_j(self.star1.trial_state())?,
+                    )
+                } else {
+                    (
+                        total_spin_j(self.star2.state())?,
+                        total_spin_j(self.star2.trial_state())?,
+                    )
+                };
+                match (s_old_opt, s_new_opt) {
+                    (Some(s_old), Some(s_new)) => {
+                        let am_removed = if live_wind < 0.0 {
+                            let Some(ledger) = self.j_ledgers[live].as_ref()
+                            else {
+                                return Err(BinaryDriverError::Config(
+                                    format!(
+                                    "do_jdot_ls with rotation and mass loss \
+                                     on star {star_num} \
+                                     (mstar_dot={live_wind:.3e} g/s < 0) \
+                                     requires with_j_ledgers"
+                                ),
+                                ));
+                            };
+                            ledger.current_try()
+                        } else {
+                            0.0
+                        };
+                        Some(SpinOrbitState {
+                            doing_first_model_of_run: self.state.model_number
+                                == 0,
+                            point_mass_i: pm + 1,
+                            model_twins_flag: false,
+                            donor: SpinOrbitComponent {
+                                s_old,
+                                s_new,
+                                mstar_dot: live_wind,
+                                am_removed,
+                                mdot_system_wind: live_wind.min(0.0),
+                            },
+                            accretor: SpinOrbitComponent {
+                                s_old: 0.0,
+                                s_new: 0.0,
+                                mstar_dot: 0.0,
+                                am_removed: 0.0,
+                                mdot_system_wind: 0.0,
+                            },
+                            dt: dt_try,
+                        })
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let wind_am_loss =
+                spin_orbit.as_ref().map_or(0.0, spin_orbit_wind_am_loss);
+            let mut adv = match advance_orbit_impl(
+                &self.state,
+                &orbit_in,
+                &orb_ctrl,
+                0.0,
+                live_rates,
+                spin_orbit,
+                None,
+                false,
+            )? {
+                DetachedOrbitStep::NegativeJ {
+                    j_orb, dt_factor, ..
+                } => {
+                    retries += 1;
+                    let retry_dt = dt_try * dt_factor;
+                    if retries >= self.controls.max_tries {
+                        return Err(BinaryDriverError::TooManyTries {
+                            tries: self.controls.max_tries,
+                            dt: retry_dt,
+                            last_cause: Some(format!(
+                                "negative J_orb={j_orb:e}"
+                            )),
+                        });
+                    }
+                    let cause = RetryCause::Limit {
+                        control: "binary_negative_j_orb",
+                        dt_factor,
+                    };
+                    let rb = if live == 0 {
+                        self.star1.roll_back(&mut plan, retry_dt, cause)
+                    } else {
+                        self.star2.roll_back(&mut plan, retry_dt, cause)
+                    };
+                    rb.map_err(|source| BinaryDriverError::Engine {
+                        star: star_num,
+                        source,
+                    })?;
+                    self.reset_j_ledgers();
+                    continue;
+                }
+                DetachedOrbitStep::Advanced(a) => {
+                    if let Some(violation) = a.hard_limit {
+                        retries += 1;
+                        let dt_factor =
+                            self.controls.dt_reduction_factor_for_hard_limit;
+                        let retry_dt = dt_try * dt_factor;
+                        if retries >= self.controls.max_tries {
+                            return Err(BinaryDriverError::TooManyTries {
+                                tries: self.controls.max_tries,
+                                dt: retry_dt,
+                                last_cause: Some(format!(
+                                    "hard limit {violation:?}"
+                                )),
+                            });
+                        }
+                        let cause = RetryCause::Limit {
+                            control: "binary_hard_limit",
+                            dt_factor,
+                        };
+                        let rb = if live == 0 {
+                            self.star1.roll_back(&mut plan, retry_dt, cause)
+                        } else {
+                            self.star2.roll_back(&mut plan, retry_dt, cause)
+                        };
+                        rb.map_err(|source| BinaryDriverError::Engine {
+                            star: star_num,
+                            source,
+                        })?;
+                        self.reset_j_ledgers();
+                        continue;
+                    }
+                    a
+                }
+            };
+            let mut next_dt = self.controls.max_dt_s;
+            if adv.next_max_timestep_s > 0.0 {
+                next_dt = next_dt.min(adv.next_max_timestep_s);
+            }
+            acc.cap_next_dt(next_dt).map_err(|source| {
+                BinaryDriverError::Engine {
+                    star: star_num,
+                    source,
+                }
+            })?;
+            let (out, live_next_dt) = if live == 0 {
+                let o = self.star1.commit(plan, acc).map_err(|source| {
+                    BinaryDriverError::Engine { star: 1, source }
+                })?;
+                (o, self.star1.state().dt)
+            } else {
+                let o = self.star2.commit(plan, acc).map_err(|source| {
+                    BinaryDriverError::Engine { star: 2, source }
+                })?;
+                (o, self.star2.state().dt)
+            };
+            adv.next.r[pm] = 0.0;
+            let record = BinaryStepRecord {
+                model_number: adv.next.model_number,
+                dt: dt_try,
+                next_dt: live_next_dt,
+                age: adv.next.age,
+                retries,
+                redos: 0,
+                step_wall_s: t0.elapsed().as_secs_f64(),
+                dt_reason: adv.reason,
+                j_orb: adv.next.angular_momentum_j,
+                separation: adv.next.separation,
+                period: adv.next.period,
+                rl_relative_gap: adv.next.rl_relative_gap,
+                jdot_gr: adv.next.jdot_gr,
+                jdot_mb: adv.next.jdot_mb,
+                using_jdot_mb: adv.next.using_jdot_mb,
+                mtransfer_rate: 0.0,
+                step_mtransfer_rate: 0.0,
+                wind_edd: None,
+                wind_am_loss,
+            };
+            self.state = adv.next;
+            self.last_mstar_dot[live] = live_wind;
+            self.last_mstar_dot[pm] = 0.0;
+            if let Some(reason) = adv.terminate {
+                return Ok(BinaryOutcome::Terminated {
+                    reason,
+                    record: Some(record),
+                });
+            }
+            if let StepOutcome::Terminated { reason } = out {
+                return Ok(BinaryOutcome::Terminated {
+                    reason: format!("star {star_num} terminated: {reason}"),
                     record: Some(record),
                 });
             }
@@ -1755,6 +2696,24 @@ pub struct TidalOrbitSnapshot {
     pub doing_first_model_of_run: bool,
     /// Convective envelope info for `SyncType::HutConv` (required after model 0).
     pub conv_env: Option<ConvectiveEnvelopeInfo>,
+}
+
+/// Wind angular-momentum loss (`g cm^2 s^-1`) excluded from `default_jdot_ls`
+/// (`binary_jdot.f90:155-166`). Returns `0.0` on `doing_first_model_of_run`.
+#[must_use]
+fn spin_orbit_wind_am_loss(ls: &SpinOrbitState) -> f64 {
+    if ls.doing_first_model_of_run {
+        return 0.0;
+    }
+    let mut loss = 0.0_f64;
+    if ls.donor.mstar_dot < 0.0 {
+        loss += ls.donor.am_removed
+            * (ls.donor.mdot_system_wind / ls.donor.mstar_dot).abs();
+    }
+    if ls.point_mass_i == 0 && ls.accretor.mstar_dot < 0.0 {
+        loss += ls.accretor.am_removed;
+    }
+    loss
 }
 
 /// Computes total spin angular momentum `sum_k j_rot[k] * dm_bar[k]`
@@ -1903,6 +2862,7 @@ pub struct PointMassDriver<E: Extras> {
     donor_wind_cfg: Option<StarConfig>,
     donor_other_wind: Option<OtherWindRule>,
     tidal_orbit: Option<Arc<Mutex<TidalOrbitSnapshot>>>,
+    j_ledger: Option<spyres_next_star::rotation::JLedger>,
 }
 
 impl<E: Extras> PointMassDriver<E> {
@@ -1975,7 +2935,25 @@ impl<E: Extras> PointMassDriver<E> {
             donor_wind_cfg: None,
             donor_other_wind: None,
             tidal_orbit: None,
+            j_ledger: None,
         })
+    }
+
+    /// Installs the donor star's angular-momentum loss ledger used by
+    /// `do_jdot_ls` when the donor loses mass.
+    #[must_use]
+    pub fn with_j_ledger(
+        mut self,
+        ledger: Option<spyres_next_star::rotation::JLedger>,
+    ) -> Self {
+        self.j_ledger = ledger;
+        self
+    }
+
+    fn reset_j_ledger(&self) {
+        if let Some(l) = &self.j_ledger {
+            l.reset_try();
+        }
     }
 
     /// Attaches a shared orbital snapshot updated before each `star1` step
@@ -2075,39 +3053,14 @@ impl<E: Extras> PointMassDriver<E> {
         r_new: [f64; 2],
         roche_new: [f64; 2],
     ) -> Result<f64, BinaryDriverError> {
-        let st = self.star1.trial_state();
-        let drv = self.star1.trial_derived();
-        let ds = donor_surface_state(
-            st,
-            drv,
+        eval_kolb_mdot_from_state(
+            self.star1.trial_state(),
+            self.star1.trial_derived(),
             m_new[0],
             m_new[1],
             r_new[0],
             roche_new[0],
-        )?;
-        let nz = st.n_zones();
-        let mut r_prof = Vec::with_capacity(nz);
-        let mut p_prof = Vec::with_capacity(nz);
-        let mut t_prof = Vec::with_capacity(nz);
-        let mut mu_prof = Vec::with_capacity(nz);
-        let mut g1_prof = Vec::with_capacity(nz);
-        for k in 0..nz {
-            let rk = exp(st.ln_r[k]);
-            let rho = exp(st.ln_rho[k]);
-            let tk = exp(st.ln_t[k]);
-            let pk = exp(drv.eos.ln_p.val[k]);
-            let t2 = tk * tk;
-            let p_gas = (pk - (CRAD / 3.0) * t2 * t2).max(1.0e-99);
-            let mu = (rho * KERG * tk) / (AMU * p_gas);
-            r_prof.push(rk);
-            p_prof.push(pk);
-            t_prof.push(tk);
-            mu_prof.push(mu);
-            g1_prof.push(drv.eos.gamma1.val[k]);
-        }
-        Ok(eval_kolb_mdot(
-            &ds, &r_prof, &p_prof, &t_prof, &mu_prof, &g1_prof,
-        )?)
+        )
     }
 
     fn compute_mdot_edd_and_rates(
@@ -2202,6 +3155,12 @@ impl<E: Extras> PointMassDriver<E> {
         external_dt_cap: Option<f64>,
     ) -> Result<BinaryOutcome, BinaryDriverError> {
         let t0 = Instant::now();
+        if self.controls.use_tidal_deformation {
+            return Err(BinaryDriverError::Config(
+                "use_tidal_deformation is not yet wired into PointMassDriver"
+                    .to_owned(),
+            ));
+        }
         let limits = &self.controls.jdot_mb_limits;
         let (qc1, qe1) = conv_core_and_env_q(
             self.star1.state(),
@@ -2364,6 +3323,7 @@ impl<E: Extras> PointMassDriver<E> {
                 self.star1.roll_back(&mut plan1, dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 1, source },
                 )?;
+                self.reset_j_ledger();
                 if do_rlof && !explicit_mdot_mode {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
@@ -2413,14 +3373,20 @@ impl<E: Extras> PointMassDriver<E> {
                 match (s_old_opt, s_new_opt) {
                     (Some(s_old), Some(s_new)) => {
                         let mstar_dot_donor = mdot_try + donor_wind_mdot;
-                        if mstar_dot_donor < 0.0 {
-                            return Err(BinaryDriverError::Config(format!(
-                                "do_jdot_ls with rotation and mass loss \
-                                 (mstar_dot={mstar_dot_donor:.3e} g/s < 0) \
-                                 requires wind angular-momentum loss \
-                                 (am_removed), which is not implemented yet"
-                            )));
-                        }
+                        let am_removed = if mstar_dot_donor < 0.0 {
+                            let Some(ledger) = self.j_ledger.as_ref() else {
+                                return Err(BinaryDriverError::Config(
+                                    format!(
+                                    "do_jdot_ls with rotation and mass loss \
+                                     (mstar_dot={mstar_dot_donor:.3e} g/s < 0) \
+                                     requires with_j_ledger"
+                                ),
+                                ));
+                            };
+                            ledger.current_try()
+                        } else {
+                            0.0
+                        };
                         Some(SpinOrbitState {
                             doing_first_model_of_run: self.state.model_number
                                 == 0,
@@ -2430,7 +3396,7 @@ impl<E: Extras> PointMassDriver<E> {
                                 s_old,
                                 s_new,
                                 mstar_dot: mstar_dot_donor,
-                                am_removed: 0.0,
+                                am_removed,
                                 mdot_system_wind: donor_wind_mdot,
                             },
                             accretor: SpinOrbitComponent {
@@ -2448,6 +3414,8 @@ impl<E: Extras> PointMassDriver<E> {
             } else {
                 None
             };
+            let wind_am_loss =
+                spin_orbit.as_ref().map_or(0.0, spin_orbit_wind_am_loss);
             let mut adv = match advance_orbit_impl(
                 &self.state,
                 &orbit_in,
@@ -2455,6 +3423,10 @@ impl<E: Extras> PointMassDriver<E> {
                 mdot_try,
                 Some(rates),
                 spin_orbit,
+                // Single-star driver always runs with `point_mass_i = 2`,
+                // where MESA's `default_jdot_missing_wind` returns 0
+                // (`binary_jdot.f90:183`).
+                None,
                 do_rlof,
             )? {
                 DetachedOrbitStep::NegativeJ {
@@ -2478,6 +3450,7 @@ impl<E: Extras> PointMassDriver<E> {
                     self.star1.roll_back(&mut plan1, retry_dt, cause).map_err(
                         |source| BinaryDriverError::Engine { star: 1, source },
                     )?;
+                    self.reset_j_ledger();
                     if do_rlof && !explicit_mdot_mode {
                         mdot_try = self.state.mtransfer_rate;
                         rlo_solver = ImplicitRitterSolver::new(
@@ -2519,6 +3492,13 @@ impl<E: Extras> PointMassDriver<E> {
                             mdot_try,
                             adv.next.rl_relative_gap[0],
                         ),
+                    MdotScheme::Contact => rlo_solver.evaluate_contact_try(
+                        mdot_try,
+                        adv.next.rl_relative_gap[0],
+                        adv.next.rl_relative_gap[1],
+                        m_new[0],
+                        m_new[1],
+                    ),
                 };
                 match action {
                     ImplicitAction::Accept(accepted_mdot) => {
@@ -2548,6 +3528,7 @@ impl<E: Extras> PointMassDriver<E> {
                         self.star1.restore(snap).map_err(|source| {
                             BinaryDriverError::Engine { star: 1, source }
                         })?;
+                        self.reset_j_ledger();
                         plan1 = match self
                             .star1
                             .prepare_step_at_most(dt_try)
@@ -2591,6 +3572,7 @@ impl<E: Extras> PointMassDriver<E> {
                                 star: 1,
                                 source,
                             })?;
+                        self.reset_j_ledger();
                         mdot_try = self.state.mtransfer_rate;
                         rlo_solver = ImplicitRitterSolver::new(
                             self.controls.rlof.clone(),
@@ -2623,6 +3605,7 @@ impl<E: Extras> PointMassDriver<E> {
                 self.star1.roll_back(&mut plan1, retry_dt, cause).map_err(
                     |source| BinaryDriverError::Engine { star: 1, source },
                 )?;
+                self.reset_j_ledger();
                 if do_rlof && !explicit_mdot_mode {
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
@@ -2663,6 +3646,7 @@ impl<E: Extras> PointMassDriver<E> {
                 mtransfer_rate: adv.next.mtransfer_rate,
                 step_mtransfer_rate: mdot_try,
                 wind_edd,
+                wind_am_loss,
             };
             self.state = adv.next;
 
@@ -2736,6 +3720,41 @@ pub fn eval_accreted_material_j(
         acc_am_div_kep_am: accreted_j / j_kep,
         min_r,
     })
+}
+
+fn eval_kolb_mdot_from_state(
+    st: &State,
+    drv: &Derived,
+    m_donor: f64,
+    m_accretor: f64,
+    r_donor: f64,
+    rl_donor: f64,
+) -> Result<f64, BinaryDriverError> {
+    let ds =
+        donor_surface_state(st, drv, m_donor, m_accretor, r_donor, rl_donor)?;
+    let nz = st.n_zones();
+    let mut r_prof = Vec::with_capacity(nz);
+    let mut p_prof = Vec::with_capacity(nz);
+    let mut t_prof = Vec::with_capacity(nz);
+    let mut mu_prof = Vec::with_capacity(nz);
+    let mut g1_prof = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let rk = exp(st.ln_r[k]);
+        let rho = exp(st.ln_rho[k]);
+        let tk = exp(st.ln_t[k]);
+        let pk = exp(drv.eos.ln_p.val[k]);
+        let t2 = tk * tk;
+        let p_gas = (pk - (CRAD / 3.0) * t2 * t2).max(1.0e-99);
+        let mu = (rho * KERG * tk) / (AMU * p_gas);
+        r_prof.push(rk);
+        p_prof.push(pk);
+        t_prof.push(tk);
+        mu_prof.push(mu);
+        g1_prof.push(drv.eos.gamma1.val[k]);
+    }
+    Ok(eval_kolb_mdot(
+        &ds, &r_prof, &p_prof, &t_prof, &mu_prof, &g1_prof,
+    )?)
 }
 
 /// Combines donor RLOF mass-transfer rate and donor stellar wind rate
@@ -3028,6 +4047,7 @@ mod ignore_rlof_tests {
             jdot_mb: 0.0,
             jdot_ml: 0.0,
             jdot_ls: 0.0,
+            jdot_missing_wind: 0.0,
             jdot: 0.0,
             using_jdot_mb: [false, false],
             qconv_core: [0.3, 0.0],
@@ -3224,6 +4244,117 @@ mod do_j_accretion_tests {
         assert!(rel < 1.0e-12, "J_orb + S_1 drift rel={rel:e}");
     }
 
+    #[test]
+    fn do_jdot_missing_wind_matches_kernel_and_respects_default_off() {
+        use super::{
+            advance_orbit_step_with_missing_wind, BinaryState,
+            DetachedOrbitInputs, DetachedOrbitStep, MissingWindParams,
+        };
+        let m = [70.0 * MSUN, 65.0 * MSUN];
+        let r = [10.0 * RSUN, 9.5 * RSUN];
+        let state =
+            BinaryState::from_period(m, r, 1.2 * 86_400.0, 0.0).expect("orbit");
+        let inp = DetachedOrbitInputs {
+            m_new: m,
+            r_new: r,
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [70.0, 65.0],
+            dt: 1.0e6,
+        };
+        let mw = MissingWindParams {
+            is_point_mass: false,
+            mstar_dot_accretor: -1.0e20,
+            mtransfer_rate: -2.0e20,
+            fixed_xfer_fraction: 0.5,
+            mdot_system_wind_accretor: -3.0e19,
+            j_surf_accretor: 4.0e18,
+        };
+        let mut ctrl = BinaryControls::default();
+        assert!(!ctrl.do_jdot_missing_wind);
+        ctrl.do_jdot_gr = false;
+        ctrl.do_jdot_mb = false;
+        ctrl.do_jdot_ml = false;
+        ctrl.do_jdot_ls = false;
+        ctrl.is_point_mass_companion = false;
+
+        let DetachedOrbitStep::Advanced(off) =
+            advance_orbit_step_with_missing_wind(
+                &state,
+                &inp,
+                &ctrl,
+                0.0,
+                None,
+                None,
+                Some(mw),
+                false,
+            )
+            .expect("off")
+        else {
+            panic!("expected Advanced");
+        };
+        assert_eq!(off.next.jdot_missing_wind, 0.0);
+        assert_eq!(off.next.jdot, 0.0);
+
+        ctrl.do_jdot_missing_wind = true;
+        let DetachedOrbitStep::Advanced(on) =
+            advance_orbit_step_with_missing_wind(
+                &state,
+                &inp,
+                &ctrl,
+                0.0,
+                None,
+                None,
+                Some(mw),
+                false,
+            )
+            .expect("on")
+        else {
+            panic!("expected Advanced");
+        };
+        let want: f64 = (-2.0e20 * 0.5) * 4.0e18;
+        assert_eq!(on.next.jdot_missing_wind.to_bits(), want.to_bits());
+        assert_eq!(on.next.jdot.to_bits(), want.to_bits());
+
+        let mut mw_wind = mw;
+        mw_wind.mstar_dot_accretor = 0.0;
+        let DetachedOrbitStep::Advanced(wind) =
+            advance_orbit_step_with_missing_wind(
+                &state,
+                &inp,
+                &ctrl,
+                0.0,
+                None,
+                None,
+                Some(mw_wind),
+                false,
+            )
+            .expect("wind")
+        else {
+            panic!("expected Advanced");
+        };
+        let want_wind: f64 = -3.0e19 * 4.0e18;
+        assert_eq!(wind.next.jdot_missing_wind.to_bits(), want_wind.to_bits());
+
+        ctrl.is_point_mass_companion = true;
+        let DetachedOrbitStep::Advanced(pm) =
+            advance_orbit_step_with_missing_wind(
+                &state,
+                &inp,
+                &ctrl,
+                0.0,
+                None,
+                None,
+                Some(mw),
+                false,
+            )
+            .expect("pm")
+        else {
+            panic!("expected Advanced");
+        };
+        assert_eq!(pm.next.jdot_missing_wind, 0.0);
+    }
+
     fn make_env_state(rho: &[f64], r: &[f64], dm: &[f64]) -> State {
         State {
             dm: dm.to_vec(),
@@ -3298,5 +4429,284 @@ mod do_j_accretion_tests {
         assert_eq!(total_spin_j(&st).expect("off"), None);
         st.j_rot = Some(vec![1.0]);
         assert!(total_spin_j(&st).is_err());
+    }
+
+    #[test]
+    fn two_star_jdot_ls_tide_only_conserves_total_j() {
+        use super::{
+            advance_orbit_step_with_rates, BinaryState, DetachedOrbitInputs,
+            DetachedOrbitStep, SpinOrbitComponent, SpinOrbitState,
+        };
+        let m = [70.0 * MSUN, 65.0 * MSUN];
+        let r = [12.0 * RSUN, 11.0 * RSUN];
+        let mut state =
+            BinaryState::from_period(m, r, 1.2 * 86_400.0, 0.0).expect("orbit");
+        state.model_number = 1;
+        let mut ctrl = BinaryControls::default();
+        ctrl.do_jdot_gr = false;
+        ctrl.do_jdot_mb = false;
+        ctrl.do_jdot_ml = false;
+        ctrl.do_jdot_missing_wind = false;
+        ctrl.do_jdot_ls = true;
+        let dt = 1.0e11;
+        let mut s = [3.0e52, 2.5e52];
+        let j_tot_0 = state.angular_momentum_j + s[0] + s[1];
+        let ds = [1.5e51, 1.1e51];
+        for _ in 0..5 {
+            let s_new = [s[0] + ds[0], s[1] + ds[1]];
+            let ls = SpinOrbitState {
+                doing_first_model_of_run: false,
+                point_mass_i: 0,
+                model_twins_flag: false,
+                donor: SpinOrbitComponent {
+                    s_old: s[0],
+                    s_new: s_new[0],
+                    mstar_dot: 0.0,
+                    am_removed: 0.0,
+                    mdot_system_wind: 0.0,
+                },
+                accretor: SpinOrbitComponent {
+                    s_old: s[1],
+                    s_new: s_new[1],
+                    mstar_dot: 0.0,
+                    am_removed: 0.0,
+                    mdot_system_wind: 0.0,
+                },
+                dt,
+            };
+            let inp = DetachedOrbitInputs {
+                m_new: m,
+                r_new: r,
+                qconv_core: [0.0, 0.0],
+                qconv_env: [0.0, 0.0],
+                env_mass_msun: [70.0, 65.0],
+                dt,
+            };
+            let DetachedOrbitStep::Advanced(adv) =
+                advance_orbit_step_with_rates(
+                    &state,
+                    &inp,
+                    &ctrl,
+                    0.0,
+                    None,
+                    Some(ls),
+                    false,
+                )
+                .expect("advance")
+            else {
+                panic!("expected Advanced");
+            };
+            assert!(adv.next.jdot_ls < 0.0);
+            assert!(adv.next.period < state.period);
+            s = s_new;
+            state = adv.next;
+        }
+        let j_tot_1 = state.angular_momentum_j + s[0] + s[1];
+        let rel = (j_tot_1 - j_tot_0).abs() / j_tot_0;
+        assert!(rel <= 1.0e-10, "tide-only drift rel={rel:e}");
+    }
+
+    #[test]
+    fn two_star_jdot_ls_winds_and_rlof_conserves_total_j() {
+        use super::{
+            advance_orbit_step_with_rates, spin_orbit_wind_am_loss,
+            BinaryState, DetachedOrbitInputs, DetachedOrbitStep,
+            SpinOrbitComponent, SpinOrbitState,
+        };
+        let m = [70.0 * MSUN, 65.0 * MSUN];
+        let r = [15.0 * RSUN, 12.0 * RSUN];
+        let mut state =
+            BinaryState::from_period(m, r, 1.2 * 86_400.0, 0.0).expect("orbit");
+        state.model_number = 1;
+        let mut ctrl = BinaryControls::default();
+        ctrl.do_jdot_gr = false;
+        ctrl.do_jdot_mb = false;
+        ctrl.do_jdot_ml = false;
+        ctrl.do_jdot_missing_wind = false;
+        ctrl.do_jdot_ls = true;
+        let dt = 1.0e11;
+        let wind_d = -2.0e20;
+        let mdot_d = -5.0e20;
+        let mdot_a = -1.5e20;
+        let am_d = 4.0e50;
+        let am_a = 1.8e50;
+        let s0 = [3.0e52, 2.5e52];
+        let s1 = [s0[0] - am_d + 8.0e50, s0[1] - am_a + 3.0e50];
+        let ls = SpinOrbitState {
+            doing_first_model_of_run: false,
+            point_mass_i: 0,
+            model_twins_flag: false,
+            donor: SpinOrbitComponent {
+                s_old: s0[0],
+                s_new: s1[0],
+                mstar_dot: mdot_d,
+                am_removed: am_d,
+                mdot_system_wind: wind_d,
+            },
+            accretor: SpinOrbitComponent {
+                s_old: s0[1],
+                s_new: s1[1],
+                mstar_dot: mdot_a,
+                am_removed: am_a,
+                mdot_system_wind: mdot_a,
+            },
+            dt,
+        };
+        let wind_loss = spin_orbit_wind_am_loss(&ls);
+        let expected_loss = am_d * (wind_d / mdot_d).abs() + am_a;
+        assert!((wind_loss - expected_loss).abs() <= 1.0e-12 * expected_loss);
+        let inp = DetachedOrbitInputs {
+            m_new: m,
+            r_new: r,
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [70.0, 65.0],
+            dt,
+        };
+        let DetachedOrbitStep::Advanced(adv) = advance_orbit_step_with_rates(
+            &state,
+            &inp,
+            &ctrl,
+            0.0,
+            None,
+            Some(ls),
+            false,
+        )
+        .expect("advance") else {
+            panic!("expected Advanced");
+        };
+        let j_tot_0 = state.angular_momentum_j + s0[0] + s0[1];
+        let j_tot_1 = adv.next.angular_momentum_j + s1[0] + s1[1] + wind_loss;
+        let rel = (j_tot_1 - j_tot_0).abs() / j_tot_0;
+        assert!(rel <= 1.0e-10, "winds+RLOF drift rel={rel:e}");
+    }
+
+    #[test]
+    fn jdot_ls_is_not_scaled_by_jdot_multiplier() {
+        use super::{
+            advance_orbit_step_with_rates, BinaryState, DetachedOrbitInputs,
+            DetachedOrbitStep, SpinOrbitComponent, SpinOrbitState,
+        };
+        let m = [10.0 * MSUN, 8.0 * MSUN];
+        let r = [5.0 * RSUN, 4.0 * RSUN];
+        let mut state =
+            BinaryState::from_period(m, r, 2.0 * 86_400.0, 0.0).expect("orbit");
+        state.model_number = 1;
+        let mut ctrl = BinaryControls::default();
+        ctrl.do_jdot_gr = false;
+        ctrl.do_jdot_mb = false;
+        ctrl.do_jdot_ml = false;
+        ctrl.do_jdot_missing_wind = false;
+        ctrl.do_jdot_ls = true;
+        ctrl.jdot_multiplier = 3.5;
+        let dt = 1.0e10;
+        let ls = SpinOrbitState {
+            doing_first_model_of_run: false,
+            point_mass_i: 0,
+            model_twins_flag: false,
+            donor: SpinOrbitComponent {
+                s_old: 1.0e52,
+                s_new: 1.2e52,
+                mstar_dot: 0.0,
+                am_removed: 0.0,
+                mdot_system_wind: 0.0,
+            },
+            accretor: SpinOrbitComponent {
+                s_old: 1.0e52,
+                s_new: 1.1e52,
+                mstar_dot: 0.0,
+                am_removed: 0.0,
+                mdot_system_wind: 0.0,
+            },
+            dt,
+        };
+        let inp = DetachedOrbitInputs {
+            m_new: m,
+            r_new: r,
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [10.0, 8.0],
+            dt,
+        };
+        let DetachedOrbitStep::Advanced(adv) = advance_orbit_step_with_rates(
+            &state,
+            &inp,
+            &ctrl,
+            0.0,
+            None,
+            Some(ls),
+            false,
+        )
+        .expect("advance") else {
+            panic!("expected Advanced");
+        };
+        let dj = adv.next.angular_momentum_j - state.angular_momentum_j;
+        let expected_dj = -3.0e51;
+        let rel = (dj - expected_dj).abs() / expected_dj.abs();
+        assert!(
+            rel <= 1.0e-12,
+            "jdot_multiplier scaled jdot_ls: rel={rel:e}"
+        );
+    }
+
+    #[test]
+    fn jdot_ls_is_zero_on_first_model_of_run() {
+        use super::{
+            advance_orbit_step_with_rates, BinaryState, DetachedOrbitInputs,
+            DetachedOrbitStep, SpinOrbitComponent, SpinOrbitState,
+        };
+        let m = [10.0 * MSUN, 8.0 * MSUN];
+        let r = [5.0 * RSUN, 4.0 * RSUN];
+        let state =
+            BinaryState::from_period(m, r, 2.0 * 86_400.0, 0.0).expect("orbit");
+        assert_eq!(state.model_number, 0);
+        let mut ctrl = BinaryControls::default();
+        ctrl.do_jdot_gr = false;
+        ctrl.do_jdot_mb = false;
+        ctrl.do_jdot_ml = false;
+        ctrl.do_jdot_missing_wind = false;
+        ctrl.do_jdot_ls = true;
+        let ls = SpinOrbitState {
+            doing_first_model_of_run: true,
+            point_mass_i: 0,
+            model_twins_flag: false,
+            donor: SpinOrbitComponent {
+                s_old: 1.0e52,
+                s_new: 1.5e52,
+                mstar_dot: 0.0,
+                am_removed: 0.0,
+                mdot_system_wind: 0.0,
+            },
+            accretor: SpinOrbitComponent {
+                s_old: 1.0e52,
+                s_new: 1.4e52,
+                mstar_dot: 0.0,
+                am_removed: 0.0,
+                mdot_system_wind: 0.0,
+            },
+            dt: 1.0e10,
+        };
+        let inp = DetachedOrbitInputs {
+            m_new: m,
+            r_new: r,
+            qconv_core: [0.0, 0.0],
+            qconv_env: [0.0, 0.0],
+            env_mass_msun: [10.0, 8.0],
+            dt: 1.0e10,
+        };
+        let DetachedOrbitStep::Advanced(adv) = advance_orbit_step_with_rates(
+            &state,
+            &inp,
+            &ctrl,
+            0.0,
+            None,
+            Some(ls),
+            false,
+        )
+        .expect("advance") else {
+            panic!("expected Advanced");
+        };
+        assert_eq!(adv.next.jdot_ls, 0.0);
+        assert_eq!(adv.next.angular_momentum_j, state.angular_momentum_j);
     }
 }

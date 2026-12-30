@@ -121,6 +121,23 @@ pub trait NonlinearSystem {
     /// time integrator's weights, so Newton and time errors share a norm.
     fn weights(&self, x: &[f64], w: &mut [f64]);
 
+    /// Whether [`NonlinearSystem::jacobian_rest`] has a part beyond the
+    /// three blocks that [`NonlinearSystem::evaluate`] fills. Default
+    /// `false` so Newton skips allocating a buffer and calling
+    /// `jacobian_rest` when no such part is active.
+    fn has_jacobian_rest(&self) -> bool {
+        false
+    }
+
+    /// Writes into `out` the product with `v` (both one per unknown) of what
+    /// the Jacobian holds beyond the three blocks that
+    /// [`NonlinearSystem::evaluate`] fills, and returns `true`. Newton then
+    /// solves with both parts ([`crate::krylov::gmres`]). `false` (the
+    /// default): the blocks are the whole Jacobian, `out` is not written.
+    fn jacobian_rest(&self, _v: &[f64], _out: &mut [f64]) -> bool {
+        false
+    }
+
     /// The low parts of the iterate (one per unknown), where Newton keeps
     /// the rounding error of each update `x + dx` (`#2225`): `x + low` is
     /// the iterate to about twice `f64` precision, so a correction below
@@ -562,6 +579,37 @@ where
     }
 }
 
+/// Completes the correction `dx = -T^-1 f` of the held blocks to that of
+/// the whole Jacobian, where the system has a part beyond the blocks
+/// ([`NonlinearSystem::jacobian_rest`]); leaves `dx` alone otherwise.
+fn solve_with_rest<S: NonlinearSystem, L: BlockTridiagonalSolver>(
+    system: &S,
+    linear: &mut L,
+    held: &L::Factor,
+    (x, dx): (&[f64], &mut [f64]),
+    w: &mut [f64],
+    iteration: u32,
+    work: &mut CostCounters,
+) -> Result<(), SolveError> {
+    if !system.has_jacobian_rest() {
+        return Ok(());
+    }
+    let mut out = vec![0.0; dx.len()];
+    system.weights(x, w);
+    let scale: Vec<f64> =
+        w.iter().map(|v| if *v > 0.0 { *v } else { 1.0 }).collect();
+    crate::krylov::gmres(dx, &scale, iteration, |v| {
+        if system.jacobian_rest(v, &mut out) {
+            v.copy_from_slice(&out);
+            linear.solve(held, v, work)?;
+        } else {
+            v.fill(0.0);
+        }
+        Ok(())
+    })?;
+    Ok(())
+}
+
 /// Factors `jac` into the held factorization, or into a new one; a
 /// failure drops the held one, since a failed `factor_into` leaves it
 /// unspecified.
@@ -802,6 +850,7 @@ where
                 *d = -*v;
             }
             linear.solve(held, dx, work)?;
+            solve_with_rest(system, linear, held, (x, dx), w, iteration, work)?;
             let step_fraction = globalization.limit(system.layout(), x, dx);
             if *rule1_abort {
                 if let Some(rms) = rms_now {

@@ -49,7 +49,7 @@ pub mod simplex_solar_calibration;
 mod stops;
 mod t_tau_gradr;
 mod thermohaline_1m;
-mod w2_hooks;
+pub mod w2_hooks;
 mod wd_acc_small_dm;
 mod wd_diffusion_check;
 mod xtra_coeff_os;
@@ -208,7 +208,7 @@ pub fn hooks_for(
         return Ok(Some(Box::new(MagneticBraking::from_values(values)?)));
     }
     if case == "double_bh" {
-        return Ok(Some(Box::new(BrottWind::default())));
+        return Ok(Some(Box::new(BrottWind::from_values(values)?)));
     }
     if case == "jdot_ls_check" {
         return Ok(Some(Box::new(JdotLsCheck)));

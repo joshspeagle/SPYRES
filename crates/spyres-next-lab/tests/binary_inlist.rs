@@ -405,3 +405,69 @@ fn orbit_check_mode_reports_analytic_errors_for_all_three_jdot_cases() {
     assert!(s_ls.max_analytic_rel_err < 1.0e-13);
     cleanup_temp(&p_ls);
 }
+
+#[test]
+fn parses_do_jdot_missing_wind_and_keeps_default_false() {
+    let p_default = write_temp_inlist("mw_def", GR_INLIST);
+    let c_default = parse_binary_inlist_file(&p_default).expect("parse def");
+    assert!(!c_default.do_jdot_missing_wind);
+    assert!(!c_default.to_binary_controls().do_jdot_missing_wind);
+    cleanup_temp(&p_default);
+
+    let inlist = r#"
+&binary_controls
+   do_jdot_missing_wind = .true.
+/
+"#;
+    let p_on = write_temp_inlist("mw_on", inlist);
+    let c_on = parse_binary_inlist_file(&p_on).expect("parse on");
+    assert!(c_on.do_jdot_missing_wind);
+    assert!(c_on.to_binary_controls().do_jdot_missing_wind);
+    assert!(c_on.unsupported_controls.is_empty());
+    cleanup_temp(&p_on);
+}
+
+#[test]
+fn parses_contact_and_star2_sync_and_flags_tidal_deformation() {
+    let inlist = r#"
+&binary_controls
+   mdot_scheme = 'contact'
+   do_initial_orbit_sync_2 = .true.
+   sync_type_2 = 'Hut_rad'
+   sync_mode_2 = 'Uniform'
+   Ftid_2 = 1.5d0
+   terminate_if_initial_overflow = .false.
+   use_tidal_deformation = .true.
+   varcontrol_case_a = 1d-3
+   varcontrol_case_b = 1d-3
+   varcontrol_ms = 1d-3
+   varcontrol_post_ms = 1d-3
+   roche_min_mdot = 1d-10
+   roche_min_mdot = 1d-12
+   terminal_interval = 10
+/
+"#;
+    let p = write_temp_inlist("contact_sync2", inlist);
+    let c = parse_binary_inlist_file(&p).expect("parse contact");
+    assert_eq!(
+        c.to_binary_controls().rlof.mdot_scheme,
+        spyres_next_binary::rlof::MdotScheme::Contact
+    );
+    assert!(c.do_initial_orbit_sync_2);
+    assert_eq!(c.sync_type_2, spyres_next_binary::SyncType::HutRad);
+    assert_eq!(c.sync_mode_2, spyres_next_binary::SyncMode::Uniform);
+    assert!((c.f_tid_2 - 1.5).abs() <= 1.0e-15);
+    assert!(!c.terminate_if_initial_overflow);
+    assert!((c.rlof.roche_min_mdot_msun_yr - 1.0e-12).abs() <= 1.0e-25);
+    assert!((c.varcontrol_case_a - 1.0e-3).abs() <= 1.0e-15);
+    assert_eq!(c.terminal_interval, 10);
+    assert!(c.use_tidal_deformation);
+    assert!(
+        !c.unsupported_controls
+            .iter()
+            .any(|s| s.contains("use_tidal_deformation")),
+        "use_tidal_deformation is supported once roche_data is present, got {:?}",
+        c.unsupported_controls
+    );
+    cleanup_temp(&p);
+}

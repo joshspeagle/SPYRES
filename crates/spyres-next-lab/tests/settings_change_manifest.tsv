@@ -566,6 +566,8 @@ controls	prune_bad_cz_min_hp_height	mixing_mlt	skipped	radiative_levitation	5	SK
 controls	prune_bad_cz_min_log_eps_nuc	mixing_mlt	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	reaction_neuqs_factor	net_burn	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	reimers_scaling_factor	mass_loss_winds	passed	timing_10	10	-	PASS
+controls	relax_dlnz	start_relax	skipped	relax_z	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	relax_dy	start_relax	skipped	relax_y	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	relax_hard_limits_after_retry	start_misc	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 controls	relax_max_number_retries	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	remesh_max_allowed_logt	mesh_remesh	fail_rc	12m_s5	5	-	FAIL_RC

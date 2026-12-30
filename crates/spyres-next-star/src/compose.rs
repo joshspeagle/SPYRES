@@ -214,6 +214,10 @@ pub struct Composer {
     /// `h1, eps_s, eps_c, gap, share, pos` at `worst_cell`
     /// into `diag` key `"burn_row_trace"`. Default `None` (zero overhead).
     pub burn_row_trace_model: Option<u64>,
+    /// `STAR_BURN_ROW_SLOPES=coupled`: the structure takes the burn heat's
+    /// linear response with the mixing between cells
+    /// ([`response::HeatResponse`]).
+    pub burn_row_coupled: bool,
     /// Maximum compose-structure sweeps allowed per step under
     /// `burn_row_compose`.
     pub burn_row_max_sweeps: usize,
@@ -556,6 +560,7 @@ impl Clone for Composer {
         c.burn_row_compose = self.burn_row_compose;
         c.burn_row_cell_tol = self.burn_row_cell_tol;
         c.burn_row_l1_tol = self.burn_row_l1_tol;
+        c.burn_row_coupled = self.burn_row_coupled;
         c.burn_row_max_sweeps = self.burn_row_max_sweeps;
         c.burn_row_trace_model = self.burn_row_trace_model;
         c.q_per_mol = self.q_per_mol.clone();
@@ -863,6 +868,7 @@ impl Composer {
             burn_row_compose: false,
             burn_row_cell_tol: response::BURN_ROW_GAP_TOL,
             burn_row_l1_tol: response::BURN_ROW_L1_TOL,
+            burn_row_coupled: false,
             burn_row_max_sweeps: 8,
             burn_row_trace_model: None,
             q_per_mol,
@@ -1350,6 +1356,11 @@ impl Composer {
             .map_err(|_| "poisoned start meshes")? = meshes;
         *self.changes.lock().map_err(|_| "poisoned change memory")? =
             (last, prev);
+        *self.passes.lock().map_err(|_| "poisoned pass memory")? = None;
+        *self
+            .response_try
+            .lock()
+            .map_err(|_| "poisoned response memory")? = ResponseTry::default();
         Ok(())
     }
 
@@ -1612,6 +1623,18 @@ impl Composer {
             .map_err(|_| err("poisoned pass memory".into()))? =
             Some((state.age, dt, Vec::new(), Vec::new(), 1));
         Ok(())
+    }
+
+    /// Test-only entry point calling [`Self::solve_n`].
+    #[cfg(test)]
+    pub(crate) fn solve_n_for_test<P: MathPolicy>(
+        &self,
+        state: &mut State,
+        a: &[f64],
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<f64, EngineError> {
+        self.solve_n::<P>(state, a, dt, work)
     }
 
     /// Whether this call is a later (corrector) pass of the try that
@@ -1995,6 +2018,7 @@ impl Composer {
         let mut audit: Option<AuditStart> = None;
         let mut it: u32 = 0;
         let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
+        let mut last_at = (0_usize, 0_usize);
         let mut had_transient_neg = false;
         let mut step = vec![0.0_f64; nz * n];
         let mut x_damp = vec![0.0_f64; nz * n];
@@ -2307,13 +2331,18 @@ impl Composer {
                 ));
             }
             let mut change: f64 = 0.0;
+            let mut change_at = (0_usize, 0_usize);
             for k in 0..nz {
                 let off = k * n;
                 for i in 0..n {
                     let s = lambda * d[off + i];
                     step[off + i] = s;
                     y[off + i] += s;
-                    change = change.max((mass_number[i] * s).abs());
+                    let c = (mass_number[i] * s).abs();
+                    if c > change {
+                        change = c;
+                        change_at = (k, i);
+                    }
                 }
             }
             if !change.is_finite() {
@@ -2328,6 +2357,7 @@ impl Composer {
                 ));
             }
             let c_prev = std::mem::replace(&mut c_last, change);
+            last_at = change_at;
             let quiet_err = match self.block.quiet {
                 Some(delta) => quiet_error(
                     dim,
@@ -2702,12 +2732,18 @@ impl Composer {
                 return Ok(Pass::Done(burn));
             }
         }
+        let iterations = it.saturating_sub(1);
+        let detail = format!(
+            "last change {c_last:.3e} > stop {:.3e} at zone {} species {} \
+             (lo {:.3e}, up {:.3e}, transient_neg={had_transient_neg})",
+            self.stop, last_at.0, last_at.1, lo[last_at.0], up[last_at.0],
+        );
         Err(recoverable(
             SolveError::NotConverged {
-                iterations: 40,
-                detail: None,
+                iterations,
+                detail: Some(detail),
             },
-            "no convergence in 40 iterations".into(),
+            format!("no convergence in {iterations} iterations"),
         ))
     }
 }
@@ -3003,6 +3039,61 @@ impl Composer {
         }
     }
 
+    /// The heat's linear response over all cells ([`response::HeatResponse`])
+    /// at the last network evaluation `m`, with one factorisation of its
+    /// block system.
+    fn heat_response(
+        &self,
+        n: usize,
+        m: &NetMemo,
+        dt: &[f64],
+        alone: &[bool],
+    ) -> Result<response::HeatResponse, EngineError> {
+        let factors = block_solve::Factored::new(
+            &m.blk,
+            Some(spyres_next_micro::pool::global()),
+        )
+        .map_err(|f| {
+            let (BlockFailure::Singular(k) | BlockFailure::NonFinite(k)) = f;
+            recoverable(
+                SolveError::Linear(LinearError::Singular { zone: k }),
+                format!("burn-row response: block solve at zone {k}"),
+            )
+        })?;
+        let eps_fac = self.net.network().output_factors()[0];
+        #[allow(clippy::float_cmp)]
+        let q: Vec<f64> = if eps_fac != 1.0 {
+            self.q_per_mol.iter().map(|v| eps_fac * v).collect()
+        } else {
+            self.q_per_mol.clone()
+        };
+        #[allow(clippy::float_cmp)]
+        let d_eps_neu_dy: Vec<f64> = if eps_fac != 1.0 {
+            m.d_eps_neu_dy.iter().map(|v| eps_fac * v).collect()
+        } else {
+            m.d_eps_neu_dy.clone()
+        };
+        let mut rates = Vec::with_capacity(2 * n * dt.len());
+        let mut fixed = Vec::with_capacity(dt.len());
+        for (pp, e) in m.pp.chunks_exact(3 * n).zip(&m.eps) {
+            let own = |var: usize| {
+                let r = &pp[var * n..(var + 1) * n];
+                e[1 + var] - q.iter().zip(r).map(|(q, r)| q * r).sum::<f64>()
+            };
+            rates.extend_from_slice(&pp[..2 * n]);
+            fixed.push([own(0), own(1)]);
+        }
+        Ok(response::HeatResponse {
+            factors,
+            dt: dt.to_vec(),
+            rates,
+            fixed,
+            q,
+            d_eps_neu_dy,
+            alone: alone.to_vec(),
+        })
+    }
+
     /// At the stop of a pass with the response corrector: the burn record
     /// the structure reads ([`crate::response::BurnRecord`]) and the
     /// network data and prediction the back substitution reuses, all
@@ -3067,7 +3158,15 @@ impl Composer {
         } else {
             (0.0, 0, Vec::new(), Vec::new())
         };
-        let eps: Vec<[f64; 5]> = (0..nz)
+        #[allow(clippy::float_cmp)]
+        let heat =
+            if self.burn_row_compose && self.burn_row_coupled && eps_fac != 0.0
+            {
+                Some(Arc::new(self.heat_response(n, m, dt, alone)?))
+            } else {
+                None
+            };
+        let mut eps: Vec<[f64; 5]> = (0..nz)
             .map(|k| {
                 let jac = &m.jac[k * nn..(k + 1) * nn];
                 let pp = &m.pp[k * n3..(k + 1) * n3];
@@ -3080,6 +3179,9 @@ impl Composer {
                 if self.burn_row_compose {
                     if alone[k] || eps_fac == 0.0 {
                         [0.0, 0.0, 0.0, ln_rho[k], ln_t[k]]
+                    } else if heat.is_some() {
+                        // The partials follow from `heat` below.
+                        [eps_bind[k], 0.0, 0.0, ln_rho[k], ln_t[k]]
                     } else {
                         [
                             eps_bind[k],
@@ -3130,6 +3232,14 @@ impl Composer {
                 }
             })
             .collect();
+        let mut near = Vec::new();
+        if let Some(heat) = &heat {
+            let [rho, t] = heat.near();
+            for ((e, r), t) in eps.iter_mut().zip(&rho).zip(&t) {
+                (e[1], e[2]) = (r[1], t[1]);
+                near.push([r[0], r[2], t[0], t[2]]);
+            }
+        }
         let eps_c: Vec<f64> = if self.burn_row_compose {
             eps.iter().map(|e| e[0]).collect()
         } else {
@@ -3165,6 +3275,8 @@ impl Composer {
                 .map_err(|_| err("poisoned burn record".into()))?;
             rec.eps = eps;
             rec.region = region;
+            rec.near = near;
+            rec.heat = heat;
         }
         t.jac = jac;
         t.pp = pp;
@@ -3638,10 +3750,14 @@ impl Composer {
             trial.ln_t.get(worst_k).copied().map_or(f64::NAN, f64::exp);
         self.dt_hint.set(Some(0.5 * dt_step));
         Err(recoverable(
-            SolveError::Micro(MicroError::OutOfDomain {
-                provider: crate::time::BURN_ROW_RETRY,
+            SolveError::BurnRowNotConverged {
                 zone: worst_k,
-            }),
+                residual: check.worst_gap_rel,
+                detail: Some(format!(
+                    "share={:.3e} rel={:.3e} l1_share={l1_share:.3e} sweeps={}",
+                    check.worst_cell_share, check.worst_cell_rel, t.pass
+                )),
+            },
             format!(
                 "STAR_BURN_ROW=compose: BURN_ROW_RETRY k={worst_k} \
                  m={worst_m_msun:.6}Msun T={worst_t:.3e}K share={:.3e} \
@@ -5103,6 +5219,8 @@ mod tests {
         let rec = Arc::new(Mutex::new(response::BurnRecord {
             eps: vec![[1.0e10, 0.0, 5.0e10, 0.0, 0.0]],
             region: vec![[0.0; 4]],
+            near: Vec::new(),
+            heat: None,
         }));
         c.burn_record = Some(Arc::clone(&rec));
         let dt = 1.0e5;
@@ -5127,17 +5245,25 @@ mod tests {
         assert!(same_bits(&trial.x, &x_before));
         assert!(c.response_try.lock().expect("lock").go);
 
-        // Sweep 2: still 5% gap -> retries at 0.5 * dt with BURN_ROW_RETRY.
+        // Sweep 2: still 5% gap -> retries at 0.5 * dt with BurnRowNotConverged.
         arm(&c);
         let err = c
             .after_structure::<Exact>(&mut trial)
             .expect_err("sweep 2 retries");
+        let msg = err.to_string();
+        assert!(!msg.contains("outside the provider domain"), "{msg}");
         match err {
-            EngineError::Solve(SolveError::Micro(
-                MicroError::OutOfDomain { provider, zone },
-            )) => {
-                assert_eq!(provider, crate::time::BURN_ROW_RETRY);
+            EngineError::Solve(SolveError::BurnRowNotConverged {
+                zone,
+                residual,
+                detail,
+            }) => {
                 assert_eq!(zone, 0);
+                assert!(residual > 0.0, "residual={residual}");
+                assert!(
+                    detail.as_deref().is_some_and(|d| d.contains("sweeps=2")),
+                    "{detail:?}"
+                );
             }
             other => panic!("unexpected error: {other:?}"),
         }
@@ -5948,6 +6074,191 @@ mod tests {
             }
             s_fix.age += dt;
             s_dyn.age += dt;
+        }
+    }
+
+    #[test]
+    fn coupled_response_matches_central_differences_of_the_mixed_burn_heat() {
+        let sp = crate::species::Species::of_net_name("basic.net")
+            .expect("basic.net");
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let solve = |shift: [f64; 3], on: bool| {
+            let mut x = SpeciesMajor::zeros(8, 3);
+            for k in 0..3 {
+                x.set(sp.h1, k, 0.65);
+                x.set(sp.he4, k, 0.33);
+                x.set(sp.index("c12").expect("c12"), k, 0.005);
+                x.set(sp.index("n14").expect("n14"), k, 0.01);
+                x.set(sp.index("o16").expect("o16"), k, 0.005);
+            }
+            let mut st = State {
+                dm: vec![1.0e32; 3],
+                ln_rho: vec![4.5; 3],
+                ln_t: (0..3)
+                    .map(|k| 2.0e7_f64.ln() + 0.02 * k as f64 + shift[k])
+                    .collect(),
+                x,
+                ..State::default()
+            };
+            let mut c = Composer::new(Arc::clone(&net), 1.0e-11);
+            c.burn_row_compose = true;
+            c.burn_row_coupled = on;
+            c.response = Some(ResponseCorrector {
+                compose_stop: 1.0e-11,
+                ..ResponseCorrector::default()
+            });
+            c.burn_record =
+                Some(Arc::new(Mutex::new(response::BurnRecord::default())));
+            c.solve_n::<Exact>(
+                &mut st,
+                &[0.0, 1.0e18, 1.0e18, 0.0],
+                1.0e12,
+                &mut CostCounters::default(),
+            )
+            .expect("compose");
+            let rec = c.burn_record.as_ref().expect("rec");
+            let rec = rec.lock().expect("lock").clone();
+            rec
+        };
+        let (off, on) = (solve([0.0; 3], false), solve([0.0; 3], true));
+        assert!(off.near.is_empty() && off.heat.is_none());
+        for k in 0..3 {
+            // The switch changes the response, never the heat.
+            assert_eq!(off.eps[k][0].to_bits(), on.eps[k][0].to_bits());
+        }
+        let heat = on.heat.as_ref().expect("response");
+        let h = 1.0e-4;
+        // One cell at a time, then all together.
+        for v in [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ] {
+            let got = heat.apply(&[0.0; 3], &v);
+            let p = solve(v.map(|x| x * h), true);
+            let m = solve(v.map(|x| -x * h), true);
+            for k in 0..3 {
+                let want = (p.eps[k][0] - m.eps[k][0]) / (2.0 * h);
+                let scale = on.eps[k][2].abs();
+                assert!(
+                    (got[k] - want).abs() < 1e-4 * scale,
+                    "{v:?} cell {k}: {} {want}",
+                    got[k]
+                );
+            }
+        }
+        // The three kept terms answer a common shift exactly.
+        let all = heat.apply(&[0.0; 3], &[1.0; 3]);
+        for k in 0..3 {
+            let sum = on.near[k][2] + on.eps[k][2] + on.near[k][3];
+            assert!((sum - all[k]).abs() < 1e-10 * on.eps[k][2].abs());
+        }
+    }
+
+    #[test]
+    fn coupled_response_zeroes_an_op_split_cell_inside_a_mixed_shell() {
+        use crate::opsplit::{OpSplit, OpSplitSettings, SplitTry};
+
+        let sp = crate::species::Species::of_net_name("basic.net")
+            .expect("basic.net");
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let make_split = || {
+            let os = Arc::new(OpSplit::new(
+                OpSplitSettings {
+                    min_t: 1.0e9,
+                    burn: spyres_next_net::split_burn::SplitBurnControls {
+                        eps: 1.0e-8,
+                        odescal: 1.0e-6,
+                        max_steps: 500,
+                    },
+                    neu: spyres_next_net::split_burn::NeuLoss::LastEval,
+                    mesa_fallback: true,
+                },
+                net.network(),
+            ));
+            os.set_record_for_test(SplitTry {
+                cells: vec![false, true, false],
+                ..SplitTry::default()
+            });
+            os
+        };
+        let solve = |shift: [f64; 3]| {
+            let mut x = SpeciesMajor::zeros(8, 3);
+            for k in 0..3 {
+                x.set(sp.h1, k, 0.65);
+                x.set(sp.he4, k, 0.33);
+                x.set(sp.index("c12").expect("c12"), k, 0.005);
+                x.set(sp.index("n14").expect("n14"), k, 0.01);
+                x.set(sp.index("o16").expect("o16"), k, 0.005);
+            }
+            let mut st = State {
+                dm: vec![1.0e32; 3],
+                ln_rho: vec![4.5; 3],
+                ln_t: (0..3)
+                    .map(|k| 2.0e7_f64.ln() + 0.02 * k as f64 + shift[k])
+                    .collect(),
+                x,
+                ..State::default()
+            };
+            let mut c = Composer::new(Arc::clone(&net), 1.0e-11);
+            c.burn_row_compose = true;
+            c.burn_row_coupled = true;
+            c.op_split = Some(make_split());
+            c.response = Some(ResponseCorrector {
+                compose_stop: 1.0e-11,
+                ..ResponseCorrector::default()
+            });
+            c.burn_record =
+                Some(Arc::new(Mutex::new(response::BurnRecord::default())));
+            c.solve_n::<Exact>(
+                &mut st,
+                &[0.0, 1.0e18, 1.0e18, 0.0],
+                1.0e12,
+                &mut CostCounters::default(),
+            )
+            .expect("compose");
+            let rec = c.burn_record.as_ref().expect("rec");
+            let rec = rec.lock().expect("lock").clone();
+            rec
+        };
+        let on = solve([0.0; 3]);
+        let heat = on.heat.as_ref().expect("response");
+        assert_eq!(heat.alone, vec![false, true, false]);
+        // The op-split cell inside the convective shell answers zero.
+        assert_eq!(on.eps[1][0], 0.0);
+        assert_eq!(on.eps[1][1], 0.0);
+        assert_eq!(on.eps[1][2], 0.0);
+        assert_eq!(on.near[1], [0.0; 4]);
+        // Coupled neighbors still couple across the shell.
+        let from_2 = heat.apply(&[0.0; 3], &[0.0, 0.0, 1.0]);
+        assert_eq!(from_2[1], 0.0);
+        assert!(
+            from_2[0].abs() > 0.0,
+            "neighbor 0 must still couple to cell 2 across cell 1: {from_2:?}"
+        );
+        let h = 1.0e-4;
+        for v in [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 1.0, 1.0],
+        ] {
+            let got = heat.apply(&[0.0; 3], &v);
+            assert_eq!(got[1], 0.0, "{v:?} op-split cell must answer 0");
+            let p = solve(v.map(|x| x * h));
+            let m = solve(v.map(|x| -x * h));
+            for k in [0, 2] {
+                let want = (p.eps[k][0] - m.eps[k][0]) / (2.0 * h);
+                let scale = on.eps[k][2].abs();
+                assert!(
+                    (got[k] - want).abs() < 1e-4 * scale,
+                    "{v:?} cell {k}: {} {want}",
+                    got[k]
+                );
+            }
         }
     }
 }

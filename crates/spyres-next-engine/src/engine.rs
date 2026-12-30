@@ -858,6 +858,14 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> NonlinearSystem
         self.physics.newton_weights(self.layout, x, w);
     }
 
+    fn has_jacobian_rest(&self) -> bool {
+        self.physics.has_jacobian_rest()
+    }
+
+    fn jacobian_rest(&self, v: &[f64], out: &mut [f64]) -> bool {
+        self.physics.jacobian_rest(self.layout, self.trial, v, out)
+    }
+
     fn low_parts(&mut self) -> Option<&mut [f64]> {
         Some(&mut self.low[..])
     }

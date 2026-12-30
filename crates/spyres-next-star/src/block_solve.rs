@@ -351,6 +351,7 @@ fn lu_solve<D: Dim>(d: D, lu: &[f64], piv: &[usize], b: &mut [f64]) {
 
 /// Forward results of one pack, flat per zone: `S_k` (`n^2`),
 /// `D'^{-1}_k` (`n^2`) and `r'_k` (`n`).
+#[derive(Debug)]
 struct PackOut {
     first: usize,
     s: Vec<f64>,
@@ -498,6 +499,153 @@ fn solve_inverse<D: Dim>(
         outs.push(res?);
     }
     backward(d, &outs, nz)
+}
+
+/// Solves for one right-hand side (length `nz n`) with the factors of
+/// [`forward`]. Unlike [`backward`], an unmixed face passes nothing on.
+fn solve_column<D: Dim>(
+    d: D,
+    (lo, up): (&[f64], &[f64]),
+    outs: &[PackOut],
+    r: &[f64],
+) -> Vec<f64> {
+    let n = d.n();
+    let nn = n * n;
+    let nz = lo.len();
+    let mut x = r.to_vec();
+    for o in outs {
+        for q in 1..o.r.len() / n.max(1) {
+            let k = o.first + q;
+            if !coupled(lo, up, k) {
+                continue;
+            }
+            let fp = &o.f[(q - 1) * nn..q * nn];
+            let (done, rest) = x.split_at_mut(k * n);
+            let rp = &done[(k - 1) * n..];
+            for j in 0..n {
+                let v = lo[k] * rp[j];
+                for i in 0..n {
+                    rest[i] += fp[j * n + i] * v;
+                }
+            }
+        }
+    }
+    let mut next = vec![0.0; n];
+    let mut rhs = vec![0.0; n];
+    for o in outs.iter().rev() {
+        for q in (0..o.r.len() / n.max(1)).rev() {
+            let k = o.first + q;
+            if k + 1 == nz || !coupled(lo, up, k + 1) {
+                next.fill(0.0);
+            }
+            let sq = &o.s[q * nn..(q + 1) * nn];
+            let fq = &o.f[q * nn..(q + 1) * nn];
+            let xk = &mut x[k * n..(k + 1) * n];
+            rhs.copy_from_slice(xk);
+            for j in 0..n {
+                for i in 0..n {
+                    rhs[i] -= sq[j * n + i] * next[j];
+                }
+            }
+            xk.copy_from_slice(&next);
+            for j in 0..n {
+                for i in 0..n {
+                    xk[i] += fq[j * n + i] * rhs[j];
+                }
+            }
+            next.copy_from_slice(xk);
+        }
+    }
+    x
+}
+
+fn forward_all<D: Dim>(
+    d: D,
+    sys: &Arc<BlockSystem>,
+    pool: Option<&Pool>,
+) -> Result<Vec<PackOut>, BlockFailure> {
+    let pk = packs(&sys.lo, &sys.up);
+    let outs: Vec<Result<PackOut, BlockFailure>> = match pool {
+        Some(pool) if pk.len() > 1 => {
+            let (pk2, s2) = (Arc::new(pk.clone()), Arc::clone(sys));
+            map_chunks(pool, pk.len(), move |c| forward(d, &s2, pk2[c]))
+        }
+        _ => pk.iter().map(|&p| forward(d, sys, p)).collect(),
+    };
+    outs.into_iter().collect()
+}
+
+/// The factors of a [`BlockSystem`], kept to solve for further right-hand
+/// sides. Every zone is treated in full (no quiet zones).
+#[derive(Debug)]
+pub struct Factored {
+    n: usize,
+    lo: Vec<f64>,
+    up: Vec<f64>,
+    outs: Vec<PackOut>,
+}
+
+impl Factored {
+    /// Factorises `sys`; `sys.r` does not enter the factors.
+    ///
+    /// # Errors
+    /// [`BlockFailure`] with the zone that failed.
+    ///
+    /// # Panics
+    /// When the lengths do not match `n` and the zone count.
+    pub fn new(
+        sys: &Arc<BlockSystem>,
+        pool: Option<&Pool>,
+    ) -> Result<Self, BlockFailure> {
+        let (n, nz) = (sys.n, sys.n_zones());
+        assert!(
+            sys.up.len() == nz
+                && sys.b.len() == nz * n * n
+                && sys.r.len() == nz * n,
+            "block system lengths do not match n = {n}, nz = {nz}"
+        );
+        let outs = match n {
+            8 => forward_all(Fixed::<8>, sys, pool),
+            21 => forward_all(Fixed::<21>, sys, pool),
+            22 => forward_all(Fixed::<22>, sys, pool),
+            _ => forward_all(Dyn(n), sys, pool),
+        }?;
+        Ok(Self {
+            n,
+            lo: sys.lo.clone(),
+            up: sys.up.clone(),
+            outs,
+        })
+    }
+
+    /// Species per zone.
+    #[must_use]
+    pub const fn n(&self) -> usize {
+        self.n
+    }
+
+    /// The mixing coefficients `(lo, up)` of each zone (dimensionless).
+    #[must_use]
+    pub fn mixing(&self) -> (&[f64], &[f64]) {
+        (&self.lo, &self.up)
+    }
+
+    /// The solution for the right-hand side `r` (`nz n`, zone after zone).
+    /// A non-finite `r` gives a non-finite solution.
+    ///
+    /// # Panics
+    /// When the length of `r` is not `nz n`.
+    #[must_use]
+    pub fn solve(&self, r: &[f64]) -> Vec<f64> {
+        assert_eq!(r.len(), self.lo.len() * self.n, "right-hand side length");
+        let faces = (&self.lo[..], &self.up[..]);
+        match self.n {
+            8 => solve_column(Fixed::<8>, faces, &self.outs, r),
+            21 => solve_column(Fixed::<21>, faces, &self.outs, r),
+            22 => solve_column(Fixed::<22>, faces, &self.outs, r),
+            n => solve_column(Dyn(n), faces, &self.outs, r),
+        }
+    }
 }
 
 /// A block of rates that do not depend on temperature or density (beta

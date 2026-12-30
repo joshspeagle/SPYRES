@@ -541,10 +541,58 @@ pub fn eval_brott_wind(
 }
 
 /// Hooks for `binary/test_suite/double_bh`.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone)]
 pub struct BrottWind {
     /// Suppress wind when `ignore_rlof_flag` is set (`src/run_star_extras.f90:100`).
-    pub ignore_rlof_flag: bool,
+    pub ignore_rlof_flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Optional `&kap zbase` override (used in place of `s.z_surf` when set).
+    pub zbase: Option<f64>,
+}
+
+impl Default for BrottWind {
+    fn default() -> Self {
+        Self {
+            ignore_rlof_flag: std::sync::Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
+            ),
+            zbase: None,
+        }
+    }
+}
+
+impl BrottWind {
+    /// Parses optional `&kap zbase` from `values`.
+    ///
+    /// # Errors
+    /// Returns an error if `zbase` is present and cannot be parsed.
+    pub fn from_values(values: &dyn CaseValues) -> Result<Self, String> {
+        let zbase = match values.value("zbase") {
+            Some(v) => Some(
+                v.trim()
+                    .replace(['d', 'D'], "e")
+                    .parse::<f64>()
+                    .map_err(|e| format!("zbase = {v:?}: {e}"))?,
+            ),
+            None => None,
+        };
+        Ok(Self {
+            ignore_rlof_flag: std::sync::Arc::new(
+                std::sync::atomic::AtomicBool::new(false),
+            ),
+            zbase,
+        })
+    }
+
+    /// Attaches a shared live `ignore_rlof_flag` flag updated by
+    /// `DoubleBhExtras`.
+    #[must_use]
+    pub fn with_ignore_rlof_flag(
+        mut self,
+        flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        self.ignore_rlof_flag = flag;
+        self
+    }
 }
 
 impl StarHooks for BrottWind {
@@ -553,19 +601,118 @@ impl StarHooks for BrottWind {
     }
 
     fn other_wind(&self) -> Option<OtherWindRule> {
-        let ignore = self.ignore_rlof_flag;
+        let ignore = Arc::clone(&self.ignore_rlof_flag);
+        let zbase = self.zbase;
         Some(Arc::new(move |view| {
             let s = view.star;
+            let z = zbase.filter(|&zv| zv > 0.0).unwrap_or(s.z_surf);
+            let flag = ignore.load(std::sync::atomic::Ordering::Relaxed);
             Ok(Some(eval_brott_wind(
-                ignore,
+                flag,
                 s.l_surf,
                 s.m_surf,
                 s.r_surf,
                 s.t_surf,
                 s.surface_h1,
-                s.z_surf,
+                z,
             )))
         }))
+    }
+}
+
+/// Binary finish-step hook matching `binary/test_suite/double_bh/src/run_binary_extras.f90:161-259`.
+#[derive(Debug, Clone)]
+pub struct DoubleBhExtras {
+    /// Shared `ignore_rlof_flag` also read by [`BrottWind`].
+    pub ignore_rlof_flag: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl DoubleBhExtras {
+    /// Creates a new [`DoubleBhExtras`] sharing `ignore_rlof_flag`.
+    #[must_use]
+    pub fn new(ignore_rlof_flag: Arc<std::sync::atomic::AtomicBool>) -> Self {
+        Self { ignore_rlof_flag }
+    }
+}
+
+impl spyres_next_lab::binary_run::BinaryExtrasHook for DoubleBhExtras {
+    fn on_init(&mut self, ignore_rlof_flag: bool, _initial_period_s: f64) {
+        self.ignore_rlof_flag
+            .store(ignore_rlof_flag, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn finish_step(
+        &mut self,
+        stars: &[spyres_next_lab::binary_run::BinaryStarSummary; 2],
+        ignore_rlof_flag: bool,
+        point_mass_i: usize,
+        rl_relative_gap: [f64; 2],
+        initial_period_s: f64,
+        drv: &mut dyn spyres_next_lab::binary_run::BinaryFinishMut,
+    ) -> Result<spyres_next_lab::binary_run::BinaryExtrasAction, String> {
+        use spyres_next_lab::binary_run::BinaryExtrasAction;
+        self.ignore_rlof_flag
+            .store(ignore_rlof_flag, std::sync::atomic::Ordering::Relaxed);
+        let s1 = &stars[0];
+        let s2 = &stars[1];
+        let lnuc_over_l = if s1.l_surf_erg_s != 0.0 {
+            (s1.l_nuc_erg_s / s1.l_surf_erg_s).abs().log10().abs()
+        } else {
+            f64::INFINITY
+        };
+        if ignore_rlof_flag && lnuc_over_l < 0.005 && s1.age_yr > 1.0e2 {
+            if rl_relative_gap[0] > 0.320_819_224 {
+                return Ok(BinaryExtrasAction::Terminate(
+                    "Terminate due to overflow of L2 at ZAMS".to_owned(),
+                ));
+            }
+            if rl_relative_gap[0] > 0.0 {
+                eprintln!("model is overflowing at ZAMS");
+                drv.set_max_implicit_abs_mdot(1.0e-3);
+            } else {
+                eprintln!("model is not overflowing at ZAMS");
+            }
+            drv.set_ignore_rlof_flag(false);
+            self.ignore_rlof_flag
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+            drv.set_terminate_if_l2_overflow(true);
+            eprintln!("Engage RLOF!");
+        } else if ignore_rlof_flag && (lnuc_over_l > 0.005 || s1.age_yr < 1.0e2)
+        {
+            drv.set_period_eccentricity(initial_period_s, 0.0)?;
+        }
+
+        if s1.center_h1 > 1.0e-3 && (s1.center_he4 - s1.surface_he4) > 0.2 {
+            return Ok(BinaryExtrasAction::Terminate(
+                "Terminate due to primary not evolving homogeneously"
+                    .to_owned(),
+            ));
+        }
+        if s2.center_h1 > 1.0e-3 && (s2.center_he4 - s2.surface_he4) > 0.2 {
+            return Ok(BinaryExtrasAction::Terminate(
+                "Terminate due to secondary not evolving homogeneously"
+                    .to_owned(),
+            ));
+        }
+
+        if point_mass_i == 0 {
+            if s1.center_he4 < 1.0e-5 {
+                drv.set_point_mass_i(1)?;
+            } else if s2.center_he4 < 1.0e-5 {
+                drv.set_point_mass_i(2)?;
+            }
+        }
+        if point_mass_i == 1 && s2.center_he4 < 1.0e-5 {
+            return Ok(BinaryExtrasAction::Terminate(
+                "Terminate due to helium depletion".to_owned(),
+            ));
+        }
+        if point_mass_i == 2 && s1.center_he4 < 1.0e-5 {
+            return Ok(BinaryExtrasAction::Terminate(
+                "Terminate due to helium depletion".to_owned(),
+            ));
+        }
+        Ok(BinaryExtrasAction::KeepGoing)
     }
 }
 

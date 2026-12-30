@@ -432,6 +432,27 @@ impl RotationHook {
         }))
     }
 
+    /// Clears try-local caches (`products`, `first_half`, `kit`) when a try
+    /// is abandoned, the engine is restored to a saved state (such as an
+    /// implicit-RLOF redo at the same `(age, dt)` with a new mesh or
+    /// mass-transfer rate), or the star is remeshed. `st_start` and cell
+    /// microphysics are kept: `st_start` preserves `prev_mesh` across retries
+    /// of the same step, and `cells` is keyed by the full cell state bits.
+    pub fn clear_try(&self) {
+        *self
+            .products
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self
+            .first_half
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self
+            .kit
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+
     /// The products formed for `state` over `dt`.
     fn products_for(
         &self,

@@ -642,6 +642,130 @@ fn center_h1(eng: &StarEngine, sp: &Species, ctl: ReportControls) -> f64 {
     Report::new(eng.state(), sp, &[], ctl).center_avg_x(sp.index("h1"))
 }
 
+fn star_summary(
+    eng: &StarEngine,
+    sp: &Species,
+    ctl: ReportControls,
+) -> BinaryStarSummary {
+    let st = eng.state();
+    let rep = Report::new(st, sp, &[], ctl);
+    let l_surf_erg_s = st.lum.first().copied().unwrap_or(0.0);
+    let mut l_nuc_erg_s = 0.0_f64;
+    let eps = &eng.physics_scratch().network().1.eps_nuc.val;
+    for (k, &dm) in st.dm.iter().enumerate() {
+        if let Some(&e) = eps.get(k) {
+            l_nuc_erg_s += e * dm;
+        }
+    }
+    let surface_he4 = sp.index("he4").map_or(0.0, |i| st.x.get(i, 0));
+    BinaryStarSummary {
+        age_yr: st.age / SECYER,
+        l_surf_erg_s,
+        l_nuc_erg_s,
+        center_h1: rep.center_avg_x(sp.index("h1")),
+        center_he4: rep.center_avg_x(sp.index("he4")),
+        surface_he4,
+    }
+}
+
+/// Compact per-star state visible to a [`BinaryExtrasHook`].
+#[derive(Debug, Clone, Copy)]
+pub struct BinaryStarSummary {
+    /// Star age (`yr`).
+    pub age_yr: f64,
+    /// Surface luminosity (`erg s^-1`).
+    pub l_surf_erg_s: f64,
+    /// Total nuclear burning luminosity (`erg s^-1`).
+    pub l_nuc_erg_s: f64,
+    /// Central `h1` mass fraction.
+    pub center_h1: f64,
+    /// Central `he4` mass fraction.
+    pub center_he4: f64,
+    /// Surface `he4` mass fraction.
+    pub surface_he4: f64,
+}
+
+/// Actions a [`BinaryExtrasHook`] can return after an accepted step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BinaryExtrasAction {
+    /// Continue evolving.
+    KeepGoing,
+    /// Terminate the binary run with `reason`.
+    Terminate(String),
+}
+
+/// Minimal mutable binary controls exposed to a [`BinaryExtrasHook`].
+pub trait BinaryFinishMut {
+    /// Sets `ignore_rlof_flag`.
+    fn set_ignore_rlof_flag(&mut self, flag: bool);
+    /// Sets `terminate_if_l2_overflow`.
+    fn set_terminate_if_l2_overflow(&mut self, flag: bool);
+    /// Sets `max_implicit_abs_mdot` (`Msun yr^-1`).
+    fn set_max_implicit_abs_mdot(&mut self, val_msun_yr: f64);
+    /// Sets orbital period (`s`) and eccentricity (`binary_set_period_eccentricity`).
+    ///
+    /// # Errors
+    /// Returns an error string if the orbital state is invalid.
+    fn set_period_eccentricity(
+        &mut self,
+        period_s: f64,
+        eccentricity: f64,
+    ) -> Result<(), String>;
+    /// Turns component `idx` (`1` or `2`) into a point-mass black hole.
+    ///
+    /// # Errors
+    /// Returns an error string if `idx` is invalid.
+    fn set_point_mass_i(&mut self, idx: usize) -> Result<(), String>;
+}
+
+impl BinaryFinishMut for BinaryDriver<NoExtras, NoExtras> {
+    fn set_ignore_rlof_flag(&mut self, flag: bool) {
+        BinaryDriver::set_ignore_rlof_flag(self, flag);
+    }
+    fn set_terminate_if_l2_overflow(&mut self, flag: bool) {
+        BinaryDriver::set_terminate_if_l2_overflow(self, flag);
+    }
+    fn set_max_implicit_abs_mdot(&mut self, val_msun_yr: f64) {
+        BinaryDriver::set_max_implicit_abs_mdot(self, val_msun_yr);
+    }
+    fn set_period_eccentricity(
+        &mut self,
+        period_s: f64,
+        eccentricity: f64,
+    ) -> Result<(), String> {
+        BinaryDriver::set_period_eccentricity(self, period_s, eccentricity)
+            .map_err(|e| e.to_string())
+    }
+    fn set_point_mass_i(&mut self, idx: usize) -> Result<(), String> {
+        BinaryDriver::set_point_mass_i(self, idx).map_err(|e| e.to_string())
+    }
+}
+
+/// Case-side callback corresponding to `extras_binary_finish_step`.
+pub trait BinaryExtrasHook: Send {
+    /// Called once before stepping with the initial `ignore_rlof_flag` and
+    /// `initial_period_s`.
+    fn on_init(&mut self, _ignore_rlof_flag: bool, _initial_period_s: f64) {}
+
+    /// Called after each accepted step.
+    ///
+    /// # Errors
+    /// Returns an error string on failure.
+    fn finish_step(
+        &mut self,
+        stars: &[BinaryStarSummary; 2],
+        ignore_rlof_flag: bool,
+        point_mass_i: usize,
+        rl_relative_gap: [f64; 2],
+        initial_period_s: f64,
+        drv: &mut dyn BinaryFinishMut,
+    ) -> Result<BinaryExtrasAction, String>;
+}
+
+/// Factory returning an optional [`BinaryExtrasHook`] for a binary case name.
+pub type BinaryExtrasFor =
+    dyn Fn(&str) -> Result<Option<Box<dyn BinaryExtrasHook>>, String>;
+
 fn write_summary_json(
     path: &Path,
     opts: &BinaryRunOptions,
@@ -842,11 +966,12 @@ pub fn run_with_options(
 /// separation it accepts, and whether it enforces wind-fed Eddington-cap
 /// conservation checks. Each file was read by hand; the first two return
 /// `keep_going` everywhere and add no column.
-const BINARY_EXTRAS: [(&str, bool, Option<f64>, bool); 5] = [
+const BINARY_EXTRAS: [(&str, bool, Option<f64>, bool, bool); 6] = [
     (
         "f4f179ec30b27e8bafb3653cdec323fe6c51caaa3f148687348fbd7f5e862bb2",
         false,
         None,
+        false,
         false,
     ),
     (
@@ -854,11 +979,13 @@ const BINARY_EXTRAS: [(&str, bool, Option<f64>, bool); 5] = [
         false,
         None,
         false,
+        false,
     ),
     (
         "758f4040da68c9249a3be339a2a12c5f48785519cd49e71685435435f8a4a229",
         true,
         Some(1e-2),
+        false,
         false,
     ),
     (
@@ -866,23 +993,34 @@ const BINARY_EXTRAS: [(&str, bool, Option<f64>, bool); 5] = [
         false,
         Some(1e-4),
         false,
+        false,
     ),
     (
         "ff78e033f33a11475df6f441e7f2b638a85ce21bedc12189e99e1dd22238ae0a",
         false,
         None,
         true,
+        false,
+    ),
+    // Binary finish-step hook (pre-ZAMS hold, RLOF engagement, BH transition,
+    // helium depletion termination).
+    (
+        "1f96c306ca8421efb19655bc3b21dbb82bf42a6ee814dbfdd782586dab8584fa",
+        false,
+        None,
+        false,
+        true,
     ),
 ];
 
 fn lookup_binary_extras(
     case_dir: &Path,
-) -> Result<(bool, Option<f64>, bool), String> {
+) -> Result<(bool, Option<f64>, bool, bool), String> {
     let path = case_dir.join("src/run_binary_extras.f90");
     let bytes =
         fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let digest = crate::sha256::hex_digest(&bytes);
-    let Some((_, rlo, sep, wind_edd)) =
+    let Some((_, rlo, sep, wind_edd, needs_hook)) =
         BINARY_EXTRAS.iter().find(|e| e.0 == digest)
     else {
         return Err(format!(
@@ -891,7 +1029,7 @@ fn lookup_binary_extras(
             path.display()
         ));
     };
-    Ok((*rlo, *sep, *wind_edd))
+    Ok((*rlo, *sep, *wind_edd, *needs_hook))
 }
 
 /// Checks that `opts` does what the case's `src/run_binary_extras.f90`
@@ -906,7 +1044,7 @@ pub fn check_binary_extras(
     opts: &BinaryRunOptions,
 ) -> Result<(), String> {
     let path = case_dir.join("src/run_binary_extras.f90");
-    let (rlo, sep, _) = lookup_binary_extras(case_dir)?;
+    let (rlo, sep, _, _) = lookup_binary_extras(case_dir)?;
     if opts.stop_on_rlo != rlo || opts.max_sep_err != sep {
         return Err(format!(
             "{}: the file asks for stop_on_rlo = {rlo}, max_sep_err = \
@@ -1104,6 +1242,14 @@ fn build_binary_tidal_torque(
     })
 }
 
+/// Enables `use_accreted_material_j` on a binary star when `do_j_accretion` is
+/// set (`binary/private/run_binary_support.f90:261-263`).
+fn apply_binary_j_accretion(cfg: &mut StarConfig, do_j_accretion: bool) {
+    if do_j_accretion {
+        cfg.use_accreted_material_j = true;
+    }
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn load_star_from_inlist(
     inlist_path: &Path,
@@ -1115,6 +1261,8 @@ fn load_star_from_inlist(
     hooks_for: Option<&crate::star_run::HooksFor>,
     binary_torque: Option<OtherTorqueRule>,
     initial_sync_period_s: Option<f64>,
+    tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
+    do_j_accretion: bool,
 ) -> Result<
     (
         StarEngine,
@@ -1123,6 +1271,8 @@ fn load_star_from_inlist(
         Option<u64>,
         Stops,
         Vec<String>,
+        Option<spyres_next_star::hooks::OtherWindRule>,
+        Option<spyres_next_star::rotation::JLedger>,
     ),
     Box<dyn std::error::Error>,
 > {
@@ -1183,11 +1333,34 @@ fn load_star_from_inlist(
     if let Some(summary) = case.report.format_unreceipted_summary() {
         rep_warnings.push(summary);
     }
-    let receipt_exps = case.receipt_expectations();
     let mut cfg = prep.cfg;
+    let prev_use_acc_j = cfg.use_accreted_material_j;
+    apply_binary_j_accretion(&mut cfg, do_j_accretion);
+    let mut receipt_exps = case.receipt_expectations();
+    let has_acc_j_exp = receipt_exps
+        .iter()
+        .any(|e| e.name.eq_ignore_ascii_case("use_accreted_material_j"));
+    if do_j_accretion && !has_acc_j_exp {
+        receipt_exps.push(spyres_next_star::receipts::Expectation {
+            group: "controls",
+            name: "use_accreted_material_j".to_owned(),
+            value: spyres_next_star::receipts::ReceiptValue::Bool(true),
+            source: "binary_controls:do_j_accretion".to_owned(),
+            waiting_on: None,
+        });
+    }
     if !receipt_exps.is_empty() {
-        cfg.receipts =
-            Some(spyres_next_star::receipts::ReceiptHandle::new(receipt_exps));
+        let rc = spyres_next_star::receipts::ReceiptHandle::new(receipt_exps);
+        if do_j_accretion && has_acc_j_exp && !prev_use_acc_j {
+            rc.record_override(
+                "use_accreted_material_j",
+                spyres_next_star::receipts::ReceiptValue::Bool(false),
+                spyres_next_star::receipts::ReceiptValue::Bool(true),
+                "binary_controls:do_j_accretion",
+                "crates/spyres-next-lab/src/binary_run.rs:1334",
+            );
+        }
+        cfg.receipts = Some(rc);
     }
 
     let zams_path = if zams_override.as_os_str().is_empty() {
@@ -1211,7 +1384,65 @@ fn load_star_from_inlist(
         &spec.overrides,
         cfg.receipts.as_ref(),
     );
+    let mut relaxed_start = false;
+    if let Some(rz) = crate::intake::start::parse_relax_z(&case.report)? {
+        let mut op = spyres_next_star::relax_ops::RelaxZ::new(
+            rz.new_z, rz.dlnz, rz.minq, rz.maxq,
+        );
+        let mut rcfg = crate::intake::start::relax_config(&cfg);
+        rcfg.rotation = None;
+        rcfg.rotation_run = None;
+        rcfg.receipts = None;
+        rcfg.first_model_of_run = !relaxed_start;
+        let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+            &rcfg,
+            loaded.state,
+            &mut op,
+        )?;
+        if let Some(rc) = &cfg.receipts {
+            use spyres_next_star::relax::RelaxOp as _;
+            op.record_op_receipts(rc);
+        }
+        relaxed_start |= ro.steps > 0;
+        eprintln!(
+            "relax_Z: {} -> new_Z={} in {} steps",
+            inlist_path.display(),
+            rz.new_z,
+            ro.steps
+        );
+        loaded.state = ro.final_state;
+        loaded.dt_next = Some(loaded.state.dt);
+    }
+    if let Some(ry) = crate::intake::start::parse_relax_y(&case.report)? {
+        let mut op = spyres_next_star::relax_ops::RelaxY::new(
+            ry.new_y, ry.dy, ry.minq, ry.maxq,
+        );
+        let mut rcfg = crate::intake::start::relax_config(&cfg);
+        rcfg.rotation = None;
+        rcfg.rotation_run = None;
+        rcfg.receipts = None;
+        rcfg.first_model_of_run = !relaxed_start;
+        let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+            &rcfg,
+            loaded.state,
+            &mut op,
+        )?;
+        if let Some(rc) = &cfg.receipts {
+            use spyres_next_star::relax::RelaxOp as _;
+            op.record_op_receipts(rc);
+        }
+        let _ = relaxed_start;
+        eprintln!(
+            "relax_Y: {} -> new_Y={} in {} steps",
+            inlist_path.display(),
+            ry.new_y,
+            ro.steps
+        );
+        loaded.state = ro.final_state;
+        loaded.dt_next = Some(loaded.state.dt);
+    }
     let mut state = loaded.state;
+    let other_wind_rule = hooks.as_deref().and_then(StarHooks::other_wind);
     let micro = Micro::new(&cfg)?;
     // Mirror `star_run.rs:2624`: initialize uniform rotation before building
     // the star engine, then optionally sync to the initial orbit period.
@@ -1260,9 +1491,42 @@ fn load_star_from_inlist(
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
-    let _j_ledger = cfg.rotation.map(|(rot, j_lost)| {
+    if let Some(rc) = &cfg.receipts {
+        use spyres_next_star::receipts::ReceiptValue;
+        let at = "crates/spyres-next-lab/src/binary_run.rs:1460";
+        if cfg.use_accreted_material_j {
+            if cfg.rotation.is_some() {
+                rc.take(
+                    "use_accreted_material_j",
+                    ReceiptValue::Bool(true),
+                    "binary_run",
+                    at,
+                );
+            } else {
+                rc.wait(
+                    "use_accreted_material_j",
+                    "rotation enabled with do_j_accretion",
+                    "binary_run",
+                    at,
+                );
+            }
+        } else {
+            rc.take(
+                "use_accreted_material_j",
+                ReceiptValue::Bool(false),
+                "binary_run",
+                at,
+            );
+        }
+    }
+    let j_ledger = cfg.rotation.map(|(rot, mut j_lost)| {
+        if cfg.use_accreted_material_j {
+            j_lost.use_accreted_material_j = true;
+            j_lost.accreted_material_j = Some(cfg.accreted_material_j);
+        }
         spyres_next_star::rotation::install(&mut comps, rot, j_lost)
     });
+    comps.physics.tidal = tidal_slot;
     if let (Some(m), Some(r)) =
         (comps.mesh.rotation.as_mut(), &cfg.rotation_run)
     {
@@ -1329,6 +1593,25 @@ fn load_star_from_inlist(
                 "binary_run",
                 at,
             );
+            rc.take(
+                "use_other_wind",
+                ReceiptValue::Bool(other_wind_rule.is_some()),
+                "binary_run",
+                at,
+            );
+            let win = cfg.surf_avg_window();
+            rc.take(
+                "surf_avg_tau_min",
+                ReceiptValue::Float(win.tau_min),
+                "binary_run",
+                at,
+            );
+            rc.take(
+                "surf_avg_tau",
+                ReceiptValue::Float(win.tau_max),
+                "binary_run",
+                at,
+            );
         }
     }
     let nucls = nuclides(&species_of_net(&cfg.net_name)?);
@@ -1344,6 +1627,8 @@ fn load_star_from_inlist(
         case.stops.max_model_number,
         stops,
         rep_warnings,
+        other_wind_rule,
+        j_ledger,
     ))
 }
 
@@ -1397,6 +1682,25 @@ pub fn run_from_inlist_with_hooks(
     (BinaryRunSummary, Option<f64>, Option<f64>),
     Box<dyn std::error::Error>,
 > {
+    run_from_inlist_with_hooks_and_extras(opts, policy, hooks_for, None)
+}
+
+/// As [`run_from_inlist_with_hooks`], also attaching an optional
+/// [`BinaryExtrasFor`] factory for `extras_binary_finish_step`.
+///
+/// # Errors
+/// As [`run_from_inlist_with_hooks`], and when the binary extras file requires
+/// a hook that was not supplied.
+#[allow(clippy::too_many_lines)]
+pub fn run_from_inlist_with_hooks_and_extras(
+    opts: &BinaryRunOptions,
+    policy: &Policy,
+    hooks_for: Option<&crate::star_run::HooksFor>,
+    binary_extras_for: Option<&BinaryExtrasFor>,
+) -> Result<
+    (BinaryRunSummary, Option<f64>, Option<f64>),
+    Box<dyn std::error::Error>,
+> {
     const PM_HEADER: &str = "model_number\tage\tdt_yr\tperiod_days\tbinary_separation\tstar_1_mass\tstar_2_mass\tlg_mtransfer_rate\tJ_orb\tJdot\tJdot_gr\tJdot_ml\tJdot_ls\tJdot_mb\tredos\tretries\tdt_reason\ts1_logL\ts1_logTeff\trl_relative_overflow_1\ts1_center_h1\n";
 
     let inlist_path = opts
@@ -1422,7 +1726,23 @@ pub fn run_from_inlist_with_hooks(
 
     let case_dir = inlist_path.parent().unwrap_or_else(|| Path::new("."));
     check_binary_extras(case_dir, opts)?;
-    let (_, _, check_wind_edd) = lookup_binary_extras(case_dir)?;
+    let (_, _, check_wind_edd, needs_finish_hook) =
+        lookup_binary_extras(case_dir)?;
+    let env_case = std::env::var("STAR_CASE_NAME").ok();
+    let case_name =
+        crate::intake::start::case_name(inlist_path, env_case.as_deref());
+    let mut binary_extras = match binary_extras_for {
+        Some(f) => f(&case_name)?,
+        None => None,
+    };
+    if needs_finish_hook && binary_extras.is_none() {
+        return Err(format!(
+            "{}: run_binary_extras.f90 requires a BinaryExtrasHook, but none \
+             was attached",
+            case_dir.display()
+        )
+        .into());
+    }
     let inlist1_path = case_dir.join(&bcfg.inlist_names[0]);
     let mesa_dir = opts
         .mesa_dir
@@ -1431,30 +1751,23 @@ pub fn run_from_inlist_with_hooks(
         .ok_or("--mesa-dir or MESA_DIR is required for --inlist")?;
 
     let init_period_s = bcfg.initial_period_s();
-    if bcfg.evolve_both_stars {
-        if bcfg.do_tidal_sync {
-            return Err(
-                "do_tidal_sync is not supported with evolve_both_stars = .true."
-                    .into(),
-            );
-        }
-        if bcfg.do_initial_orbit_sync_1 {
-            return Err(
-                "do_initial_orbit_sync_1 is not supported with evolve_both_stars = .true."
-                    .into(),
-            );
-        }
-    }
-    let tidal_orbit = if !bcfg.evolve_both_stars && bcfg.do_tidal_sync {
-        let sep_cm = bcfg.initial_separation_cm().unwrap_or(0.0);
-        Some(Arc::new(Mutex::new(TidalOrbitSnapshot {
+    let make_orbit_snap = |m_comp_msun: f64| {
+        Arc::new(Mutex::new(TidalOrbitSnapshot {
             period_s: init_period_s.unwrap_or(1.0),
-            separation_cm: sep_cm,
-            m_companion_g: bcfg.m2_msun * MSUN,
+            separation_cm: bcfg.initial_separation_cm().unwrap_or(0.0),
+            m_companion_g: m_comp_msun * MSUN,
             eccentricity: bcfg.initial_eccentricity,
             doing_first_model_of_run: true,
             conv_env: None,
-        })))
+        }))
+    };
+    let tidal_orbit = if bcfg.do_tidal_sync {
+        Some(make_orbit_snap(bcfg.m2_msun))
+    } else {
+        None
+    };
+    let tidal_orbit_2 = if bcfg.evolve_both_stars && bcfg.do_tidal_sync {
+        Some(make_orbit_snap(bcfg.m1_msun))
     } else {
         None
     };
@@ -1466,21 +1779,45 @@ pub fn run_from_inlist_with_hooks(
             bcfg.tidal_reduction,
         )
     });
-    let sync_period_1 = (!bcfg.evolve_both_stars
-        && bcfg.do_initial_orbit_sync_1)
+    let torque_rule_2 = tidal_orbit_2.as_ref().map(|slot| {
+        build_binary_tidal_torque(
+            Arc::clone(slot),
+            bcfg.sync_type_2,
+            bcfg.f_tid_2,
+            bcfg.tidal_reduction,
+        )
+    });
+    let sync_period_1 = bcfg
+        .do_initial_orbit_sync_1
         .then_some(init_period_s)
         .flatten();
-    let (eng1, cfg1, sp1, stop1, stops1, w1) = load_star_from_inlist(
-        &inlist1_path,
-        &mesa_dir,
-        &opts.zams_path,
-        bcfg.m1_msun,
-        opts,
-        policy,
-        hooks_for,
-        torque_rule,
-        sync_period_1,
-    )?;
+    let sync_period_2 = (bcfg.evolve_both_stars
+        && bcfg.do_initial_orbit_sync_2)
+        .then_some(init_period_s)
+        .flatten();
+    let tidal_slots = if bcfg.use_tidal_deformation {
+        spyres_next_binary::RocheDeformationTables::global()?;
+        [
+            Some(spyres_next_star::rotation::TidalSlot::default()),
+            Some(spyres_next_star::rotation::TidalSlot::default()),
+        ]
+    } else {
+        [None, None]
+    };
+    let (eng1, cfg1, sp1, stop1, stops1, w1, wind1, j_ledger1) =
+        load_star_from_inlist(
+            &inlist1_path,
+            &mesa_dir,
+            &opts.zams_path,
+            bcfg.m1_msun,
+            opts,
+            policy,
+            hooks_for,
+            torque_rule,
+            sync_period_1,
+            tidal_slots[0].clone(),
+            bcfg.do_j_accretion,
+        )?;
     all_warnings.extend(w1);
     let sp1_chk = sp1.clone();
 
@@ -1497,17 +1834,20 @@ pub fn run_from_inlist_with_hooks(
     let flush_interval = Duration::from_secs(10);
     if bcfg.evolve_both_stars {
         let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
-        let (eng2, cfg2, sp2, stop2, stops2, w2) = load_star_from_inlist(
-            &inlist2_path,
-            &mesa_dir,
-            &opts.zams_path,
-            bcfg.m2_msun,
-            opts,
-            policy,
-            hooks_for,
-            None,
-            None,
-        )?;
+        let (eng2, cfg2, sp2, stop2, stops2, w2, wind2, j_ledger2) =
+            load_star_from_inlist(
+                &inlist2_path,
+                &mesa_dir,
+                &opts.zams_path,
+                bcfg.m2_msun,
+                opts,
+                policy,
+                hooks_for,
+                torque_rule_2,
+                sync_period_2,
+                tidal_slots[1].clone(),
+                bcfg.do_j_accretion,
+            )?;
         all_warnings.extend(w2);
         let sp2_chk = sp2.clone();
         emit_intake_warnings_stderr(policy, &all_warnings);
@@ -1524,6 +1864,11 @@ pub fn run_from_inlist_with_hooks(
                 )?
             }
         };
+        if let Some(ex) = binary_extras.as_mut() {
+            ex.on_init(ctrl.ignore_rlof_flag, period_s);
+        }
+        let j_ledger1_for_log = j_ledger1.clone();
+        let j_ledger2_for_log = j_ledger2.clone();
         let mut drv = BinaryDriver::new(
             eng1,
             eng2,
@@ -1532,8 +1877,40 @@ pub fn run_from_inlist_with_hooks(
             period_s,
             bcfg.initial_eccentricity,
             ctrl,
-        )?;
+        )?
+        .with_tidal_slots(tidal_slots)
+        .with_tidal_orbits([tidal_orbit, tidal_orbit_2])
+        .with_j_ledgers([j_ledger1, j_ledger2])
+        .with_wind_configs([Some(cfg1.clone()), Some(cfg2.clone())])
+        .with_other_wind(0, wind1)
+        .with_other_wind(1, wind2);
         let m_tot_0 = drv.state.m[0] + drv.state.m[1];
+        let j_orb_0 = drv.state.angular_momentum_j;
+        let s1_0 = total_spin_j(drv.star1.state())?;
+        let s2_0 = total_spin_j(drv.star2.state())?;
+        let mut step1_j: Option<(f64, Option<f64>, Option<f64>)> = None;
+        let mut cum_wind_am_loss_post1 = 0.0_f64;
+        let mut cum_other_jdot_dt_post1 = 0.0_f64;
+        let mut cum_hook_j_reset_post1 = 0.0_f64;
+        let mut frozen_s1: Option<f64> = None;
+        let mut frozen_s2: Option<f64> = None;
+        let mut max_j_cons_rel = 0.0_f64;
+        let mut max_j_cons_model = 0_u64;
+        let j_tot_0_opt = match (s1_0, s2_0) {
+            (Some(a), Some(b)) => Some(j_orb_0 + a + b),
+            _ => None,
+        };
+        let mut am_file = if j_tot_0_opt.is_some() {
+            let mut f = BufWriter::new(fs::File::create(
+                opts.out_dir.join("am_trace.tsv"),
+            )?);
+            f.write_all(
+                b"model\tage_yr\tP_days\tJ_orb\ts1_J\ts2_J\tjdot_ls\twind_am_loss\trel_err_post1\n",
+            )?;
+            Some(f)
+        } else {
+            None
+        };
         let max_models = stop1
             .into_iter()
             .chain(stop2)
@@ -1623,6 +2000,82 @@ pub fn run_from_inlist_with_hooks(
             };
             total_retries += u64::from(rec.retries);
             total_redos += u64::from(rec.redos);
+            if rec.model_number == 1 {
+                let s1_1 = if drv.point_mass_i() == 1 {
+                    None
+                } else {
+                    total_spin_j(drv.star1.state())?
+                };
+                let s2_1 = if drv.point_mass_i() == 2 {
+                    None
+                } else {
+                    total_spin_j(drv.star2.state())?
+                };
+                step1_j = Some((rec.j_orb, s1_1, s2_1));
+                if let (Some(af), Some(s1_v), Some(s2_v)) =
+                    (am_file.as_mut(), s1_1, s2_1)
+                {
+                    let _ = writeln!(
+                        af,
+                        "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.6e}\t+0.0000000000000000e+00",
+                        rec.model_number,
+                        rec.age / SECYER,
+                        rec.period / DAY_S,
+                        rec.j_orb,
+                        s1_v,
+                        s2_v,
+                        drv.state.jdot_ls,
+                        rec.wind_am_loss,
+                    );
+                }
+            } else {
+                cum_wind_am_loss_post1 += rec.wind_am_loss;
+                let other_jdot = (drv.state.jdot_gr
+                    + drv.state.jdot_mb
+                    + drv.state.jdot_ml
+                    + drv.state.jdot_missing_wind)
+                    * drv.controls.jdot_multiplier;
+                cum_other_jdot_dt_post1 += other_jdot * rec.dt;
+                if let (Some(j_tot_0), Some((j1, Some(s1_1), Some(s2_1)))) =
+                    (j_tot_0_opt, step1_j)
+                {
+                    let s1_cur = if drv.point_mass_i() == 1 {
+                        frozen_s1.unwrap_or(0.0)
+                    } else {
+                        total_spin_j(drv.star1.state())?.unwrap_or(0.0)
+                    };
+                    let s2_cur = if drv.point_mass_i() == 2 {
+                        frozen_s2.unwrap_or(0.0)
+                    } else {
+                        total_spin_j(drv.star2.state())?.unwrap_or(0.0)
+                    };
+                    let j_tot_1 = j1 + s1_1 + s2_1;
+                    let j_tot_cur = rec.j_orb + s1_cur + s2_cur;
+                    let rel = (j_tot_cur - j_tot_1 + cum_wind_am_loss_post1
+                        - cum_other_jdot_dt_post1
+                        - cum_hook_j_reset_post1)
+                        / j_tot_0;
+                    if rel.abs() > max_j_cons_rel.abs() {
+                        max_j_cons_rel = rel;
+                        max_j_cons_model = rec.model_number;
+                    }
+                    if let Some(af) = am_file.as_mut() {
+                        let _ = writeln!(
+                            af,
+                            "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.6e}\t{:+.16e}",
+                            rec.model_number,
+                            rec.age / SECYER,
+                            rec.period / DAY_S,
+                            rec.j_orb,
+                            s1_cur,
+                            s2_cur,
+                            drv.state.jdot_ls,
+                            rec.wind_am_loss,
+                            rel,
+                        );
+                    }
+                }
+            }
             let m1 = drv.state.m[0];
             let m2 = drv.state.m[1];
             let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
@@ -1666,6 +2119,9 @@ pub fn run_from_inlist_with_hooks(
             streamed_rows += 1;
             if streamed_rows == 1 || last_flush.elapsed() >= flush_interval {
                 hist_file.flush()?;
+                if let Some(af) = am_file.as_mut() {
+                    af.flush()?;
+                }
                 last_flush = Instant::now();
             }
             if let Some(why) = term {
@@ -1680,19 +2136,67 @@ pub fn run_from_inlist_with_hooks(
                 reason = Some("terminate due to beginning of RLO".to_owned());
                 break;
             }
-            let m1_chk =
-                StateMeasure::of_try(drv.star1.state(), &sp1_chk, cfg1.report);
-            if let Verdict::Stop(why) = stops1.check(&m1_chk, Phase::Try)? {
-                outcome = "terminated";
-                reason = Some(format!("star 1 stop: {why}"));
-                break;
+            if let Some(ex) = binary_extras.as_mut() {
+                let sums = [
+                    star_summary(&drv.star1, &sp1_chk, cfg1.report),
+                    star_summary(&drv.star2, &sp2_chk, cfg2.report),
+                ];
+                let ignore = drv.controls.ignore_rlof_flag;
+                let pm_before = drv.point_mass_i();
+                let j_orb_before = drv.state.angular_momentum_j;
+                let s1_before = if pm_before == 1 {
+                    None
+                } else {
+                    total_spin_j(drv.star1.state())?
+                };
+                let s2_before = if pm_before == 2 {
+                    None
+                } else {
+                    total_spin_j(drv.star2.state())?
+                };
+                let gaps = drv.state.rl_relative_gap;
+                let ex_action = ex.finish_step(
+                    &sums, ignore, pm_before, gaps, period_s, &mut drv,
+                )?;
+                let j_orb_after = drv.state.angular_momentum_j;
+                if j_orb_after != j_orb_before {
+                    cum_hook_j_reset_post1 += j_orb_after - j_orb_before;
+                }
+                let pm_after = drv.point_mass_i();
+                if pm_before == 0 && pm_after == 1 {
+                    frozen_s1 = s1_before;
+                } else if pm_before == 0 && pm_after == 2 {
+                    frozen_s2 = s2_before;
+                }
+                if let BinaryExtrasAction::Terminate(why) = ex_action {
+                    outcome = "terminated";
+                    reason = Some(why);
+                    break;
+                }
             }
-            let m2_chk =
-                StateMeasure::of_try(drv.star2.state(), &sp2_chk, cfg2.report);
-            if let Verdict::Stop(why) = stops2.check(&m2_chk, Phase::Try)? {
-                outcome = "terminated";
-                reason = Some(format!("star 2 stop: {why}"));
-                break;
+            if drv.point_mass_i() != 1 {
+                let m1_chk = StateMeasure::of_try(
+                    drv.star1.state(),
+                    &sp1_chk,
+                    cfg1.report,
+                );
+                if let Verdict::Stop(why) = stops1.check(&m1_chk, Phase::Try)? {
+                    outcome = "terminated";
+                    reason = Some(format!("star 1 stop: {why}"));
+                    break;
+                }
+            }
+            if drv.point_mass_i() != 2 {
+                let m2_chk = StateMeasure::of_try(
+                    drv.star2.state(),
+                    &sp2_chk,
+                    cfg2.report,
+                );
+                if let Verdict::Stop(why) = stops2.check(&m2_chk, Phase::Try)? {
+                    outcome = "terminated";
+                    reason = Some(format!("star 2 stop: {why}"));
+                    break;
+                }
             }
         }
         let mesa_err = match opts.mesa_history.as_deref() {
@@ -1714,9 +2218,74 @@ pub fn run_from_inlist_with_hooks(
             final_rl_gaps: drv.state.rl_relative_gap,
         };
         hist_file.flush()?;
+        if let Some(af) = am_file.as_mut() {
+            af.flush()?;
+        }
         let decl = load_case_replacement_declaration(inlist_path)
             .ok()
             .flatten();
+        let mut j_cons_lines = Vec::new();
+        j_cons_lines.push(format!(
+            "rotation_omega_fallback_tries: star1={}, star2={}",
+            j_ledger1_for_log.as_ref().map_or(
+                0,
+                spyres_next_star::rotation::JLedger::omega_fallback_tries
+            ),
+            j_ledger2_for_log.as_ref().map_or(
+                0,
+                spyres_next_star::rotation::JLedger::omega_fallback_tries
+            ),
+        ));
+        if let (Some(s1_start), Some(s2_start)) = (s1_0, s2_0) {
+            let s1_end = if drv.point_mass_i() == 1 {
+                frozen_s1.unwrap_or(0.0)
+            } else {
+                total_spin_j(drv.star1.state())?.unwrap_or(0.0)
+            };
+            let s2_end = if drv.point_mass_i() == 2 {
+                frozen_s2.unwrap_or(0.0)
+            } else {
+                total_spin_j(drv.star2.state())?.unwrap_or(0.0)
+            };
+            let j_tot_0 = j_orb_0 + s1_start + s2_start;
+            let j_tot_end = drv.state.angular_momentum_j + s1_end + s2_end;
+            if let Some((j1, Some(s1_1), Some(s2_1))) = step1_j {
+                let j_tot_1 = j1 + s1_1 + s2_1;
+                let post1_rel = (j_tot_end - j_tot_1 + cum_wind_am_loss_post1
+                    - cum_other_jdot_dt_post1
+                    - cum_hook_j_reset_post1)
+                    / j_tot_0;
+                j_cons_lines.push(format!(
+                    "j_orb_plus_s1_s2_conservation_rel (steps >= 2, end): \
+                     {post1_rel:+.6e}"
+                ));
+                j_cons_lines.push(format!(
+                    "j_orb_plus_s1_s2_conservation_max_rel (steps >= 2): \
+                     {max_j_cons_rel:+.6e} at model {max_j_cons_model}"
+                ));
+                if cum_hook_j_reset_post1 != 0.0
+                    || frozen_s1.is_some()
+                    || frozen_s2.is_some()
+                {
+                    j_cons_lines.push(format!(
+                        "j_orb_ledger_adjustments: \
+                         hook_j_reset={cum_hook_j_reset_post1:+.6e} \
+                         frozen_s1={frozen_s1:?} frozen_s2={frozen_s2:?}"
+                    ));
+                }
+                eprintln!(
+                    "AM conservation (steps >= 2): \
+                     end={post1_rel:+.6e} \
+                     max={max_j_cons_rel:+.6e} (model {max_j_cons_model}) \
+                     [dJ_tot+wind_loss-other_jdot*dt-hook_j_reset]/J_tot_0 \
+                     (J_tot_0={j_tot_0:.6e}, \
+                     wind_loss={cum_wind_am_loss_post1:.6e}, \
+                     other_jdot_dt={cum_other_jdot_dt_post1:.6e}, \
+                     hook_j_reset={cum_hook_j_reset_post1:+.6e}, \
+                     frozen_s1={frozen_s1:?}, frozen_s2={frozen_s2:?})"
+                );
+            }
+        }
         write_binary_run_txt(
             &opts.out_dir,
             "binary_inlist_both",
@@ -1724,7 +2293,7 @@ pub fn run_from_inlist_with_hooks(
             policy,
             &all_warnings,
             decl.as_ref(),
-            &[],
+            &j_cons_lines,
         )?;
         emit_intake_warnings_stderr(policy, &all_warnings);
         write_summary_json(
@@ -1737,6 +2306,7 @@ pub fn run_from_inlist_with_hooks(
     }
 
     emit_intake_warnings_stderr(policy, &all_warnings);
+    let j_ledger1_for_log = j_ledger1.clone();
     let mut drv = PointMassDriver::new(
         eng1,
         cfg1.conv,
@@ -1746,7 +2316,8 @@ pub fn run_from_inlist_with_hooks(
         bcfg.initial_separation_cm(),
         bcfg.initial_eccentricity,
         ctrl,
-    )?;
+    )?
+    .with_j_ledger(j_ledger1);
     if cfg1.has_active_winds() {
         drv = drv.with_donor_wind_config(cfg1.clone());
     }
@@ -2007,6 +2578,13 @@ pub fn run_from_inlist_with_hooks(
         .ok()
         .flatten();
     let mut j_cons_lines = Vec::new();
+    j_cons_lines.push(format!(
+        "rotation_omega_fallback_tries: star1={}",
+        j_ledger1_for_log.as_ref().map_or(
+            0,
+            spyres_next_star::rotation::JLedger::omega_fallback_tries
+        ),
+    ));
     if let (Some(s0), Some(s_end)) = (s1_0, total_spin_j(drv.star1.state())?) {
         let j_tot_0 = j_orb_0 + s0;
         let j_tot_end = drv.state.angular_momentum_j + s_end;
@@ -2105,6 +2683,18 @@ pub fn run_with_hooks(
     args: &[String],
     hooks_for: Option<&crate::star_run::HooksFor>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    run_with_hooks_and_extras(args, hooks_for, None)
+}
+
+/// As [`run_with_hooks`], also attaching a [`BinaryExtrasFor`] factory.
+///
+/// # Errors
+/// As [`run_with_hooks`].
+pub fn run_with_hooks_and_extras(
+    args: &[String],
+    hooks_for: Option<&crate::star_run::HooksFor>,
+    binary_extras_for: Option<&BinaryExtrasFor>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let opts = parse_args(args)?;
     if opts.orbit_check {
         let summary = run_orbit_check(&opts)?;
@@ -2149,7 +2739,12 @@ pub fn run_with_hooks(
     if opts.inlist_mode {
         let policy = policy_from_env()?;
         let (summary, analytic_err, mesa_err) =
-            run_from_inlist_with_hooks(&opts, &policy, hooks_for)?;
+            run_from_inlist_with_hooks_and_extras(
+                &opts,
+                &policy,
+                hooks_for,
+                binary_extras_for,
+            )?;
         println!(
             "binary_run done: models={} outcome={} reason={:?} wall_s={:.3} retries={} redos={} P_days={:.6} m1={:.6} m2={:.6} analytic_err={:?} mesa_sep_rel_err={:?}",
             summary.models,
@@ -2374,5 +2969,22 @@ mod tests {
             format_binary_own_check("gamma_case", 10, Some(5.0e-5), None),
             "own_check gamma_case none - -"
         );
+    }
+
+    #[test]
+    fn apply_binary_j_accretion_matches_do_j_accretion() {
+        let mut cfg_off = StarConfig::new("basic.net", 0.02, 1.89);
+        assert!(!cfg_off.use_accreted_material_j);
+        apply_binary_j_accretion(&mut cfg_off, false);
+        assert!(!cfg_off.use_accreted_material_j);
+
+        let mut cfg_on = StarConfig::new("basic.net", 0.02, 1.89);
+        apply_binary_j_accretion(&mut cfg_on, true);
+        assert!(cfg_on.use_accreted_material_j);
+
+        let mut cfg_keep = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg_keep.use_accreted_material_j = true;
+        apply_binary_j_accretion(&mut cfg_keep, false);
+        assert!(cfg_keep.use_accreted_material_j);
     }
 }

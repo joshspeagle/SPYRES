@@ -4,7 +4,7 @@
 use std::process::Command;
 
 #[test]
-fn star_run_honours_momentum_outer_bc_with_t_tau_and_refuses_u_flag() {
+fn star_run_honours_momentum_outer_bc_with_t_tau_and_u_flag() {
     let mesa = spyres_utils::resolve_mesa_test_inputs_dir();
     let timing_dir = mesa.join("star/test_suite/timing");
     let bin = env!("CARGO_BIN_EXE_star_run");

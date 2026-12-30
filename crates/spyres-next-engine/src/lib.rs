@@ -42,6 +42,7 @@ pub mod engine;
 pub mod error;
 pub mod extras;
 pub mod kernel;
+pub mod krylov;
 pub mod mesh;
 pub mod micro;
 pub mod newton;

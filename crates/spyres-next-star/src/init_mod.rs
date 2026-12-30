@@ -1706,25 +1706,116 @@ pub fn average_y_z(
     Ok((mhe / m, (m - (mh + mhe)) / m))
 }
 
-/// MESA's `set_z(s, new_z, 1, nz)` (`star/private/adjust_xyz.f90:1223-1353`):
-/// the fractions cleaned (`clean_up_fractions` with `max_sum_abs = 10`,
-/// `xsum_tol = 1d-2`, `net_eval.f90:822-850`), then, unless `new_z /
-/// z = 1` within `1d-20`, every species but `h1`, `he3` and `he4` scaled by
-/// `new_z / z` in each cell, `h1`, `he3` and `he4` scaled to fill the rest
-/// (or split evenly between `h1` and `he4` in a cell with none), and the
-/// cell normalised. `z` is the mass-averaged metallicity of
-/// `get_average_Y_and_Z` (`star_utils.f90:215-241`), which counts `h2` as
-/// hydrogen, while the scaling counts it as a metal, as MESA does.
+/// Mass-averaged `Z` in cells `klo..=khi` (`eval_current_z`,
+/// `star_utils.f90`).
 ///
 /// # Errors
-/// A cell whose fractions sum away from 1 by more than `1d-2` or whose
-/// absolute sum passes 10, a star with no metals asked for some, a
-/// network without `h1` or `he4`, a non-finite result, and an end
-/// metallicity more than `1d-8` from `new_z`.
-pub fn set_z(
+/// When the network has no `h1` or `he4`, or the cell range is empty.
+pub fn eval_current_z_range(
+    state: &State,
+    species: &Species,
+    klo: usize,
+    khi: usize,
+) -> Result<f64, StarError> {
+    let idx = |n: &str| species.names().iter().position(|s| s == n);
+    let (Some(h1), Some(he4)) = (idx("h1"), idx("he4")) else {
+        return Err(StarError::Model(
+            "eval_current_z: the network has no h1 or he4".into(),
+        ));
+    };
+    let (h2, he3) = (idx("h2"), idx("he3"));
+    let nz = state.n_zones();
+    if klo > khi || khi >= nz {
+        return Err(StarError::Model(format!(
+            "eval_current_z: invalid cell range {klo}..={khi} for nz={nz}"
+        )));
+    }
+    let (mut m, mut mh, mut mhe) = (0.0, 0.0, 0.0);
+    for k in klo..=khi {
+        let dm = state.dm[k];
+        m += dm;
+        mh += dm * state.x.get(h1, k);
+        if let Some(j) = h2 {
+            mh += dm * state.x.get(j, k);
+        }
+        mhe += dm * state.x.get(he4, k);
+        if let Some(j) = he3 {
+            mhe += dm * state.x.get(j, k);
+        }
+    }
+    Ok((m - (mh + mhe)) / m)
+}
+
+/// Mass-averaged `Y` (`he3` + `he4`) in cells `klo..=khi` (`eval_current_y`,
+/// `star_utils.f90`).
+///
+/// # Errors
+/// When the network has no `he4`, or the cell range is empty.
+pub fn eval_current_y_range(
+    state: &State,
+    species: &Species,
+    klo: usize,
+    khi: usize,
+) -> Result<f64, StarError> {
+    let idx = |n: &str| species.names().iter().position(|s| s == n);
+    let Some(he4) = idx("he4") else {
+        return Err(StarError::Model(
+            "eval_current_y: the network has no he4".into(),
+        ));
+    };
+    let he3 = idx("he3");
+    let nz = state.n_zones();
+    if klo > khi || khi >= nz {
+        return Err(StarError::Model(format!(
+            "eval_current_y: invalid cell range {klo}..={khi} for nz={nz}"
+        )));
+    }
+    let (mut m, mut mhe) = (0.0, 0.0);
+    for k in klo..=khi {
+        let dm = state.dm[k];
+        m += dm;
+        mhe += dm * state.x.get(he4, k);
+        if let Some(j) = he3 {
+            mhe += dm * state.x.get(j, k);
+        }
+    }
+    Ok(mhe / m)
+}
+
+/// Zone index `k` (0-based, surface first) such that `q(k) >= q > q(k)-dq(k)`
+/// (`star_utils.f90:309-326`).
+#[must_use]
+pub fn k_for_q(state: &State, q: f64) -> usize {
+    let nz = state.n_zones();
+    if nz == 0 {
+        return 0;
+    }
+    let dm_tot: f64 = state.dm.iter().sum();
+    if q >= 1.0 || dm_tot <= 0.0 {
+        return 0;
+    }
+    let mut m_below = dm_tot;
+    for k in 0..nz.saturating_sub(1) {
+        let q_next = (m_below - state.dm[k]) / dm_tot;
+        if q > q_next {
+            return k;
+        }
+        m_below -= state.dm[k];
+    }
+    nz - 1
+}
+
+/// Scales the metals of `state` in cells `klo..=khi` to mass-averaged
+/// `new_z` (MESA's `set_z`, `adjust_xyz.f90:1223-1353`).
+///
+/// # Errors
+/// Same error conditions as [`set_z`], plus invalid `klo..=khi`.
+pub fn set_z_range(
     state: &mut State,
     species: &Species,
     new_z: f64,
+    klo: usize,
+    khi: usize,
 ) -> Result<(), StarError> {
     let idx = |n: &str| species.names().iter().position(|s| s == n);
     let (Some(h1), Some(he4)) = (idx("h1"), idx("he4")) else {
@@ -1735,10 +1826,14 @@ pub fn set_z(
     let he3 = idx("he3");
     let ns = species.names().len();
     let nz = state.n_zones();
+    if klo > khi || khi >= nz {
+        return Err(StarError::Model(format!(
+            "set_z: invalid cell range {klo}..={khi} for nz={nz}"
+        )));
+    }
     clean_up_fractions(state, 10.0, 1e-2)
         .map_err(|e| StarError::Model(format!("set_z: {e}")))?;
-    let current_z = |st: &State| average_y_z(st, species).map(|(_, z)| z);
-    let z0 = current_z(state)?;
+    let z0 = eval_current_z_range(state, species, klo, khi)?;
     if z0 <= 0.0 && new_z > 0.0 {
         return Err(StarError::Model(format!(
             "set_z: the star has z = {z0}; no metals to scale to {new_z}"
@@ -1749,7 +1844,7 @@ pub fn set_z(
         return Ok(());
     }
     let is_xy = |i: usize| i == h1 || i == he4 || Some(i) == he3;
-    for k in 0..nz {
+    for k in klo..=khi {
         let mut old_xy = 0.0;
         for i in (0..ns).rev() {
             if is_xy(i) {
@@ -1795,7 +1890,7 @@ pub fn set_z(
             state.x.species_mut(i)[k] = x;
         }
     }
-    let z1 = current_z(state)?;
+    let z1 = eval_current_z_range(state, species, klo, khi)?;
     if (z1 - new_z).abs() > 1e-8 || !z1.is_finite() {
         return Err(StarError::Model(format!(
             "set_z failed: z {z1} after scaling {z0} to {new_z} \
@@ -1803,6 +1898,96 @@ pub fn set_z(
         )));
     }
     Ok(())
+}
+
+/// Adjusts the `h1`/`he4` ratio in cells `klo..=khi` so the mass-averaged
+/// helium fraction equals `y`, holding `he3` and `Z` fixed (MESA's `set_y`,
+/// `adjust_xyz.f90:647-713`).
+///
+/// # Errors
+/// When the network has no `h1` or `he4`, or the cell range is invalid.
+pub fn set_y_range(
+    state: &mut State,
+    species: &Species,
+    y: f64,
+    klo: usize,
+    khi: usize,
+) -> Result<(), StarError> {
+    let idx = |n: &str| species.names().iter().position(|s| s == n);
+    let (Some(h1), Some(he4)) = (idx("h1"), idx("he4")) else {
+        return Err(StarError::Model(
+            "set_y: the network has no h1 or he4".into(),
+        ));
+    };
+    let he3 = idx("he3");
+    let nz = state.n_zones();
+    if klo > khi || khi >= nz {
+        return Err(StarError::Model(format!(
+            "set_y: invalid cell range {klo}..={khi} for nz={nz}"
+        )));
+    }
+    let set_ratio = |st: &mut State, ratio: f64| {
+        for k in klo..=khi {
+            let xsum = st.x.get(h1, k) + st.x.get(he4, k);
+            let x2 = xsum / (1.0 + ratio);
+            st.x.species_mut(he4)[k] = x2;
+            st.x.species_mut(h1)[k] = xsum - x2;
+        }
+    };
+    if y == 0.0 {
+        set_ratio(state, 0.0);
+    }
+    let avg = |st: &State, j: usize| -> f64 {
+        let mut m = 0.0;
+        let mut mx = 0.0;
+        for k in klo..=khi {
+            m += st.dm[k];
+            mx += st.dm[k] * st.x.get(j, k);
+        }
+        mx / m
+    };
+    let xh1 = avg(state, h1);
+    let xhe3 = he3.map_or(0.0, |j| avg(state, j));
+    let xhe4 = avg(state, he4);
+    let z = 1.0 - (xh1 + xhe3 + xhe4);
+    let desired_xhe4 = y - xhe3;
+    let desired_xh1 = 1.0 - z - y;
+    let ratio = if desired_xh1 <= 0.0 {
+        0.0
+    } else if desired_xhe4 <= 0.0 {
+        1.0
+    } else {
+        desired_xh1 / desired_xhe4
+    };
+    set_ratio(state, ratio);
+    Ok(())
+}
+
+/// MESA's `set_z(s, new_z, 1, nz)` (`star/private/adjust_xyz.f90:1223-1353`):
+/// the fractions cleaned (`clean_up_fractions` with `max_sum_abs = 10`,
+/// `xsum_tol = 1d-2`, `net_eval.f90:822-850`), then, unless `new_z /
+/// z = 1` within `1d-20`, every species but `h1`, `he3` and `he4` scaled by
+/// `new_z / z` in each cell, `h1`, `he3` and `he4` scaled to fill the rest
+/// (or split evenly between `h1` and `he4` in a cell with none), and the
+/// cell normalised. `z` is the mass-averaged metallicity of
+/// `get_average_Y_and_Z` (`star_utils.f90:215-241`), which counts `h2` as
+/// hydrogen, while the scaling counts it as a metal, as MESA does.
+///
+/// # Errors
+/// A cell whose fractions sum away from 1 by more than `1d-2` or whose
+/// absolute sum passes 10, a star with no metals asked for some, a
+/// network without `h1` or `he4`, a non-finite result, and an end
+/// metallicity more than `1d-8` from `new_z`.
+pub fn set_z(
+    state: &mut State,
+    species: &Species,
+    new_z: f64,
+) -> Result<(), StarError> {
+    let nz = state.n_zones();
+    if nz == 0 {
+        return Err(StarError::Model("set_z: empty star".into()));
+    }
+    set_z_range(state, species, new_z, 0, nz - 1)
 }
 
 /// Applies `ov.uniform_comp` to `state` when set.

@@ -2579,6 +2579,9 @@ pub struct StarStructure {
     /// Rotation in the structure ([`crate::rotation::StructureRotation`],
     /// `#2225`); `None`: off, and a state that carries `j_rot` is refused.
     pub rotation: Option<crate::rotation::StructureRotation>,
+    /// Optional binary Roche tidal deformation slot
+    /// ([`crate::rotation::TidalSlot`]); `None` for single stars.
+    pub tidal: Option<crate::rotation::TidalSlot>,
     /// `fp_rot` per face of the current try, formed when the structure
     /// solve is prepared and held through its iterations
     /// ([`crate::rotation::HeldRotation`]); empty without rotation or with
@@ -3083,6 +3086,7 @@ impl StarStructure {
             excess_gates: crate::gradt_excess::GateTrack::default(),
             excess_gate_record: false,
             rotation: None,
+            tidal: None,
             rot_fp: Vec::new(),
             rot_gradr: Vec::new(),
             plan_iterate: None,
@@ -3674,12 +3678,17 @@ impl StarStructure {
                 Err(err("rotation is on but the state carries no j_rot".into()))
             }
             (Some(rot), Some(j)) => {
-                let held = crate::rotation::HeldRotation::form::<P>(
+                let td = self
+                    .tidal
+                    .as_ref()
+                    .and_then(crate::rotation::TidalSlot::get);
+                let held = crate::rotation::HeldRotation::form_with_tidal::<P>(
                     rot,
                     &trial.ln_r,
                     &crate::rotation::enclosed_masses(trial),
                     j,
                     G,
+                    td.as_deref(),
                 )
                 .map_err(err)?;
                 let gradr = if rot.mlt_correction {
@@ -5124,6 +5133,60 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         Ok(())
     }
 
+    fn has_jacobian_rest(&self) -> bool {
+        let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
+        else {
+            return false;
+        };
+        rec.heat
+            .as_ref()
+            .is_some_and(|h| !h.dt.is_empty() && rec.near.len() == h.dt.len())
+    }
+
+    /// The burn heat's response to zones beyond the neighbours, in the
+    /// energy rows: the full response ([`crate::response::HeatResponse`])
+    /// less the terms the blocks hold ([`crate::response::BurnRecord`]).
+    fn jacobian_rest(
+        &self,
+        layout: &Layout,
+        trial: &State,
+        v: &[f64],
+        out: &mut [f64],
+    ) -> bool {
+        let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
+        else {
+            return false;
+        };
+        let nz = trial.n_zones();
+        let at = |s| layout.offset(VarClass::Structure(s));
+        let (Some(heat), Some(rho), Some(t), Some(l)) = (
+            rec.heat.as_ref().filter(|_| rec.near.len() == nz),
+            at(StructVar::LnRho),
+            at(StructVar::LnT),
+            at(StructVar::Lum),
+        ) else {
+            return false;
+        };
+        let nb = layout.block_size();
+        let column =
+            |c: usize| -> Vec<f64> { (0..nz).map(|k| v[k * nb + c]).collect() };
+        let (vr, vt) = (column(rho), column(t));
+        let e = heat.apply(&vr, &vt);
+        out.fill(0.0);
+        for k in 0..nz {
+            let (own, near) = (&rec.eps[k], &rec.near[k]);
+            let mut held = own[1] * vr[k] + own[2] * vt[k];
+            if k > 0 {
+                held += near[0] * vr[k - 1] + near[2] * vt[k - 1];
+            }
+            if k + 1 < nz {
+                held += near[1] * vr[k + 1] + near[3] * vt[k + 1];
+            }
+            out[k * nb + l] = self.heat_to_row(trial.dm[k]) * (e[k] - held);
+        }
+        true
+    }
+
     /// Lowers each face's luminosity weight to the energy noise floor
     /// ([`StarStructure::lum_noise_weights`]). With velocities, raises each
     /// face's `ln r` weight to the eliminated velocity's
@@ -5694,6 +5757,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 let rows = rows.as_ref().map_err(|e| failure(*e, k))?;
                 add_jacobian_rows(jac, k, o, rows);
             }
+            self.add_burn_neighbours(ctx, jac, (o.rho, o.t, o.l));
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
@@ -5721,6 +5785,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 }
             }
         }
+        self.add_burn_neighbours(ctx, jac, (o.rho, o.t, o.l));
         self.latch_faces::<P, E>(ctx)
     }
 
@@ -5760,6 +5825,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             }
             add_jacobian_rows(jac, k, o, &rows.map(|(_, d)| d));
         }
+        self.add_burn_neighbours(ctx, jac, (o.rho, o.t, o.l));
         self.latch_faces::<P, E>(ctx)
     }
 }
@@ -5768,6 +5834,45 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
 type DualRows = [(f64, [f64; NS]); 4];
 
 impl StarStructure {
+    /// The energy row's partial with respect to the burn heat of a cell of
+    /// mass `dm` (g).
+    fn heat_to_row(&self, dm: f64) -> f64 {
+        -dm * self.eps_nuc_factor / self.l_scale
+    }
+
+    /// Adds the neighbours' partials of the burn heat
+    /// ([`crate::response::BurnRecord::near`]) to the energy rows of
+    /// `ctx.zones`; `pos` are the block positions of `ln rho`, `ln T` and
+    /// `L` (the energy row's).
+    fn add_burn_neighbours<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        jac: &mut BlockTridiagonal,
+        (rho, t, l): (usize, usize, usize),
+    ) {
+        let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
+        else {
+            return;
+        };
+        let nz = ctx.trial.n_zones();
+        if rec.near.len() != nz {
+            return;
+        }
+        for k in ctx.zones.clone() {
+            let f = self.heat_to_row(ctx.trial.dm[k]);
+            let n = &rec.near[k];
+            for (col, above, below) in [(rho, n[0], n[1]), (t, n[2], n[3])] {
+                let idx = jac.index(k, l, col);
+                if k > 0 {
+                    jac.lower[idx] += f * above;
+                }
+                if k + 1 < nz {
+                    jac.upper[idx] += f * below;
+                }
+            }
+        }
+    }
+
     /// With velocities, refuses a start state of another size and BDF2, a
     /// departure with no velocity counterpart. The total-energy form takes
     /// the cells' kinetic energy (`dke_dt`, `hydro_energy.f90:111`); the
@@ -6231,7 +6336,7 @@ mod energy_form_tests {
     #[test]
     fn the_eps_grav_form_of_an_ideal_gas_is_minus_t_ds_dt() {
         type P = spyres_next_num::Plain<Exact>;
-        let k_mu = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+        let k_mu: f64 = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
         let (ln_rho0, ln_t0, dt) = (-2.0, 15.0, 3.0e10);
         for (dlnd, dlnt) in [(1e-3, 4e-4), (-2e-3, 1e-3), (5e-4, -3e-4)] {
             let own = Cell::<P> {
@@ -7106,7 +7211,7 @@ mod eps_mdot_corrector_tests {
 
         // Verify `std_eps_grav` derivatives match `dxh_lnd`/`dxh_lnT`
         // (`auto_diff_support.f90:248-255,350-357`).
-        let k_mu = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+        let k_mu: f64 = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
         let (ln_rho0, ln_t0) = (start.ln_rho[0], start.ln_t[0]);
         let (dlnd, dlnt) = (-1.0e-3, 5.0e-4);
         let own = Cell::<D5> {
@@ -7254,6 +7359,376 @@ mod eps_mdot_corrector_tests {
             for j in 0..nb {
                 if j != o_lum {
                     assert_eq!(w_off[k * nb + j], w_on[k * nb + j]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn energy_row_jacobian_plus_rest_matches_central_differences() {
+        use crate::compose::Composer;
+        use crate::physics::{face_masses, StructureScratch};
+        use crate::response::{self, ResponseCorrector};
+        use crate::species::{Species, StarNetwork};
+        use crate::surface::Surface;
+        use spyres_next_engine::assembly::AssemblyCtx;
+        use spyres_next_engine::extras::NoExtras;
+        use spyres_next_engine::micro::{Field, KapOut, NeuOut};
+        use spyres_next_engine::physics::declare_hydrostatic;
+        use spyres_next_engine::products::StepProducts;
+        use spyres_next_engine::state::{
+            Derived, LayoutBuilder, SpeciesMajor, State, StructVar, VarClass,
+        };
+        use spyres_next_engine::time::StageCoefficients;
+        use spyres_next_micro::OracleEos;
+        use spyres_next_num::BlockTridiagonal;
+        use std::sync::Mutex;
+
+        let nz = 5;
+        let dt = 1.0e12;
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
+        let mut x = SpeciesMajor::zeros(8, nz);
+        for k in 0..nz {
+            x.set(sp.h1, k, 0.65);
+            x.set(sp.he4, k, 0.33);
+            x.set(sp.index("c12").expect("c12"), k, 0.005);
+            x.set(sp.index("n14").expect("n14"), k, 0.01);
+            x.set(sp.index("o16").expect("o16"), k, 0.005);
+        }
+        let ln_t0: Vec<f64> =
+            (0..nz).map(|k| 2.0e7_f64.ln() + 0.02 * k as f64).collect();
+        let ln_rho0 = vec![4.5_f64; nz];
+        let dm = vec![1.0e32_f64; nz];
+        let m_face = face_masses(&dm);
+        let ln_r0: Vec<f64> = m_face
+            .iter()
+            .map(|m| (7.0e10_f64 * (m / m_face[0]).powf(1.0 / 3.0)).ln())
+            .collect();
+        let lum0 = vec![1.0e36_f64; nz];
+
+        let mut st_burn = State {
+            dm: dm.clone(),
+            ln_rho: ln_rho0.clone(),
+            ln_t: ln_t0.clone(),
+            ln_r: ln_r0.clone(),
+            lum: lum0.clone(),
+            x: x.clone(),
+            ..State::default()
+        };
+        let mut faces = vec![1.0e18_f64; nz + 1];
+        faces[0] = 0.0;
+        faces[nz] = 0.0;
+        let rec = Arc::new(Mutex::new(response::BurnRecord::default()));
+        let mut comp = Composer::new(Arc::clone(&net), 1.0e-11);
+        comp.burn_row_compose = true;
+        comp.burn_row_coupled = true;
+        comp.response = Some(ResponseCorrector {
+            compose_stop: 1.0e-11,
+            ..ResponseCorrector::default()
+        });
+        comp.burn_record = Some(Arc::clone(&rec));
+        comp.solve_n_for_test::<Exact>(
+            &mut st_burn,
+            &faces,
+            dt,
+            &mut CostCounters::default(),
+        )
+        .expect("compose");
+
+        let eos = OracleEos::new(
+            spyres_next_micro::species_of_net("basic.net")
+                .expect("species")
+                .into_iter()
+                .map(|s| s.chem_id)
+                .collect(),
+        );
+        let conv = crate::mlt::Convection {
+            alpha: 2.0,
+            criterion: crate::mlt::Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: crate::mlt::MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut lb = LayoutBuilder::default();
+        declare_hydrostatic(&mut lb).expect("declare_hydrostatic");
+        let layout = lb.build(|n| n);
+        let nb = layout.block_size();
+        let o_rho = layout
+            .offset(VarClass::Structure(StructVar::LnRho))
+            .unwrap();
+        let o_t = layout.offset(VarClass::Structure(StructVar::LnT)).unwrap();
+        let o_l = layout.offset(VarClass::Structure(StructVar::Lum)).unwrap();
+
+        let k_mu: f64 = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+        let ideal_derived = |ln_rho: &[f64], ln_t: &[f64]| -> Derived {
+            let mut d = Derived::default();
+            d.eos.ln_p = Field {
+                val: (0..nz).map(|k| k_mu.ln() + ln_rho[k] + ln_t[k]).collect(),
+                d_ln_rho: vec![1.0; nz],
+                d_ln_t: vec![1.0; nz],
+            };
+            d.eos.e = Field {
+                val: (0..nz).map(|k| 1.5 * k_mu * ln_t[k].exp()).collect(),
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: (0..nz).map(|k| 1.5 * k_mu * ln_t[k].exp()).collect(),
+            };
+            d.eos.s = Field {
+                val: (0..nz)
+                    .map(|k| k_mu * (1.5 * ln_t[k] - ln_rho[k]))
+                    .collect(),
+                d_ln_rho: vec![-k_mu; nz],
+                d_ln_t: vec![1.5 * k_mu; nz],
+            };
+            d.eos.grad_ad = Field {
+                val: vec![0.4; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.cp = Field {
+                val: vec![2.5 * k_mu; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.gamma1 = Field {
+                val: vec![5.0 / 3.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.chi_rho = Field {
+                val: vec![1.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.chi_t = Field {
+                val: vec![1.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.delta = Field {
+                val: vec![1.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.kap = KapOut {
+                kap: Field {
+                    val: vec![1.0; nz],
+                    d_ln_rho: vec![0.0; nz],
+                    d_ln_t: vec![0.0; nz],
+                },
+            };
+            d.neu = NeuOut {
+                eps_neu: Field {
+                    val: vec![0.0; nz],
+                    d_ln_rho: vec![0.0; nz],
+                    d_ln_t: vec![0.0; nz],
+                },
+            };
+            d
+        };
+
+        let base_state = State {
+            dm: dm.clone(),
+            ln_rho: ln_rho0.clone(),
+            ln_t: ln_t0.clone(),
+            ln_r: ln_r0.clone(),
+            lum: lum0.clone(),
+            x,
+            ..State::default()
+        };
+        let stage = StageCoefficients::backward_euler();
+        let products = StepProducts::default();
+
+        for eps_fac in [1.0, 0.25] {
+            let mut phys =
+                StarStructure::new(conv, Arc::clone(&net), eos.clone());
+            assert!(
+                !<StarStructure as RowContributor<Exact>>::has_jacobian_rest(
+                    &phys
+                )
+            );
+            phys.burn_record = Some(Arc::clone(&rec));
+            phys.surface = Surface::ConstantPt {
+                ln_p: k_mu.ln() + ln_rho0[0] + ln_t0[0],
+                ln_t: ln_t0[0],
+            };
+            phys.energy_form = EnergyForm::EpsGrav;
+            phys.eps_nuc_factor = eps_fac;
+            phys.l_scale = 1.0e36;
+            phys.dt_try = dt;
+            phys.m_face = m_face.clone();
+            phys.ln_rho_start = ln_rho0.clone();
+            phys.ln_t_start = ln_t0.clone();
+            phys.rho_start = ln_rho0.iter().map(|v| v.exp()).collect();
+            phys.e_start = ln_t0.iter().map(|v| 1.5 * k_mu * v.exp()).collect();
+            phys.r_start = ln_r0.iter().map(|v| v.exp()).collect();
+            assert!(
+                <StarStructure as RowContributor<Exact>>::has_jacobian_rest(
+                    &phys
+                )
+            );
+
+            let fill_scratch = |trial: &State, sc: &mut StructureScratch| {
+                sc.net.eps_nuc = Field {
+                    val: vec![0.0; nz],
+                    d_ln_rho: vec![0.0; nz],
+                    d_ln_t: vec![0.0; nz],
+                };
+                let locked = rec.lock().expect("lock");
+                assert!(response::structure_eps(
+                    &locked,
+                    &trial.ln_rho,
+                    &trial.ln_t,
+                    &mut sc.net.eps_nuc.val,
+                    &mut sc.net.eps_nuc.d_ln_rho,
+                    &mut sc.net.eps_nuc.d_ln_t,
+                ));
+                if eps_fac != 1.0 {
+                    for val in sc
+                        .net
+                        .eps_nuc
+                        .val
+                        .iter_mut()
+                        .chain(&mut sc.net.eps_nuc.d_ln_rho)
+                        .chain(&mut sc.net.eps_nuc.d_ln_t)
+                    {
+                        *val *= eps_fac;
+                    }
+                }
+            };
+
+            let derived0 = ideal_derived(&base_state.ln_rho, &base_state.ln_t);
+            let mut scratch = StructureScratch::default();
+            fill_scratch(&base_state, &mut scratch);
+            let mut jac = BlockTridiagonal::zeros(nz, nb);
+            let ctx = AssemblyCtx {
+                layout: &layout,
+                start: &base_state,
+                trial: &base_state,
+                derived: &derived0,
+                stage: &stage,
+                history: &[],
+                low: &[],
+                dt,
+                extras: &NoExtras,
+                products: &products,
+                zones: 0..nz,
+            };
+            let x_dummy = vec![0.0; nz * nb];
+            <StarStructure as RowContributor<Exact>>::jacobian(
+                &phys,
+                &ctx,
+                &x_dummy,
+                &mut jac,
+                &mut scratch,
+                &mut CostCounters::default(),
+            )
+            .expect("jacobian");
+
+            let eval_res = |drho: &[f64], dt_s: &[f64]| -> Vec<f64> {
+                let mut st = base_state.clone();
+                for k in 0..nz {
+                    st.ln_rho[k] += drho[k];
+                    st.ln_t[k] += dt_s[k];
+                }
+                let der = ideal_derived(&st.ln_rho, &st.ln_t);
+                let mut sc = StructureScratch::default();
+                fill_scratch(&st, &mut sc);
+                let mut f = vec![0.0; nz * nb];
+                let c = AssemblyCtx {
+                    layout: &layout,
+                    start: &base_state,
+                    trial: &st,
+                    derived: &der,
+                    stage: &stage,
+                    history: &[],
+                    low: &[],
+                    dt,
+                    extras: &NoExtras,
+                    products: &products,
+                    zones: 0..nz,
+                };
+                <StarStructure as RowContributor<Exact>>::residual(
+                    &phys,
+                    &c,
+                    &x_dummy,
+                    &mut f,
+                    &mut sc,
+                    &mut CostCounters::default(),
+                )
+                .expect("residual");
+                f
+            };
+
+            let h = 1.0e-5;
+            let cases: [(&str, Vec<f64>, Vec<f64>); 3] = [
+                ("cell4_lnT", vec![0.0; nz], vec![0.0, 0.0, 0.0, 0.0, 1.0]),
+                ("all_lnT", vec![0.0; nz], vec![1.0; nz]),
+                (
+                    "mixed_rho_t",
+                    vec![0.3, -0.5, 0.2, -0.4, 0.6],
+                    vec![-0.2, 0.7, -0.3, 0.5, -0.4],
+                ),
+            ];
+            for (name, vr, vt) in cases {
+                let mut v = vec![0.0; nz * nb];
+                for k in 0..nz {
+                    v[k * nb + o_rho] = vr[k];
+                    v[k * nb + o_t] = vt[k];
+                }
+                let mut ev = vec![0.0; nz * nb];
+                assert!(
+                    <StarStructure as RowContributor<Exact>>::jacobian_rest(
+                        &phys,
+                        &layout,
+                        &base_state,
+                        &v,
+                        &mut ev,
+                    )
+                );
+                let p = eval_res(
+                    &vr.iter().map(|a| a * h).collect::<Vec<_>>(),
+                    &vt.iter().map(|a| a * h).collect::<Vec<_>>(),
+                );
+                let m = eval_res(
+                    &vr.iter().map(|a| -a * h).collect::<Vec<_>>(),
+                    &vt.iter().map(|a| -a * h).collect::<Vec<_>>(),
+                );
+                for k in 0..nz {
+                    let mut tv = 0.0;
+                    for col in 0..nb {
+                        let idx = jac.index(k, o_l, col);
+                        tv += jac.diag[idx] * v[k * nb + col];
+                        if k > 0 {
+                            tv += jac.lower[idx] * v[(k - 1) * nb + col];
+                        }
+                        if k + 1 < nz {
+                            tv += jac.upper[idx] * v[(k + 1) * nb + col];
+                        }
+                    }
+                    let got = tv + ev[k * nb + o_l];
+                    let want = (p[k * nb + o_l] - m[k * nb + o_l]) / (2.0 * h);
+                    // Scale by the own energy-row diagonal entry so distant
+                    // cells are compared on a physical scale.
+                    let own_scale =
+                        jac.diag[jac.index(k, o_l, o_t)].abs().max(want.abs());
+                    assert!(
+                        (got - want).abs() <= 1.0e-4 * own_scale,
+                        "eps_fac={eps_fac} {name} cell {k}: tv={tv:e} \
+                         ev={:e} got={got:e} want={want:e} scale={own_scale:e}",
+                        ev[k * nb + o_l]
+                    );
+                    if name == "cell4_lnT" && k == 0 {
+                        // Cell 0 is beyond cell 4's tridiagonal stencil:
+                        // `T v` is zero here, so `E v` carries the entire term.
+                        assert_eq!(tv, 0.0);
+                        assert!(
+                            ev[k * nb + o_l].abs() > 0.0,
+                            "distant coupling in jacobian_rest must be nonzero"
+                        );
+                    }
                 }
             }
         }

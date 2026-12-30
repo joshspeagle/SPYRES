@@ -253,6 +253,59 @@ pub fn fp_ft<P: MathPolicy>(r: f64, w: f64) -> (f64, f64, f64, f64) {
     (fp, ft, r_polar, r_equatorial)
 }
 
+/// Optional binary Roche tidal deformation callbacks
+/// (`binary/private/binary_roche_deformation.f90`,
+/// `star/private/hydro_rotation.f90:329-354, 568-569`).
+pub trait TidalDeformation: Send + Sync {
+    /// Synchronicity blending fraction `f_switch` in `[0, 1]`
+    /// (`0` = single-star fit, `1` = binary tidal value).
+    fn tidal_frac(&self, k: usize, omega: f64) -> f64;
+    /// Tidal `(fp, ft, r_polar, r_equatorial)` at shell radius `r_cm` (cm).
+    fn tidal_fp_ft(&self, r_cm: f64) -> (f64, f64, f64, f64);
+    /// Tidal specific moment of inertia `i_rot` (cm^2) at shell radius `r_cm` (cm).
+    fn tidal_irot(&self, r_cm: f64) -> f64;
+}
+
+/// Shared, hot-swappable [`TidalDeformation`] slot updated by a binary driver
+/// before each coupled step.
+#[derive(Clone, Default)]
+pub struct TidalSlot(
+    pub  std::sync::Arc<
+        std::sync::Mutex<Option<std::sync::Arc<dyn TidalDeformation>>>,
+    >,
+);
+
+impl std::fmt::Debug for TidalSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TidalSlot")
+            .field("active", &self.get().is_some())
+            .finish()
+    }
+}
+
+impl TidalSlot {
+    /// Installs or clears the active tidal deformation callback.
+    pub fn set(&self, val: Option<std::sync::Arc<dyn TidalDeformation>>) {
+        if let Ok(mut g) = self.0.lock() {
+            *g = val;
+        }
+    }
+
+    /// Returns a cloned handle to the active callback, if any.
+    #[must_use]
+    pub fn get(&self) -> Option<std::sync::Arc<dyn TidalDeformation>> {
+        self.0.lock().ok().and_then(|g| g.clone())
+    }
+}
+
+/// Linear blend matching MESA's `blend_tidal_values`
+/// (`star/private/hydro_rotation.f90:360`).
+#[must_use]
+#[inline]
+pub fn blend_tidal(single: f64, tidal: f64, frac: f64) -> f64 {
+    frac * tidal + (1.0 - frac) * single
+}
+
 /// The rotation information of every face.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RotationInfo {
@@ -286,6 +339,20 @@ impl RotationInfo {
         cgrav: f64,
         c: &RotationControls,
     ) -> Self {
+        Self::form_with_tidal::<P>(r, m, j_rot, cgrav, c, None)
+    }
+
+    /// As [`Self::form`], blending `i_rot`, `fp` and `ft` with an optional
+    /// binary [`TidalDeformation`] (`hydro_rotation.f90:329-354, 568-569`).
+    #[must_use]
+    pub fn form_with_tidal<P: MathPolicy>(
+        r: &[f64],
+        m: &[f64],
+        j_rot: &[f64],
+        cgrav: f64,
+        c: &RotationControls,
+        tidal: Option<&dyn TidalDeformation>,
+    ) -> Self {
         let nz = r.len();
         let mut out = Self {
             w: Vec::with_capacity(nz),
@@ -298,11 +365,37 @@ impl RotationInfo {
         };
         for k in 0..nz {
             let w = w_of_j::<P>(r[k], m[k], j_rot[k], cgrav, c);
-            let ir = i_rot::<P>(r[k], w, c.simple_i_rot);
-            let (fp, ft, rp, re) = fp_ft::<P>(r[k], w);
+            let ir_single = i_rot::<P>(r[k], w, c.simple_i_rot);
+            let (ir, omega) = if let Some(td) = tidal {
+                let om_est = j_rot[k] / ir_single;
+                let frac = td.tidal_frac(k, om_est);
+                let ir_b = if frac == 0.0 {
+                    ir_single
+                } else {
+                    blend_tidal(ir_single, td.tidal_irot(r[k]), frac)
+                };
+                (ir_b, j_rot[k] / ir_b)
+            } else {
+                (ir_single, j_rot[k] / ir_single)
+            };
+            let (fp_s, ft_s, rp, re) = fp_ft::<P>(r[k], w);
+            let (fp, ft) = if let Some(td) = tidal {
+                let frac = td.tidal_frac(k, omega);
+                if frac == 0.0 {
+                    (fp_s, ft_s)
+                } else {
+                    let (fp_t, ft_t, _, _) = td.tidal_fp_ft(r[k]);
+                    (
+                        blend_tidal(fp_s, fp_t, frac),
+                        blend_tidal(ft_s, ft_t, frac),
+                    )
+                }
+            } else {
+                (fp_s, ft_s)
+            };
             out.w.push(w);
             out.i_rot.push(ir);
-            out.omega.push(j_rot[k] / ir);
+            out.omega.push(omega);
             out.fp.push(fp);
             out.ft.push(ft);
             out.r_polar.push(rp);
@@ -636,6 +729,22 @@ impl HeldRotation {
         j_rot: &[f64],
         cgrav: f64,
     ) -> Result<Self, String> {
+        Self::form_with_tidal::<P>(rot, ln_r, m, j_rot, cgrav, None)
+    }
+
+    /// As [`Self::form`], blending with an optional binary
+    /// [`TidalDeformation`].
+    ///
+    /// # Errors
+    /// Same as [`Self::form`].
+    pub fn form_with_tidal<P: MathPolicy>(
+        rot: &StructureRotation,
+        ln_r: &[f64],
+        m: &[f64],
+        j_rot: &[f64],
+        cgrav: f64,
+        tidal: Option<&dyn TidalDeformation>,
+    ) -> Result<Self, String> {
         let nz = ln_r.len();
         if m.len() != nz || j_rot.len() != nz {
             return Err(format!(
@@ -645,7 +754,14 @@ impl HeldRotation {
             ));
         }
         let r: Vec<f64> = ln_r.iter().map(|v| P::exp(*v)).collect();
-        let info = RotationInfo::form::<P>(&r, m, j_rot, cgrav, &rot.controls);
+        let info = RotationInfo::form_with_tidal::<P>(
+            &r,
+            m,
+            j_rot,
+            cgrav,
+            &rot.controls,
+            tidal,
+        );
         Ok(Self {
             fp: info.fp,
             ft: info.ft,
@@ -919,12 +1035,15 @@ pub fn total_angular_momentum(state: &spyres_next_engine::state::State) -> f64 {
 /// [`JLedger::take_step`], so that `J_start - J_lost - J_end` measures
 /// what the step did to the total that it should not have.
 #[derive(Debug, Clone, Default)]
-pub struct JLedger(std::sync::Arc<std::sync::Mutex<(f64, f64)>>);
+pub struct JLedger {
+    losses: std::sync::Arc<std::sync::Mutex<(f64, f64)>>,
+    omega_fallback_tries: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
 
 impl JLedger {
     /// Adds `lost` to the current try's loss.
     pub fn add_try(&self, lost: f64) {
-        if let Ok(mut g) = self.0.lock() {
+        if let Ok(mut g) = self.losses.lock() {
             g.0 += lost;
         }
     }
@@ -932,7 +1051,7 @@ impl JLedger {
     /// The current try ended: kept for its step when `accepted`, dropped
     /// otherwise.
     pub fn end_try(&self, accepted: bool) {
-        if let Ok(mut g) = self.0.lock() {
+        if let Ok(mut g) = self.losses.lock() {
             if accepted {
                 g.1 = g.0;
             }
@@ -943,16 +1062,47 @@ impl JLedger {
     /// The last accepted step's loss, which it clears.
     #[must_use]
     pub fn take_step(&self) -> f64 {
-        self.0
+        self.losses
             .lock()
             .map_or(f64::NAN, |mut g| std::mem::replace(&mut g.1, 0.0))
     }
 
+    /// The current try's accumulated angular-momentum loss (`g cm^2 s^-1`)
+    /// without clearing it, for orbital spin-orbit coupling evaluated before
+    /// commit.
+    #[must_use]
+    pub fn current_try(&self) -> f64 {
+        self.losses.lock().map_or(f64::NAN, |g| g.0)
+    }
+
+    /// Clears the current try's accumulated angular-momentum loss (`g.0 = 0`).
+    pub fn reset_try(&self) {
+        if let Ok(mut g) = self.losses.lock() {
+            g.0 = 0.0;
+        }
+    }
+
     /// Restores the last accepted step's loss after a step-level retry.
     pub fn restore_step(&self, lost: f64) {
-        if let Ok(mut g) = self.0.lock() {
+        if let Ok(mut g) = self.losses.lock() {
             g.1 = lost;
         }
+    }
+
+    /// Records one try taking the constant-surface-`omega` mass-gain fallback
+    /// (`use_accreted_material_j == false`). Counts tries, including rejected
+    /// ones.
+    pub fn record_omega_fallback(&self) {
+        self.omega_fallback_tries
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Number of tries that took the constant-surface-`omega` mass-gain
+    /// fallback (including rejected tries).
+    #[must_use]
+    pub fn omega_fallback_tries(&self) -> u64 {
+        self.omega_fallback_tries
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 

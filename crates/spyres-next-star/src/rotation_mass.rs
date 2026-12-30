@@ -18,9 +18,11 @@
 //! read; `w_div_w_crit_roche`, which `set1_irot` keeps local, is not
 //! stored by the mass change in MESA either.
 //!
-//! Not ported, refused by name: mass gain without `use_accreted_material_j`
-//! (the accreted material's `omega`, `:1199-1205`), and the
-//! `other_j_for_adjust_J_lost` hook (`:1497-1503`).
+//! Not ported, refused by name: the `other_j_for_adjust_J_lost` hook
+//! (`:1497-1503`), and mass gain without `use_accreted_material_j` through
+//! [`carry_j_rot`] (use [`carry_j_rot_with_omega`], which carries `r_face`,
+//! `m_face`, and [`crate::rotation::RotationControls`] for `set1_irot`,
+//! `adjust_mass.f90:1199-1205, 1232-1257`).
 
 /// The controls of `adjust_J_lost` (`star/defaults/controls.defaults:4077-4124`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -100,6 +102,9 @@ pub struct JMassChange {
     /// How many contained intervals [`clip_overshoot`] clipped (MESA adds
     /// the overshoot there instead, `#244`).
     pub overshoots: usize,
+    /// Whether this call took the constant-surface-`omega` fallback for mass
+    /// gain without `use_accreted_material_j`.
+    pub used_omega_fallback: bool,
 }
 
 /// `j_rot` (cm^2 s^-1, per cell) through the mass change `c`, as
@@ -108,11 +113,13 @@ pub struct JMassChange {
 ///
 /// # Errors
 ///
-/// Mass gain without `use_accreted_material_j` or `other_j_for_adjust_J_lost`
-/// (not ported), inputs of different lengths, fewer than three cells, and
-/// every failure MESA reports there (`set1_omega`, `carry_j_rot_gain_at`, and
-/// `adjust_J_lost` with `ierr /= 0`; a `j_rot` that is not finite, where MESA
-/// stops on a bad `omega`, `:1209-1227`).
+/// Mass gain without `use_accreted_material_j` (call
+/// [`carry_j_rot_with_omega`] instead so `set1_irot` has radii and rotation
+/// controls), `other_j_for_adjust_J_lost` (not ported), inputs of different
+/// lengths, fewer than three cells, and every failure MESA reports there
+/// (`set1_omega`, `carry_j_rot_gain_at`, and `adjust_J_lost` with `ierr /= 0`;
+/// a `j_rot` that is not finite, where MESA stops on a bad `omega`,
+/// `:1209-1227`).
 pub fn carry_j_rot(
     j_rot: &mut [f64],
     c: &MassChange<'_>,
@@ -143,13 +150,24 @@ pub fn carry_j_rot(
             j_lost: 0.0,
             adjust_j_q: None,
             overshoots: 0,
+            used_omega_fallback: false,
         });
     }
     if c.delta_m > 0.0 {
+        // `adjust_mass.f90:360-370`: 1-based `k_below_just_added` is the first
+        // zone `k` (1..=nz) where `q(k) <= old_xmstar / new_xmstar`.
+        let old_xmstar = c.old_mstar - c.m_center;
+        let new_xmstar = c.new_mstar - c.m_center;
+        let q_for_just_added = old_xmstar / new_xmstar;
+        let k_below_1based =
+            c.q.iter()
+                .position(|&qk| qk <= q_for_just_added)
+                .map_or(nz, |k0| k0 + 1);
         if !controls.use_accreted_material_j {
             return Err(
                 "rotation with mass gain without use_accreted_material_j \
-                 (adjust_mass.f90:1199-1205) is not ported"
+                 requires carry_j_rot_with_omega \
+                 (adjust_mass.f90:1199-1205, 1232-1257)"
                     .into(),
             );
         }
@@ -162,15 +180,6 @@ pub fn carry_j_rot(
                 "accreted_material_j must be finite, got {j_acc}"
             ));
         }
-        // `adjust_mass.f90:360-370`: 1-based `k_below_just_added` is the first
-        // zone `k` (1..=nz) where `q(k) <= old_xmstar / new_xmstar`.
-        let old_xmstar = c.old_mstar - c.m_center;
-        let new_xmstar = c.new_mstar - c.m_center;
-        let q_for_just_added = old_xmstar / new_xmstar;
-        let k_below_1based =
-            c.q.iter()
-                .position(|&qk| qk <= q_for_just_added)
-                .map_or(nz, |k0| k0 + 1);
         if k_below_1based <= 1 {
             return Err(format!(
                 "rotation with mass gain: k_below_just_added = \
@@ -203,6 +212,7 @@ pub fn carry_j_rot(
             // `adjust_mass.f90:1491-1495`: `mass_lost <= 0` sets `adjust_J_q = 1`.
             adjust_j_q: if controls.do_adjust { Some(1.0) } else { None },
             overshoots,
+            used_omega_fallback: false,
         });
     }
     // `:221-224`, `:296`: both from the old `j_rot`.
@@ -221,6 +231,140 @@ pub fn carry_j_rot(
         j_lost,
         adjust_j_q,
         overshoots,
+        used_omega_fallback: false,
+    })
+}
+
+/// [`carry_j_rot`], plus MESA `26.04.1`'s surface-`omega` fallback for mass
+/// gain without `use_accreted_material_j`
+/// (`star/private/adjust_mass.f90:1199-1205, 1232-1257`): newly added outer
+/// shells receive `omega(k) = omega(k_below_just_added)`, `i_rot(k)` is
+/// evaluated with `set1_irot(..., jrot_known = .false.)`, and
+/// `j_rot(k) = omega(k) * i_rot(k)`.
+///
+/// `r_face` holds outer-face radii (cm, length `nz`, surface first, read
+/// before `update_radius`, matching `adjust_mass.f90:432, 513, 1242`) and
+/// `m_face` holds enclosed masses including `M_center` (g, length `nz`,
+/// surface first).
+///
+/// # Errors
+///
+/// Same input and failure checks as [`carry_j_rot`], plus length checks on
+/// `r_face` and `m_face` and non-positive / non-finite `i_rot` or `j_rot`.
+pub fn carry_j_rot_with_omega(
+    j_rot: &mut [f64],
+    c: &MassChange<'_>,
+    controls: &JLostControls,
+    r_face: &[f64],
+    m_face: &[f64],
+    rot_controls: &crate::rotation::RotationControls,
+    cgrav: f64,
+) -> Result<JMassChange, String> {
+    if c.delta_m <= 0.0 || controls.use_accreted_material_j {
+        return carry_j_rot(j_rot, c, controls);
+    }
+    let nz = j_rot.len();
+    for (what, n) in [
+        ("old_dm", c.old_dm.len()),
+        ("new_dm", c.new_dm.len()),
+        ("dm", c.dm.len()),
+        ("q", c.q.len()),
+        ("r_face", r_face.len()),
+        ("m_face", m_face.len()),
+    ] {
+        if n != nz {
+            return Err(format!(
+                "rotation mass change: {n} {what} for {nz} j_rot"
+            ));
+        }
+    }
+    if nz < 3 || c.k_const_mass >= nz {
+        return Err(format!(
+            "rotation mass change: nz = {nz}, k_const_mass = {}",
+            c.k_const_mass + 1
+        ));
+    }
+    let old_xmstar = c.old_mstar - c.m_center;
+    let new_xmstar = c.new_mstar - c.m_center;
+    let q_for_just_added = old_xmstar / new_xmstar;
+    let k_below_1based =
+        c.q.iter()
+            .position(|&qk| qk <= q_for_just_added)
+            .map_or(nz, |k0| k0 + 1);
+    if k_below_1based <= 1 {
+        return Ok(JMassChange {
+            j_removed: 0.0,
+            j_lost: 0.0,
+            adjust_j_q: if controls.do_adjust { Some(1.0) } else { None },
+            overshoots: 0,
+            used_omega_fallback: false,
+        });
+    }
+    let (old_dmbar, new_dmbar) = dmbar_pair(c.old_dm, c.new_dm);
+    let old_j_tot: f64 =
+        j_rot.iter().zip(old_dmbar.iter()).map(|(j, m)| j * m).sum();
+    let k_b = k_below_1based - 1;
+    let overshoots = set_omega_adjust_mass_inner(
+        j_rot,
+        c,
+        k_b,
+        c.delta_m,
+        0.0,
+        (&old_dmbar, &new_dmbar),
+    )?;
+    // `adjust_mass.f90:1199-1205, 1232-1257`: recover `omega` at
+    // `k_below_just_added` from `j_rot`, hold it across `0..k_b`, and
+    // recompute `i_rot` via `set1_irot(..., jrot_known = .false.)`.
+    let w_b = crate::rotation::w_of_j::<spyres_next_num::Exact>(
+        r_face[k_b],
+        m_face[k_b],
+        j_rot[k_b],
+        cgrav,
+        rot_controls,
+    );
+    let i_b = crate::rotation::i_rot::<spyres_next_num::Exact>(
+        r_face[k_b],
+        w_b,
+        rot_controls.simple_i_rot,
+    );
+    if !(i_b.is_finite() && i_b > 0.0) {
+        return Err(format!(
+            "carry_j_rot_with_omega: non-positive i_rot at cell {}: {i_b}",
+            k_b + 1
+        ));
+    }
+    let omega_surf = j_rot[k_b] / i_b;
+    for k in 0..k_b {
+        let w_k = crate::rotation::w_of_omega::<spyres_next_num::Exact>(
+            r_face[k],
+            m_face[k],
+            omega_surf,
+            cgrav,
+            rot_controls,
+        );
+        let i_k = crate::rotation::i_rot::<spyres_next_num::Exact>(
+            r_face[k],
+            w_k,
+            rot_controls.simple_i_rot,
+        );
+        j_rot[k] = omega_surf * i_k;
+    }
+    if let Some(k) = j_rot.iter().position(|j| !j.is_finite()) {
+        return Err(format!(
+            "set_omega_adjust_mass: j_rot({}) = {} (MESA stops on a bad omega, \
+             adjust_mass.f90:1209-1227)",
+            k + 1,
+            j_rot[k]
+        ));
+    }
+    let new_j_tot: f64 =
+        j_rot.iter().zip(new_dmbar.iter()).map(|(j, m)| j * m).sum();
+    Ok(JMassChange {
+        j_removed: 0.0,
+        j_lost: -(new_j_tot - old_j_tot),
+        adjust_j_q: if controls.do_adjust { Some(1.0) } else { None },
+        overshoots,
+        used_omega_fallback: true,
     })
 }
 

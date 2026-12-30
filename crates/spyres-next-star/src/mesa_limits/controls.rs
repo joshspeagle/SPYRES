@@ -606,11 +606,6 @@ const OFF_RULES: &[OffRule] = &[
         "luminosity by burning category is not passed to the limits",
     ),
     (
-        &["delta_mdot_limit", "delta_mdot_hard_limit"],
-        |c| both_off(c.delta_mdot_limit, c.delta_mdot_hard_limit),
-        "the mass-loss rate is not passed to the limits",
-    ),
-    (
         &[
             "dt_div_dt_cell_collapse_limit",
             "dt_div_dt_cell_collapse_hard_limit",
@@ -673,12 +668,8 @@ const NOT_APPLIED: &[(&str, &str)] = &[
 /// of limits the rule refuses while on. Generated from `star/private/timestep.f90` at
 /// tag 26.4.1 (every `s% name` that `controls.defaults` defines, less the
 /// names the rule reads). Refused away from their defaults (`#2226`).
-const AT_DEFAULT_ONLY: &[&str] = &[
-    "delta_mdot_atol",
-    "delta_mdot_rtol",
-    "lgl_nuc_cat_burn_min",
-    "lgl_nuc_mix_dist_limit",
-];
+const AT_DEFAULT_ONLY: &[&str] =
+    &["lgl_nuc_cat_burn_min", "lgl_nuc_mix_dist_limit"];
 
 impl MesaLimitControls {
     /// The names of [`AT_DEFAULT_ONLY`] away from their defaults.

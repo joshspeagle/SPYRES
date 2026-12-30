@@ -95,6 +95,9 @@ pub struct BinaryInlistConfig {
     pub do_jdot_ml: bool,
     /// Spin-orbit angular-momentum exchange (`do_jdot_ls`).
     pub do_jdot_ls: bool,
+    /// Missing accretor wind angular-momentum loss (`do_jdot_missing_wind`,
+    /// default `false`).
+    pub do_jdot_missing_wind: bool,
     /// Compute specific angular momentum of accreted material following
     /// A.3.3 of de Mink et al. (2013) (`do_j_accretion`, default `false`).
     pub do_j_accretion: bool,
@@ -108,6 +111,30 @@ pub struct BinaryInlistConfig {
     pub sync_mode_1: SyncMode,
     /// Tidal strength multiplier (`Ftid_1`, default `1.0`).
     pub f_tid_1: f64,
+    /// Initial orbit synchronization for star 2 (`do_initial_orbit_sync_2`).
+    pub do_initial_orbit_sync_2: bool,
+    /// Tidal synchronization timescale law for star 2 (`sync_type_2`).
+    pub sync_type_2: SyncType,
+    /// Tidal angular-momentum deposition mode for star 2 (`sync_mode_2`).
+    pub sync_mode_2: SyncMode,
+    /// Tidal strength multiplier for star 2 (`Ftid_2`, default `1.0`).
+    pub f_tid_2: f64,
+    /// Terminate on initial Roche-lobe overflow
+    /// (`terminate_if_initial_overflow`, default `true`).
+    pub terminate_if_initial_overflow: bool,
+    /// Enable Roche tidal deformation (`use_tidal_deformation`,
+    /// default `false`; reported unsupported when `.true.`).
+    pub use_tidal_deformation: bool,
+    /// `varcontrol_case_a` (default `-1.0`).
+    pub varcontrol_case_a: f64,
+    /// `varcontrol_case_b` (default `-1.0`).
+    pub varcontrol_case_b: f64,
+    /// `varcontrol_ms` (default `-1.0`).
+    pub varcontrol_ms: f64,
+    /// `varcontrol_post_ms` (default `-1.0`).
+    pub varcontrol_post_ms: f64,
+    /// Inert terminal output cadence (`terminal_interval`).
+    pub terminal_interval: i64,
     /// Convective tidal damping exponent (`tidal_reduction`, default `2.0`).
     pub tidal_reduction: f64,
     /// Soft/hard binary timestep controls.
@@ -154,12 +181,24 @@ impl Default for BinaryInlistConfig {
             do_jdot_mb: true,
             do_jdot_ml: true,
             do_jdot_ls: true,
+            do_jdot_missing_wind: false,
             do_j_accretion: false,
             do_tidal_sync: false,
             do_initial_orbit_sync_1: false,
             sync_type_1: SyncType::HutConv,
             sync_mode_1: SyncMode::Uniform,
             f_tid_1: 1.0,
+            do_initial_orbit_sync_2: false,
+            sync_type_2: SyncType::HutConv,
+            sync_mode_2: SyncMode::Uniform,
+            f_tid_2: 1.0,
+            terminate_if_initial_overflow: true,
+            use_tidal_deformation: false,
+            varcontrol_case_a: -1.0,
+            varcontrol_case_b: -1.0,
+            varcontrol_ms: -1.0,
+            varcontrol_post_ms: -1.0,
+            terminal_interval: 10,
             tidal_reduction: 2.0,
             timestep: BinaryTimestepControls::default(),
             rlof: RlofControls::default(),
@@ -213,6 +252,8 @@ impl BinaryInlistConfig {
                 MdotScheme::RocheLobe
             } else if self.mdot_scheme.eq_ignore_ascii_case("kolb") {
                 MdotScheme::Kolb
+            } else if self.mdot_scheme.eq_ignore_ascii_case("contact") {
+                MdotScheme::Contact
             } else {
                 MdotScheme::Ritter
             };
@@ -221,6 +262,7 @@ impl BinaryInlistConfig {
             do_jdot_mb: self.do_jdot_mb,
             do_jdot_ml: self.do_jdot_ml,
             do_jdot_ls: self.do_jdot_ls,
+            do_jdot_missing_wind: self.do_jdot_missing_wind,
             do_j_accretion: self.do_j_accretion,
             mass_transfer_alpha: self.mass_transfer_alpha,
             mass_transfer_beta: self.mass_transfer_beta,
@@ -244,10 +286,21 @@ impl BinaryInlistConfig {
             sync_type_1: self.sync_type_1,
             sync_mode_1: self.sync_mode_1,
             f_tid_1: self.f_tid_1,
+            do_initial_orbit_sync_2: self.do_initial_orbit_sync_2,
+            sync_type_2: self.sync_type_2,
+            sync_mode_2: self.sync_mode_2,
+            f_tid_2: self.f_tid_2,
+            terminate_if_initial_overflow: self.terminate_if_initial_overflow,
+            varcontrol_case_a: self.varcontrol_case_a,
+            varcontrol_case_b: self.varcontrol_case_b,
+            varcontrol_ms: self.varcontrol_ms,
+            varcontrol_post_ms: self.varcontrol_post_ms,
             tidal_reduction: self.tidal_reduction,
             timestep: self.timestep,
             rlof,
             accretor_overflow_terminate: self.accretor_overflow_terminate,
+            use_tidal_deformation: self.use_tidal_deformation,
+            initial_period_in_days: self.initial_period_in_days,
             ..BinaryControls::default()
         }
     }
@@ -259,6 +312,7 @@ impl BinaryInlistConfig {
         if !self.mdot_scheme.eq_ignore_ascii_case("Ritter")
             && !self.mdot_scheme.eq_ignore_ascii_case("roche_lobe")
             && !self.mdot_scheme.eq_ignore_ascii_case("Kolb")
+            && !self.mdot_scheme.eq_ignore_ascii_case("contact")
         {
             self.unsupported_controls
                 .push(format!("mdot_scheme = '{}'", self.mdot_scheme));
@@ -579,6 +633,10 @@ fn parse_binary_inlist_recursive(
                     cfg.do_jdot_ls =
                         expect_bool(&group, &name, line, &a.value)?;
                 }
+                ("binary_controls", "do_jdot_missing_wind") => {
+                    cfg.do_jdot_missing_wind =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
                 ("binary_controls", "do_j_accretion") => {
                     cfg.do_j_accretion =
                         expect_bool(&group, &name, line, &a.value)?;
@@ -593,6 +651,69 @@ fn parse_binary_inlist_recursive(
                 }
                 ("binary_controls", "ftid_1") => {
                     cfg.f_tid_1 = expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "do_initial_orbit_sync_2") => {
+                    cfg.do_initial_orbit_sync_2 =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "ftid_2") => {
+                    cfg.f_tid_2 = expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "sync_type_2") => {
+                    let s = expect_str(&group, &name, line, &a.value)?;
+                    cfg.sync_type_2 = match s.to_ascii_lowercase().as_str() {
+                        "hut_conv" => SyncType::HutConv,
+                        "hut_rad" => SyncType::HutRad,
+                        "orb_period" => SyncType::OrbPeriod,
+                        "instantaneous" => SyncType::Instantaneous,
+                        "none" => SyncType::None,
+                        other => {
+                            return Err(format!(
+                                "{}:{line}: &binary_controls sync_type_2: unsupported `{other}`",
+                                path.display()
+                            ));
+                        }
+                    };
+                }
+                ("binary_controls", "sync_mode_2") => {
+                    let s = expect_str(&group, &name, line, &a.value)?;
+                    cfg.sync_mode_2 = match s.to_ascii_lowercase().as_str() {
+                        "uniform" => SyncMode::Uniform,
+                        other => {
+                            return Err(format!(
+                                "{}:{line}: &binary_controls sync_mode_2: unsupported `{other}`",
+                                path.display()
+                            ));
+                        }
+                    };
+                }
+                ("binary_controls", "terminate_if_initial_overflow") => {
+                    cfg.terminate_if_initial_overflow =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "use_tidal_deformation") => {
+                    cfg.use_tidal_deformation =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "varcontrol_case_a") => {
+                    cfg.varcontrol_case_a =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "varcontrol_case_b") => {
+                    cfg.varcontrol_case_b =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "varcontrol_ms") => {
+                    cfg.varcontrol_ms =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "varcontrol_post_ms") => {
+                    cfg.varcontrol_post_ms =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "terminal_interval") => {
+                    cfg.terminal_interval =
+                        i64::from(expect_u32(&group, &name, line, &a.value)?);
                 }
                 ("binary_controls", "tidal_reduction") => {
                     cfg.tidal_reduction =

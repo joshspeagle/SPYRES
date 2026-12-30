@@ -41,6 +41,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::block_solve::Factored;
 use crate::dense::{lu_factor, lu_solve};
 
 /// Settings of the response corrector.
@@ -115,6 +116,157 @@ pub struct BurnRecord {
     pub eps: Vec<[f64; 5]>,
     /// Per zone: [`region_response`].
     pub region: Vec<[f64; 4]>,
+    /// Per zone: the partials of its `eps_nuc` with respect to the
+    /// neighbours' `ln rho` (zone above, zone below) and `ln T` (above,
+    /// below) ([`shell_slopes`]); empty without `heat`.
+    pub near: Vec<[f64; 4]>,
+    /// The heat's full linear response over all zones
+    /// (`STAR_BURN_ROW_SLOPES=coupled`); `None` with the cells' own
+    /// partials.
+    pub heat: Option<Arc<HeatResponse>>,
+}
+
+/// The linear response of every cell's binding heat to a change of
+/// `ln rho` and `ln T` in all cells, mixing between the cells included.
+///
+/// With the last iterate's composition matrix `A = I - dt J + mixing`, the
+/// abundances answer `A dY = dt (df/dln rho v_rho + df/dln T v_T)`, and the
+/// heat is `sum_i Q_i (dY_i/dt)_burn - eps_neu`. Its change is taken from
+/// the mixing side of the same equation, `J dY + df = (dY + mixing dY) /
+/// dt`: in quasi-equilibrium `J dY` and `df` cancel to many digits. Cells
+/// burned alone do not answer.
+#[derive(Debug)]
+pub struct HeatResponse {
+    /// The factors of `A`.
+    pub factors: Factored,
+    /// The burn step of each cell (s).
+    pub dt: Vec<f64>,
+    /// `d(dY_i/dt)/dln rho` (first `n`) and `/dln T` (last `n`) at fixed
+    /// composition (mol g^-1 s^-1; `nz * 2 n`).
+    pub rates: Vec<f64>,
+    /// Per zone: what the heat's `ln rho`, `ln T` partials at fixed
+    /// composition hold beyond `sum_i Q_i rates_i` (erg g^-1 s^-1).
+    pub fixed: Vec<[f64; 2]>,
+    /// Binding energy of each species (erg mol^-1).
+    pub q: Vec<f64>,
+    /// `d eps_neu / dY_i` (erg s^-1 mol^-1; `nz * n`).
+    pub d_eps_neu_dy: Vec<f64>,
+    /// The cells burned alone.
+    pub alone: Vec<bool>,
+}
+
+impl HeatResponse {
+    /// The change of every cell's heat (erg g^-1 s^-1) for the changes
+    /// `v_rho` of `ln rho` and `v_t` of `ln T` (one per cell). Costs one
+    /// back substitution. Non-finite input gives non-finite output.
+    ///
+    /// # Panics
+    /// When a length does not match the zone count.
+    #[must_use]
+    pub fn apply(&self, v_rho: &[f64], v_t: &[f64]) -> Vec<f64> {
+        let (n, nz) = (self.factors.n(), self.dt.len());
+        assert!(v_rho.len() == nz && v_t.len() == nz, "shift length");
+        let mut r = vec![0.0; nz * n];
+        for k in 0..nz {
+            let p = &self.rates[2 * n * k..2 * n * (k + 1)];
+            for i in 0..n {
+                r[k * n + i] =
+                    self.dt[k] * (p[i] * v_rho[k] + p[n + i] * v_t[k]);
+            }
+        }
+        let d = self.factors.solve(&r);
+        let (lo, up) = self.factors.mixing();
+        (0..nz)
+            .map(|k| {
+                if self.alone[k] {
+                    return 0.0;
+                }
+                let mut e =
+                    self.fixed[k][0] * v_rho[k] + self.fixed[k][1] * v_t[k];
+                for i in 0..n {
+                    let y = d[k * n + i];
+                    let mut b = y;
+                    if k > 0 {
+                        b += lo[k] * (y - d[(k - 1) * n + i]);
+                    }
+                    if k + 1 < nz {
+                        b += up[k] * (y - d[(k + 1) * n + i]);
+                    }
+                    e += self.q[i] * b / self.dt[k]
+                        - self.d_eps_neu_dy[k * n + i] * y;
+                }
+                e
+            })
+            .collect()
+    }
+
+    /// Each cell's partials with respect to the cell above, itself and the
+    /// cell below, `[ln rho, ln T]` ([`shell_slopes`]): what the block
+    /// tridiagonal structure matrix can hold of the response.
+    #[must_use]
+    pub fn near(&self) -> [Vec<[f64; 3]>; 2] {
+        let zero = vec![0.0; self.dt.len()];
+        [
+            shell_slopes(self.dt.len(), |v| self.apply(v, &zero)),
+            shell_slopes(self.dt.len(), |v| self.apply(&zero, v)),
+        ]
+    }
+}
+
+/// Colours of [`shell_slopes`]: every `SLOPE_COLOURS`-th cell is shifted
+/// at once, so a cell's three columns mix only with the response to cells
+/// at least `SLOPE_COLOURS - 1` away.
+pub const SLOPE_COLOURS: usize = 5;
+
+/// The part of a linear heat response that a block tridiagonal matrix can
+/// hold. `respond(v)` returns the change of every cell's heat for the
+/// change `v` of one variable over the cells.
+///
+/// The own and neighbour terms come from [`SLOPE_COLOURS`] shifts. One
+/// uniform shift gives each cell's exact answer to the whole star moving
+/// together; what the three terms miss of it goes to the neighbours in
+/// proportion to their terms (to the own term where both vanish), so that
+/// the row sum is exact. Without it a well-mixed burning shell answers a
+/// common change of temperature hundreds of times too strongly.
+///
+/// Returns per cell `[above, own, below]`.
+pub(crate) fn shell_slopes(
+    nz: usize,
+    respond: impl Fn(&[f64]) -> Vec<f64>,
+) -> Vec<[f64; 3]> {
+    let mut e: Vec<Vec<f64>> = (0..SLOPE_COLOURS)
+        .map(|c| {
+            let v: Vec<f64> = (0..nz)
+                .map(|k| f64::from(u8::from(k % SLOPE_COLOURS == c)))
+                .collect();
+            respond(&v)
+        })
+        .collect();
+    e.push(respond(&vec![1.0; nz]));
+    (0..nz)
+        .map(|k| {
+            let own = e[k % SLOPE_COLOURS][k];
+            let mut above = if k > 0 {
+                e[(k - 1) % SLOPE_COLOURS][k]
+            } else {
+                0.0
+            };
+            let mut below = if k + 1 < nz {
+                e[(k + 1) % SLOPE_COLOURS][k]
+            } else {
+                0.0
+            };
+            let missing = e[SLOPE_COLOURS][k] - (above + own + below);
+            let (p, q) = (above.abs(), below.abs());
+            if p + q > 0.0 {
+                above += missing * p / (p + q);
+                below += missing * q / (p + q);
+                [above, own, below]
+            } else {
+                [above, own + missing, below]
+            }
+        })
+        .collect()
 }
 
 /// A [`BurnRecord`] shared by the composition solve and the structure.
@@ -424,7 +576,9 @@ pub fn region_h1_change(
 /// The structure's `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T`
 /// partials at `ln_rho`, `ln_t` from `rec`: the burn's value, its
 /// first-order change along the burn's solution, and the region term in
-/// the value only. Leaves the slices alone and returns `false` when the
+/// the value only. With [`BurnRecord::heat`] the value's change is the
+/// full linear response; the slices take the own partials, and the energy
+/// row adds the rest. Leaves the slices alone and returns `false` when the
 /// record is not for this mesh.
 pub fn structure_eps(
     rec: &BurnRecord,
@@ -454,6 +608,15 @@ pub fn structure_eps(
     );
     for k in 0..nz {
         val[k] += rec.region[k][2] * s[k];
+    }
+    if let Some(heat) = &rec.heat {
+        let shift = |x: &[f64], at: usize| -> Vec<f64> {
+            x.iter().zip(&rec.eps).map(|(x, b)| x - b[at]).collect()
+        };
+        let e = heat.apply(&shift(ln_rho, 3), &shift(ln_t, 4));
+        for ((v, b), e) in val.iter_mut().zip(&rec.eps).zip(e) {
+            *v = b[0] + e;
+        }
     }
     true
 }

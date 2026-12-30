@@ -804,12 +804,6 @@ impl Splitting for LieSplitting {
 pub const RESPONSE_REJECT: &str =
     "response corrector error estimate above its limit (step-size rejection)";
 
-/// The provider named when the `STAR_BURN_ROW=compose` consistency guard
-/// exhausts its allowed sweeps without matching `e_s` to `e_c` within
-/// tolerance: retries the step at half length (`0.5 * dt`).
-pub const BURN_ROW_RETRY: &str =
-    "burn-row consistency guard not converged (half-step retry)";
-
 /// The response corrector's bound on the next step (s), written by the
 /// composition solve after the first structure stage of each try and read
 /// once by [`StarController`] (`#2226`): a bound on the accepted step's
@@ -1109,13 +1103,7 @@ impl Controller for StarController {
         rails: &Rails,
     ) -> f64 {
         let hint = self.hint.take();
-        if let SolveError::Micro(
-            spyres_next_engine::error::MicroError::OutOfDomain {
-                provider: BURN_ROW_RETRY,
-                ..
-            },
-        ) = failure
-        {
+        if matches!(failure, SolveError::BurnRowNotConverged { .. }) {
             return 0.5 * dt;
         }
         if let (
@@ -1250,12 +1238,11 @@ mod tests {
             assert_eq!(c.on_failure(1e4, &reject, &rails), retry, "{h}");
         }
         assert_eq!(c.on_failure(1e4, &reject, &rails), 7.5e3, "no bound");
-        let burn_retry = SolveError::Micro(
-            spyres_next_engine::error::MicroError::OutOfDomain {
-                provider: BURN_ROW_RETRY,
-                zone: 3,
-            },
-        );
+        let burn_retry = SolveError::BurnRowNotConverged {
+            zone: 3,
+            residual: 5.0e-2,
+            detail: None,
+        };
         assert_eq!(c.on_failure(1e4, &burn_retry, &rails), 5.0e3);
         hint.set(Some(2.5e3));
         let other = SolveError::Micro(

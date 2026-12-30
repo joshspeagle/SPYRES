@@ -480,6 +480,9 @@ impl StarStructure {
                 }
             }
         }
+        if let Some(jac) = jac {
+            self.add_burn_neighbours(ctx, jac, (o.pos[0], o.pos[1], o.pos[3]));
+        }
         self.latch_faces::<P, E>(ctx)
     }
 

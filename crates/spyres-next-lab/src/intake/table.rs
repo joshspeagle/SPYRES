@@ -259,8 +259,9 @@ fn new_z(v: &dyn Values) -> Class {
         );
     }
     if ["relax_z", "relax_initial_z"].iter().any(|n| on(n)) {
-        Class::Borrowed(
-            "start state: the frozen engine's capture of this case, taken after Z was changed or relaxed"
+        Class::Honoured(
+            "target metallicity for relax_Z / relax_initial_Z \
+             (relax.f90:3536-3685)"
                 .to_owned(),
         )
     } else {
@@ -967,6 +968,17 @@ pub(crate) const START_ONLY: &[&str] = &[
     "relax_initial_mass_scale",
     "dlgm_per_step",
     "change_mass_years_for_dt",
+    // `relax_Z` / `relax_initial_Z` and `relax_Y` / `relax_initial_Y`
+    // (`run_star_support.f90:2386-2418`, `relax.f90:3536-3875`).
+    "relax_z",
+    "relax_initial_z",
+    "relax_z_minq",
+    "relax_z_maxq",
+    "relax_y",
+    "relax_initial_y",
+    "relax_y_minq",
+    "relax_y_maxq",
+    "new_y",
     // `relax_initial_to_xaccrete` over `num_steps_to_relax_composition`
     // models (`run_star_support.f90:2241-2244`, `relax.f90:550-684`).
     "relax_initial_to_xaccrete",
@@ -2555,6 +2567,8 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "use_t_tau_gradr_factor"),
     ("controls", "use_momentum_outer_bc"),
     ("controls", "use_simple_es_for_kap"),
+    ("controls", "relax_dlnz"),
+    ("controls", "relax_dy"),
     ("controls", "okay_to_remesh"),
     ("controls", "use_split_merge_amr"),
     ("controls", "split_merge_amr_log_zoning"),
@@ -5549,6 +5563,16 @@ pub fn classify(
             }
             .to_owned())
         }
+        "relax_dlnz" | "relax_dy" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x > 0.0 {
+                Class::Honoured(format!(
+                    "{name} = {x:e} (relax.f90:3536, 3704)"
+                ))
+            } else {
+                refused(name, "must be finite and > 0")
+            }
+        }
         "split_merge_amr_log_zoning" => {
             let on = flag(get(name))?;
             cfg.amr.split_merge_amr_log_zoning = on;
@@ -6115,9 +6139,12 @@ pub fn classify(
         n if STEP_RULES.iter().any(|(m, _, _)| *m == n) => {
             let &(_, default, why) =
                 STEP_RULES.iter().find(|(m, _, _)| *m == n)?;
+            let val = real(get(n))?;
             #[allow(clippy::float_cmp)]
-            if real(get(n))? == default {
+            if val == default {
                 Class::Shortcut(why.to_owned())
+            } else if n == "redo_limit" && val < 0.0 {
+                Class::Shortcut(format!("unlimited redos ({n} = {val}); {why}"))
             } else {
                 refused(n, &format!("set by the case; {why}"))
             }
@@ -6464,7 +6491,7 @@ mod tests {
     }
 
     #[test]
-    fn use_momentum_outer_bc_honoured_for_t_tau_and_refused_for_u_flag() {
+    fn use_momentum_outer_bc_honoured_for_t_tau_and_u_flag() {
         let mut map = HashMap::new();
         map.insert(
             ("controls", "atm_option"),

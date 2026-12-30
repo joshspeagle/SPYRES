@@ -1132,6 +1132,12 @@ pub trait StarHooks {
         None
     }
 
+    /// Optional binary Roche tidal deformation slot
+    /// ([`crate::rotation::TidalSlot`]); `None` for single stars.
+    fn tidal_deformation(&self) -> Option<crate::rotation::TidalSlot> {
+        None
+    }
+
     /// MESA's `extras_check_model`, on each accepted step when no built-in
     /// stop condition has ended the run (`run_star_support.f90:211-212`).
     /// Upstream calls it on every converged try, before the timestep

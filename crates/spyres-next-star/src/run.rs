@@ -2243,6 +2243,10 @@ pub struct RunOutput {
     /// Split and merge temperature solves accepted at their rounding floor
     /// ([`crate::remesh::AmrStalls`]).
     pub amr_stalls: crate::remesh::AmrStalls,
+    /// Number of tries that took the constant-surface-`omega` mass-gain
+    /// fallback (`use_accreted_material_j == false`). Counts tries, including
+    /// rejected ones.
+    pub rotation_omega_fallback_tries: u64,
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -2326,6 +2330,7 @@ impl RunOutput {
             energy_limit_caps,
             energy_limit_retries,
             amr_stalls,
+            rotation_omega_fallback_tries,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -2373,6 +2378,7 @@ impl RunOutput {
         self.energy_limit_caps += energy_limit_caps;
         self.energy_limit_retries += energy_limit_retries;
         self.amr_stalls.merge(amr_stalls);
+        self.rotation_omega_fallback_tries += rotation_omega_fallback_tries;
         self
     }
 }
@@ -4335,6 +4341,7 @@ struct HookRules {
     mesh_delta_factor: Option<crate::hooks::OtherMeshDeltaFactorRule>,
     other_mesh_functions: Option<crate::hooks::OtherMeshRule>,
     other_torque: Option<crate::hooks::OtherTorqueRule>,
+    tidal: Option<crate::rotation::TidalSlot>,
 }
 
 fn star_engine(
@@ -4455,6 +4462,9 @@ fn star_engine(
             "star_engine",
             "crates/spyres-next-star/src/run.rs:4217",
         );
+    }
+    if let Some(slot) = hook_rules.tidal.clone() {
+        comps.physics.tidal = Some(slot);
     }
     if let Some(rc) = &cfg.receipts {
         rc.take(
@@ -5287,6 +5297,9 @@ pub(crate) fn evolve_core_stoppable(
         other_torque: hooks
             .as_deref()
             .and_then(crate::hooks::StarHooks::other_torque),
+        tidal: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::tidal_deformation),
     };
     let other_wind_rule = hooks
         .as_deref()
@@ -7251,6 +7264,10 @@ pub(crate) fn evolve_core_stoppable(
         energy_limit_caps,
         energy_limit_retries,
         amr_stalls,
+        rotation_omega_fallback_tries: mesh
+            .j_ledger
+            .as_ref()
+            .map_or(0, crate::rotation::JLedger::omega_fallback_tries),
     })
 }
 
@@ -7590,6 +7607,8 @@ mod accreted_x_tests {
             Arc::new(std::sync::Mutex::new(crate::response::BurnRecord {
                 eps: vec![[7.0e10, 0.0, 5.0e10, 0.0, 0.0]],
                 region: vec![[0.0; 4]],
+                near: Vec::new(),
+                heat: None,
             }));
         let got = accepted_burn_row_eps(Some(&rec), &s).expect("burn eps");
         assert!((got[0] - 7.005e10).abs() <= 1e-3, "got {got:?}");

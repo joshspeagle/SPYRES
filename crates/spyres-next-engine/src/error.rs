@@ -132,6 +132,16 @@ pub enum SolveError {
         /// Length received.
         got: usize,
     },
+    /// The burn-row consistency guard exhausted its allowed sweeps without
+    /// converging within tolerance (retried at half step).
+    BurnRowNotConverged {
+        /// Worst zone index (0-based, surface-first).
+        zone: usize,
+        /// Worst relative gap residual at failure.
+        residual: f64,
+        /// Optional diagnostic summary (shares, relative error, sweeps).
+        detail: Option<String>,
+    },
 }
 
 impl fmt::Display for SolveError {
@@ -172,6 +182,28 @@ impl fmt::Display for SolveError {
             Self::Shape { expected, got } => {
                 write!(f, "length {got} where {expected} was required")
             }
+            Self::BurnRowNotConverged {
+                zone,
+                residual,
+                detail: Some(d),
+            } => {
+                write!(
+                    f,
+                    "burn-row not converged at zone {zone} \
+                     (residual {residual:.3e}): {d}"
+                )
+            }
+            Self::BurnRowNotConverged {
+                zone,
+                residual,
+                detail: None,
+            } => {
+                write!(
+                    f,
+                    "burn-row not converged at zone {zone} \
+                     (residual {residual:.3e})"
+                )
+            }
         }
     }
 }
@@ -194,6 +226,7 @@ impl SolveError {
         match self {
             Self::NotConverged { .. }
             | Self::Diverged { .. }
+            | Self::BurnRowNotConverged { .. }
             | Self::Evaluation { .. }
             | Self::NonFinite { .. }
             | Self::Linear(
@@ -473,5 +506,25 @@ impl From<MicroError> for EngineError {
 impl From<SolveError> for EngineError {
     fn from(e: SolveError) -> Self {
         Self::Solve(e)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn burn_row_not_converged_is_recoverable_and_describes_zone_and_residual() {
+        let e = SolveError::BurnRowNotConverged {
+            zone: 12,
+            residual: 3.45e-2,
+            detail: Some("share=1.0e-1 sweeps=8".to_owned()),
+        };
+        assert!(e.is_recoverable());
+        let s = e.to_string();
+        assert!(s.contains("burn-row not converged at zone 12"), "{s}");
+        assert!(s.contains("3.450e-2"), "{s}");
+        assert!(s.contains("share=1.0e-1 sweeps=8"), "{s}");
+        assert!(!s.contains("outside the provider domain"), "{s}");
     }
 }

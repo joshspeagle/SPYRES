@@ -726,6 +726,7 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::XO_CNTR, MesaLimits::xo_cntr),
     (tlim::XSI_CNTR, MesaLimits::xsi_cntr),
     (tlim::DMSTAR, MesaLimits::dmstar),
+    (tlim::DEL_MDOT, MesaLimits::delta_mdot),
     (tlim::ADJUST_J_Q, MesaLimits::adjust_j_q),
     (tlim::LGL, MesaLimits::dlg_l),
     (tlim::DT_DIV_MIN_DR_DIV_CS, MesaLimits::dt_div_min_dr_div_cs),
@@ -916,6 +917,8 @@ pub struct MesaLimits {
     pending_powers: Option<BurnPowers>,
     /// The last accepted try's powers (MESA's `power_*_old`).
     powers_old: Option<BurnPowers>,
+    /// `(model_number, mdot_old, mdot_cur)` (`g s^-1`) for `check_delta_mdot`.
+    prev_mdot: Arc<Mutex<Option<(u64, f64, f64)>>>,
     /// The last judged try's `(dt, ratio)`, which become `old` when it is
     /// accepted.
     pending: Option<(f64, f64)>,
@@ -1111,6 +1114,7 @@ impl MesaLimits {
             burn_powers: None,
             pending_powers: None,
             powers_old: None,
+            prev_mdot: Arc::new(Mutex::new(None)),
             pending: None,
             old: None,
             rejected: false,
@@ -2584,6 +2588,53 @@ impl MesaLimits {
             return Ck::Skip;
         }
         let r = d / lim;
+        Ck::Set(if r <= 1.0 { 0.0 } else { r })
+    }
+
+    /// `check_delta_mdot` (`star/private/timestep.f90:1884-1912`).
+    fn delta_mdot(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        let lim = c.delta_mdot_limit * c.time_delta_coeff;
+        let hard_lim = c.delta_mdot_hard_limit * c.time_delta_coeff;
+        if lim <= 0.0 && hard_lim <= 0.0 {
+            return Ck::Skip;
+        }
+        let dt = t.s1.dt;
+        if !(dt > 0.0 && dt.is_finite()) {
+            return Ck::Set(0.0);
+        }
+        let mdot = (mstar(t.s1) - mstar(t.s0)) / dt;
+        let mdot_old = match self.prev_mdot.lock() {
+            Ok(mut g) => {
+                let m = t.s1.model_number;
+                let old = match *g {
+                    Some((prev_m, prev_old, _prev_cur)) if prev_m == m => {
+                        prev_old
+                    }
+                    Some((_, _, prev_cur)) => prev_cur,
+                    None => mdot,
+                };
+                *g = Some((m, old, mdot));
+                old
+            }
+            Err(_) => return Ck::Stop("delta_mdot: poisoned mutex".into()),
+        };
+        let denom = c.delta_mdot_atol * (crate::consts::M_SUN / YEAR)
+            + c.delta_mdot_rtol * mdot.abs().max(mdot_old.abs());
+        if !(denom > 0.0 && denom.is_finite()) {
+            return Ck::Set(0.0);
+        }
+        let delta_mdot = (mdot - mdot_old).abs() / denom;
+        if delta_mdot == 0.0 {
+            return Ck::Set(0.0);
+        }
+        if hard_lim > 0.0 && !t.skip_hard && delta_mdot > hard_lim {
+            return Ck::Retry("delta_mdot_hard_limit".into());
+        }
+        if lim <= 0.0 {
+            return Ck::Set(0.0);
+        }
+        let r = delta_mdot / lim;
         Ck::Set(if r <= 1.0 { 0.0 } else { r })
     }
 

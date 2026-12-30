@@ -379,6 +379,11 @@ pub struct StarConfig {
     /// `sum_k dm_k |e_s[k] - e_c[k]| <= l1_tol * sum_j dm_j |e_c[j]| + round`
     /// (`STAR_BURN_ROW_L1_TOL`, default `0.001`).
     pub burn_row_l1_tol: f64,
+    /// `STAR_BURN_ROW_SLOPES=coupled` (default `cell`, off): the structure
+    /// takes the burn heat's linear response with the mixing between cells
+    /// ([`crate::response::HeatResponse`]). Changes how the heat answers
+    /// the structure within a round, not the heat itself.
+    pub burn_row_coupled: bool,
     /// Optional `STAR_BURN_ROW_TRACE_MODEL=<m>`: diagnostic per-round trace
     /// at `worst_cell`. Default `None` (zero overhead).
     pub burn_row_trace_model: Option<u64>,
@@ -1241,6 +1246,7 @@ impl StarConfig {
             burn_row_compose: false,
             burn_row_cell_tol: crate::response::BURN_ROW_GAP_TOL,
             burn_row_l1_tol: crate::response::BURN_ROW_L1_TOL,
+            burn_row_coupled: false,
             burn_row_trace_model: None,
             surface_half_cell: true,
             momentum_outer_bc: false,
@@ -1688,6 +1694,7 @@ impl StarConfig {
             self.burn_row_compose && composer.response.is_some();
         composer.burn_row_cell_tol = self.burn_row_cell_tol;
         composer.burn_row_l1_tol = self.burn_row_l1_tol;
+        composer.burn_row_coupled = self.burn_row_coupled;
         composer.burn_row_trace_model = self.burn_row_trace_model;
         composer.burn_row_max_sweeps = self.passes.max(2);
         composer.mesh_generation = self.remesh.then(|| Arc::clone(generation));
@@ -3461,6 +3468,7 @@ impl StarConfig {
             burn_row_compose,
             burn_row_cell_tol,
             burn_row_l1_tol,
+            burn_row_coupled,
             burn_row_trace_model,
             energy_check,
             reset_cum_e_err_below_age_yr,
@@ -3718,6 +3726,7 @@ impl StarConfig {
             ("burn_row_compose", d(burn_row_compose)),
             ("burn_row_cell_tol", d(burn_row_cell_tol)),
             ("burn_row_l1_tol", d(burn_row_l1_tol)),
+            ("burn_row_coupled", d(burn_row_coupled)),
             ("burn_row_trace_model", d(burn_row_trace_model)),
             ("energy_check", d(energy_check)),
             (
