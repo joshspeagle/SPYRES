@@ -354,3 +354,52 @@ evidence = [
 notes = "Implementation and test (two_region_one_node_core_matches_erfcx_and_split_lags_sqrt_dt, a closed-form solution) on lab/2225-real-star, on by default. 1.5M_with_diffusion, central hydrogen 0.6 to 0.5: 408.951 Myr with one call per step; MESA's form gives 407.065, 407.993, 408.503 and 408.760 with 1, 4, 16 and 64 calls on half the mesh, limit about 409.0. Measured on one star."
 approval_status = "proposed"
 deferred_issue = "#2430"
+
+[[departures]]
+id = "dep-192-skye-ion-offset-per-baryon"
+migration_map_row = "control:eos:Skye_use_ion_offsets"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 (eos/private/ion_offset.f90:58-81, called from eos/private/skye.f90:372-374) divides ya(k) = xa(k) / A(k) by norm = sum(xa / A) (and uses unsuffixed single-precision literals in ionization_table(1:28) at ion_offset.f90:49-52), multiplying the specific ionization energy offset by abar (12x for pure C12, 56x for pure Fe56: 3.340e16 vs 5.965e14 erg/g; 3 He4 -> C12 jumps from +66.09 to +951.10 eV/amu, 14.39x). Upstream MESA removed the ya / norm normalization on main after 26.4.1 (upstream issue 1086, commit 0b2e6bb). spyres-next-eos computes the mass-additive specific ionization offset sum_k (X_k / A_k) E_ion(Z_k) * ev2erg / amu added linearly in e = e0 + w * offset (w = I_FRAC_SKYE)."
+affected_controls = ["eos.Skye_use_ion_offsets"]
+affected_outputs = ["lnE", "lnPgas", "Cp", "star_age"]
+evidence = [
+    "test:crates/spyres-next-eos/tests/skye_ion_offsets.rs::linear_in_x_and_pure_fe56_offset",
+    "test:crates/spyres-next-eos/tests/skye_ion_offsets.rs::skye_use_ion_offsets_false_gives_zero_offset_matching_frozen",
+    "https://github.com/joshspeagle/SPYRES/issues/192",
+]
+notes = "Implementation and tests landed on lab/2225-real-star (18b9118b1). Upstream MESA fixed the same ya/norm normalization bug on main (MESA issue 1086)."
+approval_status = "proposed"
+deferred_issue = "#192"
+
+[[departures]]
+id = "dep-2440-heavy-freeeos-helm-blend"
+migration_map_row = "control:eos:suffix_for_FreeEOS_Z"
+batch = "proposed-v030"
+mechanism = "MESA 26.4.1 (eos/defaults/eos.defaults:121-124, eos/private/eosdt_load_tables.f90:174-176) uses carbon-oxygen FreeEOS tables (suffix_for_FreeEOS_Z(13:15) = '_CO') for all metal-rich gas (Z >= 0.8), including silicon and iron mixtures. For pure Fe56 at log rho = 5.1, log T = 7.9, FreeEOS energy is ~30% too high, and once #192 is corrected the FreeEOS-Skye blend develops negative heat capacity (Cv < 0), stopping accreting neutron-star envelopes (ns_env.mod) on step 1. When Skye_use_ion_offsets is enabled and X_heavy = sum(X_i for A >= 28) > 0.5, spyres-next-eos blends the FreeEOS share below Skye into un-offset HELM via a quintic ramp g(u) = u^3 (10 - 15u + 6u^2) over X_heavy = 0.5..0.9, raising an explicit error on HELM failure/skip/non-finite instead of falling back to FreeEOS."
+affected_controls = ["eos.suffix_for_FreeEOS_Z", "eos.use_FreeEOS", "eos.Skye_use_ion_offsets"]
+affected_outputs = ["lnE", "lnPgas", "Cp", "chiRho", "chiT"]
+evidence = [
+    "test:crates/spyres-next-eos/tests/skye_ion_offsets.rs::heavy_helm_192b_dg_dx_and_blended_d_ln_e_d_dx_match_fd",
+    "test:crates/spyres-next-eos/tests/skye_ion_offsets.rs::heavy_helm_192b_leaves_light_and_solar_bit_identical",
+    "test:crates/spyres-next-eos/tests/skye_ion_offsets.rs::heavy_helm_192b_ns_env_pure_fe56_blend_has_positive_cv",
+    "https://github.com/joshspeagle/SPYRES/issues/2440",
+]
+notes = "Implementation and tests landed on lab/2225-real-star (18b9118b1). Leaves light and solar compositions (X_heavy <= 0.5) bit-identical. Three direct frozen-cascade call sites (split_burn.rs eta_at, model_build.rs log_rho_at_pgas_t, rotation_hook.rs Cv) do not apply this blend. Intermediate He/Fe blends (0.3/0.7 and 0.2/0.8) retain small residual negative chi_rho or Cv cells."
+approval_status = "proposed"
+deferred_issue = "#2440"
+
+[[departures]]
+id = "dep-2437-split-burn-start-energy"
+migration_map_row = "control:controls:op_split_burn"
+batch = "proposed-v030"
+mechanism = "When op_split_burn = .true., MESA 26.4.1 (star/private/struct_burn_mix.f90:112, 163, 302) overwrites each split-burn cell's start energy with the EOS energy at start (rho, T) and burned composition X_burned, dropping S = sum_k dm_k [e(rho_k, T_k, X_burned) - e(rho_k, T_k, X_start)] from the structure energy balance (S / ee = -1.000000000 across all 71 steps m = 1010..1080 of make_o_ne_wd part 1, max |(|S|-|ee|)/|ee|| <= 9.0e-10). spyres-next-star keeps each split-burn cell's true held, remapped, or post-adjust start energy (matching non-split cells) while leaving burn_avg_epsnuc unchanged. Measured: make_o_ne_wd part 1 energy-error caps 66 -> 0, rows 180 -> 107, cumulative energy error 3.5e-4 -> 7.0e-15; cburn_inward 3.9e-4 -> 1.4e-11 (583 -> 534 rows); ns_c 3.8e-4 -> -1.0e-13; non-split stars (1.3M_ms_high_Z) keep every bit."
+affected_controls = ["controls.op_split_burn", "controls.op_split_burn_min_T"]
+affected_outputs = ["rel_E_err", "cumulative_energy_error", "eps_grav"]
+evidence = [
+    "test:crates/spyres-next-star/tests/split_energy_balance.rs::split_burn_balance_closes_with_true_start_energy_and_exposes_mesa_drop",
+    "test:crates/spyres-next-star/tests/split_energy_balance.rs::split_burn_keeps_remapped_start_energy_after_mass_change",
+    "https://github.com/joshspeagle/SPYRES/issues/2437",
+]
+notes = "Implementation and tests landed on lab/2225-real-star (38eccdb67). Does not change burn_avg_epsnuc; non-split stars keep every bit."
+approval_status = "proposed"
+deferred_issue = "#2437"
