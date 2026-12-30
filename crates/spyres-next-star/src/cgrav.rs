@@ -215,7 +215,7 @@ mod tests {
             m: 1e33,
             r: c(1e10),
             lum: c(1e34),
-            gradr_factor: 1.0,
+            gradr_factor: c(1.0),
             starspot: None,
             thermo: None,
             cgrav,

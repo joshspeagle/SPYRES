@@ -193,6 +193,12 @@ pub struct Report<'a> {
 }
 
 impl<'a> Report<'a> {
+    /// The report controls this report was built with.
+    #[must_use]
+    pub const fn controls(&self) -> &ReportControls {
+        &self.ctl
+    }
+
     /// The report of `state` (species `species`), with `eps_cats` the
     /// network's category powers of that state (erg g^-1 s^-1,
     /// `NUM_EPS_CATEGORIES` per cell, cell-major; may be empty when no

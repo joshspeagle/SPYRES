@@ -829,19 +829,50 @@ pub struct OtherTimestepView<'a> {
     pub state: &'a State,
     /// Species table matching `state.x`.
     pub species: &'a Species,
+    /// Start-of-step `ln T` per cell (length `nz`, matching `s% lnT_start`).
+    pub ln_t_start: &'a [f64],
     /// Current step duration (`s`).
     pub dt: f64,
     /// Proposed next step duration (`s`).
     pub dt_next: f64,
+    /// Cumulative retries already taken in the run (`s% num_retries`).
+    pub num_retries: u64,
+    /// Current mass-loss/gain rate `s% mstar_dot` (`g s^-1`).
+    pub mdot: f64,
+    /// Previous step mass-loss/gain rate `s% mstar_dot_old` (`g s^-1`).
+    pub mdot_old: f64,
+    /// Rotation solver substeps on this step (`s% num_rotation_solver_steps`).
+    pub num_rotation_solver_steps: u64,
+    /// Whether hard-limit retries are suppressed (`skip_hard_limit`).
+    pub skip_hard_limit: bool,
     /// Surface-averaged rotational velocity `v_rot_avg_surf` (`cm s^-1`), when
     /// rotation is active.
     pub v_rot_avg_surf: Option<f64>,
+}
+
+/// Outcome of MESA's `other_timestep_limit` hook with forced-retry support.
+#[derive(Debug, Clone, PartialEq)]
+pub enum OtherTimestepDecision {
+    /// Keep going with no extra timestep cap.
+    KeepGoing,
+    /// Cap the next timestep to `cap_s` (`s`, finite and positive).
+    Cap(f64),
+    /// Force a retry of the current step with a smaller timestep.
+    Retry(String),
 }
 
 /// MESA's `other_timestep_limit` hook returning an optional cap (`s`, finite
 /// and positive) on the next timestep.
 pub type OtherTimestepRule = std::sync::Arc<
     dyn Fn(&OtherTimestepView<'_>) -> Result<Option<f64>, String> + Send + Sync,
+>;
+
+/// Full `other_timestep_limit` hook returning an [`OtherTimestepDecision`],
+/// supporting both timestep caps and forced retries.
+pub type OtherTimestepFullRule = std::sync::Arc<
+    dyn Fn(&OtherTimestepView<'_>) -> Result<OtherTimestepDecision, String>
+        + Send
+        + Sync,
 >;
 
 /// What an [`OtherMeshRule`] sees: MESA's `other_mesh_functions` inputs.
@@ -1007,6 +1038,17 @@ pub trait StarHooks {
         None
     }
 
+    /// Full `other_timestep_limit` callback supporting forced retries
+    /// ([`OtherTimestepDecision::Retry`]). Defaults to wrapping
+    /// [`Self::other_timestep_limit`] when present.
+    fn other_timestep_limit_full(&self) -> Option<OtherTimestepFullRule> {
+        let r = self.other_timestep_limit()?;
+        Some(std::sync::Arc::new(move |view| match r(view)? {
+            Some(cap) => Ok(OtherTimestepDecision::Cap(cap)),
+            None => Ok(OtherTimestepDecision::KeepGoing),
+        }))
+    }
+
     /// Whether the case's `other_screening` disables plasma screening
     /// (`screen = 1`, zero derivatives).
     fn disable_screening(&self) -> bool {
@@ -1017,6 +1059,26 @@ pub trait StarHooks {
     /// `use_other_surface_PT` (called after [`Self::start_model`]).
     fn other_surface_pt(&self) -> Option<(f64, f64)> {
         None
+    }
+
+    /// Extra Fortran `&namelist` groups (lower-case, without `&`) outside
+    /// MESA's standard groups that this hook set reads from companion `inlist*`
+    /// files in the case directory.
+    fn extra_namelists(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Optional per-species multiplicative opacity factors
+    /// (`set_op_mono_factors`, length `species.n()`).
+    ///
+    /// # Errors
+    /// When a required species is missing or a factor is invalid.
+    fn op_mono_factors(
+        &self,
+        species: &Species,
+    ) -> Result<Option<Vec<f64>>, String> {
+        let _ = species;
+        Ok(None)
     }
 
     /// The rule for MESA's `other_mesh_functions`; `None` when the case's
@@ -1218,6 +1280,9 @@ pub struct StepEdit {
     /// changing component snapshot layout (`Some(false)` skips
     /// `diffuse_step`; `Some(true)` re-enables it).
     pub diffusion_enabled: Option<bool>,
+    /// Requests MESA's `do_relax_to_star_cut` keeping cells `k..nz`
+    /// (`star/private/remove_shells.f90:1156-1404`).
+    pub star_cut_k: Option<usize>,
 }
 
 impl StepEdit {
@@ -1231,6 +1296,7 @@ impl StepEdit {
             && self.t_tau_relation.is_none()
             && self.t_tau_opacity.is_none()
             && self.diffusion_enabled.is_none()
+            && self.star_cut_k.is_none()
     }
 }
 

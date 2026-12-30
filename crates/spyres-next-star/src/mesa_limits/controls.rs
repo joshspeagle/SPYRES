@@ -656,7 +656,7 @@ const NOT_APPLIED: &[(&str, &str)] = &[
     ),
     (
         "diffusion_steps_hard_limit",
-        "element diffusion only (not in the engine yet)",
+        "wired to element diffusion StepControls::max_sub_calls (intake/table.rs)",
     ),
     (
         "diffusion_iters_limit",

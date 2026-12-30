@@ -468,6 +468,13 @@ pub struct ConvectiveMixing {
     /// above that temperature mixed to the surface
     /// ([`crate::mixinfo::MixTable::mix_envelope`]).
     pub t_mix_limit: f64,
+    /// `prune_bad_cz_min_Hp_height` (default `0`, off): convective zones
+    /// thinner than this fraction of the mean pressure scale height with
+    /// negligible burning are cleared to radiative (`mix_info.f90:675-690`).
+    pub prune_bad_cz_min_hp_height: f64,
+    /// `prune_bad_cz_min_log_eps_nuc` (default `-99`): log10 burning-rate
+    /// threshold below which a thin convective zone may be pruned.
+    pub prune_bad_cz_min_log_eps_nuc: f64,
     /// The rotational stage of the mixing table, with rotation on
     /// ([`crate::rotation_hook`]).
     pub rotation_hook: Option<crate::rotation_hook::RotationHook>,
@@ -1414,6 +1421,8 @@ impl ConvectiveMixing {
             glitches: None,
             min_d_mix: None,
             t_mix_limit: 0.0,
+            prune_bad_cz_min_hp_height: 0.0,
+            prune_bad_cz_min_log_eps_nuc: -99.0,
             rotation_hook: None,
             surface_no_mixing: false,
             no_mixing_faces: Vec::new(),
@@ -1474,6 +1483,8 @@ impl ConvectiveMixing {
             glitches: None,
             min_d_mix: None,
             t_mix_limit: 0.0,
+            prune_bad_cz_min_hp_height: 0.0,
+            prune_bad_cz_min_log_eps_nuc: -99.0,
             rotation_hook: None,
             surface_no_mixing: false,
             no_mixing_faces: Vec::new(),

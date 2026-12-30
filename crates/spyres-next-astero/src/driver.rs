@@ -2438,7 +2438,7 @@ fn run_just_call_my_extras_case(
                 out.retries.total(),
                 stop,
                 out.history,
-                out.steps.last().copied(),
+                out.steps.last().cloned(),
             )
         } else {
             let out = evolve_hooked::<Exact>(
@@ -2455,7 +2455,7 @@ fn run_just_call_my_extras_case(
                 out.retries.total(),
                 out.stop,
                 out.history,
-                out.steps.last().copied(),
+                out.steps.last().cloned(),
             )
         };
 

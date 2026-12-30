@@ -217,11 +217,15 @@ controls	diffusion_gt_factor	diffusion	refused_by_name	wd_diff	10	-	REFUSED_BY_N
 controls	diffusion_iters_hard_limit	diffusion	fail_no_change	wd_diffusion	10	-	FAIL_NO_CHANGE
 controls	diffusion_iters_limit	diffusion	fail_no_change	wd_diffusion	10	-	FAIL_NO_CHANGE
 controls	diffusion_max_t_for_radaccel	diffusion	fail_base_rc	wd_diff	10	-	FAIL_BASE_RC
+controls	diffusion_max_z_for_radaccel	diffusion	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	diffusion_min_dq_at_surface	diffusion	passed	wd_diffusion	10	-	PASS
 controls	diffusion_min_dq_ratio_at_surface	diffusion	passed	wd_diffusion	10	-	PASS
 controls	diffusion_min_t_at_surface	diffusion	passed	wd_diffusion	10	-	PASS
+controls	diffusion_min_t_for_radaccel	diffusion	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	diffusion_min_z_for_radaccel	diffusion	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	diffusion_nsmooth_typical_charge	diffusion	passed	wd_diffusion	10	-	PASS
 controls	diffusion_num_classes	diffusion	passed	wd_diff	10	-	PASS
+controls	diffusion_screening_for_radaccel	diffusion	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	diffusion_sig_factor	diffusion	refused_by_name	wd_diff	10	-	REFUSED_BY_NAME
 controls	diffusion_steps_hard_limit	diffusion	fail_no_change	wd_diffusion	10	-	FAIL_NO_CHANGE
 controls	diffusion_steps_limit	diffusion	fail_no_change	wd_diffusion	10	-	FAIL_NO_CHANGE
@@ -395,6 +399,8 @@ controls	max_dq	mesh_remesh	passed	timing	5	-	PASS
 controls	max_dropout_gradl_sub_grada	mixing_overshoot	fail_no_change	16M_tams_25	5	-	FAIL_NO_CHANGE
 controls	max_dt_yrs_for_velocity_logt_lower_bound	timestep_solver	fail_base_rc	12m_s5	5	-	FAIL_BASE_RC
 controls	max_lgt_for_lgl_nuc_limit	net_burn	pass_weak	12m_s5	5	-	PASS_WEAK
+controls	max_logt_for_k_below_const_q	mesh_remesh	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	max_logt_for_k_const_mass	mesh_remesh	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	max_logt_for_net	net_burn	fail_rc	12m_s5	5	-	FAIL_RC
 controls	max_mdot_jump_for_rotation	rotation	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	max_mdot_redo_cnt	mass_loss_winds	refused_by_name	accreted_material_j	5	0 refused surf_omega_div_omega_crit_{limit,tol} (does not port)	REFUSED_BY_NAME
@@ -405,6 +411,7 @@ controls	max_number_retries	stops_limits	passed	timing_10	10	-	PASS
 controls	max_q_for_convection_with_hydro_on	mixing_overshoot	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	max_q_for_d_omega_zero_in_convection_region	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	max_q_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	max_q_for_k_const_mass	mesh_remesh	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	max_rel_delta_ie_for_mesh_total_energy_balance	mesh_remesh	passed	12m_s5	5	-	PASS
 controls	max_rotational_mdot_boost	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	max_safe_logt_for_rates	net_burn	passed	12m_s5	5	-	PASS
@@ -479,6 +486,8 @@ controls	min_overshoot_q	mixing_overshoot	fail_no_change	16M_tams_15	5	-	FAIL_NO
 controls	min_q_for_adjust_j_lost	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	min_q_for_drag	binary_rsp_other	passed	12m_s5	5	-	PASS
 controls	min_q_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	min_q_for_k_below_const_q	mesh_remesh	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	min_q_for_k_const_mass	mesh_remesh	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	min_semiconvection_gap	mixing_overshoot	fail_no_change	semiconv	5	-	FAIL_NO_CHANGE
 controls	min_t_for_fe56ec_fake_factor	net_burn	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	min_thermohaline_dropout	mixing_overshoot	fail_no_change	thermo	5	-	FAIL_NO_CHANGE
@@ -551,9 +560,12 @@ controls	predictive_superad_thresh	mixing_overshoot	fail_no_change	16M_tams_15	5
 controls	predictive_zone_loc	mixing_overshoot	passed	16M_pmix_e0_10	5	-	PASS
 controls	predictive_zone_type	net_burn	passed	16M_tams_e0_10	5	-	PASS
 controls	premix_omega	rotation	pass_weak	conserve_J	10	-	PASS_WEAK
+controls	prune_bad_cz_min_hp_height	mixing_mlt	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	prune_bad_cz_min_log_eps_nuc	mixing_mlt	skipped	radiative_levitation	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	reaction_neuqs_factor	net_burn	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	reimers_scaling_factor	mass_loss_winds	passed	timing_10	10	-	PASS
 controls	relax_hard_limits_after_retry	start_misc	fail_no_change	timing	5	-	FAIL_NO_CHANGE
+controls	relax_max_number_retries	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	remesh_max_allowed_logt	mesh_remesh	fail_rc	12m_s5	5	-	FAIL_RC
 controls	remnant_mass_min_limit	stops_limits	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	remove_embedded_semiconvection	mixing_overshoot	fail_no_change	semiconv	5	-	FAIL_NO_CHANGE
@@ -844,11 +856,13 @@ star_job	change_initial_net	net_burn	passed	timing	5	-	PASS
 star_job	change_initial_rotation_flag	rotation	fail_no_change	conserve_angular_momentum	10	-	FAIL_NO_CHANGE
 star_job	change_initial_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_initial_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
+star_job	change_initial_w_div_wc_flag	rotation	skipped	high_rot_darkening	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_initial_z	net_burn	passed	timing	5	-	PASS
 star_job	change_net	net_burn	passed	timing	5	-	PASS
 star_job	change_rotation_flag	rotation	passed	conserve_angular_momentum	10	-	PASS
 star_job	change_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
+star_job	change_w_div_wc_flag	rotation	skipped	high_rot_darkening	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_z	net_burn	passed	timing	5	-	PASS
 star_job	chem_name1	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	chem_name2	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
@@ -860,6 +874,7 @@ star_job	dlg_core_mass_per_step	start_relax	fail_no_change	timing	5	-	FAIL_NO_CH
 star_job	dlogtau_factor	eos_kap_atm	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	dump_missing_metals_into_heaviest	binary_rsp_other	pass_weak	1M_prems	3	-	PASS_WEAK
 star_job	electron_coulomb_corrections	eos_kap_atm	pass_weak	wd_aic	5	-	PASS_WEAK
+star_job	enable_adaptive_network	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	initial_age	start_relax	pass_label	timing	5	-	PASS_LABEL
 star_job	initial_h1	start_relax	passed	1M_prems	3	-	PASS
 star_job	initial_h2	start_relax	passed	1M_prems	3	-	PASS
@@ -874,6 +889,14 @@ star_job	limit_initial_dt	start_relax	refused_by_name	timing	5	-	REFUSED_BY_NAME
 star_job	load_model_filename	start_relax	fail_rc	timing	5	-	FAIL_RC
 star_job	load_saved_model	start_misc	passed	timing_unset_start	5	-	PASS
 star_job	mass_in_gm_for_create_initial_model	start_relax	refused_by_name	timing	5	-	REFUSED_BY_NAME
+star_job	max_a_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	max_dt_for_relax_entropy	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	max_n_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	max_steps_to_relax_entropy	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	max_z_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	min_x_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	min_x_for_keep	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	min_x_for_n	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	near_zams_relax_initial_surface_rotation_v	rotation	passed	1M_thermohaline	5	-	PASS
 star_job	near_zams_relax_omega	rotation	passed	1M_thermohaline	5	-	PASS
 star_job	near_zams_relax_omega_div_omega_crit	rotation	passed	1M_thermohaline	5	-	PASS
@@ -887,9 +910,11 @@ star_job	new_rotation_flag	rotation	passed	conserve_angular_momentum	10	-	PASS
 star_job	new_surface_rotation_v	rotation	passed	conserve_angular_momentum	10	-	PASS
 star_job	new_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	new_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
+star_job	new_w_div_wc_flag	rotation	skipped	high_rot_darkening	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	new_z	net_burn	passed	timing	5	-	PASS
 star_job	num_special_rate_factors	net_burn	passed	timing	5	-	PASS
 star_job	num_steps_to_relax_rotation	rotation	fail_base_rc	conserve_J	10	-	FAIL_BASE_RC
+star_job	num_timescales_for_relax_entropy	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	radius_in_cm_for_create_initial_model	start_relax	refused_by_name	timing	5	-	REFUSED_BY_NAME
 star_job	rate_cache_suffix	net_burn	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	rate_tables_dir	net_burn	refused_by_name	timing	5	-	REFUSED_BY_NAME
@@ -897,6 +922,7 @@ star_job	relax_core	start_misc	passed	timing	5	-	PASS
 star_job	relax_core_years_for_dt	solver_timestep	passed	timing	5	-	PASS
 star_job	relax_initial_core	start_misc	passed	timing	5	-	PASS
 star_job	relax_initial_irradiation	atm_surface	fail_rc	timing	5	-	FAIL_RC
+star_job	relax_initial_omega_div_omega_crit	rotation	skipped	high_rot_darkening	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	relax_initial_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	relax_irradiation_max_yrs_dt	atm_surface	passed	timing	5	-	PASS
 star_job	relax_irradiation_min_steps	atm_surface	fail_base_rc	timing	5	-	FAIL_BASE_RC
@@ -909,6 +935,10 @@ star_job	relax_to_this_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	remove_center_adjust_l_center	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	remove_center_set_zero_v_center	net_burn	passed	12m_s5	5	-	PASS
 star_job	remove_initial_center_by_temperature	start_relax	fail_base_rc	12m_s5	5	-	FAIL_BASE_RC
+star_job	remove_surface_by_relax_to_star_cut	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	remove_surface_do_entropy	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	remove_surface_do_jrot	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	remove_surface_turn_off_energy_sources_and_sinks	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	replace_element_nzhi	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	replace_element_nzlo	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	replace_initial_element	start_misc	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
@@ -939,6 +969,9 @@ star_job	special_rate_factor	net_burn	passed	timing	5	-	PASS
 star_job	special_weak_states_file	net_burn	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	special_weak_transitions_file	net_burn	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	steps_to_take_before_terminate	start_relax	passed	timing_10	10	-	PASS
+star_job	timescale_for_relax_composition	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	timescale_for_relax_entropy	start_relax	skipped	make_co_wd	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	use_3a_fl87	net_burn	passed	timing	5	-	PASS
 star_job	use_special_weak_rates	net_burn	pass_weak	wd_aic	5	-	PASS_WEAK
+star_job	use_w_div_wc_flag_with_rotation	rotation	skipped	high_rot_darkening	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	years_for_initial_dt	start_relax	passed	timing_10	10	-	PASS

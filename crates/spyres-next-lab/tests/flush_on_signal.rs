@@ -29,6 +29,7 @@ fn sample_row(model_number: u64, star_age: f64) -> HistoryRow {
         mass_conv_env: 0.02,
         mass_conv_env_end: None,
         conv_mx: None,
+        surf_avg_omega_div_omega_crit: None,
         num_iters: 3,
         num_retries: 0,
         pp: 0.0,

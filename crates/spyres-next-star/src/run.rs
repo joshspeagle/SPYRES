@@ -187,15 +187,6 @@ impl Micro {
             .map_err(|e| {
                 StarError::Model(format!("network {}: {e}", cfg.net_name))
             })?;
-        let n = net.species.n();
-        if !crate::compose::SIZES.contains(&n) {
-            return Err(StarError::Model(format!(
-                "network {} has {n} species; the composition solve is \
-                 compiled for {:?} species",
-                cfg.net_name,
-                crate::compose::SIZES
-            )));
-        }
         // A network file in the case's folder is read first, as MESA's
         // `<work dir>/<net file>` (`net/private/net_initialize.f90:286-302`).
         let sp = species_of_net_in_dir(
@@ -364,7 +355,7 @@ impl Micro {
             );
             rc.take(
                 "screening_mode",
-                ReceiptValue::Str("chugunov".to_owned()),
+                ReceiptValue::Str(net.screening_mode_name().to_owned()),
                 "Micro::new",
                 kap_at,
             );
@@ -1411,6 +1402,11 @@ pub struct HistoryRow {
     /// ([`crate::mixinfo::MixTable::conv_mx`]), written as four extra
     /// columns; NaN on rows without a step; `None` (no columns) otherwise.
     pub conv_mx: Option<[f64; 4]>,
+    /// When rotation is on with a `T_tau` boundary, MESA's
+    /// `surf_avg_omega_div_omega_crit` (`hydro_rotation.f90:650-739`,
+    /// `rotation_surface.rs`), written as an extra column; `None` (no
+    /// column) otherwise.
+    pub surf_avg_omega_div_omega_crit: Option<f64>,
 }
 
 /// Under [`MltOption::Tdc`], the speeds of `state` (cm s^-1, one per face,
@@ -1753,6 +1749,7 @@ impl HistoryRow {
             mass_conv_core_end: None,
             mass_conv_env_end: None,
             conv_mx: None,
+            surf_avg_omega_div_omega_crit: None,
         })
     }
 
@@ -1829,6 +1826,7 @@ impl HistoryRow {
         .chain(self.mass_conv_core_end.map(f))
         .chain(self.mass_conv_env_end.map(f))
         .chain(self.conv_mx.into_iter().flatten().map(f))
+        .chain(self.surf_avg_omega_div_omega_crit.map(f))
         .collect()
     }
 }
@@ -1913,16 +1911,20 @@ pub fn history_columns(first: Option<&HistoryRow>) -> Vec<&'static str> {
             "conv_mx2_bot",
         ]
     });
+    let rot_col = first
+        .and_then(|r| r.surf_avg_omega_div_omega_crit)
+        .map(|_| "surf_avg_omega_div_omega_crit");
     COLUMNS
         .iter()
         .copied()
         .chain(extra.into_iter().flatten())
         .chain(conv_mx.into_iter().flatten())
+        .chain(rot_col)
         .collect()
 }
 
 /// Per-step record of the run.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StepRecord {
     /// Model number after the step.
     pub model: u64,
@@ -1930,6 +1932,12 @@ pub struct StepRecord {
     /// ([`crate::extend_net::ExtendNet::successor`] of the last one;
     /// [`RunOutput::net_changes`]).
     pub net_changed: bool,
+    /// Name of the new network when `net_changed` is true (`adjust_net` or
+    /// `auto_extend_net`).
+    pub new_net_name: Option<String>,
+    /// Directory containing the new network file (and any custom rates), when
+    /// it differs from the default built-in networks.
+    pub new_net_dir: Option<std::path::PathBuf>,
     /// Step (s).
     pub dt: f64,
     /// Wall time of the step (s).
@@ -4305,6 +4313,39 @@ fn star_engine(
     // `timestep.f90`.
     comps.limits.doing_relax = relax;
     comps.physics.doing_relax = relax;
+    if let Some(d) = comps.transport.diffusion.as_mut() {
+        if d.setup.radaccel.is_some() {
+            let rt = micro.kap.op_mono_runtime().ok_or_else(|| {
+                StarError::Model(
+                    "radiative levitation (diffusion_max_T_for_radaccel > 0) \
+                     requires active OP mono opacities (op_mono_method = 'hu')"
+                        .to_owned(),
+                )
+            })?;
+            if !rt.config().is_hu() {
+                return Err(StarError::Model(format!(
+                    "radiative levitation supports op_mono_method = 'hu' only, \
+                     got '{}'",
+                    rt.config().op_mono_method
+                )));
+            }
+            let sp = &micro.net.species;
+            let factors = rt.factors();
+            let class_factors = if d.setup.full_net {
+                factors.to_vec()
+            } else {
+                d.setup
+                    .class_rep
+                    .iter()
+                    .map(|name| {
+                        sp.index(name).map(|j| factors[j]).unwrap_or(1.0)
+                    })
+                    .collect()
+            };
+            d.op_mono = Some(rt);
+            d.op_mono_class_factors = class_factors;
+        }
+    }
     // The case's `other_alpha_mlt`: formed by the structure when it
     // prepares the step and by the mesh after each try's mass change, read
     // by the stages of the mixing table ([`crate::alpha_mlt`], `#2225`).
@@ -4760,6 +4801,53 @@ fn config_for_start_u(cfg: &StarConfig, start: &State) -> Option<StarConfig> {
 ///
 /// The new network cannot be built, or `set_new_abundances` or `clean1`
 /// refuse a cell.
+/// MESA's `change_net` for `check_adjust_net` (`adjust_net.f90:218-235`):
+/// remaps abundances with `adjust_abundances_for_new_isos = .false.` (`:55`)
+/// and leaves `dt_next` unchanged (unlike `extend_net`, which cuts by 5).
+fn adjust_net_state(
+    cfg: &StarConfig,
+    micro: &Micro,
+    new_cfg: &StarConfig,
+    state: &State,
+    derived: &spyres_next_engine::state::Derived,
+) -> Result<(Micro, State, crate::extend_net::NetChange), StarError> {
+    let new_micro = Micro::new(new_cfg)?;
+    let mlt_d = crate::init_mod::net_change_mlt_d(state, derived, cfg.conv);
+    let (source, target) = (&micro.net.species, &new_micro.net.species);
+    let ax = crate::extend_net::AutoExtend {
+        nets: crate::extend_net::ExtendNet {
+            h_he_net: String::new(),
+            co_net: String::new(),
+            adv_net: String::new(),
+        },
+        initial_z: cfg.zbase,
+        adjust_abundances_for_new_isos: Some(false),
+        lgt_lo_hi: (None, None),
+    };
+    let x = crate::extend_net::change_net_abundances(
+        state,
+        source,
+        &cfg.net_name,
+        target,
+        &mlt_d,
+        &ax,
+    )?;
+    let max_group_change =
+        crate::extend_net::max_group_change(&state.x, source, &x, target);
+    let mut st = state.clone();
+    st.x = x;
+    let dt_next = state.dt;
+    let change = crate::extend_net::NetChange {
+        after_model: state.model_number,
+        from: cfg.net_name.clone(),
+        to: new_cfg.net_name.clone(),
+        max_group_change,
+        dt_next: (dt_next, dt_next),
+        wall_s: 0.0,
+    };
+    Ok((new_micro, st, change))
+}
+
 fn extend_net_state(
     cfg: &StarConfig,
     micro: &Micro,
@@ -4965,7 +5053,9 @@ pub(crate) fn evolve_core_stoppable(
     // engines, as MESA keeps `mixing_type` (`adjust_xyz.f90:73-243` leaves
     // it).
     let with_faces;
-    let cfg = if cfg.extend_net.is_some() && cfg.mesa_faces.is_none() {
+    let cfg = if (cfg.extend_net.is_some() || cfg.adjust_net.is_some())
+        && cfg.mesa_faces.is_none()
+    {
         let mut c = cfg.clone();
         c.mesa_faces = Some(crate::remesh::MesaFaces::default());
         with_faces = c;
@@ -4997,6 +5087,8 @@ pub(crate) fn evolve_core_stoppable(
     let mut retired = Retired::default();
     // The next step is the first on a new network.
     let mut first_on_new_net = false;
+    let mut pending_new_net: Option<(String, Option<std::path::PathBuf>)> =
+        None;
     let mut start = start;
     crate::riemann::apply_flags(cfg.v_flag, cfg.u_flag, &mut start);
     let with_u_flag = config_for_start_u(cfg, &start);
@@ -5033,6 +5125,24 @@ pub(crate) fn evolve_core_stoppable(
         .as_deref()
         .is_some_and(crate::hooks::StarHooks::disable_screening);
     let mut micro = Micro::new_with_screening(cfg, no_screening)?;
+    if let Some(h) = hooks.as_deref() {
+        if let Some(factors) = h
+            .op_mono_factors(&micro.net.species)
+            .map_err(StarError::Model)?
+        {
+            let kap_cfg = spyres_next_micro::KapConfig {
+                zbase: cfg.zbase,
+                ..cfg.kap.clone()
+            };
+            micro.kap = spyres_next_micro::OracleKap::new(
+                &micro.eos,
+                &kap_cfg,
+                cfg.opacity,
+            )?
+            .with_op_mono_and_factors(cfg.op_mono.as_ref(), Some(factors))?
+            .with_simple_es(cfg.simple_es_kap);
+        }
+    }
     let mut atm_micro = hook_atm_micro(cfg, &micro);
     if cfg.op_mono.as_ref().is_some_and(|c| c.is_mombarg())
         && start.n_zones() > 0
@@ -5085,7 +5195,7 @@ pub(crate) fn evolve_core_stoppable(
         .and_then(crate::hooks::StarHooks::other_adjust_mdot);
     let other_timestep_rule = hooks
         .as_deref()
-        .and_then(crate::hooks::StarHooks::other_timestep_limit);
+        .and_then(crate::hooks::StarHooks::other_timestep_limit_full);
     if !relax
         && cfg.mesa_controls.use_other_timestep_limit
         && other_timestep_rule.is_none()
@@ -5261,6 +5371,26 @@ pub(crate) fn evolve_core_stoppable(
         if mesh.conv_mx.is_some() {
             r.conv_mx = Some([f64::NAN; 4]);
         }
+        if cfg.rotation.is_some()
+            && engine.state().j_rot.is_some()
+            && matches!(cfg.surface, crate::surface::Surface::TTau(_))
+        {
+            if let Ok(d0) = micro.evaluate(engine.state()) {
+                let nz = engine.state().n_zones();
+                let kap = &d0.0.kap.kap.val;
+                if let Ok(avg) = start_surf_avg_rotation(
+                    cfg,
+                    engine.state(),
+                    kap.get(..nz).unwrap_or(kap),
+                ) {
+                    r.surf_avg_omega_div_omega_crit = Some(avg.w_div_w_crit);
+                } else {
+                    r.surf_avg_omega_div_omega_crit = Some(f64::NAN);
+                }
+            } else {
+                r.surf_avg_omega_div_omega_crit = Some(f64::NAN);
+            }
+        }
     }
     if let Some(first) = history.first() {
         on_start(first);
@@ -5286,6 +5416,8 @@ pub(crate) fn evolve_core_stoppable(
     let mut not_reached = None;
     // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
     let mut run_retries = carried.run_retries;
+    let mut hook_retries: u64 = 0;
+    let mut hook_retries_model: u64 = u64::MAX;
     let mut energy_limit_caps: u64 = 0;
     let mut energy_limit_retries: u64 = 0;
     let mut amr_stalls = crate::remesh::AmrStalls::default();
@@ -5301,6 +5433,58 @@ pub(crate) fn evolve_core_stoppable(
                 "evolve_core",
                 "crates/spyres-next-star/src/run.rs:3745",
             );
+        }
+    }
+    // MESA's `star_adjust_net`, called by `before_step_loop` before step 1 as
+    // well (`run_star_support.f90:191, 567-577`), so step 1 runs on the
+    // adjusted network (`00001_...`, not `00002_...`).
+    if let Some(ctl) = cfg.adjust_net.as_ref() {
+        if let Some(adj) = crate::adjust_net::plan_adjust_net(
+            engine.state(),
+            &micro.net.species,
+            ctl,
+        )? {
+            let cur = micro.evaluate(engine.state())?;
+            crate::adjust_net::write_adjusted_net(&ctl.case_dir, &adj)?;
+            let t_change = Instant::now();
+            let mut new_cfg = cfg.clone();
+            new_cfg.set_network(&adj.net_name);
+            new_cfg.special_rates.dir = Some(ctl.case_dir.clone());
+            let (new_micro, new_state, mut change) = adjust_net_state(
+                cfg,
+                &micro,
+                &new_cfg,
+                engine.state(),
+                &cur.0,
+            )?;
+            retired.add(&engine, mesh.op_split.as_ref());
+            let snap = engine.snapshot();
+            let (new_engine, new_mesh, new_budgeted) = star_engine(
+                &new_cfg,
+                &new_micro,
+                new_state,
+                &hook_rules,
+                relax,
+                mesh.end_classes.is_some(),
+            )?;
+            engine = new_engine;
+            carry_components(&mut engine, &snap)?;
+            mesh = new_mesh;
+            budgeted = new_budgeted;
+            stop_table = if relax {
+                crate::stops::Stops::default()
+            } else {
+                run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
+            };
+            micro = new_micro;
+            atm_micro = hook_atm_micro(cfg, &micro);
+            kept = None;
+            change.wall_s = t_change.elapsed().as_secs_f64();
+            net_changes.push(change);
+            first_on_new_net = true;
+            pending_new_net =
+                Some((adj.net_name.clone(), Some(ctl.case_dir.clone())));
+            extended = Some(new_cfg);
         }
     }
     // MESA's `mstar_dot_old` for the rotational wind boost: the rate of
@@ -5320,6 +5504,7 @@ pub(crate) fn evolve_core_stoppable(
         let cfg = extended.as_ref().unwrap_or(cfg);
         let ledd_next_before = ledd_next;
         let first_on_new_net_before = first_on_new_net;
+        let pending_new_net_before = pending_new_net.clone();
         let redos_before = redos;
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
@@ -5503,13 +5688,15 @@ pub(crate) fn evolve_core_stoppable(
         let mstar_dot_old_before = mstar_dot_old;
         let was_in_limit_before = was_in_implicit_wind_limit;
         // External `StarHooks` state is not snapshotted by `Engine::snapshot`.
-        let energy_snap = (cfg.energy_check
+        let need_dt_hook_snap = other_timestep_rule.is_some();
+        let energy_snap = ((cfg.energy_check
             && cfg.mesa_limits
             && !relax
             && cfg
                 .mesa_controls
                 .hard_limit_for_rel_error_in_energy_conservation
                 > 0.0)
+            || need_dt_hook_snap)
             .then(|| engine.snapshot());
         let mut mdot_ctx = mdot_redo_on.then(|| {
             let generations = if engine.state().model_number == 0 {
@@ -5631,9 +5818,14 @@ pub(crate) fn evolve_core_stoppable(
             amr_stalls.merge(std::mem::take(&mut *held));
         }
         let w = diff(engine.work(), &before);
+        let (new_net_name, new_net_dir) = pending_new_net
+            .take()
+            .map_or((None, None), |(n, d)| (Some(n), d));
         let mut rec = StepRecord {
             model: engine.state().model_number,
             net_changed: std::mem::take(&mut first_on_new_net),
+            new_net_name,
+            new_net_dir,
             dt,
             wall_s: wall,
             work: w,
@@ -5821,6 +6013,7 @@ pub(crate) fn evolve_core_stoppable(
                             was_in_implicit_wind_limit = was_in_limit_before;
                             ledd_next = ledd_next_before;
                             first_on_new_net = first_on_new_net_before;
+                            pending_new_net = pending_new_net_before;
                             redos = redos_before;
                             if let (Some(slot), Some(b)) =
                                 (&mesh.burn, rec.burn_scheme)
@@ -6005,6 +6198,38 @@ pub(crate) fn evolve_core_stoppable(
                 row.with_env(env)
             };
         }
+        if let (Some((rot, _)), Some(_), crate::surface::Surface::TTau(ts)) = (
+            cfg.rotation.as_ref(),
+            engine.state().j_rot.as_deref(),
+            &cfg.surface,
+        ) {
+            let nz = engine.state().n_zones();
+            let kap = &cur_eval.0.kap.kap.val;
+            match crate::rotation_relax::relax_surface_averages::<Exact>(
+                engine.state(),
+                kap.get(..nz).unwrap_or(kap),
+                ts.tau_surf(),
+                spyres_next_micro::consts::STANDARD_CGRAV,
+                &rot.controls,
+                cfg.surf_avg_window(),
+            ) {
+                Ok((avg, info)) => {
+                    row.surf_avg_omega_div_omega_crit = Some(avg.w_div_w_crit);
+                    if rot.controls.w_div_wc_flag {
+                        eprintln!(
+                            "rot_step m={} surf_avg_omega_div_omega_crit={:.6} \
+                             w_div_w_crit_roche1={:.6}",
+                            engine.state().model_number,
+                            avg.w_div_w_crit,
+                            info.w[0],
+                        );
+                    }
+                }
+                Err(_) => {
+                    row.surf_avg_omega_div_omega_crit = Some(f64::NAN);
+                }
+            }
+        }
         let burn_he_conv = match &mesh.burn_he_conv {
             Some(b) => Some(*b.lock().map_err(|_| {
                 StarError::Model("burn_he_conv lock poisoned".to_owned())
@@ -6049,6 +6274,137 @@ pub(crate) fn evolve_core_stoppable(
                  (evolve.f90:2259-2264)"
             );
             break;
+        }
+        let mut other_dt_cap: Option<f64> = None;
+        if let Some(rule) = &other_timestep_rule {
+            let v_rot_avg_surf = match (
+                cfg.rotation.as_ref(),
+                engine.state().j_rot.as_ref(),
+                &cfg.surface,
+            ) {
+                (Some((rot, _)), Some(_), crate::surface::Surface::TTau(t)) => {
+                    let (avg, _) =
+                        crate::rotation_relax::relax_surface_averages::<Exact>(
+                            engine.state(),
+                            &cur_eval.0.kap.kap.val,
+                            t.tau_surf(),
+                            spyres_next_micro::consts::STANDARD_CGRAV,
+                            &rot.controls,
+                            cfg.surf_avg_window(),
+                        )
+                        .map_err(StarError::Model)?;
+                    Some(avg.v_rot)
+                }
+                _ => None,
+            };
+            let ln_t_start: &[f64] = engine.remeshed_start().map_or_else(
+                || {
+                    energy_snap
+                        .as_ref()
+                        .map_or(engine.state().ln_t.as_slice(), |s| {
+                            s.state.ln_t.as_slice()
+                        })
+                },
+                |(rs, _)| rs.ln_t.as_slice(),
+            );
+            let cur_hook_retries = if hook_retries_model == prev.model_number {
+                hook_retries
+            } else {
+                0
+            };
+            let skip_hard_limit = !cfg.mesa_controls.never_skip_hard_limits
+                && cfg.mesa_controls.relax_hard_limits_after_retry
+                && cur_hook_retries > 0;
+            let view_dt = crate::hooks::OtherTimestepView {
+                state: engine.state(),
+                species: &micro.net.species,
+                ln_t_start,
+                dt,
+                dt_next: engine.state().dt,
+                // MESA's `s% num_retries` is the cumulative run retry count
+                // (not per-step): `other_physics_hooks` hits the forced retry
+                // once at model 29 (`out.txt:47`), then `check_dlgT_change` at
+                // model 42 (`out.txt:61`), matching 2 total retries.
+                num_retries: run_retries + row.num_retries,
+                mdot: mstar_dot_now,
+                mdot_old: mstar_dot_old_before,
+                num_rotation_solver_steps: 0,
+                skip_hard_limit,
+                v_rot_avg_surf,
+            };
+            match rule(&view_dt).map_err(StarError::Hook)? {
+                crate::hooks::OtherTimestepDecision::KeepGoing => {}
+                crate::hooks::OtherTimestepDecision::Cap(cap) => {
+                    if !(cap.is_finite() && cap > 0.0) {
+                        return Err(StarError::Hook(format!(
+                            "other_timestep_limit gave invalid cap {cap:e} s"
+                        )));
+                    }
+                    other_dt_cap = Some(cap);
+                }
+                crate::hooks::OtherTimestepDecision::Retry(why) => {
+                    if let Some(mut snap) = energy_snap {
+                        hook_retries_model = prev.model_number;
+                        hook_retries = cur_hook_retries + 1;
+                        let factor =
+                            cfg.mesa_controls.timestep_factor_for_retries;
+                        let next = (rec.dt * factor).max(f64::MIN_POSITIVE);
+                        snap.state.dt = snap.state.dt.min(next);
+                        engine.restore(&snap)?;
+                        kept = None;
+                        mstar_dot_old = mstar_dot_old_before;
+                        was_in_implicit_wind_limit = was_in_limit_before;
+                        ledd_next = ledd_next_before;
+                        first_on_new_net = first_on_new_net_before;
+                        redos = redos_before;
+                        if let (Some(slot), Some(b)) =
+                            (&mesh.burn, rec.burn_scheme)
+                        {
+                            if let Ok(mut g) = slot.lock() {
+                                *g = Some(b);
+                            }
+                        }
+                        if let (Some(slot), Some(em)) =
+                            (&mesh.eps_mdot, eps_mdot_step)
+                        {
+                            if let Ok(mut g) = slot.lock() {
+                                *g = Some(em);
+                            }
+                        }
+                        if let (Some(slot), Some(rm)) =
+                            (&mesh.remap, remap_step)
+                        {
+                            if let Ok(mut g) = slot.lock() {
+                                *g = Some(rm);
+                            }
+                        }
+                        if let (Some(l), Some((_, lost, _))) =
+                            (&mesh.j_ledger, rec.angular_momentum)
+                        {
+                            l.restore_step(lost);
+                        }
+                        run_retries += 1;
+                        if let Some(max) = cfg
+                            .max_number_retries
+                            .filter(|max| run_retries > *max)
+                        {
+                            stop_kind = StopKind::CaseStop;
+                            stop = format!(
+                                "max_number_retries: {run_retries} retries > {max} ({why}, other_timestep_limit)"
+                            );
+                            break;
+                        }
+                        continue;
+                    }
+                    return Err(StarError::Hook(format!(
+                        "other_timestep_limit requested retry without snapshot: {why}"
+                    )));
+                }
+            }
+        }
+        if hook_retries_model == prev.model_number {
+            hook_retries = 0;
+            hook_retries_model = u64::MAX;
         }
         on_step(&row, &rec, engine.state());
         history.push(row);
@@ -6211,52 +6567,9 @@ pub(crate) fn evolve_core_stoppable(
                     break;
                 }
                 edit = h.edit_step(&view).map_err(StarError::Hook)?;
-                if let Some(rule) = &other_timestep_rule {
-                    let v_rot_avg_surf = match (
-                        cfg.rotation.as_ref(),
-                        engine.state().j_rot.as_ref(),
-                        &cfg.surface,
-                    ) {
-                        (
-                            Some((rot, _)),
-                            Some(_),
-                            crate::surface::Surface::TTau(t),
-                        ) => {
-                            let (avg, _) =
-                                crate::rotation_relax::relax_surface_averages::<
-                                    Exact,
-                                >(
-                                    engine.state(),
-                                    &cur_eval.0.kap.kap.val,
-                                    t.tau_surf(),
-                                    spyres_next_micro::consts::STANDARD_CGRAV,
-                                    &rot.controls,
-                                    cfg.surf_avg_window(),
-                                )
-                                .map_err(StarError::Model)?;
-                            Some(avg.v_rot)
-                        }
-                        _ => None,
-                    };
-                    let view_dt = crate::hooks::OtherTimestepView {
-                        state: engine.state(),
-                        species: &micro.net.species,
-                        dt,
-                        dt_next: engine.state().dt,
-                        v_rot_avg_surf,
-                    };
-                    if let Some(cap) =
-                        rule(&view_dt).map_err(StarError::Hook)?
-                    {
-                        if !(cap.is_finite() && cap > 0.0) {
-                            return Err(StarError::Hook(format!(
-                                "other_timestep_limit gave invalid cap \
-                                 {cap:e} s"
-                            )));
-                        }
-                        edit.max_dt =
-                            Some(edit.max_dt.map_or(cap, |cur| cur.min(cap)));
-                    }
+                if let Some(cap) = other_dt_cap {
+                    edit.max_dt =
+                        Some(edit.max_dt.map_or(cap, |cur| cur.min(cap)));
                 }
             }
         }
@@ -6373,6 +6686,36 @@ pub(crate) fn evolve_core_stoppable(
                 None => {}
             }
         }
+        if let Some(k_remove) = edit.star_cut_k {
+            let cut = cfg.star_cut.as_ref().ok_or_else(|| {
+                StarError::Model(
+                    "star_cut requested without remove_surface_by_relax_to_star_cut"
+                        .to_owned(),
+                )
+            })?;
+            let new_state = crate::relax_profiles::run_relax_to_star_cut(
+                cfg,
+                engine.state(),
+                &micro.net.species,
+                k_remove,
+                cut.do_entropy.then_some(cur_eval.0.eos.s.val.as_slice()),
+                cut,
+            )?;
+            retired.add(&engine, mesh.op_split.as_ref());
+            let (new_engine, new_mesh, new_budgeted) = star_engine(
+                cfg,
+                &micro,
+                new_state,
+                &hook_rules,
+                relax,
+                mesh.end_classes.is_some(),
+            )?;
+            engine = new_engine;
+            mesh = new_mesh;
+            budgeted = new_budgeted;
+            kept = None;
+            continue;
+        }
         if edit.state.is_some() || edit.max_dt.is_some() {
             // The hook's change to the accepted state, put in through the
             // engine's own snapshot and restore so every input of the next
@@ -6391,6 +6734,57 @@ pub(crate) fn evolve_core_stoppable(
         if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
             ledd_next =
                 Some(prev_ledd(cfg, engine.state(), &cur_eval.0.kap.kap.val)?);
+        }
+        // MESA's `star_adjust_net`, called by `before_step_loop` right before
+        // `extend_net` (`run_star_support.f90:567-577`).
+        if let Some(ctl) = cfg.adjust_net.as_ref() {
+            if let Some(adj) = crate::adjust_net::plan_adjust_net(
+                engine.state(),
+                &micro.net.species,
+                ctl,
+            )? {
+                crate::adjust_net::write_adjusted_net(&ctl.case_dir, &adj)?;
+                let t_change = Instant::now();
+                let mut new_cfg = cfg.clone();
+                new_cfg.set_network(&adj.net_name);
+                new_cfg.special_rates.dir = Some(ctl.case_dir.clone());
+                let (new_micro, new_state, mut change) = adjust_net_state(
+                    cfg,
+                    &micro,
+                    &new_cfg,
+                    engine.state(),
+                    &cur_eval.0,
+                )?;
+                retired.add(&engine, mesh.op_split.as_ref());
+                let snap = engine.snapshot();
+                let (new_engine, new_mesh, new_budgeted) = star_engine(
+                    &new_cfg,
+                    &new_micro,
+                    new_state,
+                    &hook_rules,
+                    relax,
+                    mesh.end_classes.is_some(),
+                )?;
+                engine = new_engine;
+                carry_components(&mut engine, &snap)?;
+                mesh = new_mesh;
+                budgeted = new_budgeted;
+                stop_table = if relax {
+                    crate::stops::Stops::default()
+                } else {
+                    run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
+                };
+                micro = new_micro;
+                atm_micro = hook_atm_micro(cfg, &micro);
+                kept = None;
+                change.wall_s = t_change.elapsed().as_secs_f64();
+                net_changes.push(change);
+                first_on_new_net = true;
+                pending_new_net =
+                    Some((adj.net_name.clone(), Some(ctl.case_dir.clone())));
+                extended = Some(new_cfg);
+                continue;
+            }
         }
         // MESA's `extend_net`, called by `before_step_loop` before the next
         // step (`run_star_support.f90:579-582`).
@@ -6448,6 +6842,7 @@ pub(crate) fn evolve_core_stoppable(
             change.wall_s = t_change.elapsed().as_secs_f64();
             net_changes.push(change);
             first_on_new_net = true;
+            pending_new_net = Some((to.clone(), cfg.special_rates.dir.clone()));
             extended = Some(new_cfg);
             continue;
         }

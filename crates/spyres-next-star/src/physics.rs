@@ -116,6 +116,9 @@ pub enum RowError {
     /// The HLLC face problem had no wave speed (`u_flag`,
     /// [`crate::riemann::BadFace`]).
     Riemann,
+    /// The local `w_div_wc_flag` solve produced a non-finite or invalid
+    /// result (`solver_support.f90:1276-1292`).
+    WDivWc,
 }
 
 impl From<TdcError> for RowError {
@@ -161,6 +164,10 @@ fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
         // (`hydro_riemann.f90:404-414`).
         RowError::Riemann => SolveError::Micro(MicroError::OutOfDomain {
             provider: "HLLC face (no wave speed)",
+            zone,
+        }),
+        RowError::WDivWc => SolveError::Micro(MicroError::OutOfDomain {
+            provider: "w_div_wc (non-finite Roche solve)",
             zone,
         }),
     }
@@ -789,7 +796,7 @@ fn face_in<R: Real>(
         m: m_face,
         r: own.ln_r.exp(),
         lum: own.lum,
-        gradr_factor: 1.0,
+        gradr_factor: R::cst(1.0),
         starspot: None,
         thermo: None,
         cgrav: G,
@@ -879,6 +886,9 @@ struct ZoneConst {
     /// Irradiation heat of the zone at the iterate's surface radius
     /// (erg g^-1 s^-1; [`crate::irradiation`]), 0 without.
     irradiation_heat: f64,
+    /// Entropy-relax heating rate (`erg g^-1 s^-1`;
+    /// [`crate::relax_profiles::EntropyRelaxHeat`]), 0 without.
+    entropy_heat: f64,
     /// Extra heating from `relax_entropy` (erg g^-1 s^-1;
     /// [`crate::relax_ops::RelaxEntropyHeat`]), 0 without.
     relax_extra_heat: f64,
@@ -904,11 +914,21 @@ struct ZoneConst {
     /// The held `fp_rot` at the zone's outer face on gravity in the
     /// momentum and temperature rows (`None`: no rotation correction).
     fp: Option<f64>,
+    /// Analytical `d(fp_rot) / d(ln R)` under `w_div_wc_flag` (`0.0` off).
+    fp_dlnr: f64,
     /// The held factor on the radiative gradient at the zone's outer face
     /// ([`FaceIn::gradr_factor`]; `1` without rotation), times the `T_tau`
     /// factor of the iterate under `use_T_tau_gradr_factor`
     /// ([`StarStructure::t_tau_gradr_factor`]).
     gradr_factor: f64,
+    /// Analytical `d(gradr_factor) / d(ln R)` under `w_div_wc_flag` (`0.0`
+    /// off), already scaled by any `T_tau` `ph.gradr[k]` multiplier.
+    gradr_dlnr: f64,
+    /// Reference `ln R` of the current Newton iterate for `w_div_wc_flag`
+    /// linearization (`0.0` when `fp_dlnr == 0 && gradr_dlnr == 0`).
+    ln_r_ref: f64,
+    /// Set when the local `w_div_wc_flag` solve fails (recoverable retry).
+    w_div_wc_bad: bool,
     /// Optional starspot settings (`do_starspots`, `fspot`, `xspot`) for the
     /// surface luminosity tweak (`star/private/starspots.f90:68-102`).
     starspots: Option<crate::mlt::Starspots>,
@@ -1033,6 +1053,12 @@ struct VelZone {
     /// Face-velocity drag settings (`drag_coefficient`, `min_q_for_drag`,
     /// `use_drag_energy`).
     drag: velocity::DragConfig,
+    /// Whether `v` is forced to zero at the outer and inner faces of this
+    /// zone (`velocity_logT_lower_bound`,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound`,
+    /// `hydro_momentum.f90:561-575`).
+    force_zero: bool,
+    force_zero_in: bool,
 }
 
 /// A face's velocity (cm s^-1) from its `ln r` (the iterate's carrier),
@@ -1141,7 +1167,11 @@ fn t_tau_rows<R: Real>(
     if z.momentum_outer_bc {
         let accel = z.vel.map(|vz| {
             let dm_bar = 0.5 * z.dm;
-            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v = if vz.force_zero {
+                R::cst(0.0)
+            } else {
+                face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+            };
             let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
             velocity::acceleration_with_drag(
                 v,
@@ -1199,7 +1229,7 @@ fn surface_face_in<R: Real>(
         m: z.m_face,
         r,
         lum: own.lum,
-        gradr_factor: z.gradr_factor,
+        gradr_factor: R::cst(z.gradr_factor),
         starspot: z.starspot_face,
         thermo: None,
         cgrav: z.cgrav,
@@ -1236,9 +1266,17 @@ fn zone_rows<R: Real, E: Extras>(
     let eps_grav = match (&z.vel, &z.total) {
         (None, _) | (Some(_), None) => eps_grav,
         (Some(vz), Some(_)) => {
-            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v = if vz.force_zero {
+                c(0.0)
+            } else {
+                face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+            };
             let v_in = inn.map_or(c(0.0), |i| {
-                face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                if vz.force_zero_in {
+                    c(0.0)
+                } else {
+                    face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                }
             });
             eps_grav
                 - velocity::kinetic_rate((v, vz.v0), (v_in, vz.v0_in), z.dt)
@@ -1267,6 +1305,13 @@ fn zone_rows<R: Real, E: Extras>(
     } else {
         extra + c(z.irradiation_heat)
     };
+    // MESA's `entropy_relax_other_energy` (`relax.f90:942-943`) injects
+    // `extra_heat(k)` with no partials.
+    let extra = if z.entropy_heat == 0.0 {
+        extra
+    } else {
+        extra + c(z.entropy_heat)
+    };
     // MESA's `relax_entropy` sets `extra_heat` as a plain real (zero
     // partials; `star/private/relax.f90:941-945`).
     let extra = if z.relax_extra_heat == 0.0 {
@@ -1278,9 +1323,17 @@ fn zone_rows<R: Real, E: Extras>(
     // (`star/private/hydro_energy.f90:281-304`).
     let extra = match &z.vel {
         Some(vz) if vz.drag.active() && vz.drag.use_energy => {
-            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v = if vz.force_zero {
+                c(0.0)
+            } else {
+                face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+            };
             let v_in = inn.map_or(c(0.0), |i| {
-                face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                if vz.force_zero_in {
+                    c(0.0)
+                } else {
+                    face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                }
             });
             extra
                 + velocity::drag_energy(
@@ -1314,10 +1367,19 @@ fn zone_rows<R: Real, E: Extras>(
             (own.ln_p - c(ln_p), own.ln_t - c(ln_t))
         }
         (Some(o), _) => {
+            if z.w_div_wc_bad {
+                return Err(RowError::WDivWc);
+            }
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
+            let dlnr = own.ln_r - c(z.ln_r_ref);
+            let gradr_val = if z.gradr_dlnr == 0.0 {
+                c(z.gradr_factor)
+            } else {
+                c(z.gradr_factor) + c(z.gradr_dlnr) * dlnr
+            };
             let face =
                 face_in(&o, &own, t_out, t_own, z.dm_out, z.dm, z.m_face)
-                    .with_gradr_factor(z.gradr_factor)
+                    .with_gradr_factor_val(gradr_val)
                     .with_starspot(z.starspot_face)
                     .with_cgrav(z.cgrav);
             let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), own.ln_t)?;
@@ -1328,16 +1390,21 @@ fn zone_rows<R: Real, E: Extras>(
             // Expected pressure drop across the face in hydrostatic
             // equilibrium, G m dm_bar / (4 pi r^4) (dyn cm^-2).
             let dp_hse = c(z.cgrav * z.m_face * dm_bar / FOUR_PI) / (r2 * r2);
-            // With rotation, gravity times the held `fp_rot`
+            // With rotation, gravity times `fp_rot`
             // (`hydro_momentum.f90:351-352`); the temperature row reads
-            // the same term (`hydro_temperature.f90:409`).
+            // the same term (`hydro_temperature.f90:409`). Under
+            // `w_div_wc_flag`, `fp_rot` carries its exact `d/d(ln R)` slope.
             let dp_hse = match z.fp {
                 None => dp_hse,
-                Some(fp) => dp_hse * c(fp),
+                Some(fp) if z.fp_dlnr == 0.0 => dp_hse * c(fp),
+                Some(fp) => dp_hse * (c(fp) + c(z.fp_dlnr) * dlnr),
             };
             let accel = z.vel.map(|vz| {
-                let v =
-                    face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+                let v = if vz.force_zero {
+                    c(0.0)
+                } else {
+                    face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+                };
                 let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
                 velocity::acceleration_with_drag(
                     v,
@@ -2189,6 +2256,9 @@ pub struct StarStructure {
     /// [`Self::irradiation`] and the `T_tau` boundary's `tau_factor` at
     /// each try's start.
     pub live: Option<crate::irradiation::LiveControls>,
+    /// Heating kernel injected by `do_relax_entropy` (`relax.f90:942-943`).
+    pub entropy_relax_heat:
+        Option<Arc<crate::relax_profiles::EntropyRelaxHeat>>,
     /// The try's mass above each cell's outer face (g) while the
     /// irradiation is on (empty: off).
     m_above: Vec<f64>,
@@ -2429,6 +2499,10 @@ pub struct StarStructure {
     /// With [`Self::riemann`], the start state's microphysics, for the
     /// start model's convection ([`Self::u_conv`]).
     u_derived_start: Option<Derived>,
+    /// Temperature/timestep bounds where face velocity is forced to zero
+    /// (`velocity_logT_lower_bound`,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound`).
+    pub velocity_bounds: velocity::VelocityBounds,
 }
 
 /// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
@@ -2667,6 +2741,7 @@ impl StarStructure {
             irradiation: crate::irradiation::Irradiation::default(),
             relax_extra_heat: None,
             live: None,
+            entropy_relax_heat: None,
             m_above: Vec::new(),
             e_held: Vec::new(),
             p_held: Vec::new(),
@@ -2741,6 +2816,7 @@ impl StarStructure {
             u_conv: Vec::new(),
             sound: None,
             u_derived_start: None,
+            velocity_bounds: velocity::VelocityBounds::default(),
         }
     }
 
@@ -2875,6 +2951,49 @@ impl StarStructure {
         k: usize,
     ) -> ZoneConst {
         let mut z = self.zone_const(dt, trial, k);
+        if let Some(h) = &self.entropy_relax_heat {
+            if let (Some(&m_tot), Some(&m_k), Some(&s_k), Some(&e_k)) = (
+                self.m_face.first(),
+                self.m_face.get(k),
+                derived.eos.s.val.get(k),
+                derived.eos.e.val.get(k),
+            ) {
+                if m_tot > 0.0 {
+                    let xq_k = (m_tot - m_k + 0.5 * trial.dm[k]) / m_tot;
+                    z.entropy_heat = h.extra_heat(xq_k, s_k, e_k);
+                }
+            }
+        }
+        if let Some(rot) = self.rotation {
+            if rot.controls.w_div_wc_flag {
+                if let Some(j_rot) = trial.j_rot.as_deref() {
+                    let r_k = P::exp(trial.ln_r[k]);
+                    match crate::rotation::solve_w_and_slopes::<P>(
+                        r_k,
+                        z.m_face,
+                        j_rot[k],
+                        z.cgrav,
+                        &rot.controls,
+                    ) {
+                        Ok(ev) => {
+                            if rot.gravity_correction {
+                                z.fp = Some(ev.fp);
+                                z.fp_dlnr = ev.dfp_dlnr;
+                            }
+                            if rot.mlt_correction {
+                                z.gradr_factor = ev.gradr;
+                                z.gradr_dlnr = ev.dgradr_dlnr;
+                            }
+                            z.ln_r_ref = trial.ln_r[k];
+                        }
+                        Err(msg) => {
+                            crate::diag::set("w_div_wc", msg);
+                            z.w_div_wc_bad = true;
+                        }
+                    }
+                }
+            }
+        }
         if let Some(ph) = self.phot_profile::<P>(trial, &derived.kap.kap.val) {
             // With starspots MESA's atmosphere takes `Teff` from the
             // spotted `L(1) / alp` at `r(1)`, not at the photosphere
@@ -2894,6 +3013,7 @@ impl StarStructure {
                 // MESA's `ft_rot / fp_rot * gradr_factor(k)`
                 // (`turb_info.f90:126`).
                 z.gradr_factor *= g;
+                z.gradr_dlnr *= g;
             }
         }
         if let Some(eh) = &self.relax_extra_heat {
@@ -3049,6 +3169,13 @@ impl StarStructure {
                     q,
                     q_in,
                     drag: self.drag,
+                    force_zero: self
+                        .velocity_bounds
+                        .forces_zero_v(self.ln_t_start[k], ctx_dt),
+                    force_zero_in: inner
+                        && self
+                            .velocity_bounds
+                            .forces_zero_v(self.ln_t_start[k + 1], ctx_dt),
                 }
             }),
             dt: ctx_dt,
@@ -3067,6 +3194,7 @@ impl StarStructure {
             eps_diffusion: self.eps_diffusion.get(k).copied().unwrap_or(0.0),
             cgrav: crate::cgrav::at(&self.cgrav, k),
             irradiation_heat: self.irradiation_heat(trial, k),
+            entropy_heat: 0.0,
             relax_extra_heat: 0.0,
             kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
@@ -3085,7 +3213,11 @@ impl StarStructure {
                 self.no_mixing_faces.get(k).copied().unwrap_or(0),
             ),
             fp: self.rot_fp.get(k).copied(),
+            fp_dlnr: 0.0,
             gradr_factor: self.rot_gradr.get(k).copied().unwrap_or(1.0),
+            gradr_dlnr: 0.0,
+            ln_r_ref: 0.0,
+            w_div_wc_bad: false,
             starspots: self.starspots,
             starspot_face: self.starspots.zip(self.starspot_pb_i).map(
                 |(sp, pb_i)| crate::mlt::StarspotFace {
@@ -5615,6 +5747,12 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         Ok(Some(
             (0..nz)
                 .map(|k| {
+                    if self
+                        .velocity_bounds
+                        .forces_zero_v(self.ln_t_start[k], dt)
+                    {
+                        return 0.0;
+                    }
                     let r0 = self.r_start[k];
                     if exact {
                         let dln = (trial.ln_r[k] - self.ln_r0[k]) + ln_r_low[k];

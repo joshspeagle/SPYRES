@@ -1912,6 +1912,7 @@ fn validate_common_start_gates(
                 "relax_initial_composition"
                     | "relax_initial_angular_momentum"
                     | "relax_initial_entropy"
+                    | "relax_initial_omega_div_omega_crit"
             );
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_")

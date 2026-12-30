@@ -46,7 +46,7 @@ use std::sync::{Arc, Mutex};
 use spyres_next_engine::assembly::RowContributor;
 use spyres_next_engine::budget::{ErrorSource, EstimatorTerm};
 use spyres_next_engine::dial::Fidelity;
-use spyres_next_engine::error::EngineError;
+use spyres_next_engine::error::{EngineError, SolveError};
 use spyres_next_engine::products::StepProducts;
 use spyres_next_engine::state::{Derived, State};
 use spyres_next_engine::transport::{
@@ -56,7 +56,10 @@ use spyres_next_engine::Component;
 use spyres_next_eos::FastEos;
 use spyres_next_num::{CostCounters, MathPolicy};
 
-use super::star_step::{diffuse, DiffusionCall, DiffusionSetup};
+use super::operator::StepError;
+use super::star_step::{
+    diffuse_with_op_mono, DiffuseError, DiffusionCall, DiffusionSetup,
+};
 use crate::mixing::{ConvectiveMixing, Formed};
 use crate::mlt::MixClass;
 use crate::phase_separation::PhaseSeparation;
@@ -94,6 +97,10 @@ pub struct Diffusion {
     /// Runtime toggle (`true` by default) allowing hooks to pause or resume
     /// element diffusion without altering component snapshot layout.
     pub enabled: Arc<AtomicBool>,
+    /// Shared OP mono runtime for radiative levitation (`None` when off).
+    pub op_mono: Option<Arc<spyres_next_micro::OpMonoRuntime>>,
+    /// Per-class `op_mono_factors` matching `rep` order (empty: all `1.0`).
+    pub op_mono_class_factors: Vec<f64>,
 }
 
 /// Whether the formed mixing has a convective core: the innermost face
@@ -231,6 +238,52 @@ impl MixingAndDiffusion {
     }
 }
 
+/// Maps a diffusion failure to the engine's error classification.
+///
+/// Sub-call exhaustion ([`StepError::SubCalls`]), singular advance blocks
+/// ([`StepError::Advance`]), and singular Burgers face solves
+/// ([`StepError::Face`]) return a recoverable [`SolveError::NotConverged`]
+/// so the engine retries with a shorter star step, matching MESA's retry on
+/// `do_solve_diffusion` failure (`element_diffusion.f90:345-359`,
+/// `diffusion.f90:395-403, 1005-1007`). Non-finite operator states and
+/// setup, EOS, opacity, or normalization errors stay hard component errors.
+pub(super) fn diffuse_error_to_engine(err: DiffuseError) -> EngineError {
+    match err {
+        DiffuseError::Operator(StepError::SubCalls(n)) => {
+            EngineError::Solve(SolveError::NotConverged {
+                iterations: u32::try_from(n).unwrap_or(u32::MAX),
+                detail: Some(format!(
+                    "element diffusion exceeded {n} accepted sub-calls"
+                )),
+            })
+        }
+        DiffuseError::Operator(StepError::Rejected(n)) => {
+            EngineError::Solve(SolveError::NotConverged {
+                iterations: u32::try_from(n).unwrap_or(u32::MAX),
+                detail: Some(format!(
+                    "element diffusion exceeded {n} rejected sub-calls"
+                )),
+            })
+        }
+        DiffuseError::Operator(StepError::Advance(e)) => {
+            EngineError::Solve(SolveError::NotConverged {
+                iterations: 0,
+                detail: Some(format!("element diffusion advance: {}", e.0)),
+            })
+        }
+        DiffuseError::Operator(StepError::Face(e)) => {
+            EngineError::Solve(SolveError::NotConverged {
+                iterations: 0,
+                detail: Some(format!("element diffusion face solve: {}", e.0)),
+            })
+        }
+        other => EngineError::Component {
+            component: "star-element-diffusion",
+            message: other.to_string(),
+        },
+    }
+}
+
 impl MixingAndDiffusion {
     /// The step's element diffusion (none when off or disabled at runtime)
     /// over `dt` of `state` (microphysics `derived`) with the faces `formed`
@@ -288,7 +341,7 @@ impl MixingAndDiffusion {
                 mix_convective_core(state, &formed.class);
             }
             let before = d.form_eps.then(|| state.x.clone());
-            let mut call = diffuse::<P>(
+            let mut call = diffuse_with_op_mono::<P>(
                 &d.setup,
                 state,
                 derived,
@@ -301,8 +354,10 @@ impl MixingAndDiffusion {
                 dt_call,
                 first,
                 core_merge,
+                d.op_mono.as_deref(),
+                &d.op_mono_class_factors,
             )
-            .map_err(fail)?;
+            .map_err(diffuse_error_to_engine)?;
             // The heat of each call's own composition change, as a rate
             // over the step (the core's mixing between calls is not
             // diffusion's).
@@ -612,5 +667,87 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         dt: f64,
     ) -> Result<(), EngineError> {
         <ConvectiveMixing as Transport<P>>::end_try(&mut self.mixing, trial, dt)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::operator::AdvanceError;
+    use super::super::FaceError;
+    use super::*;
+
+    #[test]
+    fn sub_calls_exhaustion_maps_to_recoverable_solve_error() {
+        let err = diffuse_error_to_engine(DiffuseError::Operator(
+            StepError::SubCalls(64),
+        ));
+        match err {
+            EngineError::Solve(se) => {
+                assert!(se.is_recoverable());
+                assert!(
+                    se.to_string().contains("64 accepted sub-calls"),
+                    "unexpected error text: {se}"
+                );
+            }
+            other => {
+                panic!("expected recoverable EngineError::Solve, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_sub_calls_exhaustion_maps_to_recoverable_solve_error() {
+        let err = diffuse_error_to_engine(DiffuseError::Operator(
+            StepError::Rejected(800),
+        ));
+        match err {
+            EngineError::Solve(se) => {
+                assert!(se.is_recoverable());
+                assert!(
+                    se.to_string().contains("800 rejected sub-calls"),
+                    "unexpected error text: {se}"
+                );
+            }
+            other => {
+                panic!("expected recoverable EngineError::Solve, got {other:?}")
+            }
+        }
+    }
+
+    #[test]
+    fn advance_and_face_operator_errors_map_to_recoverable_solve_error() {
+        for op_err in [
+            StepError::Advance(AdvanceError(
+                "singular diffusion block at cell 3".to_owned(),
+            )),
+            StepError::Face(FaceError(
+                "singular Burgers system (n = 4)".to_owned(),
+            )),
+        ] {
+            match diffuse_error_to_engine(DiffuseError::Operator(op_err)) {
+                EngineError::Solve(se) => assert!(se.is_recoverable()),
+                other => {
+                    panic!("expected recoverable EngineError::Solve, got {other:?}")
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn non_finite_and_other_diffusion_errors_stay_hard_component_errors() {
+        for err in [
+            DiffuseError::Operator(StepError::NonFinite(
+                "start composition: class 0 at cell 1 is NaN".to_owned(),
+            )),
+            DiffuseError::Other("EOS for diffusion at cell 2: bad".to_owned()),
+        ] {
+            assert!(matches!(
+                diffuse_error_to_engine(err),
+                EngineError::Component {
+                    component: "star-element-diffusion",
+                    ..
+                }
+            ));
+        }
     }
 }

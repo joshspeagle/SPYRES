@@ -36,3 +36,5 @@ pub mod states;
 pub mod store;
 pub mod weak;
 pub mod weak_plan;
+
+pub use spyres_rates::ScreeningMode;

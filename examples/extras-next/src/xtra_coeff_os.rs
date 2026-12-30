@@ -242,6 +242,10 @@ impl StarHooks for OneSolarPreMsToWd {
         &DECL
     }
 
+    fn extra_namelists(&self) -> &'static [&'static str] {
+        &["xtra_coeff_os"]
+    }
+
     fn other_mesh_delta_coeff_factor(
         &self,
     ) -> Option<OtherMeshDeltaFactorRule> {

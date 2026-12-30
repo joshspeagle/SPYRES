@@ -405,6 +405,14 @@ pub struct StarConfig {
     /// ([`crate::irradiation::LiveControls`]); `None` (default) outside a
     /// relax that changes them.
     pub live: Option<crate::irradiation::LiveControls>,
+    /// Heating kernel injected by `do_relax_entropy` (`relax.f90:942-943`);
+    /// `None` outside an entropy relax.
+    pub entropy_relax_heat:
+        Option<Arc<crate::relax_profiles::EntropyRelaxHeat>>,
+    /// Controls for `do_relax_to_star_cut` (`remove_shells.f90:1024-1404`).
+    pub star_cut: Option<crate::relax_profiles::StarCutControls>,
+    /// `relax_max_number_retries` (`controls.defaults`, `300`).
+    pub relax_max_number_retries: u64,
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
@@ -420,6 +428,11 @@ pub struct StarConfig {
     /// rule moved every cell down to the core with the surface and was
     /// left only where `eps_mdot_factor` was zero (`#2382`).
     pub wind_mass_rule: crate::wind_mesh::WindMassRule,
+    /// Region-boundary controls for [`WindMassRule::MesaThreeRegion`]
+    /// (`min_q_for_k_below_const_q`, `max_logT_for_k_below_const_q`,
+    /// `min_q_for_k_const_mass`, `max_q_for_k_const_mass`,
+    /// `max_logT_for_k_const_mass`; `adjust_mass.f90:686-721`).
+    pub adjust_mass: crate::wind_mesh::AdjustMassControls,
     /// Scale factor on MESA's mass-change energy heating term (`eps_mdot`,
     /// `0.0` default so prior runs remain bit-identical; `1.0` enables full
     /// `eval_eps_mdot` wiring and requires [`WindMassRule::MesaThreeRegion`],
@@ -507,6 +520,10 @@ pub struct StarConfig {
     /// `T_mix_limit` (K; `0`, MESA's default: off)
     /// ([`crate::mixing::ConvectiveMixing::t_mix_limit`]).
     pub t_mix_limit: f64,
+    /// `prune_bad_cz_min_Hp_height` (default `0`, off).
+    pub prune_bad_cz_min_hp_height: f64,
+    /// `prune_bad_cz_min_log_eps_nuc` (default `-99`).
+    pub prune_bad_cz_min_log_eps_nuc: f64,
     /// MESA's `mlt_make_surface_no_mixing` (default off): the surface face
     /// of the mixing table does not mix
     /// ([`crate::mixing::ConvectiveMixing::surface_no_mixing`]).
@@ -653,6 +670,10 @@ pub struct StarConfig {
     /// ([`crate::extend_net`]). `None` (default): the network is never
     /// changed during the run.
     pub extend_net: Option<crate::extend_net::AutoExtend>,
+    /// MESA's Heger-style adaptive nuclear network
+    /// (`&star_job enable_adaptive_network`, [`crate::adjust_net`]). `None`
+    /// (default): disabled.
+    pub adjust_net: Option<crate::adjust_net::AdaptiveNetControls>,
     /// The case's `other_cgrav` (`use_other_cgrav`, [`crate::cgrav`]):
     /// the gravitational constant of each face, formed on each try's
     /// start state and read wherever MESA reads `cgrav(k)`. `None`
@@ -810,6 +831,10 @@ pub struct StarConfig {
     /// (`star/private/net.f90:685`,
     /// [`spyres_next_net::provider::CompiledNetwork::set_use_3a_fl87`]).
     pub use_3a_fl87: bool,
+    /// MESA's `screening_mode` (`controls`, default `Chugunov`): plasma
+    /// screening prescription (`Chugunov` or `Extended`) passed to
+    /// [`spyres_next_net::provider::CompiledNetwork::set_screening_mode`].
+    pub screening_mode: spyres_next_net::ScreeningMode,
     /// MESA's `max_number_retries` (`None`: its default `-1`, no limit):
     /// the run ends when its retries pass it (`evolve.f90:2259-2264`).
     pub max_number_retries: Option<u64>,
@@ -950,6 +975,10 @@ pub struct StarConfig {
     /// [`crate::physics::Riemann`]), read when [`Self::u_flag`] is
     /// `Some(true)`.
     pub riemann: crate::physics::Riemann,
+    /// Temperature/timestep bounds where face velocity is forced to zero
+    /// (`velocity_logT_lower_bound`,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound`).
+    pub velocity_bounds: crate::velocity::VelocityBounds,
     /// Rotation (`#2225`): how `w`, `fp` and `ft` are formed and
     /// `adjust_J_lost`'s controls, installed in the structure, mixing,
     /// mesh and limits ([`crate::rotation::install`]); `None` (the
@@ -1117,6 +1146,7 @@ impl StarConfig {
             || self.min_d_mix.is_some()
             || self.predictive.is_on()
             || self.t_mix_limit > 0.0
+            || self.prune_bad_cz_min_hp_height > 0.0
     }
 
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
@@ -1181,9 +1211,13 @@ impl StarConfig {
             irradiation: crate::irradiation::Irradiation::default(),
             relax_extra_heat: None,
             live: None,
+            entropy_relax_heat: None,
+            star_cut: None,
+            relax_max_number_retries: 300,
             wind_engine_remap: true,
             external_mass_change: false,
             wind_mass_rule: crate::wind_mesh::WindMassRule::MesaThreeRegion,
+            adjust_mass: crate::wind_mesh::AdjustMassControls::default(),
             eps_mdot_factor: 0.0,
             eps_mdot_leak_frac_factor: 1.0,
             remesh: false,
@@ -1208,6 +1242,8 @@ impl StarConfig {
             glitches: None,
             min_d_mix: None,
             t_mix_limit: 0.0,
+            prune_bad_cz_min_hp_height: 0.0,
+            prune_bad_cz_min_log_eps_nuc: -99.0,
             surface_no_mixing: false,
             predictive: crate::predictive::Predictive::new_setup_default(),
             boundary_origin: BoundaryOrigin::NewSetupDefault,
@@ -1241,6 +1277,7 @@ impl StarConfig {
             face_log: None,
             mesa_faces: None,
             extend_net: None,
+            adjust_net: None,
             cgrav: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
@@ -1294,6 +1331,7 @@ impl StarConfig {
             use_drag_energy: true,
             u_flag: None,
             riemann: crate::physics::Riemann::MESA_DEFAULTS,
+            velocity_bounds: crate::velocity::VelocityBounds::default(),
             rotation: None,
             rotation_run: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
@@ -1305,6 +1343,7 @@ impl StarConfig {
             non_nuc_neu_factor: 1.0,
             max_abar_for_burning: spyres_next_net::provider::MAX_ABAR_DEFAULT,
             use_3a_fl87: false,
+            screening_mode: spyres_next_net::ScreeningMode::Chugunov,
             max_number_retries: None,
             mesh_merge_if_dlnr_too_small: false,
             accretion: None,
@@ -2180,6 +2219,7 @@ impl StarConfig {
         let mut mesh = StarMesh::new(
             WindMesh::new(self.wind_engine_remap)
                 .with_rule(self.wind_mass_rule)
+                .with_adjust_mass_controls(self.adjust_mass)
                 .with_update_radius_for_eps_mdot(eps_mdot_on)
                 .with_adjust_record(adjust_record.clone()),
             &eos,
@@ -2397,6 +2437,7 @@ impl StarConfig {
                 s.irradiation = self.irradiation;
                 s.relax_extra_heat.clone_from(&self.relax_extra_heat);
                 s.live.clone_from(&self.live);
+                s.entropy_relax_heat.clone_from(&self.entropy_relax_heat);
                 s.t_tau_gradr_factor = self.t_tau_gradr_factor;
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
                 s.drag = crate::velocity::DragConfig {
@@ -2404,6 +2445,7 @@ impl StarConfig {
                     min_q: self.min_q_for_drag,
                     use_energy: self.use_drag_energy,
                 };
+                s.velocity_bounds = self.velocity_bounds;
                 s.gradt_excess = self.gradt_excess;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
@@ -2974,6 +3016,9 @@ impl StarConfig {
                     );
                 }
                 t.t_mix_limit = self.t_mix_limit;
+                t.prune_bad_cz_min_hp_height = self.prune_bad_cz_min_hp_height;
+                t.prune_bad_cz_min_log_eps_nuc =
+                    self.prune_bad_cz_min_log_eps_nuc;
                 t.surface_no_mixing = self.surface_no_mixing;
                 if let Some(rc) = &self.receipts {
                     rc.take(
@@ -3096,6 +3141,8 @@ impl StarConfig {
                         enabled: Arc::new(std::sync::atomic::AtomicBool::new(
                             true,
                         )),
+                        op_mono: None,
+                        op_mono_class_factors: Vec::new(),
                     }
                 });
                 crate::element_diffusion::transport::MixingAndDiffusion::new(
@@ -3232,9 +3279,13 @@ impl StarConfig {
             surface,
             irradiation,
             live,
+            entropy_relax_heat,
+            star_cut,
+            relax_max_number_retries,
             wind_engine_remap,
             external_mass_change,
             wind_mass_rule,
+            adjust_mass,
             eps_mdot_factor,
             eps_mdot_leak_frac_factor,
             remesh,
@@ -3258,6 +3309,8 @@ impl StarConfig {
             glitches,
             min_d_mix,
             t_mix_limit,
+            prune_bad_cz_min_hp_height,
+            prune_bad_cz_min_log_eps_nuc,
             surface_no_mixing,
             predictive,
             boundary_origin,
@@ -3335,6 +3388,7 @@ impl StarConfig {
             non_nuc_neu_factor,
             max_abar_for_burning,
             use_3a_fl87,
+            screening_mode,
             max_number_retries,
             mesh_merge_if_dlnr_too_small,
             accretion,
@@ -3367,6 +3421,7 @@ impl StarConfig {
             use_drag_energy,
             u_flag,
             riemann,
+            velocity_bounds,
             rotation,
             rotation_run,
             a21_balance,
@@ -3383,6 +3438,7 @@ impl StarConfig {
             accreted_material_j,
             relax_extra_heat,
             amr,
+            adjust_net,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3451,9 +3507,13 @@ impl StarConfig {
                 },
             ),
             ("live", d(&live.is_some())),
+            ("entropy_relax_heat", d(&entropy_relax_heat.is_some())),
+            ("star_cut", d(&star_cut.is_some())),
+            ("relax_max_number_retries", d(relax_max_number_retries)),
             ("wind_engine_remap", d(wind_engine_remap)),
             ("external_mass_change", d(external_mass_change)),
             ("wind_mass_rule", d(wind_mass_rule)),
+            ("adjust_mass", d(adjust_mass)),
             ("eps_mdot_factor", d(eps_mdot_factor)),
             ("eps_mdot_leak_frac_factor", d(eps_mdot_leak_frac_factor)),
             ("remesh", d(remesh)),
@@ -3479,6 +3539,11 @@ impl StarConfig {
             ("glitches", d(glitches)),
             ("min_d_mix", d(min_d_mix)),
             ("t_mix_limit", d(t_mix_limit)),
+            ("prune_bad_cz_min_hp_height", d(prune_bad_cz_min_hp_height)),
+            (
+                "prune_bad_cz_min_log_eps_nuc",
+                d(prune_bad_cz_min_log_eps_nuc),
+            ),
             ("surface_no_mixing", d(surface_no_mixing)),
             ("predictive", d(predictive)),
             (
@@ -3615,6 +3680,9 @@ impl StarConfig {
         if relax_extra_heat.is_some() {
             v.push(("relax_extra_heat", "on".to_owned()));
         }
+        if let Some(an) = adjust_net {
+            v.push(("adjust_net", d(an)));
+        }
         if receipts.is_some() {
             v.push(("receipts", "on".to_owned()));
         }
@@ -3664,6 +3732,19 @@ impl StarConfig {
             v.push(("drag_coefficient", d(drag_coefficient)));
             v.push(("min_q_for_drag", d(min_q_for_drag)));
             v.push(("use_drag_energy", d(use_drag_energy)));
+        }
+        if *screening_mode != spyres_next_net::ScreeningMode::Chugunov {
+            v.push(("screening_mode", d(screening_mode)));
+        }
+        if *velocity_bounds != crate::velocity::VelocityBounds::default() {
+            v.push((
+                "velocity_logt_lower_bound",
+                d(&velocity_bounds.logt_lower_bound),
+            ));
+            v.push((
+                "max_dt_yrs_for_velocity_logt_lower_bound",
+                d(&velocity_bounds.max_dt_yrs_for_logt_lower_bound),
+            ));
         }
         if *mesh_xa != crate::remesh::MeshControls::default().xa {
             v.push((

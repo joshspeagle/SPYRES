@@ -526,6 +526,11 @@ pub fn column(
         xm,
         charge: fr.charge[lo * nc..(hi + 1) * nc].to_vec(),
         star_dt: dt,
+        ad_dm_full_on: -1.0,
+        ad_dm_full_off: -1.0,
+        ad_boost_factor: 0.0,
+        upwind_abs_v_limit: 1.0e99,
+        rad_accel: Vec::new(),
     }
 }
 

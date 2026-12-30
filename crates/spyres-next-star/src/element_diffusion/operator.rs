@@ -38,10 +38,10 @@ use std::sync::Arc;
 use spyres_next_num::MathPolicy;
 
 use super::{
-    face_composition, face_velocities, CellComposition, FaceControls,
+    face_composition, face_velocities_with_rad, CellComposition, FaceControls,
     FaceError, FaceState, PairCoefficients,
 };
-use crate::consts::{AMU, BOLTZM, PI, Q_ELECTRON};
+use crate::consts::{AMU, BOLTZM, M_SUN, PI, Q_ELECTRON};
 use crate::dense::{lu_factor, lu_factor_n, lu_solve, lu_solve_n};
 
 /// Smallest `X_face` in a flux's denominator (`smallX`,
@@ -92,6 +92,17 @@ pub struct Column {
     pub charge: Vec<f64>,
     /// The star's step (s), for MESA's velocity limit.
     pub star_dt: f64,
+    /// `diffusion_AD_dm_full_on` (`Msun`, `-1` default: off).
+    pub ad_dm_full_on: f64,
+    /// `diffusion_AD_dm_full_off` (`Msun`, `-1` default: off).
+    pub ad_dm_full_off: f64,
+    /// `diffusion_AD_boost_factor` (`0` default: off).
+    pub ad_boost_factor: f64,
+    /// `diffusion_upwind_abs_v_limit` (`cm s^-1`, `1e99` default: off).
+    pub upwind_abs_v_limit: f64,
+    /// Optional per-face radiative accelerations (`(n, nc)`, `cm s^-2`;
+    /// empty when radiative levitation is off).
+    pub rad_accel: Vec<f64>,
 }
 
 impl Column {
@@ -422,7 +433,11 @@ fn face_kernel<M: MathPolicy, P: PairCoefficients>(
         return Ok(None);
     }
     let (comp, state) = face_input(col, x, k);
-    let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)?;
+    let nc = col.nc();
+    let rad = (!col.rad_accel.is_empty())
+        .then(|| &col.rad_accel[k * nc..(k + 1) * nc]);
+    let v =
+        face_velocities_with_rad::<M>(&col.a, &comp, &state, ctl, pairs, rad)?;
     Ok(Some((v.v_advection, v.sigma_lnc)))
 }
 
@@ -514,8 +529,12 @@ where
         return Ok(None);
     }
     let (comp, state) = face_input(col, x, k);
-    let v = face_velocities::<M>(&col.a, &comp, &state, ctl, pairs)
-        .map_err(|e| FaceError(format!("face {k}: {}", e.0)))?;
+    let nc = col.nc();
+    let rad = (!col.rad_accel.is_empty())
+        .then(|| &col.rad_accel[k * nc..(k + 1) * nc]);
+    let v =
+        face_velocities_with_rad::<M>(&col.a, &comp, &state, ctl, pairs, rad)
+            .map_err(|e| FaceError(format!("face {k}: {}", e.0)))?;
     let e_field = electric_field(&comp, &state, &v);
     Ok(Some(FaceField {
         v_total: v.v_total,
@@ -601,14 +620,46 @@ fn face_blocks(
     // sigma_ij / (C/X)_face,j, dC_j = (C/X)_j(k) X_j(k) - (C/X)_j(k-1)
     // X_j(k-1).
     let sig_c = area_rho * area_rho / col.dm_bar[k];
+    // Artificial diffusion (`diffusion_support.f90:207-225`).
+    let ad_off = col.ad_dm_full_off * M_SUN;
+    let ad_face = if col.ad_boost_factor > 0.0 && col.xm[k] < ad_off {
+        let mut sigmax = 0.0_f64;
+        for j in 0..nc {
+            let s = sig_c * sigma[j * nc + j] / comp.c_div_x[j];
+            if s > sigmax {
+                sigmax = s;
+            }
+        }
+        let mut ad = col.ad_boost_factor * sigmax;
+        let ad_on = col.ad_dm_full_on * M_SUN;
+        if col.xm[k] > ad_on {
+            ad *= (col.xm[k] - ad_off) / (ad_on - ad_off);
+        }
+        ad
+    } else {
+        0.0
+    };
     let cdx = |c: &CellComposition, j: usize| c.c[j] / c.x[j];
     for i in 0..nc {
         let gt = area_rho * v[i];
-        p[i * nc + i] += gt * alfa;
-        q[i * nc + i] += gt * beta;
+        // Upwind advection above `diffusion_upwind_abs_v_limit`
+        // (`diffusion.f90:1601-1613`).
+        if v[i].abs() >= col.upwind_abs_v_limit {
+            if gt > 0.0 {
+                p[i * nc + i] += gt;
+            } else {
+                q[i * nc + i] += gt;
+            }
+        } else {
+            p[i * nc + i] += gt * alfa;
+            q[i * nc + i] += gt * beta;
+        }
         for j in 0..nc {
             let sig = sig_c * sigma[i * nc + j] / comp.c_div_x[j];
-            let coeff = comp.x[i] * sig / comp.x[j].max(SMALL_X);
+            let mut coeff = comp.x[i] * sig / comp.x[j].max(SMALL_X);
+            if i == j {
+                coeff += ad_face;
+            }
             p[i * nc + j] += coeff * cdx(&inner, j);
             q[i * nc + j] -= coeff * cdx(&outer, j);
         }
@@ -719,7 +770,10 @@ pub struct StepControls {
     /// fraction of a cell's start value, so that a class that drains
     /// within the sub-call is not linearised at zero.
     pub floor: f64,
-    /// Most sub-calls before the step fails.
+    /// Most accepted sub-calls before the step fails
+    /// (`diffusion_steps_hard_limit` when set from an inlist; rejected
+    /// sub-calls are bounded separately by
+    /// `max_sub_calls.saturating_mul(2).max(64)`).
     pub max_sub_calls: usize,
     /// Length of the first sub-call as a fraction of the step; a value
     /// outside `(0, 1)` (or not finite) means the whole step. A caller
@@ -781,8 +835,10 @@ pub enum StepError {
     Face(FaceError),
     /// The step's matrix was singular.
     Advance(AdvanceError),
-    /// The error control did not finish within its sub-calls.
+    /// The error control did not finish within its accepted sub-calls.
     SubCalls(usize),
+    /// The error control exceeded its rejected sub-call guard.
+    Rejected(usize),
     /// A non-finite value (which quantity, sub-call, cell or face and
     /// class): in the start composition, a sub-call's start or midpoint
     /// coefficients, its frozen or midpoint results or its predicted
@@ -923,10 +979,14 @@ where
         1.0
     };
     let (mut t, mut h) = (0.0, first * dt);
+    let max_rejected = sc.max_sub_calls.saturating_mul(2).max(64);
     let mut fc0: Option<FaceCoefficients> = None;
     while t < dt {
-        if out.sub_calls + out.rejected >= sc.max_sub_calls {
+        if out.sub_calls >= sc.max_sub_calls {
             return Err(StepError::SubCalls(sc.max_sub_calls));
+        }
+        if out.rejected >= max_rejected {
+            return Err(StepError::Rejected(max_rejected));
         }
         h = h.min(dt - t);
         let call = out.sub_calls + out.rejected;
@@ -1301,7 +1361,12 @@ impl BlockTridiagonal {
 
 #[cfg(test)]
 mod tests {
-    use super::{advance, advance_keeping, Linear};
+    use super::{
+        advance, advance_keeping, assemble, step, Arc, Column,
+        FaceCoefficients, FaceControls, Linear, StepControls, StepError,
+    };
+    use crate::element_diffusion::Paquette;
+    use spyres_next_num::Exact;
 
     /// A column of `n` cells and three classes with diffusive fluxes
     /// coupled between the classes, the third the majority (its rows make
@@ -1367,5 +1432,173 @@ mod tests {
                 "keeping changes the full advance"
             );
         }
+    }
+
+    #[test]
+    fn artificial_diffusion_ramps_and_upwind_switches_above_v_limit() {
+        let nc = 2;
+        let msun = crate::consts::M_SUN;
+        let make_col = |ad_boost: f64, upwind: f64, xm1: f64| Column {
+            a: vec![1.0, 4.0, 5.485_799e-4],
+            dm: vec![1.0e20, 1.0e20],
+            dm_bar: vec![0.0, 1.0e20],
+            alfa: vec![0.0, 0.3],
+            t: vec![1.0e5, 1.0e5],
+            rho: vec![1.0e-5, 1.0e-5],
+            eta: vec![-5.0, -5.0],
+            gam: vec![0.1, 0.1],
+            r_face: vec![1.0e10, 1.0e10],
+            r_mid: vec![1.0e10, 1.0e10],
+            dlnp_dm: vec![0.0, 0.0],
+            dlnt_dm: vec![0.0, 0.0],
+            dlnrho_dm: vec![0.0, 0.0],
+            grav: vec![1.0e5, 1.0e5],
+            limit_coeff: vec![1.0, 1.0],
+            xm: vec![0.0, xm1],
+            charge: vec![1.0, 2.0, 1.0, 2.0],
+            star_dt: 1.0e5,
+            ad_dm_full_on: 1.0e-13,
+            ad_dm_full_off: 2.0e-13,
+            ad_boost_factor: ad_boost,
+            upwind_abs_v_limit: upwind,
+            rad_accel: Vec::new(),
+        };
+        let x = [0.7, 0.3, 0.6, 0.4];
+        let fc = FaceCoefficients::from_parts(
+            nc,
+            vec![0.0, 0.0, 1.0e-3, -1.0e-3],
+            vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 2.0],
+        );
+        // Centered advection + no AD.
+        let lin_base =
+            assemble(&make_col(0.0, 1.0e99, 1.5e-13 * msun), &fc, &x);
+        // Upwind switches full weight onto inner (gt>0) and outer (gt<0) cells.
+        let lin_up = assemble(&make_col(0.0, 5.0e-4, 1.5e-13 * msun), &fc, &x);
+        let (pb, qb) = lin_base.blocks();
+        let (pu, qu) = lin_up.blocks();
+        let b = nc * nc;
+        // Row 0 is major class (mass conservation), check row 1 (class 1, gt < 0).
+        let idx = b + nc + 1;
+        assert!(
+            (qu[idx] - qb[idx]).abs() > 0.0 && (pu[idx] - pb[idx]).abs() > 0.0,
+            "upwind must shift advection weight between p and q"
+        );
+        // Mid-ramp AD (xm = 1.5e-13 Msun -> factor = 0.5 * boost).
+        let lin_ad = assemble(&make_col(20.0, 1.0e99, 1.5e-13 * msun), &fc, &x);
+        let lin_ad_off =
+            assemble(&make_col(20.0, 1.0e99, 2.5e-13 * msun), &fc, &x);
+        assert_eq!(lin_ad_off.blocks(), lin_base.blocks());
+        let (pa, qa) = lin_ad.blocks();
+        assert!((pa[idx] - pb[idx]).abs() > 0.0);
+        assert!((qa[idx] - qb[idx]).abs() > 0.0);
+        // Mass conservation holds on every face: column sums are zero.
+        for j in 0..nc {
+            assert!(
+                (pa[b + j] + pa[b + nc + j]).abs()
+                    <= 1.0e-12 * pa[idx].abs().max(1.0)
+            );
+        }
+    }
+
+    #[test]
+    fn max_sub_calls_counts_accepted_only_and_guards_rejected() {
+        let nc = 2;
+        let col = Arc::new(Column {
+            a: vec![1.0, 4.0, 5.485_799e-4],
+            dm: vec![1.0e20, 1.0e20],
+            dm_bar: vec![0.0, 1.0e20],
+            alfa: vec![0.0, 0.5],
+            t: vec![1.0e5, 1.0e5],
+            rho: vec![1.0e-5, 1.0e-5],
+            eta: vec![-5.0, -5.0],
+            gam: vec![0.1, 0.1],
+            r_face: vec![1.0e10, 1.0e10],
+            r_mid: vec![1.0e10, 0.99e10],
+            dlnp_dm: vec![0.0, -1.0e-18],
+            dlnt_dm: vec![0.0, -2.5e-19],
+            dlnrho_dm: vec![0.0, -7.5e-19],
+            grav: vec![1.0e5, 1.0e5],
+            limit_coeff: vec![1.0, 1.0],
+            xm: vec![0.0, 1.0e20],
+            charge: vec![1.0, 2.0, 1.0, 2.0],
+            star_dt: 1.0e6,
+            ad_dm_full_on: -1.0,
+            ad_dm_full_off: -1.0,
+            ad_boost_factor: 0.0,
+            upwind_abs_v_limit: 1.0e99,
+            rad_accel: Vec::new(),
+        });
+        let ctl = Arc::new(FaceControls::mesa_default(nc));
+        let x0 = [0.7, 0.3, 0.6, 0.4];
+        // Tight tolerance on a huge step forces multiple rejected sub-calls
+        // before any accept. With `max_sub_calls = 1`, the old combined check
+        // (`sub_calls + rejected >= max_sub_calls`) failed immediately on the
+        // first reject; accepted-only counting reaches either a clean accept
+        // or the dedicated `StepError::Rejected` guard.
+        let mut x = x0;
+        let sc = StepControls {
+            tol: 1.0e-10,
+            max_sub_calls: 1,
+            first: 1.0,
+            ..StepControls::default_controls()
+        };
+        let res = step::<Exact, Paquette<Exact>>(
+            &col,
+            &mut x,
+            1.0e14,
+            &ctl,
+            &Paquette::<Exact>::new(),
+            &sc,
+        );
+        match res {
+            Ok(st) => {
+                assert_eq!(st.sub_calls, 1);
+                assert!(
+                    st.rejected >= 1,
+                    "expected >= 1 rejected sub-call before accept"
+                );
+            }
+            Err(StepError::SubCalls(1)) => {}
+            Err(StepError::Rejected(guard)) => assert_eq!(guard, 64),
+            Err(other) => panic!("unexpected error: {other:?}"),
+        }
+        // Carrying a smaller `first` avoids initial rejects relative to 1.0.
+        let mut x_full = x0;
+        let sc_tight = StepControls {
+            tol: 1.0e-8,
+            max_sub_calls: 400,
+            first: 1.0,
+            ..StepControls::default_controls()
+        };
+        let st_full = step::<Exact, Paquette<Exact>>(
+            &col,
+            &mut x_full,
+            1.0e12,
+            &ctl,
+            &Paquette::<Exact>::new(),
+            &sc_tight,
+        )
+        .expect("full-start step");
+        let mut x_carried = x0;
+        let sc_carried = StepControls {
+            first: st_full.next,
+            ..sc_tight
+        };
+        let st_carried = step::<Exact, Paquette<Exact>>(
+            &col,
+            &mut x_carried,
+            1.0e12,
+            &ctl,
+            &Paquette::<Exact>::new(),
+            &sc_carried,
+        )
+        .expect("carried-start step");
+        assert!(
+            st_carried.rejected <= st_full.rejected,
+            "carried first ({:.3e}) rejected {} > full-start {}",
+            sc_carried.first,
+            st_carried.rejected,
+            st_full.rejected
+        );
     }
 }

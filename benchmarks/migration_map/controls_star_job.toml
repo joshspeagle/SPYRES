@@ -325,7 +325,7 @@ fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::change_initial_w_div_wc_flag"
 python_name = "star_job.change_initial_w_div_wc_flag"
 status = "ported"
-transform = "identity"
+transform = "same equations, solved inside the row in place of an unknown"
 evidence = "case:star/high_rot_darkening"
 issues = []
 
@@ -522,7 +522,7 @@ fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::change_w_div_wc_flag"
 python_name = "star_job.change_w_div_wc_flag"
 status = "ported"
-transform = "identity"
+transform = "same equations, solved inside the row in place of an unknown"
 evidence = "case:star/ppisn"
 issues = []
 
@@ -2277,7 +2277,7 @@ fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::new_w_div_wc_flag"
 python_name = "star_job.new_w_div_wc_flag"
 status = "ported"
-transform = "identity"
+transform = "same equations, solved inside the row in place of an unknown"
 evidence = "case:star/high_rot_darkening case:star/ppisn"
 issues = []
 
@@ -5880,7 +5880,7 @@ fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/star_job.rs::StarJobControls::use_w_div_wc_flag_with_rotation"
 python_name = "star_job.use_w_div_wc_flag_with_rotation"
 status = "ported"
-transform = "identity"
+transform = "same equations, solved inside the row in place of an unknown"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
 issues = []
 

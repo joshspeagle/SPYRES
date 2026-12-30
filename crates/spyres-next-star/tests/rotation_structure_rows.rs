@@ -527,7 +527,7 @@ fn face(t: f64, rho: f64, kap: f64, gr: f64, g: f64) -> FaceIn<P> {
         m,
         r: c(1e11),
         lum: c(lum),
-        gradr_factor: g,
+        gradr_factor: P::cst(g),
         starspot: None,
         thermo: None,
         cgrav: spyres_next_star::consts::G,
@@ -701,10 +701,134 @@ fn settings_and_states_without_a_ported_path_are_refused_by_name() {
     };
     let mut wc = rot(true, true);
     wc.controls.w_div_wc_flag = true;
-    let e = refused(Some(wc), Some(&j));
-    assert!(e.contains("w_div_wc_flag"), "{e}");
+    run(
+        Setup::of(Some(wc)),
+        &start,
+        &trial,
+        (Some(&j), Some(&j)),
+        None,
+    )
+    .expect("w_div_wc_flag is now supported");
     let e = refused(Some(rot(true, true)), None);
     assert!(e.contains("no j_rot"), "{e}");
     let e = refused(None, Some(&j));
     assert!(e.contains("has no rotation"), "{e}");
+}
+
+#[test]
+fn jacobian_wrt_lnr_matches_central_fd_with_w_div_wc_flag() {
+    use spyres_next_engine::state::{StructVar, VarClass};
+    use spyres_next_num::linear::BlockTridiagonal;
+
+    let (mut start, mut trial) = states();
+    // Pick a high rotation rate in the smooth sigmoid / strong distortion regime.
+    let j = j_of(&trial, 0.75);
+    start.j_rot = Some(j.clone());
+    trial.j_rot = Some(j);
+
+    let mut wc = rot(true, true);
+    wc.controls.w_div_wc_flag = true;
+    let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let (d0, _) = micro.evaluate(&start).expect("microphysics");
+    let mut phys =
+        StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
+    phys.rotation = Some(wc);
+    phys.surface = t_tau();
+    let mut w = CostCounters::default();
+    Physics::<Exact>::prepare(&mut phys, &start, &d0, &mut w).expect("prepare");
+    let products = StepProducts::default();
+    RowContributor::<Exact>::prepare_structure(
+        &mut phys, &start, &trial, &products, trial.dt, &mut w,
+    )
+    .expect("prepare_structure");
+    let mut lb = LayoutBuilder::default();
+    RowContributor::<Exact>::declare(&phys, &mut lb).expect("declare");
+    let layout: Layout = lb.build(|n| n);
+    let nz = trial.n_zones();
+    let nb = layout.block_size();
+    let col_lnr = layout
+        .offset(VarClass::Structure(StructVar::LnR))
+        .expect("ln_r offset");
+
+    let eval_f_and_j = |t: &State, want_j: bool| {
+        let mut x = vec![0.0; nz * nb];
+        layout.gather(t, &mut x).expect("gather");
+        let (d, _) = micro.evaluate(t).expect("micro");
+        let history = vec![x.clone()];
+        let stage = StageCoefficients::backward_euler();
+        let ctx = AssemblyCtx {
+            layout: &layout,
+            start: &start,
+            trial: t,
+            derived: &d,
+            stage: &stage,
+            history: &history,
+            low: &[],
+            dt: t.dt,
+            extras: &NoExtras,
+            products: &products,
+            zones: 0..nz,
+        };
+        let mut scratch = StructureScratch::default();
+        let mut w_loc = CostCounters::default();
+        RowContributor::<Exact>::prepare_iterate(
+            &phys,
+            &ctx,
+            &mut scratch,
+            &mut w_loc,
+        )
+        .expect("prepare_iterate");
+        let mut f = vec![0.0; nz * nb];
+        if want_j {
+            let mut jac = BlockTridiagonal::zeros(nz, nb);
+            RowContributor::<Exact>::residual_and_jacobian(
+                &phys,
+                &ctx,
+                &x,
+                &mut f,
+                &mut jac,
+                &mut scratch,
+                &mut w_loc,
+            )
+            .expect("residual_and_jacobian");
+            (f, Some(jac))
+        } else {
+            RowContributor::<Exact>::residual(
+                &phys,
+                &ctx,
+                &x,
+                &mut f,
+                &mut scratch,
+                &mut w_loc,
+            )
+            .expect("residual");
+            (f, None)
+        }
+    };
+
+    let (_, jac) = eval_f_and_j(&trial, true);
+    let jac = jac.expect("jac");
+    let eps = 1.0e-6_f64;
+    let mut checked = 0usize;
+    for k in [1, nz / 4, nz / 2, (3 * nz) / 4] {
+        let mut tp = trial.clone();
+        let mut tm = trial.clone();
+        tp.ln_r[k] += eps;
+        tm.ln_r[k] -= eps;
+        let (fp, _) = eval_f_and_j(&tp, false);
+        let (fm, _) = eval_f_and_j(&tm, false);
+        for row in 0..2 {
+            let got = jac.diag[k * nb * nb + col_lnr * nb + row];
+            let fd = (fp[k * nb + row] - fm[k * nb + row]) / (2.0 * eps);
+            let tol = 1.0e-8_f64.max(1.0e-7 * fd.abs());
+            assert!(
+                (got - fd).abs() <= tol,
+                "k={k} row={row}: jac={got:.12e} fd={fd:.12e} err={:.3e} tol={tol:.3e}",
+                (got - fd).abs()
+            );
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 8);
 }

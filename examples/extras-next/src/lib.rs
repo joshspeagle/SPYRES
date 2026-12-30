@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod accreted_material_j;
+mod adjust_net;
 mod alpha;
 mod check_pulse_atm;
 mod conductive_flame;
@@ -30,10 +31,12 @@ mod make_sdb;
 mod ns_cgrav;
 mod op_mono_check;
 mod other_physics_hooks;
+pub mod other_timestep_limit;
 mod output_only;
 mod own_check;
 mod pisn;
 mod pulses;
+mod radiative_levitation;
 mod redo;
 mod relax_composition_j_entropy;
 mod rotation;
@@ -56,6 +59,7 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 pub use accreted_material_j::{
     accretor_adjust_mdot, check_accreted_j_step, AccretedMaterialJ,
 };
+pub use adjust_net::{AdjustNet, ADJUST_NET_DECL};
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
 pub use conductive_flame::{
@@ -93,6 +97,9 @@ pub use output_only::{Declared, DECLARED};
 pub use own_check::{evaluate_checks, RangeCheck};
 pub use pisn::{gamma1_integral, Pisn};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
+pub use radiative_levitation::{
+    RadiativeLevitation, RADIATIVE_LEVITATION_DECL,
+};
 pub use redo::CheckRedo;
 pub use relax_composition_j_entropy::RelaxCompositionJEntropy;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
@@ -229,6 +236,9 @@ pub fn hooks_for(
     if case == "conv_core_cpm" {
         return Ok(Some(Box::new(ConvCoreCpm::from_values(values)?)));
     }
+    if case == "adjust_net" {
+        return Ok(Some(Box::new(AdjustNet::from_values(values))));
+    }
     if case == "1.4M_ms_op_mono" {
         return Ok(Some(Box::new(OpMonoCheck)));
     }
@@ -237,6 +247,9 @@ pub fn hooks_for(
     }
     if case == "conductive_flame" {
         return Ok(Some(Box::new(ConductiveFlame::from_values(values)?)));
+    }
+    if case == "radiative_levitation" {
+        return Ok(Some(Box::new(RadiativeLevitation::from_values(values)?)));
     }
     if matches!(
         case,
@@ -257,10 +270,12 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 59] = [
+pub const HOOKED: [&str; 61] = [
     "other_physics_hooks",
     "accreted_material_j",
+    "adjust_net",
     "conductive_flame",
+    "radiative_levitation",
     "conv_core_cpm",
     "hb_2M",
     "hot_cool_wind",

@@ -663,19 +663,18 @@ fn relax_surface(
 ///
 /// # Errors
 /// A relax that refuses its start or fails.
-fn near_zams_rotation(
+fn run_relax_uniform_omega(
     cfg: &StarConfig,
-    nz: &spyres_next_star::rotation_run::NearZams,
-    mut state: spyres_next_engine::state::State,
+    target: spyres_next_star::relax_omega::OmegaTarget,
+    num_steps: i64,
+    max_yrs_dt: f64,
+    state: spyres_next_engine::state::State,
 ) -> Result<spyres_next_engine::state::State, Box<dyn std::error::Error>> {
     use spyres_next_star::relax::RelaxOp as _;
-    spyres_next_star::rotation_relax::set_rotation_flag(&mut state);
     let mut relax_cfg = crate::intake::start::relax_config(cfg);
     relax_cfg.first_model_of_run = false;
     let mut op = spyres_next_star::relax_omega::RelaxUniformOmega::new(
-        nz.target,
-        nz.num_steps,
-        nz.max_yrs_dt,
+        target, num_steps, max_yrs_dt,
     );
     if let Some(rc) = &cfg.receipts {
         op.record_receipts(rc);
@@ -707,6 +706,15 @@ fn near_zams_rotation(
         out.j_total
     );
     Ok(ro.final_state)
+}
+
+fn near_zams_rotation(
+    cfg: &StarConfig,
+    nz: &spyres_next_star::rotation_run::NearZams,
+    mut state: spyres_next_engine::state::State,
+) -> Result<spyres_next_engine::state::State, Box<dyn std::error::Error>> {
+    spyres_next_star::rotation_relax::set_rotation_flag(&mut state);
+    run_relax_uniform_omega(cfg, nz.target, nz.num_steps, nz.max_yrs_dt, state)
 }
 
 /// The `star_run` command: reads its arguments and `STAR_*` variables
@@ -2344,27 +2352,100 @@ fn run_rsp(
 /// are judged ([`crate::intake::CaseConfig::apply_declaration`]), and they
 /// run in the evolution ([`spyres_next_star::run::evolve_hooked`]).
 ///
+/// Multi-star caller overrides for [`run_with_multi_star`].
+#[derive(Debug, Clone)]
+pub struct MultiStarOverride {
+    /// Inlist header path for this star (replaces `STAR_INLISTS`).
+    pub inlist: std::path::PathBuf,
+    /// Output directory for this star.
+    pub out_dir: std::path::PathBuf,
+    /// Evolution mode (`"own-dt"`, etc.).
+    pub mode: String,
+    /// Hard step ceiling per star.
+    pub max_steps: u64,
+    /// Age (`yr`) at which the star stops with `forced_stop`
+    /// (`multi_stars_extras.inc`).
+    pub stopping_age_yr: f64,
+    /// Notice lines written verbatim to `run.txt` preamble.
+    pub notices: Vec<String>,
+}
+
+/// Summary returned by [`run_with_multi_star`].
+#[derive(Debug, Clone)]
+pub struct MultiStarRunOutcome {
+    /// Final stellar age (`yr`).
+    pub end_age_yr: f64,
+    /// Number of accepted steps.
+    pub steps: u64,
+    /// Termination code (`"forced_stop"` when stopped by `stopping_age_yr`).
+    pub stop: String,
+}
+
 /// # Errors
 /// As [`run`], and when `hooks_for` fails.
 pub fn run_with(
     hooks_for: Option<&HooksFor>,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let _ = run_inner(hooks_for, None)?;
+    Ok(())
+}
+
+/// Runs one star under `&multi_stars_job` with explicit inlist, output
+/// directory, `stopping_age_yr`, and preamble notices (without mutating
+/// process environment variables).
+///
+/// # Errors
+/// As [`run_with`].
+pub fn run_with_multi_star(
+    multi: &MultiStarOverride,
+    hooks_for: Option<&HooksFor>,
+) -> Result<MultiStarRunOutcome, Box<dyn std::error::Error>> {
+    run_inner(hooks_for, Some(multi))?
+        .ok_or_else(|| "multi_star run returned no outcome".into())
+}
+
+fn run_inner(
+    hooks_for: Option<&HooksFor>,
+    multi: Option<&MultiStarOverride>,
+) -> Result<Option<MultiStarRunOutcome>, Box<dyn std::error::Error>> {
     let mut hooks: Option<Box<dyn StarHooks>> = None;
     let t_main = std::time::Instant::now();
     // Every `STAR_*` variable is checked before anything else: an unknown
     // name, or later a value that cannot be read, stops the run.
     let env = Env::new()?;
-    let a: Vec<String> = std::env::args().collect();
-    if a.len() < 5 {
-        return Err("usage: star_run <snapshot dir> <out dir> <mode> <max steps> [xc_stop] [net] [zbase] [alpha]".into());
-    }
-    let dir = Path::new(&a[1]);
-    let out = Path::new(&a[2]);
+    let (a, dir_buf, out_buf, mode_buf, arg_max_steps, inlists) = if let Some(
+        m,
+    ) = multi
+    {
+        (
+            Vec::new(),
+            std::path::PathBuf::from("-"),
+            m.out_dir.clone(),
+            m.mode.clone(),
+            m.max_steps,
+            Some(m.inlist.to_string_lossy().into_owned()),
+        )
+    } else {
+        let a: Vec<String> = std::env::args().collect();
+        if a.len() < 5 {
+            return Err("usage: star_run <snapshot dir> <out dir> <mode> <max steps> [xc_stop] [net] [zbase] [alpha]".into());
+        }
+        let max_steps: u64 = a[4].parse()?;
+        (
+            a[..].to_vec(),
+            std::path::PathBuf::from(&a[1]),
+            std::path::PathBuf::from(&a[2]),
+            a[3].clone(),
+            max_steps,
+            env.raw("STAR_INLISTS"),
+        )
+    };
+    let dir = dir_buf.as_path();
+    let out = out_buf.as_path();
     let run_txt_path = out.join("run.txt");
     let relax_stop_flag = install_stop_handler();
     let mut relax_log: Vec<String> = Vec::new();
-    let mode = a[3].as_str();
-    let arg_max_steps: u64 = a[4].parse()?;
+    let mode = mode_buf.as_str();
     // `STAR_INLISTS=<header inlist>` (`#2225`, L-v030-case-physics): the
     // run takes its physics, step rule and stop conditions from the case,
     // with MESA's defaults from the test-inputs bundle (or `MESA_DIR`).
@@ -2380,7 +2461,6 @@ pub fn run_with(
                 .collect()
         })
         .unwrap_or_default();
-    let inlists = env.raw("STAR_INLISTS");
     let case_label = inlists.as_deref().map_or_else(
         || {
             env.raw("STAR_CASE_NAME")
@@ -2452,6 +2532,17 @@ pub fn run_with(
                 }
             }
             let live_dangerously = env.flag("STAR_LIVE_DANGEROUSLY", false)?;
+            let declared_extra =
+                hooks.as_deref().map_or(&[][..], StarHooks::extra_namelists);
+            let extra_notes = match Path::new(header).parent() {
+                Some(case_dir) => scan_extra_namelists(
+                    case_dir,
+                    declared_extra,
+                    multi.is_some(),
+                )?,
+                None => Vec::new(),
+            };
+            let _ = extra_notes;
             let mut accept_ids = std::collections::BTreeSet::new();
             let mut allow_controls = Vec::new();
             for item in &controls {
@@ -2487,7 +2578,8 @@ pub fn run_with(
                 out,
                 arg_max_steps,
                 t_main,
-            );
+            )
+            .map(|()| None);
         }
     }
     // `STAR_START=capture|mod|zams|prems|initial_model`. Unset, a case
@@ -3330,6 +3422,17 @@ pub fn run_with(
     // is taken later in a run and is remeshed as any step.
     cfg.first_model_of_run =
         is_first_model_of_run(start_source.as_ref()) && !relaxed_start;
+    if let Some(cut) = cfg.star_cut.as_mut() {
+        if cut.zams_catalog_path.is_none() {
+            cut.zams_catalog_path = Some(
+                mesa_dir
+                    .join("data")
+                    .join("star_data")
+                    .join("zams_models")
+                    .join("zams_z2m2_y28.data"),
+            );
+        }
+    }
     let mut start = match (loaded_mod, loaded_prems) {
         (Some(lm), _) => lm.state,
         (None, Some(st)) => st,
@@ -3422,6 +3525,33 @@ pub fn run_with(
                 omega_crit,
                 cfg.receipts.as_ref(),
             )?;
+            if let Some(rs) = run.relax_start {
+                start = run_relax_uniform_omega(
+                    &cfg,
+                    rs.target,
+                    rs.num_steps,
+                    rs.max_yrs_dt,
+                    start,
+                )?;
+                if let Some(rc) = &cfg.receipts {
+                    use spyres_next_star::receipts::ReceiptValue;
+                    let at = "crates/spyres-next-lab/src/star_run.rs:3250";
+                    rc.take(
+                        "relax_initial_omega_div_omega_crit",
+                        ReceiptValue::Bool(true),
+                        "star_run",
+                        at,
+                    );
+                    if let spyres_next_star::relax_omega::OmegaTarget::OmegaDivOmegaCrit(w) = rs.target {
+                        rc.take(
+                            "new_omega_div_omega_crit",
+                            ReceiptValue::Float(w),
+                            "star_run",
+                            at,
+                        );
+                    }
+                }
+            }
         }
     }
     // Time-dependent convection starts from the captured state's speeds
@@ -3746,7 +3876,20 @@ pub fn run_with(
             );
         }
         std::fs::create_dir_all(out)?;
-        std::fs::write(out.join("intake.txt"), c.report.full())?;
+        let mut intake_txt = c.report.full();
+        if let Some(case_dir) =
+            inlists.as_deref().and_then(|h| Path::new(h).parent())
+        {
+            let declared_extra =
+                hooks.as_deref().map_or(&[][..], StarHooks::extra_namelists);
+            for note in
+                scan_extra_namelists(case_dir, declared_extra, multi.is_some())?
+            {
+                intake_txt.push_str(&note);
+                intake_txt.push('\n');
+            }
+        }
+        std::fs::write(out.join("intake.txt"), intake_txt)?;
     }
     if let Some(n) = &core_edge_use {
         let _ = writeln!(preamble, "{n}");
@@ -3885,17 +4028,28 @@ pub fn run_with(
         Some(c) => c.extend_net(saved_initial_z)?,
         None => None,
     };
+    cfg.adjust_net = match (&case, inlists.as_deref()) {
+        (Some(c), Some(hdr)) => {
+            let case_dir = Path::new(hdr)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            c.adjust_net(case_dir)?
+        }
+        _ => None,
+    };
     let net_now = std::cell::RefCell::new(cfg.net_name.clone());
     let mut net_err: Option<String> = None;
     let mut follow_net = |rec: &spyres_next_star::run::StepRecord| {
         if !rec.net_changed || net_err.is_some() {
             return;
         }
-        let next = cfg
-            .extend_net
-            .as_ref()
-            .and_then(|ax| ax.nets.successor(&net_now.borrow()))
-            .map(str::to_owned);
+        let next = resolve_net_change(
+            &cfg,
+            &net_now.borrow(),
+            rec.new_net_name.as_deref(),
+            rec.new_net_dir.as_deref(),
+        );
         let changed = next
             .ok_or_else(|| {
                 format!(
@@ -3903,12 +4057,12 @@ pub fn run_with(
                     net_now.borrow()
                 )
             })
-            .and_then(|to| {
-                let sp = Species::of_net_in_dir(&to, cfg.special_rates.dir.as_deref())
+            .and_then(|(to, dir, label)| {
+                let sp = Species::of_net_in_dir(&to, dir.as_deref())
                     .map_err(|e| format!("network {to}: {e}"))?;
                 *q_per_a.borrow_mut() = q_of(&sp)?;
                 eprintln!(
-                    "new net = {to} ({} species) before model {} (auto_extend_net, run_star_support.f90:1875)",
+                    "new net = {to} ({} species) before model {} ({label})",
                     sp.n(),
                     rec.model
                 );
@@ -3931,11 +4085,22 @@ pub fn run_with(
         c.near_zams_rotation = Some(nz.lnuc_div_l_zams_limit);
         c
     });
-    let stop_flag = install_stop_handler();
+    let signal_stop = install_stop_handler();
+    let run_stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+        signal_stop.load(std::sync::atomic::Ordering::Relaxed),
+    ));
     if let Some(w) = stop_handler_warning() {
         eprintln!("{w}");
         let _ = writeln!(preamble, "{w}");
     }
+    if let Some(m) = multi {
+        for line in &m.notices {
+            let _ = writeln!(preamble, "{line}");
+        }
+    }
+    let stopped_at_age = std::cell::Cell::new(false);
+    let last_age_yr = std::cell::Cell::new(0.0_f64);
+    let last_steps = std::cell::Cell::new(0_u64);
     let history_stream = std::cell::RefCell::new(HistoryStream::new(
         out.join("LOGS/history.data"),
         header.clone(),
@@ -3943,16 +4108,25 @@ pub fn run_with(
     ));
     let mut on_start = |row: &spyres_next_star::run::HistoryRow| {
         if history_stream.borrow_mut().write_row(row).is_err() {
-            stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+            run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     };
     let mut on_step =
         |row: &spyres_next_star::run::HistoryRow,
          rec: &spyres_next_star::run::StepRecord,
          st: &spyres_next_engine::state::State| {
+            if signal_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             if history_stream.borrow_mut().write_row(row).is_err() {
-                stop_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 return;
+            }
+            last_age_yr.set(row.star_age);
+            last_steps.set(last_steps.get() + 1);
+            if multi.is_some_and(|m| row.star_age >= m.stopping_age_yr) {
+                stopped_at_age.set(true);
+                run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             follow_net(rec);
             let t_write = std::time::Instant::now();
@@ -4243,7 +4417,7 @@ pub fn run_with(
             prev_mass_term = prev_mass_mod;
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
-            let sig_stop = stop_flag.load(std::sync::atomic::Ordering::Relaxed);
+            let sig_stop = run_stop.load(std::sync::atomic::Ordering::Relaxed);
             if live_steps_seen % 10 == 0 || sig_stop {
                 flush_live_append(
                     &mut steps_file,
@@ -4334,7 +4508,7 @@ pub fn run_with(
         &mut on_start,
         &mut on_step,
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
-        Some(stop_flag.as_ref()),
+        Some(run_stop.as_ref()),
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -4354,7 +4528,7 @@ pub fn run_with(
     if let (Some(nz), spyres_next_star::run::StopKind::NearZamsRotation) =
         (near_zams, res.stop_kind)
     {
-        if !stop_flag.load(std::sync::atomic::Ordering::Relaxed) {
+        if !run_stop.load(std::sync::atomic::Ordering::Relaxed) {
             eprintln!("{}", res.stop);
             // On the network the run is on now, not the one it began with.
             let mut rest_cfg = cfg.clone();
@@ -4391,7 +4565,7 @@ pub fn run_with(
                 |_| {},
                 &mut on_step,
                 hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
-                Some(stop_flag.as_ref()),
+                Some(run_stop.as_ref()),
             )?;
             res = res.append(next);
         }
@@ -4893,15 +5067,22 @@ pub fn run_with(
         model_limit_steps,
         arg_max_steps,
     );
-    let own_line = format_own_check_line_with_hook_code(
-        &case_label,
-        res.stop_kind,
-        res.ending.as_ref(),
-        None,
-        own_stop,
-        res.hook_termination_code,
-        &req_codes,
-    );
+    let own_line = if stopped_at_age.get() {
+        format!(
+            "own_check {} good - forced_stop (stopping_age)",
+            sanitize_own_check_token(&case_label)
+        )
+    } else {
+        format_own_check_line_with_hook_code(
+            &case_label,
+            res.stop_kind,
+            res.ending.as_ref(),
+            None,
+            own_stop,
+            res.hook_termination_code,
+            &req_codes,
+        )
+    };
     let _ = writeln!(txt, "{own_line}");
     // What the case's `extras_after_evolve` reports: its values, and its
     // own lines about them (such as upstream's check against expected
@@ -5363,12 +5544,22 @@ pub fn run_with(
     // A run that ends for any reason other than a case stop, a case hook, or
     // hitting `max_steps` fails after writing its outputs, with one crisp line
     // naming what stopped it (`#2225`).
-    if let Some(why) =
-        run_exit_error(max_steps, res.steps.len(), res.stop_kind, &res.stop)
-    {
-        return Err(why.into());
+    if !stopped_at_age.get() {
+        if let Some(why) =
+            run_exit_error(max_steps, res.steps.len(), res.stop_kind, &res.stop)
+        {
+            return Err(why.into());
+        }
     }
-    Ok(())
+    Ok(multi.map(|_| MultiStarRunOutcome {
+        end_age_yr: last_age_yr.get(),
+        steps: last_steps.get(),
+        stop: if stopped_at_age.get() {
+            "forced_stop".to_owned()
+        } else {
+            res.stop.clone()
+        },
+    }))
 }
 
 /// Formats one `heat_ledger_check:` summary line reporting both
@@ -5501,7 +5692,7 @@ pub struct HistoryStream {
     path: std::path::PathBuf,
     header: Vec<(String, String)>,
     writer: Option<std::io::BufWriter<std::fs::File>>,
-    schema: (bool, bool, bool),
+    schema: (bool, bool, bool, bool),
     last_flush: std::time::Instant,
     flush_interval: std::time::Duration,
     rows: u64,
@@ -5510,17 +5701,18 @@ pub struct HistoryStream {
 
 fn history_row_schema(
     row: &spyres_next_star::run::HistoryRow,
-) -> (bool, bool, bool) {
+) -> (bool, bool, bool, bool) {
     (
         row.mass_conv_core_end.is_some(),
         row.mass_conv_env_end.is_some(),
         row.conv_mx.is_some(),
+        row.surf_avg_omega_div_omega_crit.is_some(),
     )
 }
 
 fn normalize_history_row(
     row: &spyres_next_star::run::HistoryRow,
-    schema: (bool, bool, bool),
+    schema: (bool, bool, bool, bool),
 ) -> spyres_next_star::run::HistoryRow {
     let mut r = row.clone();
     if schema.0 && r.mass_conv_core_end.is_none() {
@@ -5531,6 +5723,9 @@ fn normalize_history_row(
     }
     if schema.2 && r.conv_mx.is_none() {
         r.conv_mx = Some([f64::NAN; 4]);
+    }
+    if schema.3 && r.surf_avg_omega_div_omega_crit.is_none() {
+        r.surf_avg_omega_div_omega_crit = Some(f64::NAN);
     }
     r
 }
@@ -5555,7 +5750,7 @@ impl HistoryStream {
             path,
             header,
             writer: None,
-            schema: (false, false, false),
+            schema: (false, false, false, false),
             last_flush: std::time::Instant::now(),
             flush_interval,
             rows: 0,
@@ -5565,7 +5760,7 @@ impl HistoryStream {
 
     fn rewrite_with_schema(
         &mut self,
-        new_schema: (bool, bool, bool),
+        new_schema: (bool, bool, bool, bool),
         sample: &spyres_next_star::run::HistoryRow,
     ) -> Result<(), String> {
         use std::io::Write as _;
@@ -5591,7 +5786,8 @@ impl HistoryStream {
             let need = base_n
                 + usize::from(old.0)
                 + usize::from(old.1)
-                + 4 * usize::from(old.2);
+                + 4 * usize::from(old.2)
+                + usize::from(old.3);
             if toks.len() != need {
                 return Err(format!(
                     "rewrite {}: expected {need} columns, got {}",
@@ -5629,11 +5825,16 @@ impl HistoryStream {
                     for tok in &toks[idx..idx + 4] {
                         push_history_cell(&mut out, tok);
                     }
+                    idx += 4;
                 } else {
                     for _ in 0..4 {
                         push_history_cell(&mut out, "NaN");
                     }
                 }
+            }
+            if new_schema.3 {
+                let cell = if old.3 { toks[idx] } else { "NaN" };
+                push_history_cell(&mut out, cell);
             }
             out.push('\n');
         }
@@ -5698,6 +5899,7 @@ impl HistoryStream {
             self.schema.0 || rs.0,
             self.schema.1 || rs.1,
             self.schema.2 || rs.2,
+            self.schema.3 || rs.3,
         );
         let row_norm = normalize_history_row(row, new_schema);
         if new_schema != self.schema {
@@ -6432,6 +6634,44 @@ fn run_tau_factor(cfg: &spyres_next_star::StarConfig) -> f64 {
     )
 }
 
+/// Resolves the target `(net_name, net_dir, label)` for a step record with
+/// `net_changed == true`: prefers `rec.new_net_name` / `rec.new_net_dir`
+/// (covering both `adjust_net` and `extend_net`), falling back to
+/// `cfg.extend_net`'s successor chain only when `rec.new_net_name` is `None`.
+fn resolve_net_change(
+    cfg: &StarConfig,
+    cur_net: &str,
+    new_net_name: Option<&str>,
+    new_net_dir: Option<&Path>,
+) -> Option<(String, Option<std::path::PathBuf>, &'static str)> {
+    let ext_match = |name: &str| {
+        cfg.extend_net
+            .as_ref()
+            .is_some_and(|ax| ax.nets.successor(cur_net) == Some(name))
+    };
+    if let Some(to) = new_net_name {
+        let dir = new_net_dir
+            .or(cfg.special_rates.dir.as_deref())
+            .map(Path::to_path_buf);
+        let label = if ext_match(to) {
+            "auto_extend_net, run_star_support.f90:1875"
+        } else {
+            "adjust_net, run_star_support.f90:567-577"
+        };
+        return Some((to.to_owned(), dir, label));
+    }
+    cfg.extend_net
+        .as_ref()
+        .and_then(|ax| ax.nets.successor(cur_net))
+        .map(|to| {
+            (
+                to.to_owned(),
+                cfg.special_rates.dir.clone(),
+                "auto_extend_net, run_star_support.f90:1875",
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -7146,4 +7386,201 @@ mod tests {
             spyres_next_star::recipe::CorrectorPass::HeldD
         ));
     }
+
+    #[test]
+    fn resolve_net_change_prefers_record_name_and_dir_for_adjust_net() {
+        use super::resolve_net_change;
+        use spyres_next_star::recipe::StarConfig;
+        use std::path::Path;
+        let cfg = StarConfig::new("approx21.net", 0.02, 15.0);
+        let adj_dir = Path::new("/tmp/case_dir");
+        let (to, dir, label) = resolve_net_change(
+            &cfg,
+            "approx21.net",
+            Some("nets/00034_62.net"),
+            Some(adj_dir),
+        )
+        .expect("adjust_net target resolved");
+        assert_eq!(to, "nets/00034_62.net");
+        assert_eq!(dir.as_deref(), Some(adj_dir));
+        assert!(label.starts_with("adjust_net"));
+
+        assert!(resolve_net_change(&cfg, "approx21.net", None, None).is_none());
+    }
+
+    #[test]
+    fn extra_namelist_guard_allows_standard_groups() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_ext_nl_std_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("inlist_test"),
+            "! &ignored_comment\n&STAR_JOB\n/\n&controls\n/\n&eos\n/\n&kap\n/\n&pgstar\n/\n&binary_job\n/\n&binary_controls\n/\n&astero_search_controls\n/\n",
+        )
+        .unwrap();
+        let notes = super::scan_extra_namelists(&dir, &[], false).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extra_namelist_guard_allows_declared_hook_group() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_ext_nl_hook_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("inlist_other_winds"),
+            "&Other_Winds\n  wind_scheme = 'Kudritzki'\n/\n",
+        )
+        .unwrap();
+        let notes =
+            super::scan_extra_namelists(&dir, &["other_winds"], false).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("extra_namelist read"), "{notes:?}");
+        assert!(notes[0].contains("&other_winds"), "{notes:?}");
+        assert!(notes[0].contains("inlist_other_winds:1"), "{notes:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extra_namelist_guard_allows_output_only_group_with_reason() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_ext_nl_out_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("inlist_colors"), "&colors\n/\n").unwrap();
+        std::fs::write(dir.join("inlist_stella"), "&STELLA\n/\n").unwrap();
+        let notes = super::scan_extra_namelists(&dir, &[], false).unwrap();
+        assert_eq!(notes.len(), 2, "{notes:?}");
+        assert!(
+            notes[0].contains("output_only") && notes[0].contains("&colors")
+        );
+        assert!(
+            notes[1].contains("output_only") && notes[1].contains("&stella")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extra_namelist_guard_refuses_undeclared_extra_group_naming_file_and_group(
+    ) {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_ext_nl_bad_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("inlist_simplex_search_controls"),
+            "\n\n&simplex_search_controls\n/\n",
+        )
+        .unwrap();
+        let err = super::scan_extra_namelists(&dir, &[], false).unwrap_err();
+        assert!(err.contains("inlist_simplex_search_controls:3"), "{err}");
+        assert!(err.contains("&simplex_search_controls"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Standard Fortran `&namelist` groups accepted by MESA / SPYRES intake.
+pub const STANDARD_NAMELIST_GROUPS: [&str; 9] = [
+    "star_job",
+    "controls",
+    "eos",
+    "kap",
+    "pgstar",
+    "binary_job",
+    "binary_controls",
+    "astero_search_controls",
+    "pgbinary",
+];
+
+/// Output-only extra `&namelist` groups that do not affect evolution.
+pub const OUTPUT_ONLY_NAMELIST_GROUPS: [(&str, &str); 2] = [
+    ("colors", "output-only photometric color magnitudes"),
+    ("stella", "output-only STELLA light-curve export"),
+];
+
+/// Scans every `inlist*` file in `case_dir` for Fortran `&namelist` groups
+/// outside [`STANDARD_NAMELIST_GROUPS`].
+///
+/// Groups declared in `declared_by_hook` (or `multi_stars_job` when
+/// `multi_star` is true) and [`OUTPUT_ONLY_NAMELIST_GROUPS`] are recorded as
+/// informational lines for `intake.txt`; any other group is refused naming the
+/// file, line, and group.
+///
+/// # Errors
+/// When any `inlist*` file cannot be read or contains an undeclared extra
+/// `&namelist` group.
+pub fn scan_extra_namelists(
+    case_dir: &Path,
+    declared_by_hook: &[&str],
+    multi_star: bool,
+) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(case_dir).map_err(|e| {
+        format!("scan_extra_namelists {}: {e}", case_dir.display())
+    })?;
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| {
+            format!("scan_extra_namelists {}: {e}", case_dir.display())
+        })?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if name.starts_with("inlist") {
+            files.push((name.to_owned(), path));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut notes = Vec::new();
+    for (fname, path) in files {
+        let txt = std::fs::read_to_string(&path)
+            .map_err(|e| format!("read {}: {e}", path.display()))?;
+        for (idx, line) in txt.lines().enumerate() {
+            let code = line.split('!').next().unwrap_or("").trim();
+            let Some(rest) = code.strip_prefix('&') else {
+                continue;
+            };
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .unwrap_or(rest.len());
+            if end == 0 {
+                continue;
+            }
+            let group = rest[..end].to_ascii_lowercase();
+            if STANDARD_NAMELIST_GROUPS.contains(&group.as_str()) {
+                continue;
+            }
+            let loc = format!("{fname}:{}", idx + 1);
+            if multi_star && group == "multi_stars_job" {
+                notes.push(format!(
+                    "extra_namelist read {loc} &{group} (multi_stars_run)"
+                ));
+            } else if declared_by_hook
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(&group))
+            {
+                notes
+                    .push(format!("extra_namelist read {loc} &{group} (hook)"));
+            } else if let Some((_, reason)) = OUTPUT_ONLY_NAMELIST_GROUPS
+                .iter()
+                .find(|(g, _)| *g == group.as_str())
+            {
+                notes.push(format!(
+                    "extra_namelist output_only {loc} &{group} ({reason})"
+                ));
+            } else {
+                return Err(format!(
+                    "undeclared extra namelist &{group} in {loc} \
+                     (no hook declares it as read)"
+                ));
+            }
+        }
+    }
+    Ok(notes)
 }

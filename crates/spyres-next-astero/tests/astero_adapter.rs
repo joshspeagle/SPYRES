@@ -258,6 +258,11 @@ fn apply_param_set_preserves_diffusion_when_not_a_search_param() {
         step: StepControls::default_controls(),
         heating: false,
         sedimentation: None,
+        ad_dm_full_on: -1.0,
+        ad_dm_full_off: -1.0,
+        ad_boost_factor: 0.0,
+        upwind_abs_v_limit: 1.0e99,
+        radaccel: None,
     });
     let p = AsteroParamSet {
         initial_mass: 1.0,

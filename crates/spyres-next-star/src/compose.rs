@@ -65,18 +65,75 @@ use crate::xa_limits::{Rejection, XaLimits};
 /// One zone chunk's network workspace, shared with the pool's workers.
 type ChunkWs = Arc<Mutex<(Workspace, ZoneNet)>>;
 
+/// Size parameter for the shared composition solver: compile-time constant
+/// [`FixedDim`] for [`SIZES`] or runtime [`DynDim`] for any other count.
+///
+/// Both share one solver body (`solve_dim` / `solve_once_dim`), including
+/// BDF2, audit mode, the response corrector, and `STAR_BURN_ROW=compose`.
+/// For [`FixedDim`], `n`, `nn`, and `n3` are compile-time constants so the
+/// compiler constant-folds every stride and keeps exact fixed-size order.
+trait ComposeDim: Copy + Send + Sync + 'static {
+    fn n(self) -> usize;
+    fn nn(self) -> usize;
+    fn n3(self) -> usize;
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FixedDim<const N: usize, const NN: usize, const N3: usize>;
+
+impl<const N: usize, const NN: usize, const N3: usize> ComposeDim
+    for FixedDim<N, NN, N3>
+{
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn n(self) -> usize {
+        N
+    }
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn nn(self) -> usize {
+        NN
+    }
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn n3(self) -> usize {
+        N3
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DynDim(usize);
+
+impl ComposeDim for DynDim {
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn n(self) -> usize {
+        self.0
+    }
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn nn(self) -> usize {
+        self.0 * self.0
+    }
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    fn n3(self) -> usize {
+        3 * self.0
+    }
+}
+
 /// One composition iteration's network results per zone, kept for reuse
-/// by the next iteration (`#2228`); `N` species, `NN = N * N`, `N3 = 3 N`.
-struct NetMemo<const N: usize, const NN: usize, const N3: usize> {
-    /// Molar abundances the network was evaluated at.
-    y: Arc<Vec<[f64; N]>>,
-    /// `dY/dt` (mol g^-1 s^-1).
-    dydt: Vec<[f64; N]>,
+/// by the next iteration (`#2228`), stored flat with stride `n` / `nn` / `n3`.
+struct NetMemo {
+    /// Molar abundances the network was evaluated at (`nz * n`).
+    y: Arc<Vec<f64>>,
+    /// `dY/dt` (mol g^-1 s^-1, `nz * n`).
+    dydt: Vec<f64>,
     /// The reaction blocks `B_k = I - dt_k J_k` of the iteration (`dt_k`
     /// the cell's burn step, fixed within the solve that owns the memo), flat
-    /// (`NN` per zone, column-major), shared with its block system.
+    /// (`nn` per zone, column-major), shared with its block system.
     blk: Arc<BlockSystem>,
-    /// Column-major `d(dY_i/dt)/dY_j` (s^-1), flat (`NN` per zone); kept
+    /// Column-major `d(dY_i/dt)/dY_j` (s^-1), flat (`nn` per zone); kept
     /// only for the response corrector, empty otherwise.
     jac: Vec<f64>,
     /// `eps_nuc` (erg g^-1 s^-1) and its `ln rho`, `ln T` partials at
@@ -85,14 +142,14 @@ struct NetMemo<const N: usize, const NN: usize, const N3: usize> {
     /// response corrector and are zero without it.
     eps: Vec<[f64; 4]>,
     /// `d(dY/dt)/d ln rho`, `d(dY/dt)/d ln T` and `d eps / dY`,
-    /// species-wise, for the response corrector.
-    pp: Vec<[f64; N3]>,
+    /// species-wise, for the response corrector (`nz * n3`).
+    pp: Vec<f64>,
     /// Summed `|reaction heat|` (erg g^-1 s^-1) per zone; kept only for
     /// `STAR_BURN_ROW=compose`, empty otherwise.
     eps_gross: Vec<f64>,
-    /// `d eps_neu_total / dY_j` (erg s^-1 mol^-1) per zone; kept only for
-    /// `STAR_BURN_ROW=compose`, empty otherwise.
-    d_eps_neu_dy: Vec<[f64; N]>,
+    /// `d eps_neu_total / dY_j` (erg s^-1 mol^-1) per zone (`nz * n`); kept
+    /// only for `STAR_BURN_ROW=compose`, empty otherwise.
+    d_eps_neu_dy: Vec<f64>,
 }
 
 /// Zones per parallel chunk of the network loop.
@@ -222,7 +279,7 @@ pub struct Composer {
     /// with backward Euler. A mixing increment carried in `Y_n - Y_n-1`
     /// (a cell taken into a mixed region and left again) does not enter
     /// the next step. The first step (no `B_n`) is backward Euler; a cell
-    /// whose solution fails the sign test ([`Composer::below_stop`]) goes
+    /// whose solution fails the sign test ([`Composer::below_stop_slice`]) goes
     /// to backward Euler and the system is solved again. The structure
     /// keeps `eps_nuc` at the end of the step. Default off.
     pub bdf2: bool,
@@ -288,12 +345,12 @@ pub struct Composer {
 /// above the rounding-level values (`-1e-21`) at the edge of an exhausted
 /// core that a floor of `0` sent through a second solve on about a fifth of
 /// the steps. The centre keeps `0`, where a cleaned zero ends the run;
-/// a stop below this floor wins ([`Composer::below_stop`]).
+/// a stop below this floor wins ([`Composer::below_stop_slice`]).
 const H1_OFF_CENTRE_FLOOR: f64 = 1e-12;
 
 /// One step's burn increment for [`Composer::bdf2`] (`#2226`): `B = c
 /// B_n + beta dt f(Y)` per cell (molar abundances, mol g^-1), the step's
-/// change less the mixing's (see [`Composer::record_increment`]) plus the
+/// change less the mixing's (see [`Composer::record_increment_dim`]) plus the
 /// response corrector's change, with the step's start age (s), its step
 /// (s) and the cell masses of its mesh (g, surface first).
 #[derive(Clone, Debug, Default)]
@@ -330,17 +387,18 @@ struct Held {
 /// start `y0` (`Y_n`, mol g^-1), the two-step start `start` (`Y_n + c
 /// B_n`), the network rates `f` of the last iterate (mol g^-1 s^-1), the
 /// burn step `dt_r` (s) and whether the cell mixes (`mixed`).
-struct Ends<'a, const N: usize> {
-    y0: &'a [[f64; N]],
-    start: &'a [[f64; N]],
-    f: &'a [[f64; N]],
+struct Ends<'a> {
+    y0: &'a [f64],
+    start: &'a [f64],
+    f: &'a [f64],
     dt_r: &'a [f64],
     mixed: &'a [bool],
+    n: usize,
 }
 
-/// The step ratio `w` and the previous burn increment per cell on the
-/// current mesh, for [`Composer::bdf2`].
-type Previous<const N: usize> = (f64, Vec<[f64; N]>);
+/// The step ratio `w` and the previous burn increment per cell (flat `nz * n`)
+/// on the current mesh, for [`Composer::bdf2`].
+type Previous = (f64, Vec<f64>);
 
 /// One composition solve's outcome: the burn measure, or the cells whose
 /// BDF2 solution is negative (the state then untouched).
@@ -368,12 +426,12 @@ fn ends_at(end: f64, age: f64) -> bool {
 /// cell inside one old cell (to `1e-12` of its mass) takes its value, any
 /// other the mass average over the old cells it overlaps. Mass beyond the
 /// old mesh takes the outer cell's value.
-fn remap_cells<const N: usize>(
+fn remap_cells_flat(
     dm_old: &[f64],
-    v: &[[f64; N]],
+    v: &[f64],
     dm_new: &[f64],
-) -> Vec<[f64; N]> {
-    // Cell faces as masses from the centre: `[inner, outer)` per cell.
+    n: usize,
+) -> Vec<f64> {
     let faces = |dm: &[f64]| -> Vec<(f64, f64)> {
         let mut out = vec![(0.0, 0.0); dm.len()];
         let mut below = 0.0;
@@ -385,44 +443,53 @@ fn remap_cells<const N: usize>(
     };
     let (fo, fnew) = (faces(dm_old), faces(dm_new));
     let no = dm_old.len();
-    // The old cells overlapping a new cell `[lo, hi)` are a run `k0..k1`:
-    // inner faces fall with `k`, so `fo[k].0 < hi - tol` holds from some
-    // `k0` on, and outer faces fall too, so `fo[k].1 > lo + tol` holds up
-    // to some index. `k0` moves inward with the new cells; it may also
-    // step back, so the run is exactly the cells both tests pass.
+    let mut out = vec![0.0_f64; dm_new.len() * n];
     let mut k0 = 0usize;
-    (0..dm_new.len())
-        .map(|j| {
-            let (lo, hi) = fnew[j];
-            let tol = 1e-12 * dm_new[j];
-            while k0 < no && fo[k0].0 >= hi - tol {
-                k0 += 1;
-            }
-            while k0 > 0 && fo[k0 - 1].0 < hi - tol {
-                k0 -= 1;
-            }
-            let mut k1 = k0;
-            while k1 < no && fo[k1].1 > lo + tol {
-                k1 += 1;
-            }
-            match k1 - k0 {
-                0 => v[0],
-                1 => v[k0],
-                _ => {
-                    let mut acc = [0.0; N];
-                    let mut mass = 0.0;
-                    for k in k0..k1 {
-                        let m = fo[k].1.min(hi) - fo[k].0.max(lo);
-                        mass += m;
-                        for i in 0..N {
-                            acc[i] += m * v[k][i];
-                        }
+    for j in 0..dm_new.len() {
+        let (lo, hi) = fnew[j];
+        let tol = 1e-12 * dm_new[j];
+        while k0 < no && fo[k0].0 >= hi - tol {
+            k0 += 1;
+        }
+        while k0 > 0 && fo[k0 - 1].0 < hi - tol {
+            k0 -= 1;
+        }
+        let mut k1 = k0;
+        while k1 < no && fo[k1].1 > lo + tol {
+            k1 += 1;
+        }
+        let dst = &mut out[j * n..(j + 1) * n];
+        match k1 - k0 {
+            0 => dst.copy_from_slice(&v[..n]),
+            1 => dst.copy_from_slice(&v[k0 * n..(k0 + 1) * n]),
+            _ => {
+                let mut mass = 0.0;
+                for k in k0..k1 {
+                    let m = fo[k].1.min(hi) - fo[k].0.max(lo);
+                    mass += m;
+                    let src = &v[k * n..(k + 1) * n];
+                    for i in 0..n {
+                        dst[i] += m * src[i];
                     }
-                    std::array::from_fn(|i| acc[i] / mass)
+                }
+                for d in dst.iter_mut() {
+                    *d /= mass;
                 }
             }
-        })
-        .collect()
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+fn remap_cells<const N: usize>(
+    dm_old: &[f64],
+    v: &[[f64; N]],
+    dm_new: &[f64],
+) -> Vec<[f64; N]> {
+    let flat: Vec<f64> = v.iter().flatten().copied().collect();
+    let out = remap_cells_flat(dm_old, &flat, dm_new, N);
+    out.as_chunks::<N>().0.to_vec()
 }
 
 /// `(remesh count, cell-centre mass fractions)` of a start state.
@@ -672,7 +739,7 @@ fn err(message: String) -> EngineError {
 
 /// The audit's stopped iterate, its burn rates, the stopping correction
 /// and the iterations added so far.
-type AuditStart<const N: usize> = (Vec<[f64; N]>, Vec<[f64; N]>, f64, u32);
+type AuditStart = (Vec<f64>, Vec<f64>, f64, u32);
 
 /// Correction at which the audit takes an iterate as converged.
 pub const AUDIT_STOP: f64 = 1e-12;
@@ -690,36 +757,40 @@ const AUDIT_ITERATIONS: u32 = 60;
 /// `rho / (1 - rho)` of its quiet zones multiplies the largest correction
 /// of the region. Zones with `rho_k > delta` were solved in full and add
 /// nothing. Returns the largest value over the regions (mass fraction).
-fn quiet_error<const N: usize, const NN: usize>(
+fn quiet_error<D: ComposeDim>(
+    dim: D,
     blk: &Blocks,
-    a: &[f64; N],
+    a: &[f64],
     lo: &[f64],
     up: &[f64],
-    step: &[[f64; N]],
+    step: &[f64],
     delta: f64,
 ) -> f64 {
-    let nz = blk.len() / NN;
+    let n = dim.n();
+    let nn = dim.nn();
+    let nz = blk.len() / nn;
     let (mut worst, mut q, mut c) = (0.0_f64, 0.0_f64, 0.0_f64);
     for k in 0..nz {
         if k > 0 && lo[k] == 0.0 && up[k - 1] == 0.0 {
             worst = worst.max(q * c);
             (q, c) = (0.0, 0.0);
         }
-        let bk = &blk[k * NN..(k + 1) * NN];
+        let bk = &blk[k * nn..(k + 1) * nn];
         let mut rho: f64 = 0.0;
-        for i in 0..N {
+        for i in 0..n {
             let mut row = 0.0;
-            for j in 0..N {
+            for j in 0..n {
                 let id = if i == j { 1.0 } else { 0.0 };
-                row += (bk[j * N + i] - id).abs();
+                row += (bk[j * n + i] - id).abs();
             }
             rho = rho.max(row);
         }
         if rho <= delta {
             q = q.max(rho / (1.0 - rho));
         }
-        for i in 0..N {
-            c = c.max((a[i] * step[k][i]).abs());
+        let sk = &step[k * n..(k + 1) * n];
+        for i in 0..n {
+            c = c.max((a[i] * sk[i]).abs());
         }
     }
     worst.max(q * c)
@@ -730,24 +801,27 @@ impl Composer {
     /// couplings and the residual, by [`crate::block_solve`] with
     /// [`Composer::block`]. No flux crosses the surface or the centre, so
     /// `lo_0` and `up_{nz-1}` are zero (as the LU kernel requires).
-    fn block_solve<const N: usize, const NN: usize>(
+    fn block_solve<D: ComposeDim>(
         &self,
+        dim: D,
         lo: &[f64],
         up: &[f64],
         blk: Blocks,
-        r: &[[f64; N]],
-    ) -> Result<(Vec<[f64; N]>, Arc<BlockSystem>), EngineError> {
-        let nz = r.len();
-        debug_assert_eq!(blk.len(), nz * NN);
+        r: &[f64],
+    ) -> Result<(Vec<f64>, Arc<BlockSystem>), EngineError> {
+        let n = dim.n();
+        let nn = dim.nn();
+        let nz = r.len() / n;
+        debug_assert_eq!(blk.len(), nz * nn);
         let (mut lo, mut up) = (lo.to_vec(), up.to_vec());
         lo[0] = 0.0;
         up[nz - 1] = 0.0;
         let sys = Arc::new(BlockSystem {
-            n: N,
+            n,
             b: blk,
             lo,
             up,
-            r: r.iter().flatten().copied().collect(),
+            r: r.to_vec(),
         });
         let sol = block_solve::solve_with(
             &sys,
@@ -768,8 +842,7 @@ impl Composer {
             self.safeguards
                 .record(|t| t.quiet_zones += sol.quiet_zones as u64);
         }
-        let (zones, _) = sol.d.as_chunks::<N>();
-        Ok((zones.to_vec(), sys))
+        Ok((sol.d, sys))
     }
 
     /// A composer over `net`.
@@ -873,20 +946,28 @@ impl Composer {
     /// `sum_limit` at Newton iteration `iteration`: MESA rejects the try,
     /// so this is a recoverable [`EngineError::Solve`].
     #[allow(clippy::type_complexity)]
-    fn clean<const N: usize>(
+    fn clean_flat<D: ComposeDim>(
         &self,
-        y: &[[f64; N]],
-        a: &[f64; N],
+        dim: D,
+        y: &[f64],
+        a: &[f64],
         min_limit: f64,
         sum_limit: f64,
         iteration: u32,
-    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>), EngineError> {
-        let mut xc = vec![[0.0; N]; y.len()];
+    ) -> Result<(Vec<f64>, Vec<f64>), EngineError> {
+        let n = dim.n();
+        let nz = y.len() / n;
+        let mut xc = vec![0.0_f64; nz * n];
         let mut yc = y.to_vec();
-        for (k, yk) in y.iter().enumerate() {
-            let x: [f64; N] = std::array::from_fn(|i| a[i] * yk[i]);
+        let mut x = vec![0.0_f64; n];
+        for k in 0..nz {
+            let off = k * n;
+            for i in 0..n {
+                x[i] = a[i] * y[off + i];
+            }
+            let xck = &mut xc[off..off + n];
             self.xa_limits
-                .clean(k, &x, min_limit, sum_limit, &mut xc[k])
+                .clean(k, &x, min_limit, sum_limit, xck)
                 .map_err(|r| {
                     let cause = usize::from(matches!(r, Rejection::Sum { .. }));
                     self.safeguards.record(|t| t.compose_rejected[cause] += 1);
@@ -899,15 +980,13 @@ impl Composer {
                         }
                     }
                     let detail = match r {
-                    Rejection::Negative { cell, species, x } => format!(
-                        "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
-                    ),
-                    Rejection::Sum { cell, sum } => format!(
-                        "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
-                    ),
+                        Rejection::Negative { cell, species, x } => format!(
+                            "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
+                        ),
+                        Rejection::Sum { cell, sum } => format!(
+                            "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
+                        ),
                     };
-                    // MESA rejects the try (`check1_chem`): a shorter
-                    // step may cure it.
                     recoverable(
                         SolveError::Diverged {
                             iteration,
@@ -916,17 +995,38 @@ impl Composer {
                         detail,
                     )
                 })?;
-            if xc[k]
-                .iter()
-                .zip(&x)
-                .any(|(a, b)| a.to_bits() != b.to_bits())
-            {
-                for i in 0..N {
-                    yc[k][i] = xc[k][i] / a[i];
+            if xck.iter().zip(&x).any(|(u, v)| u.to_bits() != v.to_bits()) {
+                for i in 0..n {
+                    yc[off + i] = xck[i] / a[i];
                 }
             }
         }
         Ok((xc, yc))
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    fn clean<const N: usize>(
+        &self,
+        y: &[[f64; N]],
+        a: &[f64; N],
+        min_limit: f64,
+        sum_limit: f64,
+        iteration: u32,
+    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>), EngineError> {
+        let flat: Vec<f64> = y.iter().flatten().copied().collect();
+        let (xc, yc) = self.clean_flat(
+            DynDim(N),
+            &flat,
+            a,
+            min_limit,
+            sum_limit,
+            iteration,
+        )?;
+        Ok((
+            xc.as_chunks::<N>().0.to_vec(),
+            yc.as_chunks::<N>().0.to_vec(),
+        ))
     }
 
     /// Intermediate Newton iterate cleaning: clamps transient negative mass
@@ -935,33 +1035,38 @@ impl Composer {
     /// `sum_xa_hard_limit` stays enforced on the sum before the clamp, and the returned bool reports
     /// whether any raw `X < min_limit` was seen (allowing up to 80 iterations
     /// to reach a positive converged state). The converged solution at the end
-    /// of the solve is still strictly checked by [`Self::clean`].
+    /// of the solve is still strictly checked by [`Self::clean_flat`].
     #[allow(clippy::type_complexity)]
-    fn clean_iterate<const N: usize>(
+    fn clean_iterate_flat<D: ComposeDim>(
         &self,
-        y: &[[f64; N]],
-        a: &[f64; N],
+        dim: D,
+        y: &[f64],
+        a: &[f64],
         min_limit: f64,
         sum_limit: f64,
         iteration: u32,
-    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>, bool), EngineError> {
-        let mut xc = vec![[0.0; N]; y.len()];
+    ) -> Result<(Vec<f64>, Vec<f64>, bool), EngineError> {
+        let n = dim.n();
+        let nz = y.len() / n;
+        let mut xc = vec![0.0_f64; nz * n];
         let mut yc = y.to_vec();
         let mut had_below_min = false;
-        for (k, yk) in y.iter().enumerate() {
-            let x: [f64; N] = std::array::from_fn(|i| a[i] * yk[i]);
-            let mut x_phys = x;
-            for &xi in &x {
+        let mut x = vec![0.0_f64; n];
+        let mut x_phys = vec![0.0_f64; n];
+        for k in 0..nz {
+            let off = k * n;
+            let mut had_negative = false;
+            for i in 0..n {
+                let xi = a[i] * y[off + i];
+                x[i] = xi;
                 if xi < min_limit {
                     had_below_min = true;
-                    break;
                 }
-            }
-            let mut had_negative = false;
-            for xi in &mut x_phys {
-                if *xi < 0.0 {
-                    *xi = 0.0;
+                if xi < 0.0 {
+                    x_phys[i] = 0.0;
                     had_negative = true;
+                } else {
+                    x_phys[i] = xi;
                 }
             }
             // `sum_xa_hard_limit` is for the sum the solve produced, not for
@@ -973,8 +1078,9 @@ impl Composer {
                     *xi *= raw / kept;
                 }
             }
+            let xck = &mut xc[off..off + n];
             self.xa_limits
-                .clean(k, &x_phys, min_limit, sum_limit, &mut xc[k])
+                .clean(k, &x_phys, min_limit, sum_limit, xck)
                 .map_err(|r| {
                     let cause = usize::from(matches!(r, Rejection::Sum { .. }));
                     self.safeguards.record(|t| t.compose_rejected[cause] += 1);
@@ -994,17 +1100,39 @@ impl Composer {
                         detail,
                     )
                 })?;
-            if xc[k]
-                .iter()
-                .zip(&x)
-                .any(|(u, v)| u.to_bits() != v.to_bits())
-            {
-                for i in 0..N {
-                    yc[k][i] = xc[k][i] / a[i];
+            if xck.iter().zip(&x).any(|(u, v)| u.to_bits() != v.to_bits()) {
+                for i in 0..n {
+                    yc[off + i] = xck[i] / a[i];
                 }
             }
         }
         Ok((xc, yc, had_below_min))
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::type_complexity)]
+    fn clean_iterate<const N: usize>(
+        &self,
+        y: &[[f64; N]],
+        a: &[f64; N],
+        min_limit: f64,
+        sum_limit: f64,
+        iteration: u32,
+    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>, bool), EngineError> {
+        let flat: Vec<f64> = y.iter().flatten().copied().collect();
+        let (xc, yc, neg) = self.clean_iterate_flat(
+            DynDim(N),
+            &flat,
+            a,
+            min_limit,
+            sum_limit,
+            iteration,
+        )?;
+        Ok((
+            xc.as_chunks::<N>().0.to_vec(),
+            yc.as_chunks::<N>().0.to_vec(),
+            neg,
+        ))
     }
 
     /// During a remesh (`#2225`): the latest start state, which the next
@@ -1516,56 +1644,144 @@ impl Composer {
             )));
         }
         match n {
-            4 => self.solve::<P, 4, 16, 12>(state, a, dt, work),
-            8 => self.solve::<P, 8, 64, 24>(state, a, dt, work),
-            9 => self.solve::<P, 9, 81, 27>(state, a, dt, work),
-            10 => self.solve::<P, 10, 100, 30>(state, a, dt, work),
-            11 => self.solve::<P, 11, 121, 33>(state, a, dt, work),
-            12 => self.solve::<P, 12, 144, 36>(state, a, dt, work),
-            13 => self.solve::<P, 13, 169, 39>(state, a, dt, work),
-            16 => self.solve::<P, 16, 256, 48>(state, a, dt, work),
-            18 => self.solve::<P, 18, 324, 54>(state, a, dt, work),
-            21 => self.solve::<P, 21, 441, 63>(state, a, dt, work),
-            22 => self.solve::<P, 22, 484, 66>(state, a, dt, work),
-            24 => self.solve::<P, 24, 576, 72>(state, a, dt, work),
-            25 => self.solve::<P, 25, 625, 75>(state, a, dt, work),
-            26 => self.solve::<P, 26, 676, 78>(state, a, dt, work),
-            29 => self.solve::<P, 29, 841, 87>(state, a, dt, work),
-            80 => self.solve::<P, 80, 6400, 240>(state, a, dt, work),
-            _ => Err(err(format!(
-                "the composition solve is compiled for {SIZES:?} species, \
-                 not {n}"
-            ))),
+            4 => self.solve_dim::<P, _>(
+                FixedDim::<4, 16, 12>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            8 => self.solve_dim::<P, _>(
+                FixedDim::<8, 64, 24>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            9 => self.solve_dim::<P, _>(
+                FixedDim::<9, 81, 27>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            10 => self.solve_dim::<P, _>(
+                FixedDim::<10, 100, 30>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            11 => self.solve_dim::<P, _>(
+                FixedDim::<11, 121, 33>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            12 => self.solve_dim::<P, _>(
+                FixedDim::<12, 144, 36>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            13 => self.solve_dim::<P, _>(
+                FixedDim::<13, 169, 39>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            16 => self.solve_dim::<P, _>(
+                FixedDim::<16, 256, 48>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            18 => self.solve_dim::<P, _>(
+                FixedDim::<18, 324, 54>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            21 => self.solve_dim::<P, _>(
+                FixedDim::<21, 441, 63>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            22 => self.solve_dim::<P, _>(
+                FixedDim::<22, 484, 66>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            24 => self.solve_dim::<P, _>(
+                FixedDim::<24, 576, 72>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            25 => self.solve_dim::<P, _>(
+                FixedDim::<25, 625, 75>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            26 => self.solve_dim::<P, _>(
+                FixedDim::<26, 676, 78>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            29 => self.solve_dim::<P, _>(
+                FixedDim::<29, 841, 87>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            80 => self.solve_dim::<P, _>(
+                FixedDim::<80, 6400, 240>,
+                state,
+                a,
+                dt,
+                work,
+            ),
+            _ => self.solve_dim::<P, _>(DynDim(n), state, a, dt, work),
         }
     }
 
-    /// See [`Composer::advance`]: `N` species, `NN = N * N`, `N3 = 3 N`.
+    /// See [`Composer::advance`]: shared solver body for both fixed
+    /// [`SIZES`] ([`FixedDim`]) and arbitrary runtime species counts
+    /// ([`DynDim`]), including BDF2, audit mode, response corrector, and
+    /// `STAR_BURN_ROW=compose`.
+    ///
     /// With [`Composer::bdf2`], each cell whose BDF2 solution fails the
-    /// sign test ([`Composer::below_stop`]) goes to backward Euler and the
-    /// system is solved again, until no BDF2 cell fails (`#2226`). The
-    /// burn's own floor (`min_xa_hard_limit`) is too loose for this: the
-    /// cleaning sets such values to zero, and a zero centre `h1` stops the
-    /// run.
-    fn solve<
-        P: MathPolicy,
-        const N: usize,
-        const NN: usize,
-        const N3: usize,
-    >(
+    /// sign test ([`Composer::below_stop_slice`]) goes to backward Euler and
+    /// the system is solved again, until no BDF2 cell fails (`#2226`).
+    fn solve_dim<P: MathPolicy, D: ComposeDim>(
         &self,
+        dim: D,
         state: &mut State,
         a: &[f64],
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<f64, EngineError> {
+        let n = dim.n();
         let prev = if self.bdf2 {
-            self.bdf2_previous::<N>(state, dt)?
+            self.bdf2_previous_dim(dim, state, dt)?
         } else {
             None
         };
-        // Per cell: backward Euler (`true`) or BDF2. Each round adds at
-        // least one cell, so this ends. A later pass of the same step
-        // starts with the cells an earlier pass held.
         let nz = state.n_zones();
         let mut be = vec![prev.is_none(); nz];
         if prev.is_some() {
@@ -1573,7 +1789,8 @@ impl Composer {
         }
         let (mut rounds, mut failed) = (0usize, 0usize);
         loop {
-            match self.solve_once::<P, N, NN, N3>(
+            match self.solve_once_dim::<P, D>(
+                dim,
                 state,
                 a,
                 dt,
@@ -1604,29 +1821,32 @@ impl Composer {
                         *b |= *c;
                     }
                 }
-                // A solve with BDF2 cells that fails: first the cells whose
-                // start `Y_n + c B_n` is negative go to backward Euler (a
-                // fast species whose start overshoots zero can keep Newton
-                // from converging), then every cell; a failure with every
-                // cell on backward Euler is the step's.
                 Err(EngineError::Solve(e)) if be.contains(&false) => {
                     failed += 1;
                     let Some((w, bn)) = &prev else {
                         return Err(EngineError::Solve(e));
                     };
                     let (c, _) = increment_weights(*w);
-                    let am = &self.net.species.a()[..N];
+                    let am = &self.net.species.a()[..n];
                     let h1 = self.net.species.h1;
+                    let mut start = vec![0.0_f64; n];
                     let mut added = false;
                     if failed == 1 {
                         for k in 0..nz {
                             if be[k] {
                                 continue;
                             }
-                            let start: [f64; N] = std::array::from_fn(|i| {
-                                state.x.get(i, k) / am[i] + c * bn[k][i]
-                            });
-                            if self.below_stop(&start, am, h1, k + 1 == nz) {
+                            let off = k * n;
+                            for i in 0..n {
+                                start[i] =
+                                    state.x.get(i, k) / am[i] + c * bn[off + i];
+                            }
+                            if self.below_stop_slice(
+                                &start,
+                                am,
+                                h1,
+                                k + 1 == nz,
+                            ) {
                                 be[k] = true;
                                 added = true;
                             }
@@ -1641,30 +1861,27 @@ impl Composer {
         }
     }
 
-    /// One solve of [`Composer::solve`] with the cells `be` on backward
-    /// Euler and the others on BDF2 with `prev`, the step ratio `w` and
-    /// the previous burn increment on this mesh: the burn measure, or the
-    /// BDF2 cells whose solution is negative (the state then untouched).
+    /// One solve of [`Composer::solve_dim`] with the cells `be` on backward
+    /// Euler and the others on BDF2 with `prev`.
     #[allow(clippy::too_many_lines)]
-    fn solve_once<
-        P: MathPolicy,
-        const N: usize,
-        const NN: usize,
-        const N3: usize,
-    >(
+    fn solve_once_dim<P: MathPolicy, D: ComposeDim>(
         &self,
+        dim: D,
         state: &mut State,
         a: &[f64],
         dt: f64,
         work: &mut CostCounters,
         be: &[bool],
-        prev: Option<&Previous<N>>,
+        prev: Option<&Previous>,
     ) -> Result<Pass, EngineError> {
         let _timer = spyres_next_micro::timers::guard(
             spyres_next_micro::timers::Slot::Compose,
         );
+        let n = dim.n();
+        let nn = dim.nn();
+        let n3 = dim.n3();
         let sp = &self.net.species;
-        let mass_number: [f64; N] = std::array::from_fn(|i| sp.a()[i]);
+        let mass_number: Vec<f64> = sp.a()[..n].to_vec();
         let (h1, he4) = (sp.h1, sp.he4);
         let nz = state.n_zones();
         let mut guard = self
@@ -1687,22 +1904,17 @@ impl Composer {
             up[k] = a[k + 1] * f;
         }
         let (lo, up) = (Arc::new(lo), Arc::new(up));
-        // Predictor or corrector pass.
         #[allow(clippy::float_cmp)]
         let second = self.corrector
             && self.passes.lock().ok().and_then(|p| {
-                p.as_ref().map(|(a, h, _, _, n)| {
-                    *a == state.age && *h == dt && *n >= 1
+                p.as_ref().map(|(age, h, _, _, cnt)| {
+                    *age == state.age && *h == dt && *cnt >= 1
                 })
             }) == Some(true);
-        // The network sees the accepted start state only on the first
-        // iterate of a first pass at the start `rho`, `T`; an error there
-        // stays fatal. Any other call is at an iterate or a predicted
-        // state, where an error cuts the step (MESA's `ierr`, `#2225`).
         let (ln_rho, ln_t, extrapolated) = if second {
             if let Ok(p) = self.passes.lock() {
                 if let Some((_, _, x0, _, _)) = p.as_ref() {
-                    for s in 0..N {
+                    for s in 0..n {
                         state
                             .x
                             .species_mut(s)
@@ -1710,12 +1922,12 @@ impl Composer {
                     }
                 }
             }
-            let _ = self.predict(state, dt)?; // keeps the start-state record
+            let _ = self.predict(state, dt)?;
             (state.ln_rho.clone(), state.ln_t.clone(), true)
         } else {
             if self.corrector {
                 if let Ok(mut p) = self.passes.lock() {
-                    let x0: Vec<f64> = (0..N)
+                    let x0: Vec<f64> = (0..n)
                         .flat_map(|s| state.x.species(s).to_vec())
                         .collect();
                     *p = Some((state.age, dt, x0, Vec::new(), 0));
@@ -1723,55 +1935,50 @@ impl Composer {
             }
             self.predict(state, dt)?
         };
-        let y0: Vec<[f64; N]> = (0..nz)
-            .map(|k| {
-                std::array::from_fn(|i| state.x.get(i, k) / mass_number[i])
-            })
-            .collect();
+        let mut y0 = vec![0.0_f64; nz * n];
+        for k in 0..nz {
+            let off = k * n;
+            for i in 0..n {
+                y0[off + i] = state.x.get(i, k) / mass_number[i];
+            }
+        }
         let mut y = y0.clone();
         // Lab departure A'' (`#2226`): a BDF2 cell starts from `Y_n + c
         // B_n` and burns over `beta dt`; mixing keeps `dt` everywhere.
-        let (dt_r, y0a): (Vec<f64>, Arc<Vec<[f64; N]>>) = match prev {
+        let (dt_r, y0a): (Vec<f64>, Arc<Vec<f64>>) = match prev {
             Some((w, bn)) => {
                 let (c, beta) = increment_weights(*w);
-                (
-                    (0..nz)
-                        .map(|k| if be[k] { dt } else { beta * dt })
-                        .collect(),
-                    Arc::new(
-                        (0..nz)
-                            .map(|k| {
-                                if be[k] {
-                                    y0[k]
-                                } else {
-                                    std::array::from_fn(|i| {
-                                        y0[k][i] + c * bn[k][i]
-                                    })
-                                }
-                            })
-                            .collect(),
-                    ),
-                )
+                let dt_v = (0..nz)
+                    .map(|k| if be[k] { dt } else { beta * dt })
+                    .collect();
+                let mut start = vec![0.0_f64; nz * n];
+                for k in 0..nz {
+                    let off = k * n;
+                    if be[k] {
+                        start[off..off + n].copy_from_slice(&y0[off..off + n]);
+                    } else {
+                        for i in 0..n {
+                            start[off + i] = y0[off + i] + c * bn[off + i];
+                        }
+                    }
+                }
+                (dt_v, Arc::new(start))
             }
             None => (vec![dt; nz], Arc::new(y0.clone())),
         };
         let dt_cells = Arc::new(dt_r.clone());
         let (ln_rho_a, ln_t_a) =
             (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
-        // Fixed within this solve, as `rho` and `T` are.
         let eta_a = Arc::new(self.eta_at(state, &ln_rho, &ln_t)?);
-        // The reaction blocks of the last iteration (flat, `NN` per zone).
         let mut sblk: Arc<BlockSystem>;
-        // The response corrector reads the Jacobians and the partials.
         let keep_jac = self.response.is_some();
         let burn_row = self.burn_row_compose;
-        // Cells burned alone this step: no burn terms here.
         let split: Option<Arc<Vec<bool>>> = match &self.op_split {
             Some(os) => {
                 let rec = os.record()?;
                 if rec.cells.len() != nz {
                     return Err(err(format!(
-                        "op_split_burn: the try burned {} cells, the solve has {nz}",
+                        "op_split_burn: the try burned {} cells, the solve                          has {nz}",
                         rec.cells.len()
                     )));
                 }
@@ -1779,38 +1986,34 @@ impl Composer {
             }
             None => None,
         };
-        let mut r = vec![[0.0; N]; nz];
-        let mut f_burn = vec![[0.0; N]; nz];
-        // Network outputs of the previous iteration, per zone: a zone whose
-        // abundances are bitwise unchanged has bitwise the same network
-        // inputs (T and rho are fixed in this solve), so its rates and
-        // Jacobian are reused instead of recomputed (`#2228`).
-        let mut memo: Option<Arc<NetMemo<N, NN, N3>>> = None;
-        // MESA's hard limits at the central temperature of this solve
-        // (`star_utils.f90:3162-3196`; T is fixed within the solve).
+        let mut r = vec![0.0_f64; nz * n];
+        let mut f_burn = vec![0.0_f64; nz * n];
+        let mut memo: Option<Arc<NetMemo>> = None;
         let log_tc = ln_t[nz - 1] / crate::consts::LN10;
         let min_limit = self.xa_limits.min_xa_hard_limit_at(log_tc);
         let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
-        let mut audit: Option<AuditStart<N>> = None;
+        let mut audit: Option<AuditStart> = None;
         let mut it: u32 = 0;
-        // The last two corrections (lab audit log only).
         let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
         let mut had_transient_neg = false;
+        let mut step = vec![0.0_f64; nz * n];
+        let mut x_damp = vec![0.0_f64; nz * n];
+        let mut dx_damp = vec![0.0_f64; nz * n];
         loop {
             it += 1;
             let max_it = if had_transient_neg { 80 } else { 40 };
             if it > max_it && audit.is_none() {
                 break;
             }
-            // During intermediate iterates, clamp transient negative mass
-            // fractions for the network evaluation without prematurely
-            // rejecting on `min_xa_hard_limit`; the converged solution is
-            // still checked strictly by `self.clean` after the loop stops.
-            let (xc, yc, below_min) =
-                self.clean_iterate(&y, &mass_number, min_limit, sum_limit, it)?;
+            let (xc, yc, below_min) = self.clean_iterate_flat(
+                dim,
+                &y,
+                &mass_number,
+                min_limit,
+                sum_limit,
+                it,
+            )?;
             had_transient_neg = below_min;
-            // Network at every cell, and the Newton residual
-            // r_k = -(Y_k - Y0_k - dt f_k - lo_k (Y_{k-1} - Y_k) - up_k (Y_{k+1} - Y_k)).
             let loop_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeNetLoop,
             );
@@ -1818,8 +2021,6 @@ impl Composer {
                 spyres_next_micro::timers::Slot::ComposeCalls,
                 nz as u64,
             );
-            // Zones are independent here, so chunks run in parallel and the
-            // result is the same for every thread count.
             let (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all) = {
                 let yraw = Arc::new(y.clone());
                 let yy = Arc::new(yc);
@@ -1847,88 +2048,93 @@ impl Composer {
                             .lock()
                             .map_err(|_| err("poisoned workspace".into()))?;
                         let (ws, zn) = &mut *g;
-                        let hi = ((c + 1) * CHUNK).min(nz);
-                        let mut fb = Vec::with_capacity(hi - c * CHUNK);
-                        let mut rr = Vec::with_capacity(hi - c * CHUNK);
-                        let mut dd = Vec::with_capacity((hi - c * CHUNK) * NN);
+                        let start_k = c * CHUNK;
+                        let hi = (start_k + CHUNK).min(nz);
+                        let cnt = hi - start_k;
+                        let mut fb = vec![0.0_f64; cnt * n];
+                        let mut rr = vec![0.0_f64; cnt * n];
+                        let mut dd = Vec::with_capacity(cnt * nn);
                         let mut jj = Vec::with_capacity(if keep_jac {
-                            (hi - c * CHUNK) * NN
+                            cnt * nn
                         } else {
                             0
                         });
-                        let mut eb = Vec::with_capacity(hi - c * CHUNK);
-                        let mut pq = Vec::with_capacity(hi - c * CHUNK);
-                        let mut eg = Vec::with_capacity(if burn_row {
-                            hi - c * CHUNK
-                        } else {
-                            0
-                        });
+                        let mut eb = Vec::with_capacity(cnt);
+                        let mut pq = vec![0.0_f64; cnt * n3];
+                        let mut eg =
+                            Vec::with_capacity(if burn_row { cnt } else { 0 });
                         let mut dn = Vec::with_capacity(if burn_row {
-                            hi - c * CHUNK
+                            cnt * n
                         } else {
                             0
                         });
-                        let mut xs = SpeciesMajor::zeros(N, 1);
-                        for k in c * CHUNK..hi {
+                        let mut xs = SpeciesMajor::zeros(n, 1);
+                        for k in start_k..hi {
+                            let loc = k - start_k;
+                            let off = k * n;
+                            let loff = loc * n;
                             let reuse = memo.filter(|m| {
-                                m.y[k]
+                                m.y[off..off + n]
                                     .iter()
-                                    .zip(&y[k])
-                                    .all(|(a, b)| a.to_bits() == b.to_bits())
+                                    .zip(&y[off..off + n])
+                                    .all(|(u, v)| u.to_bits() == v.to_bits())
                             });
                             let alone =
-                                !burn || split.as_ref().is_some_and(|c| c[k]);
-                            let (dydt, epsk, ppk, egk, dnk) = if alone {
-                                // No burn terms: the block is the
-                                // identity (`hydro_chem_eqns.f90:113-114`;
-                                // without `do_burn` likewise, `:114-118`).
-                                for j in 0..N {
-                                    for i in 0..N {
+                                !burn || split.as_ref().is_some_and(|s| s[k]);
+                            let dydt_src: &[f64];
+                            let mut epsk = [0.0; 4];
+                            let mut egk = 0.0;
+                            if alone {
+                                for j in 0..n {
+                                    for i in 0..n {
                                         dd.push(if i == j { 1.0 } else { 0.0 });
                                     }
                                 }
                                 if keep_jac {
-                                    jj.extend(std::iter::repeat_n(0.0, NN));
+                                    jj.extend(std::iter::repeat_n(0.0, nn));
                                 }
-                                ([0.0; N], [0.0; 4], [0.0; N3], 0.0, [0.0; N])
+                                if burn_row {
+                                    dn.extend(std::iter::repeat_n(0.0, n));
+                                }
+                                dydt_src = &[];
                             } else if let Some(m) = reuse {
-                                // The same Jacobian at the same burn step
-                                // (`dtc` is fixed within this solve): the
-                                // same block.
                                 dd.extend_from_slice(
-                                    &m.blk.b[k * NN..(k + 1) * NN],
+                                    &m.blk.b[k * nn..(k + 1) * nn],
                                 );
                                 if keep_jac {
                                     jj.extend_from_slice(
-                                        &m.jac[k * NN..(k + 1) * NN],
+                                        &m.jac[k * nn..(k + 1) * nn],
                                     );
                                 }
-                                let egk =
-                                    if burn_row { m.eps_gross[k] } else { 0.0 };
-                                let dnk = if burn_row {
-                                    m.d_eps_neu_dy[k]
-                                } else {
-                                    [0.0; N]
-                                };
-                                (m.dydt[k], m.eps[k], m.pp[k], egk, dnk)
+                                epsk = m.eps[k];
+                                if keep_jac {
+                                    pq[loc * n3..(loc + 1) * n3]
+                                        .copy_from_slice(
+                                            &m.pp[k * n3..(k + 1) * n3],
+                                        );
+                                }
+                                if burn_row {
+                                    egk = m.eps_gross[k];
+                                    dn.extend_from_slice(
+                                        &m.d_eps_neu_dy[off..off + n],
+                                    );
+                                }
+                                dydt_src = &m.dydt[off..off + n];
                             } else {
-                                let x = xc[k];
+                                let x = &xc[off..off + n];
                                 for (i, &xi) in x.iter().enumerate() {
                                     xs.set(i, 0, xi);
                                 }
                                 let (abar, zbar) =
                                     abar_zbar(&net.species, &xs, 0);
-                                // Without the response corrector the solve
-                                // reads eps_nuc, dY/dt and the Jacobian
-                                // only (#2228).
                                 if keep_jac {
                                     net.eval_zone::<P>(
-                                        ws, &x, lr[k], lt[k], abar, zbar,
+                                        ws, x, lr[k], lt[k], abar, zbar,
                                         eta[k], zn,
                                     )
                                 } else {
                                     net.eval_zone_compose::<P>(
-                                        ws, &x, lr[k], lt[k], abar, zbar,
+                                        ws, x, lr[k], lt[k], abar, zbar,
                                         eta[k], zn,
                                     )
                                 }
@@ -1956,18 +2162,10 @@ impl Composer {
                                         )
                                     },
                                 )?;
-                                let mut dydt = [0.0; N];
-                                dydt.copy_from_slice(&zn.dydt[..N]);
-                                // The reaction block B_k = I - dt_k J_k
-                                // (dt_k the cell's burn step, `dtc`),
-                                // column-major [j*N + i], written in
-                                // place; the mixing enters in the
-                                // elimination ([`crate::block_solve`],
-                                // `#2222`).
-                                let jac = &zn.jac[..NN];
-                                for j in 0..N {
-                                    for i in 0..N {
-                                        let mut v = -dtc[k] * jac[j * N + i];
+                                let jac = &zn.jac[..nn];
+                                for j in 0..n {
+                                    for i in 0..n {
+                                        let mut v = -dtc[k] * jac[j * n + i];
                                         if i == j {
                                             v += 1.0;
                                         }
@@ -1977,62 +2175,58 @@ impl Composer {
                                 if keep_jac {
                                     jj.extend_from_slice(jac);
                                 }
-                                // The partials only for the response
-                                // corrector, their one reader.
-                                let mut ppk = [0.0; N3];
-                                let mut epsk =
-                                    [zn.eps_nuc, 0.0, 0.0, zn.eps_neu_total];
+                                epsk = [zn.eps_nuc, 0.0, 0.0, zn.eps_neu_total];
                                 if keep_jac {
-                                    ppk[..N].copy_from_slice(
-                                        &zn.d_dydt_d_ln_rho[..N],
+                                    let ppo = &mut pq[loc * n3..(loc + 1) * n3];
+                                    ppo[..n].copy_from_slice(
+                                        &zn.d_dydt_d_ln_rho[..n],
                                     );
-                                    ppk[N..2 * N].copy_from_slice(
-                                        &zn.d_dydt_d_ln_t[..N],
+                                    ppo[n..2 * n].copy_from_slice(
+                                        &zn.d_dydt_d_ln_t[..n],
                                     );
-                                    ppk[2 * N..]
-                                        .copy_from_slice(&zn.d_eps_dy[..N]);
+                                    ppo[2 * n..]
+                                        .copy_from_slice(&zn.d_eps_dy[..n]);
                                     epsk[1] = zn.d_eps_d_ln_rho;
                                     epsk[2] = zn.d_eps_d_ln_t;
                                 }
-                                let mut egk = 0.0;
-                                let mut dnk = [0.0; N];
                                 if burn_row {
                                     egk = net.gross_eps(ws, lt[k]);
-                                    if zn.d_eps_neu_dy.len() >= N {
-                                        dnk.copy_from_slice(
-                                            &zn.d_eps_neu_dy[..N],
+                                    if zn.d_eps_neu_dy.len() >= n {
+                                        dn.extend_from_slice(
+                                            &zn.d_eps_neu_dy[..n],
                                         );
+                                    } else {
+                                        dn.extend(std::iter::repeat_n(0.0, n));
                                     }
                                 }
-                                (dydt, epsk, ppk, egk, dnk)
-                            };
-                            let mut fk = [0.0; N];
-                            let mut rk = [0.0; N];
-                            for i in 0..N {
+                                dydt_src = &zn.dydt[..n];
+                            }
+                            for i in 0..n {
+                                let dyi = if dydt_src.is_empty() {
+                                    0.0
+                                } else {
+                                    dydt_src[i]
+                                };
                                 let mix_lo = if k > 0 {
-                                    lo[k] * (y[k - 1][i] - y[k][i])
+                                    lo[k] * (y[off - n + i] - y[off + i])
                                 } else {
                                     0.0
                                 };
                                 let mix_up = if k + 1 < nz {
-                                    up[k] * (y[k + 1][i] - y[k][i])
+                                    up[k] * (y[off + n + i] - y[off + i])
                                 } else {
                                     0.0
                                 };
-                                fk[i] = dydt[i];
-                                rk[i] = -(yr[k][i]
-                                    - y0[k][i]
-                                    - dtc[k] * dydt[i]
+                                fb[loff + i] = dyi;
+                                rr[loff + i] = -(yr[off + i]
+                                    - y0[off + i]
+                                    - dtc[k] * dyi
                                     - mix_lo
                                     - mix_up);
                             }
-                            fb.push(fk);
-                            rr.push(rk);
                             eb.push(epsk);
-                            pq.push(ppk);
                             if burn_row {
                                 eg.push(egk);
-                                dn.push(dnk);
                             }
                         }
                         Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq, eg, dn))
@@ -2040,36 +2234,33 @@ impl Composer {
                 );
                 let mut parts = Vec::with_capacity(chunks.len());
                 let mut jac_all =
-                    Vec::with_capacity(if keep_jac { nz * NN } else { 0 });
+                    Vec::with_capacity(if keep_jac { nz * nn } else { 0 });
                 let mut eps_all = vec![[0.0; 4]; nz];
-                let mut pp_all = vec![[0.0; N3]; nz];
+                let mut pp_all = vec![0.0_f64; nz * n3];
                 let mut eg_all =
                     if burn_row { vec![0.0; nz] } else { Vec::new() };
                 let mut dn_all = if burn_row {
-                    vec![[0.0; N]; nz]
+                    vec![0.0_f64; nz * n]
                 } else {
                     Vec::new()
                 };
                 for (c, res) in chunks.into_iter().enumerate() {
                     let (fb, rr, dd, jj, eb, pq, eg, dn) = res?;
-                    eps_all[c * CHUNK..c * CHUNK + eb.len()]
-                        .copy_from_slice(&eb);
-                    pp_all[c * CHUNK..c * CHUNK + pq.len()]
+                    let lo_k = c * CHUNK;
+                    eps_all[lo_k..lo_k + eb.len()].copy_from_slice(&eb);
+                    pp_all[lo_k * n3..lo_k * n3 + pq.len()]
                         .copy_from_slice(&pq);
                     if burn_row {
-                        eg_all[c * CHUNK..c * CHUNK + eg.len()]
-                            .copy_from_slice(&eg);
-                        dn_all[c * CHUNK..c * CHUNK + dn.len()]
+                        eg_all[lo_k..lo_k + eg.len()].copy_from_slice(&eg);
+                        dn_all[lo_k * n..lo_k * n + dn.len()]
                             .copy_from_slice(&dn);
                     }
                     jac_all.extend_from_slice(&jj);
-                    let lo_k = c * CHUNK;
-                    f_burn[lo_k..lo_k + fb.len()].copy_from_slice(&fb);
-                    r[lo_k..lo_k + rr.len()].copy_from_slice(&rr);
+                    f_burn[lo_k * n..lo_k * n + fb.len()].copy_from_slice(&fb);
+                    r[lo_k * n..lo_k * n + rr.len()].copy_from_slice(&rr);
                     parts.push(dd);
                 }
-                // Each chunk's blocks are handed over as they are.
-                let blk = Blocks::from_parts(parts, NN);
+                let blk = Blocks::from_parts(parts, nn);
                 (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all)
             };
             work.record(WorkEvent::ProviderZones, nz as u64);
@@ -2082,7 +2273,7 @@ impl Composer {
             let lin_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeLinear,
             );
-            let (d, sys) = self.block_solve::<N, NN>(&lo, &up, blk, &r)?;
+            let (d, sys) = self.block_solve(dim, &lo, &up, blk, &r)?;
             sblk = Arc::clone(&sys);
             memo = Some(Arc::new(NetMemo {
                 y: y_used,
@@ -2096,18 +2287,15 @@ impl Composer {
             }));
             work.record(WorkEvent::Factorization, 1);
             drop(lin_timer);
-            // MESA's damping for negative mass fractions
-            // (`solver_support.f90:680-706`, `Bdomain`, `#2228`).
             let (lambda, limit) = {
-                let x: Vec<f64> = y
-                    .iter()
-                    .flat_map(|yk| (0..N).map(move |i| mass_number[i] * yk[i]))
-                    .collect();
-                let dx: Vec<f64> = d
-                    .iter()
-                    .flat_map(|dk| (0..N).map(move |i| mass_number[i] * dk[i]))
-                    .collect();
-                self.xa_limits.damping(&x, &dx, N, min_limit)
+                for k in 0..nz {
+                    let off = k * n;
+                    for i in 0..n {
+                        x_damp[off + i] = mass_number[i] * y[off + i];
+                        dx_damp[off + i] = mass_number[i] * d[off + i];
+                    }
+                }
+                self.xa_limits.damping(&x_damp, &dx_damp, n, min_limit)
             };
             if !lambda.is_finite() {
                 return Err(recoverable(
@@ -2119,18 +2307,20 @@ impl Composer {
                 ));
             }
             let mut change: f64 = 0.0;
-            let mut step = vec![[0.0; N]; nz];
             for k in 0..nz {
-                for i in 0..N {
-                    let s = lambda * d[k][i];
-                    step[k][i] = s;
-                    y[k][i] += s;
+                let off = k * n;
+                for i in 0..n {
+                    let s = lambda * d[off + i];
+                    step[off + i] = s;
+                    y[off + i] += s;
                     change = change.max((mass_number[i] * s).abs());
                 }
             }
             if !change.is_finite() {
                 let zone = (0..nz)
-                    .find(|&k| d[k].iter().any(|v| !v.is_finite()))
+                    .find(|&k| {
+                        d[k * n..(k + 1) * n].iter().any(|v| !v.is_finite())
+                    })
                     .unwrap_or(0);
                 return Err(recoverable(
                     SolveError::NonFinite { zone },
@@ -2139,7 +2329,8 @@ impl Composer {
             }
             let c_prev = std::mem::replace(&mut c_last, change);
             let quiet_err = match self.block.quiet {
-                Some(delta) => quiet_error::<N, NN>(
+                Some(delta) => quiet_error(
+                    dim,
                     &sblk.b,
                     &mass_number,
                     &lo,
@@ -2163,8 +2354,10 @@ impl Composer {
                 let mut real: f64 = 0.0;
                 let mut at = (0, 0);
                 for k in 0..nz {
-                    for i in 0..N {
-                        let e = (mass_number[i] * (y[k][i] - ys[k][i])).abs();
+                    let off = k * n;
+                    for i in 0..n {
+                        let e =
+                            (mass_number[i] * (y[off + i] - ys[off + i])).abs();
                         if e > real {
                             real = e;
                             at = (k, i);
@@ -2189,7 +2382,7 @@ impl Composer {
                 }
                 y = ys;
                 f_burn = fs;
-                step = vec![[0.0; N]; nz];
+                step = vec![0.0_f64; nz * n];
                 stopped = true;
                 self.safeguards.record(|t| {
                     t.audit_solves += 1;
@@ -2213,24 +2406,30 @@ impl Composer {
                     .map(|k| {
                         let centre = k + 1 == nz;
                         !be[k]
-                            && self.below_stop(&y[k], &mass_number, h1, centre)
+                            && self.below_stop_slice(
+                                &y[k * n..(k + 1) * n],
+                                &mass_number,
+                                h1,
+                                centre,
+                            )
                     })
                     .collect();
                 if neg.contains(&true) {
-                    self.record_worst("solution", &y, &mass_number);
+                    self.record_worst_dim(dim, "solution", &y, &mass_number);
                     return Ok(Pass::Negative(neg));
                 }
-                self.record_small(&y, &mass_number, be);
+                self.record_small_dim(dim, &y, &mass_number, be);
             }
             if stopped {
                 let centre = nz - 1;
                 let mut burn: f64 = 0.0;
                 let mut at = (0, h1);
                 for k in 0..nz {
+                    let off = k * n;
                     let floor = if k == centre { self.x_floor } else { 1.0 };
                     for s in [h1, he4] {
-                        let x = mass_number[s] * y[k][s];
-                        let v = (dt * mass_number[s] * f_burn[k][s]).abs()
+                        let x = mass_number[s] * y[off + s];
+                        let v = (dt * mass_number[s] * f_burn[off + s]).abs()
                             / x.max(floor);
                         if v > burn {
                             burn = v;
@@ -2240,8 +2439,14 @@ impl Composer {
                 }
                 // The solved mass fractions cleaned as in MESA's
                 // `check1_chem` (`#2228`), and the mass that moves.
-                let (xc, _) =
-                    self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
+                let (xc, _) = self.clean_flat(
+                    dim,
+                    &y,
+                    &mass_number,
+                    min_limit,
+                    sum_limit,
+                    it,
+                )?;
                 let alone: Vec<bool> = (0..nz)
                     .map(|k| {
                         !self.burn_composition
@@ -2249,7 +2454,7 @@ impl Composer {
                     })
                     .collect();
                 let eps_bind: Option<Vec<f64>> = if self.burn_row_compose {
-                    if self.q_per_mol.len() != N {
+                    if self.q_per_mol.len() != n {
                         return Err(err(
                             "STAR_BURN_ROW=compose: nuclide binding Q \
                                  missing for network species"
@@ -2260,7 +2465,8 @@ impl Composer {
                         err("STAR_BURN_ROW=compose: missing network memo"
                             .into())
                     })?;
-                    Some(rate_eps_bind::<N, NN>(
+                    Some(rate_eps_bind(
+                        n,
                         &self.q_per_mol,
                         &m.dydt,
                         &m.jac,
@@ -2275,7 +2481,7 @@ impl Composer {
                 if self.bdf2 {
                     let mixed: Vec<bool> =
                         (0..nz).map(|k| lo[k] != 0.0 || up[k] != 0.0).collect();
-                    self.record_increment(
+                    self.record_increment_dim(
                         state,
                         dt,
                         &xc,
@@ -2285,22 +2491,24 @@ impl Composer {
                             f: &f_burn,
                             dt_r: &dt_r,
                             mixed: &mixed,
+                            n,
                         },
                         &mass_number,
                     )?;
                 }
-                let mut moved = [0.0; N];
-                let mut moved_abs = [0.0; N];
-                let mut added = [0.0f64; N];
+                let mut moved = vec![0.0_f64; n];
+                let mut moved_abs = vec![0.0_f64; n];
+                let mut added = vec![0.0_f64; n];
                 let mut mass = 0.0;
                 for k in 0..nz {
+                    let off = k * n;
                     mass += state.dm[k];
-                    for i in 0..N {
-                        let dx = xc[k][i] - mass_number[i] * y[k][i];
+                    for i in 0..n {
+                        let dx = xc[off + i] - mass_number[i] * y[off + i];
                         added[i] = added[i].max(dx);
                         moved[i] += state.dm[k] * dx;
                         moved_abs[i] += state.dm[k] * dx.abs();
-                        state.x.set(i, k, xc[k][i]);
+                        state.x.set(i, k, xc[off + i]);
                     }
                 }
                 self.safeguards.record(|t| {
@@ -2311,11 +2519,11 @@ impl Composer {
                         &mut t.xa_clean_max_rel,
                         &mut t.xa_clean_max_added,
                     ] {
-                        if v.len() < N {
-                            v.resize(N, 0.0);
+                        if v.len() < n {
+                            v.resize(n, 0.0);
                         }
                     }
-                    for i in 0..N {
+                    for i in 0..n {
                         t.xa_clean_moved[i] += moved[i];
                         t.xa_clean_moved_abs[i] += moved_abs[i];
                         t.xa_clean_max_rel[i] =
@@ -2375,7 +2583,8 @@ impl Composer {
                     g.1.push(v);
                 }
                 if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {
-                    self.record_response(
+                    self.record_response_dim(
+                        dim,
                         r,
                         m,
                         state,
@@ -2391,14 +2600,15 @@ impl Composer {
                 if self.corrector {
                     let xs: Vec<[f64; 2]> = (0..nz)
                         .map(|k| {
+                            let off = k * n;
                             [
-                                mass_number[h1] * y[k][h1],
-                                mass_number[he4] * y[k][he4],
+                                mass_number[h1] * y[off + h1],
+                                mass_number[he4] * y[off + he4],
                             ]
                         })
                         .collect();
                     if let Ok(mut p) = self.passes.lock() {
-                        if let Some((_, _, _, x1, n)) = p.as_mut() {
+                        if let Some((_, _, _, x1, cnt)) = p.as_mut() {
                             if second {
                                 let mut e: f64 = 0.0;
                                 for k in 0..nz {
@@ -2421,12 +2631,11 @@ impl Composer {
                                     "split",
                                     format!("corrector change {e:.3e}"),
                                 );
-                                // Later passes compare with this one.
                                 *x1 = xs;
-                                *n = n.saturating_add(1);
+                                *cnt = cnt.saturating_add(1);
                             } else {
                                 *x1 = xs;
-                                *n = 1;
+                                *cnt = 1;
                             }
                         }
                     }
@@ -2434,17 +2643,20 @@ impl Composer {
                 if self.lte {
                     let dx: Vec<[f64; 2]> = (0..nz)
                         .map(|k| {
+                            let off = k * n;
                             [
-                                mass_number[h1] * (y[k][h1] - y0[k][h1]),
-                                mass_number[he4] * (y[k][he4] - y0[k][he4]),
+                                mass_number[h1] * (y[off + h1] - y0[off + h1]),
+                                mass_number[he4]
+                                    * (y[off + he4] - y0[off + he4]),
                             ]
                         })
                         .collect();
                     let x: Vec<[f64; 2]> = (0..nz)
                         .map(|k| {
+                            let off = k * n;
                             [
-                                mass_number[h1] * y[k][h1],
-                                mass_number[he4] * y[k][he4],
+                                mass_number[h1] * y[off + h1],
+                                mass_number[he4] * y[off + he4],
                             ]
                         })
                         .collect();
@@ -2459,7 +2671,10 @@ impl Composer {
                     if let Some((e, k)) = le {
                         crate::diag::set(
                             "burn",
-                            format!("lte cell {k} (change measure {burn:.3e} at cell {}) core_edge_face {edge}", at.0),
+                            format!(
+                                "lte cell {k} (change measure {burn:.3e} at                                  cell {}) core_edge_face {edge}",
+                                at.0
+                            ),
                         );
                         return Ok(Pass::Done(e));
                     }
@@ -2505,9 +2720,9 @@ impl Composer {
     /// there ends the run) and below `-min(H1_OFF_CENTRE_FLOOR, stop)`
     /// elsewhere. Backward Euler accepts such values too; they reach
     /// MESA's clean-up like any other.
-    fn below_stop<const N: usize>(
+    fn below_stop_slice(
         &self,
-        y: &[f64; N],
+        y: &[f64],
         mass_number: &[f64],
         h1: usize,
         centre: bool,
@@ -2517,28 +2732,43 @@ impl Composer {
         } else {
             -H1_OFF_CENTRE_FLOOR.min(self.stop)
         };
-        (0..N).any(|i| {
+        (0..y.len()).any(|i| {
             let floor = if i == h1 { h1_floor } else { -self.stop };
             y[i] * mass_number[i] < floor
         })
     }
 
+    #[cfg(test)]
+    fn below_stop<const N: usize>(
+        &self,
+        y: &[f64; N],
+        mass_number: &[f64],
+        h1: usize,
+        centre: bool,
+    ) -> bool {
+        self.below_stop_slice(y, mass_number, h1, centre)
+    }
+
     /// With diagnostics on, records (`bdf2_small`) the mass fractions of
     /// the accepted solution `y` in `[-stop, 0)`, in cells on BDF2 and on
     /// backward Euler (`be`), and the most negative of them.
-    fn record_small<const N: usize>(
+    fn record_small_dim<D: ComposeDim>(
         &self,
-        y: &[[f64; N]],
-        mass_number: &[f64; N],
+        dim: D,
+        y: &[f64],
+        mass_number: &[f64],
         be: &[bool],
     ) {
         if !crate::diag::enabled() {
             return;
         }
+        let n = dim.n();
+        let nz = y.len() / n;
         let (mut n_bdf2, mut n_be, mut worst) = (0usize, 0usize, 0.0f64);
-        for (k, yk) in y.iter().enumerate() {
-            for i in 0..N {
-                let x = yk[i] * mass_number[i];
+        for k in 0..nz {
+            let off = k * n;
+            for i in 0..n {
+                let x = y[off + i] * mass_number[i];
                 if x < 0.0 && x >= -self.stop {
                     if be[k] {
                         n_be += 1;
@@ -2559,21 +2789,25 @@ impl Composer {
     /// came from: the most negative mass fraction of `what` (`start` or
     /// `solution`), its species and cell, and the cells below `-stop` per
     /// species.
-    fn record_worst<const N: usize>(
+    fn record_worst_dim<D: ComposeDim>(
         &self,
+        dim: D,
         what: &str,
-        y: &[[f64; N]],
-        mass_number: &[f64; N],
+        y: &[f64],
+        mass_number: &[f64],
     ) {
         if !crate::diag::enabled() {
             return;
         }
+        let n = dim.n();
+        let nz = y.len() / n;
         let f = -self.stop;
         let mut worst = (0.0, 0, 0);
-        let mut cells = [0usize; N];
-        for (k, yk) in y.iter().enumerate() {
-            for i in 0..N {
-                let x = yk[i] * mass_number[i];
+        let mut cells = vec![0usize; n];
+        for k in 0..nz {
+            let off = k * n;
+            for i in 0..n {
+                let x = y[off + i] * mass_number[i];
                 if x < f {
                     cells[i] += 1;
                 }
@@ -2583,18 +2817,17 @@ impl Composer {
             }
         }
         let names = self.net.species.names();
-        let per: Vec<String> = (0..N)
+        let per: Vec<String> = (0..n)
             .filter(|i| cells[*i] > 0)
             .map(|i| format!("{} {}", names[i], cells[i]))
             .collect();
         crate::diag::set(
             "bdf2_worst",
             format!(
-                "{what} X {:.2e} {} cell {} of {}; cells {}",
+                "{what} X {:.2e} {} cell {} of {nz}; cells {}",
                 worst.0,
                 names[worst.1],
                 worst.2,
-                y.len(),
                 per.join(" ")
             ),
         );
@@ -2606,12 +2839,14 @@ impl Composer {
     /// accepted increment does not end at this start. The last solve's
     /// increment becomes the accepted one at the first call of a step that
     /// starts where it ended. On another mesh the increment is placed on
-    /// this one by [`remap_cells`].
-    fn bdf2_previous<const N: usize>(
+    /// this one by [`remap_cells_flat`].
+    fn bdf2_previous_dim<D: ComposeDim>(
         &self,
+        dim: D,
         state: &State,
         dt: f64,
-    ) -> Result<Option<Previous<N>>, EngineError> {
+    ) -> Result<Option<Previous>, EngineError> {
+        let n = dim.n();
         let ends_here =
             |e: &Increment| ends_at(e.age + e.dt, state.age) && e.dt > 0.0;
         let mut g = self
@@ -2625,15 +2860,14 @@ impl Composer {
         let usable = g.accepted.as_ref().filter(|e| {
             ends_here(e)
                 && e.b.len() == e.dm.len()
-                && e.b.first().is_some_and(|r| r.len() == N)
+                && e.b.first().is_some_and(|r| r.len() == n)
         });
         let Some(e) = usable else {
             crate::diag::set("bdf2", "backward Euler (no history)".into());
             self.record_scheme("no history");
             return Ok(None);
         };
-        let b: Vec<[f64; N]> =
-            e.b.iter().map(|r| std::array::from_fn(|i| r[i])).collect();
+        let b: Vec<f64> = e.b.iter().flat_map(|r| r.iter().copied()).collect();
         let same = e.dm.len() == state.dm.len()
             && e.dm
                 .iter()
@@ -2642,41 +2876,32 @@ impl Composer {
         let b = if same {
             b
         } else {
-            remap_cells(&e.dm, &b, &state.dm)
+            remap_cells_flat(&e.dm, &b, &state.dm, n)
         };
         Ok(Some((dt / e.dt, b)))
     }
 
-    /// Records the last solve's burn increment (`#2226`) per cell. In an
-    /// unmixed cell it is `B = X / A - Y_n` from the cleaned mass
-    /// fractions `xc` (the whole composition change). In a mixed cell it is
-    /// `B = (start - Y_n) + dt_r f` from the two-step start
-    /// (`Y_n + c B_n`), the cell's burn step and the network rates of the
-    /// last iterate (`ends`). Taking the mixing increment off the change
-    /// instead multiplies the solve's rounding and the clean-up by the
-    /// mixing coefficient, `1e10` and more in a convective core: the
-    /// recorded `B` then held `sum A B` of `1e-3`. What is given up: in a
-    /// mixed cell `B` differs from the burn's true change by the Newton
-    /// residual (the rates are one correction short of the solution), so
-    /// the summed `B` and the species-mass change agree to the Newton stop
-    /// and not to rounding (`3e-13` of the change in the unit test).
-    fn record_increment<const N: usize>(
+    /// Records the last solve's burn increment (`#2226`) per cell.
+    fn record_increment_dim(
         &self,
         state: &State,
         dt: f64,
-        xc: &[[f64; N]],
-        ends: &Ends<'_, N>,
-        mass_number: &[f64; N],
+        xc: &[f64],
+        ends: &Ends<'_>,
+        mass_number: &[f64],
     ) -> Result<(), EngineError> {
-        let b: Vec<Vec<f64>> = (0..xc.len())
+        let n = ends.n;
+        let nz = xc.len() / n;
+        let b: Vec<Vec<f64>> = (0..nz)
             .map(|k| {
-                (0..N)
+                let off = k * n;
+                (0..n)
                     .map(|i| {
                         if ends.mixed[k] {
-                            (ends.start[k][i] - ends.y0[k][i])
-                                + ends.dt_r[k] * ends.f[k][i]
+                            (ends.start[off + i] - ends.y0[off + i])
+                                + ends.dt_r[k] * ends.f[off + i]
                         } else {
-                            xc[k][i] / mass_number[i] - ends.y0[k][i]
+                            xc[off + i] / mass_number[i] - ends.y0[off + i]
                         }
                     })
                     .collect()
@@ -2771,10 +2996,11 @@ impl Composer {
     /// network data and prediction the back substitution reuses, all
     /// from the last network evaluation per zone (`m`).
     #[allow(clippy::too_many_arguments)]
-    fn record_response<const N: usize, const NN: usize, const N3: usize>(
+    fn record_response_dim<D: ComposeDim>(
         &self,
+        dim: D,
         r: ResponseCorrector,
-        m: &NetMemo<N, NN, N3>,
+        m: &NetMemo,
         state: &State,
         a: &[f64],
         dt_full: f64,
@@ -2784,12 +3010,15 @@ impl Composer {
         eps_bind_in: Option<&[f64]>,
         alone: &[bool],
     ) -> Result<(), EngineError> {
+        let n = dim.n();
+        let nn = dim.nn();
+        let n3 = dim.n3();
         let nz = state.n_zones();
         let cut = r.fast_rate_above;
         let (bind_diff, bind_cells, eps_bind, eps_neu) = if self
             .burn_row_compose
         {
-            if self.q_per_mol.len() != N {
+            if self.q_per_mol.len() != n {
                 return Err(err(
                     "STAR_BURN_ROW=compose: nuclide binding Q missing for \
                          network species"
@@ -2817,8 +3046,14 @@ impl Composer {
         };
         let eps: Vec<[f64; 5]> = (0..nz)
             .map(|k| {
-                let (jac, pp, e) =
-                    (&m.jac[k * NN..(k + 1) * NN], &m.pp[k], &m.eps[k]);
+                let jac = &m.jac[k * nn..(k + 1) * nn];
+                let pp = &m.pp[k * n3..(k + 1) * n3];
+                let e = &m.eps[k];
+                let dn: &[f64] = if m.d_eps_neu_dy.is_empty() {
+                    &[]
+                } else {
+                    &m.d_eps_neu_dy[k * n..(k + 1) * n]
+                };
                 if self.burn_row_compose {
                     if alone[k] {
                         [0.0, 0.0, 0.0, ln_rho[k], ln_t[k]]
@@ -2829,9 +3064,9 @@ impl Composer {
                                 dt[k],
                                 cut,
                                 jac,
-                                &pp[..N],
+                                &pp[..n],
                                 &self.q_per_mol,
-                                &m.d_eps_neu_dy[k],
+                                dn,
                                 e[3],
                                 e[1],
                             ),
@@ -2839,9 +3074,9 @@ impl Composer {
                                 dt[k],
                                 cut,
                                 jac,
-                                &pp[N..2 * N],
+                                &pp[n..2 * n],
                                 &self.q_per_mol,
-                                &m.d_eps_neu_dy[k],
+                                dn,
                                 e[3],
                                 e[2],
                             ),
@@ -2856,14 +3091,14 @@ impl Composer {
                             cut,
                             jac,
                             df,
-                            &pp[2 * N..],
+                            &pp[2 * n..],
                             fixed,
                         )
                     };
                     [
                         e[0],
-                        along(&pp[..N], e[1]),
-                        along(&pp[N..2 * N], e[2]),
+                        along(&pp[..n], e[1]),
+                        along(&pp[n..2 * n], e[2]),
                         ln_rho[k],
                         ln_t[k],
                     ]
@@ -2880,7 +3115,7 @@ impl Composer {
             .lock()
             .map_err(|_| err("poisoned response memory".into()))?;
         let jac: Vec<f64> = m.jac.clone();
-        let pp: Vec<f64> = m.pp.iter().flatten().copied().collect();
+        let pp: Vec<f64> = m.pp.clone();
         let sp = &self.net.species;
         // Under `burn_row_compose`, `after_structure` never calls
         // `region_h1_change`; keeping `region_response` merges any weak
@@ -2891,7 +3126,7 @@ impl Composer {
             vec![[0.0; 4]; nz]
         } else {
             response::region_response(
-                (N, sp.h1, sp.he4),
+                (n, sp.h1, sp.he4),
                 &jac,
                 &pp,
                 &state.dm,
@@ -3736,41 +3971,45 @@ fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
 /// and zero `O(J * step)` lag. Non-burning and `op_split` cells (`alone[k]`)
 /// return `0.0`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn rate_eps_bind<const N: usize, const NN: usize>(
+pub(crate) fn rate_eps_bind(
+    n: usize,
     q_per_mol: &[f64],
-    dydt: &[[f64; N]],
+    dydt: &[f64],
     jac: &[f64],
     eps_neu: &[[f64; 4]],
-    d_eps_neu_dy: &[[f64; N]],
-    step: &[[f64; N]],
+    d_eps_neu_dy: &[f64],
+    step: &[f64],
     alone: &[bool],
 ) -> Result<Vec<f64>, EngineError> {
     let nz = alone.len();
-    if q_per_mol.len() != N {
+    let nn = n * n;
+    if q_per_mol.len() != n {
         return Err(err(format!(
-            "rate_eps_bind: q_per_mol len {} != {N}",
+            "rate_eps_bind: q_per_mol len {} != {n}",
             q_per_mol.len()
         )));
     }
-    if dydt.len() != nz || eps_neu.len() != nz || step.len() != nz {
+    if dydt.len() != nz * n || eps_neu.len() != nz || step.len() != nz * n {
         return Err(err(format!(
-            "rate_eps_bind: dydt/eps_neu/step len {}/{}/{} != nz {nz}",
+            "rate_eps_bind: dydt/eps_neu/step len {}/{}/{} != nz*{n}/nz ({}/{nz})",
             dydt.len(),
             eps_neu.len(),
-            step.len()
+            step.len(),
+            nz * n
         )));
     }
-    if !jac.is_empty() && jac.len() != nz * NN {
+    if !jac.is_empty() && jac.len() != nz * nn {
         return Err(err(format!(
             "rate_eps_bind: jac len {} != {} (or empty)",
             jac.len(),
-            nz * NN
+            nz * nn
         )));
     }
-    if !d_eps_neu_dy.is_empty() && d_eps_neu_dy.len() != nz {
+    if !d_eps_neu_dy.is_empty() && d_eps_neu_dy.len() != nz * n {
         return Err(err(format!(
-            "rate_eps_bind: d_eps_neu_dy len {} != {nz} (or empty)",
-            d_eps_neu_dy.len()
+            "rate_eps_bind: d_eps_neu_dy len {} != {} (or empty)",
+            d_eps_neu_dy.len(),
+            nz * n
         )));
     }
     let has_jac = !jac.is_empty();
@@ -3780,20 +4019,21 @@ pub(crate) fn rate_eps_bind<const N: usize, const NN: usize>(
             if alone[k] {
                 return 0.0;
             }
-            let b_rate: f64 = (0..N)
+            let off = k * n;
+            let b_rate: f64 = (0..n)
                 .map(|i| {
-                    let mut fi = dydt[k][i];
+                    let mut fi = dydt[off + i];
                     if has_jac {
-                        let jk = &jac[k * NN..(k + 1) * NN];
-                        for j in 0..N {
-                            fi += jk[j * N + i] * step[k][j];
+                        let jk = &jac[k * nn..(k + 1) * nn];
+                        for j in 0..n {
+                            fi += jk[j * n + i] * step[off + j];
                         }
                     }
                     q_per_mol[i] * fi
                 })
                 .sum();
             let neu_corr: f64 = if has_dneu {
-                (0..N).map(|j| d_eps_neu_dy[k][j] * step[k][j]).sum()
+                (0..n).map(|j| d_eps_neu_dy[off + j] * step[off + j]).sum()
             } else {
                 0.0
             };
@@ -3832,19 +4072,20 @@ fn should_continue_burn_row(
 /// cells (`alone[k]`) return `0.0`.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn finite_step_eps_bind<const N: usize>(
+pub(crate) fn finite_step_eps_bind(
+    n: usize,
     q_per_mol: &[f64],
     dm: &[f64],
     a: &[f64],
-    y0a: &[[f64; N]],
-    y_end: &[[f64; N]],
+    y0a: &[f64],
+    y_end: &[f64],
     eps_neu: &[f64],
     alone: &[bool],
     dt: f64,
     dt_r: &[f64],
 ) -> Vec<f64> {
     let nz = dm.len();
-    let mut mix_rate = vec![[0.0_f64; N]; nz];
+    let mut mix_rate = vec![0.0_f64; nz * n];
     for k in 1..nz {
         let ak = a[k];
         if ak == 0.0 {
@@ -3852,10 +4093,12 @@ pub(crate) fn finite_step_eps_bind<const N: usize>(
         }
         let inv_dm_k = 1.0 / dm[k];
         let inv_dm_prev = 1.0 / dm[k - 1];
-        for i in 0..N {
-            let flux = ak * (y_end[k - 1][i] - y_end[k][i]);
-            mix_rate[k][i] += flux * inv_dm_k;
-            mix_rate[k - 1][i] -= flux * inv_dm_prev;
+        let off_k = k * n;
+        let off_prev = (k - 1) * n;
+        for i in 0..n {
+            let flux = ak * (y_end[off_prev + i] - y_end[off_k + i]);
+            mix_rate[off_k + i] += flux * inv_dm_k;
+            mix_rate[off_prev + i] -= flux * inv_dm_prev;
         }
     }
     (0..nz)
@@ -3863,11 +4106,14 @@ pub(crate) fn finite_step_eps_bind<const N: usize>(
             if alone[k] {
                 return 0.0;
             }
+            let off = k * n;
             let inv_dt_r = if dt_r[k] > 0.0 { 1.0 / dt_r[k] } else { 0.0 };
-            let b_rate: f64 = (0..N)
+            let b_rate: f64 = (0..n)
                 .map(|i| {
                     q_per_mol[i]
-                        * ((y_end[k][i] - y0a[k][i] - dt * mix_rate[k][i])
+                        * ((y_end[off + i]
+                            - y0a[off + i]
+                            - dt * mix_rate[off + i])
                             * inv_dt_r)
                 })
                 .sum();
@@ -4375,9 +4621,15 @@ mod tests {
         let mut s = zone(1e13, &[hot, hot], &[comp(0.7), comp(0.6)]);
         let c = bdf2();
         step(&c, &mut s, &faces(2, &[], 0.0, 1.0), 2e13);
-        assert!(c.bdf2_previous::<8>(&s, 2e13).expect("ok").is_some());
+        assert!(c
+            .bdf2_previous_dim(FixedDim::<8, 64, 24>, &s, 2e13)
+            .expect("ok")
+            .is_some());
         c.forget_increments();
-        assert!(c.bdf2_previous::<8>(&s, 2e13).expect("ok").is_none());
+        assert!(c
+            .bdf2_previous_dim(FixedDim::<8, 64, 24>, &s, 2e13)
+            .expect("ok")
+            .is_none());
         assert_eq!(word(&c), Some("no history"));
     }
 
@@ -4399,14 +4651,20 @@ mod tests {
         let y1 = y(&s);
         step(&c, &mut s, &a, 2e13);
         let y2 = y(&s);
-        let (w, b) = c.bdf2_previous::<8>(&s, 1.2e13).expect("ok").expect("b");
+        let (w, b) = c
+            .bdf2_previous_dim(FixedDim::<8, 64, 24>, &s, 1.2e13)
+            .expect("ok")
+            .expect("b");
         assert_eq!(w.to_bits(), 0.6f64.to_bits());
         let (cw, _) = increment_weights(w);
         let (aw, bw) = (1.0 + cw, cw);
         for k in 0..2 {
             for i in 0..8 {
-                assert_eq!(b[k][i].to_bits(), (y2[k][i] - y1[k][i]).to_bits());
-                let start = y2[k][i] + cw * b[k][i];
+                assert_eq!(
+                    b[k * 8 + i].to_bits(),
+                    (y2[k][i] - y1[k][i]).to_bits()
+                );
+                let start = y2[k][i] + cw * b[k * 8 + i];
                 let bdf = aw * y2[k][i] - bw * y1[k][i];
                 let ulp = f64::EPSILON * (aw * y2[k][i]).abs();
                 assert!(
@@ -4629,7 +4887,7 @@ mod tests {
     }
 
     /// The remap as first written (every old cell tested for every new
-    /// one), kept as the reference for [`remap_cells`].
+    /// one), kept as the reference for [`remap_cells_flat`].
     fn remap_cells_all_pairs(
         dm_old: &[f64],
         v: &[[f64; 2]],
@@ -5085,11 +5343,24 @@ mod tests {
             y_end[k][i_ni56] -= 0.5 * delta;
             y_end[k][i_co56] += 0.5 * delta;
         }
+        let y0_flat: Vec<f64> =
+            y0.iter().flat_map(|r| r.iter().copied()).collect();
+        let y_end_flat: Vec<f64> =
+            y_end.iter().flat_map(|r| r.iter().copied()).collect();
         let eps_neu = vec![2.5e13; nz];
         let alone = vec![false; nz];
         let dt_r = vec![dt; nz];
         let eb = finite_step_eps_bind(
-            q_per_mol, dm, a, y0, &y_end, &eps_neu, &alone, dt, &dt_r,
+            N,
+            q_per_mol,
+            dm,
+            a,
+            &y0_flat,
+            &y_end_flat,
+            &eps_neu,
+            &alone,
+            dt,
+            &dt_r,
         );
         let b_tot = |ys: &[[f64; N]]| -> f64 {
             (0..nz)
@@ -5166,23 +5437,23 @@ mod tests {
         let q = [1.0e18_f64, 2.0e18_f64];
         let dm = [1.0e30_f64];
         let a = [0.0, 0.0];
-        let y0 = [[0.5_f64, 0.5_f64]];
-        let y0a = [[0.49_f64, 0.51_f64]];
-        let y_end = [[0.45_f64, 0.55_f64]];
+        let y0 = [0.5_f64, 0.5_f64];
+        let y0a = [0.49_f64, 0.51_f64];
+        let y_end = [0.45_f64, 0.55_f64];
         let eps_neu = [1.0e12_f64];
         let alone = [false];
         let dt = 600.0;
         let dt_r = [400.0];
         let eb = finite_step_eps_bind(
-            &q, &dm, &a, &y0a, &y_end, &eps_neu, &alone, dt, &dt_r,
+            2, &q, &dm, &a, &y0a, &y_end, &eps_neu, &alone, dt, &dt_r,
         );
-        let want = (q[0] * (y_end[0][0] - y0a[0][0])
-            + q[1] * (y_end[0][1] - y0a[0][1]))
+        let want = (q[0] * (y_end[0] - y0a[0]) + q[1] * (y_end[1] - y0a[1]))
             / dt_r[0]
             - eps_neu[0];
         let rel = (eb[0] - want).abs() / want.abs();
         assert!(rel <= 1.0e-14, "eb={} want={want} rel={rel}", eb[0]);
         let be = finite_step_eps_bind(
+            2,
             &q,
             &dm,
             &a,
@@ -5244,44 +5515,48 @@ mod tests {
             heats[1]
         );
         // Synthetic zero-rate cell returns exact 0.0 regardless of dt.
-        let z = rate_eps_bind::<8, 64>(
+        let z = rate_eps_bind(
+            8,
             &q,
-            &[[0.0; 8]],
+            &[0.0; 8],
             &[],
             &[[0.0; 4]],
-            &[[0.0; 8]],
-            &[[0.0; 8]],
+            &[0.0; 8],
+            &[0.0; 8],
             &[false],
         )
         .expect("empty jac allowed");
         assert!(z[0].abs() <= 1.0e-30, "zero-rate heat={:e}", z[0]);
-        assert!(rate_eps_bind::<8, 64>(
+        assert!(rate_eps_bind(
+            8,
             &q,
-            &[[0.0; 8]],
+            &[0.0; 8],
             &[0.0; 3],
             &[[0.0; 4]],
-            &[[0.0; 8]],
-            &[[0.0; 8]],
+            &[0.0; 8],
+            &[0.0; 8],
             &[false],
         )
         .is_err());
-        assert!(rate_eps_bind::<8, 64>(
+        assert!(rate_eps_bind(
+            8,
             &q,
-            &[[0.0; 8]],
+            &[0.0; 8],
             &[],
             &[[0.0; 4]],
-            &[[0.0; 8]; 2],
-            &[[0.0; 8]],
+            &[0.0; 16],
+            &[0.0; 8],
             &[false],
         )
         .is_err());
-        assert!(rate_eps_bind::<8, 64>(
+        assert!(rate_eps_bind(
+            8,
             &q[..7],
-            &[[0.0; 8]],
+            &[0.0; 8],
             &[],
             &[[0.0; 4]],
             &[],
-            &[[0.0; 8]],
+            &[0.0; 8],
             &[false],
         )
         .is_err());
@@ -5305,8 +5580,7 @@ mod tests {
         x0.set(sp.index("c12").expect("c12"), 0, 0.005);
         x0.set(sp.index("n14").expect("n14"), 0, 0.01);
         x0.set(sp.index("o16").expect("o16"), 0, 0.005);
-        let y0: Vec<[f64; 8]> =
-            vec![std::array::from_fn(|i| x0.get(i, 0) / sp.a()[i])];
+        let y0: Vec<f64> = (0..8).map(|i| x0.get(i, 0) / sp.a()[i]).collect();
         let mut st = State {
             dm: vec![1.0e32],
             ln_rho: vec![4.0],
@@ -5318,8 +5592,8 @@ mod tests {
         let mut work = CostCounters::default();
         c.solve_n::<Exact>(&mut st, &[0.0, 0.0], dt, &mut work)
             .expect("burning solve");
-        let y_end: Vec<[f64; 8]> =
-            vec![std::array::from_fn(|i| st.x.get(i, 0) / sp.a()[i])];
+        let y_end: Vec<f64> =
+            (0..8).map(|i| st.x.get(i, 0) / sp.a()[i]).collect();
         let rec = c
             .burn_record
             .as_ref()
@@ -5334,6 +5608,7 @@ mod tests {
             .burn_row_eps_neu
             .clone();
         let eb_fd = finite_step_eps_bind(
+            8,
             &q,
             &st.dm,
             &[0.0, 0.0],
@@ -5348,12 +5623,94 @@ mod tests {
         let want = eb_fd[0];
         // Derived cancellation bound on finite_step_eps_bind's
         // sum_i Q_i * (y_end[i] - y0[i]) / dt: 1 ULP per species in y0/y_end.
-        let qy_scale: f64 = (0..8).map(|i| q[i].abs() * y0[0][i]).sum();
+        let qy_scale: f64 = (0..8).map(|i| q[i].abs() * y0[i]).sum();
         let roundoff_bound = 4.0 * f64::EPSILON * qy_scale / dt;
         assert!(
             (got - want).abs() <= roundoff_bound,
             "rate={got:.17e} finite_step={want:.17e} diff={:e} bound={roundoff_bound:e}",
             (got - want).abs()
+        );
+    }
+
+    #[test]
+    fn solve_dyn_matches_solve_n_at_n8() {
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let sp = &net.species;
+        assert_eq!(sp.n(), 8);
+        let nz = 4;
+        let mut x = SpeciesMajor::zeros(8, nz);
+        for k in 0..nz {
+            let h = 0.65 - 0.05 * k as f64;
+            let he = 0.33 + 0.05 * k as f64;
+            x.set(sp.h1, k, h);
+            x.set(sp.he4, k, he);
+            if let Some(i) = sp.index("c12") {
+                x.set(i, k, 0.005);
+            }
+            if let Some(i) = sp.index("n14") {
+                x.set(i, k, 0.01);
+            }
+            if let Some(i) = sp.index("o16") {
+                x.set(i, k, 0.005);
+            }
+        }
+        let mk_state = || State {
+            dm: vec![1.0e32, 1.2e32, 0.9e32, 1.1e32],
+            ln_rho: vec![3.0, 3.2, 3.5, 3.7],
+            ln_t: vec![17.0, 17.2, 17.4, 17.5],
+            x: x.clone(),
+            ..State::default()
+        };
+        let a = [0.0, 1.0e22, 5.0e21, 0.0, 0.0];
+        let dt = 1.0e11;
+        let c_fix = Composer::new(Arc::clone(&net), 1.0e-5);
+        let c_dyn = Composer::new(Arc::clone(&net), 1.0e-5);
+        let mut s_fix = mk_state();
+        let mut s_dyn = mk_state();
+        let mut w_fix = CostCounters::default();
+        let mut w_dyn = CostCounters::default();
+        let b_fix = c_fix
+            .solve_dim::<Exact, _>(
+                FixedDim::<8, 64, 24>,
+                &mut s_fix,
+                &a,
+                dt,
+                &mut w_fix,
+            )
+            .expect("FixedDim");
+        let b_dyn = c_dyn
+            .solve_dim::<Exact, _>(DynDim(8), &mut s_dyn, &a, dt, &mut w_dyn)
+            .expect("DynDim");
+        assert!(
+            (b_fix - b_dyn).abs() <= 1.0e-13 * b_fix.abs().max(1.0),
+            "burn measure mismatch: fix={b_fix:e} dyn={b_dyn:e}"
+        );
+        for k in 0..nz {
+            for i in 0..8 {
+                let vf = s_fix.x.get(i, k);
+                let vd = s_dyn.x.get(i, k);
+                assert!(
+                    (vf - vd).abs() <= 1.0e-13,
+                    "zone={k} species={i}: fix={vf:.17e} dyn={vd:.17e}"
+                );
+            }
+        }
+        let tf = c_fix.safeguards.tally();
+        let td = c_dyn.safeguards.tally();
+        assert!(
+            (tf.burn_energy_last - td.burn_energy_last).abs()
+                <= 1.0e-13 * tf.burn_energy_last.abs().max(1.0),
+            "energy mismatch: fix={:e} dyn={:e}",
+            tf.burn_energy_last,
+            td.burn_energy_last
+        );
+        assert!(
+            (tf.burn_neu_last - td.burn_neu_last).abs()
+                <= 1.0e-13 * tf.burn_neu_last.abs().max(1.0),
+            "neu mismatch: fix={:e} dyn={:e}",
+            tf.burn_neu_last,
+            td.burn_neu_last
         );
     }
 
@@ -5495,5 +5852,77 @@ mod tests {
             "expected nonzero region_response with burn_row_compose=false: {:?}",
             rec_off.region
         );
+    }
+
+    #[test]
+    fn dyn_dim_matches_fixed_dim_bit_identically_with_bdf2() {
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let sp = &net.species;
+        let nz = 4;
+        let mut x = SpeciesMajor::zeros(8, nz);
+        for k in 0..nz {
+            x.set(sp.h1, k, 0.65 - 0.05 * k as f64);
+            x.set(sp.he4, k, 0.33 + 0.05 * k as f64);
+            if let Some(i) = sp.index("c12") {
+                x.set(i, k, 0.005);
+            }
+            if let Some(i) = sp.index("n14") {
+                x.set(i, k, 0.01);
+            }
+            if let Some(i) = sp.index("o16") {
+                x.set(i, k, 0.005);
+            }
+        }
+        let mk_state = || State {
+            age: 0.0,
+            dm: vec![1.0e32, 1.2e32, 0.9e32, 1.1e32],
+            ln_rho: vec![3.0, 3.2, 3.5, 3.7],
+            ln_t: vec![17.0, 17.2, 17.4, 17.5],
+            x: x.clone(),
+            ..State::default()
+        };
+        let a = [0.0, 1.0e22, 5.0e21, 0.0, 0.0];
+        let dt = 1.0e11;
+        let mut c_fix = Composer::new(Arc::clone(&net), 1.0e-5);
+        c_fix.bdf2 = true;
+        let mut c_dyn = Composer::new(Arc::clone(&net), 1.0e-5);
+        c_dyn.bdf2 = true;
+        let mut s_fix = mk_state();
+        let mut s_dyn = mk_state();
+        for step_idx in 0..2 {
+            let mut w_fix = CostCounters::default();
+            let mut w_dyn = CostCounters::default();
+            let bf = c_fix
+                .solve_dim::<Exact, _>(
+                    FixedDim::<8, 64, 24>,
+                    &mut s_fix,
+                    &a,
+                    dt,
+                    &mut w_fix,
+                )
+                .expect("FixedDim bdf2");
+            let bd = c_dyn
+                .solve_dim::<Exact, _>(
+                    DynDim(8),
+                    &mut s_dyn,
+                    &a,
+                    dt,
+                    &mut w_dyn,
+                )
+                .expect("DynDim bdf2");
+            assert_eq!(bf.to_bits(), bd.to_bits(), "step {step_idx} burn");
+            for k in 0..nz {
+                for i in 0..8 {
+                    assert_eq!(
+                        s_fix.x.get(i, k).to_bits(),
+                        s_dyn.x.get(i, k).to_bits(),
+                        "step {step_idx} zone {k} species {i}"
+                    );
+                }
+            }
+            s_fix.age += dt;
+            s_dyn.age += dt;
+        }
     }
 }

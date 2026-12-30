@@ -4,14 +4,16 @@
 //! During parts 0 and 1 (`x_integer_ctrl(1) = 0` or `1`, including
 //! `inlist_to_end_he_core_burn`), `extras_check_model` terminates when the
 //! `c12 + c12` burning luminosity exceeds `1e4 Lsun` (`:110-117`). Part 2
-//! (`star_remove_surface_at_cell_k` surface cut reading `x_ctrl(1)`, `:191-221`)
-//! is not ported and returns an explicit error if invoked. Part 3 toggles
+//! (`star_remove_surface_at_cell_k`, reading `x_ctrl(1)`, `:191-221`) locates
+//! the surface-cut cell `k_remove` where `m(k) > m_bottom + H_env_limit * Msun`
+//! (with `m_bottom` at the innermost cell where `X > he_core_boundary_h1_fraction`)
+//! and emits `StepEdit::star_cut_k` once (`lxtra(1)` latch). Part 3 toggles
 //! element diffusion via `StepEdit::diffusion_enabled` (and before step 1
 //! via `startup_diffusion_enabled`) when `power_he_burn <= 1e3 Lsun`
 //! (`:70-76, 120-126`).
 
 use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
-use spyres_next_star::consts::L_SUN;
+use spyres_next_star::consts::{L_SUN, M_SUN};
 use spyres_next_star::hooks::{
     ControlDecl, ControlUse, Declaration, FinishView, HookTerminationCode,
     StarHooks, StartView, StepAction, StepEdit,
@@ -45,6 +47,39 @@ pub fn c12_c12_luminosity_lsun(dm: &[f64], eps_cats: &[f64]) -> f64 {
     erg_s / L_SUN
 }
 
+/// Locates the 0-based surface-first cell `k` matching MESA's
+/// `run_star_extras.f90:195-210` cut search.
+#[must_use]
+pub fn find_star_cut_k(
+    dm: &[f64],
+    m_inner: f64,
+    h1: &[f64],
+    he_core_h1_frac: f64,
+    h_env_limit_msun: f64,
+) -> Option<usize> {
+    let nz = dm.len();
+    if nz == 0 || h1.len() != nz {
+        return None;
+    }
+    let mut m_outer = vec![0.0_f64; nz];
+    let mut acc = m_inner;
+    for k in (0..nz).rev() {
+        acc += dm[k];
+        m_outer[k] = acc;
+    }
+    let mut kbot = 0_usize;
+    let mut bottom_mass = m_outer[0];
+    for k in (0..nz).rev() {
+        if h1[k] > he_core_h1_frac {
+            bottom_mass = m_outer[k];
+            kbot = k;
+            break;
+        }
+    }
+    let target = bottom_mass + h_env_limit_msun * M_SUN;
+    (0..=kbot).rev().find(|&k| m_outer[k] > target)
+}
+
 /// Case hooks for `make_co_wd`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MakeCoWd {
@@ -53,6 +88,8 @@ pub struct MakeCoWd {
     pub part: i64,
     /// `x_ctrl(1)` (`H_env_limit`, used only when `part == 2`).
     pub h_env_limit: Option<f64>,
+    /// `s% lxtra(1)` latch so the star cut executes at most once.
+    cut_done: bool,
 }
 
 impl MakeCoWd {
@@ -76,7 +113,11 @@ impl MakeCoWd {
             ),
             None => None,
         };
-        Ok(Self { part, h_env_limit })
+        Ok(Self {
+            part,
+            h_env_limit,
+            cut_done: false,
+        })
     }
 }
 
@@ -125,6 +166,29 @@ impl StarHooks for MakeCoWd {
     }
 
     fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
+        if self.part == 2 && !self.cut_done {
+            let h_env_limit = self.h_env_limit.ok_or_else(|| {
+                "make_co_wd part 2 requires x_ctrl(1) (H_env_limit)".to_owned()
+            })?;
+            let h1_idx = view.species.index("h1").ok_or_else(|| {
+                "make_co_wd part 2: network missing h1".to_owned()
+            })?;
+            let he_core_h1 =
+                view.report.controls().he_core_boundary_h1_fraction;
+            if let Some(k) = find_star_cut_k(
+                &view.state.dm,
+                view.state.inner.m,
+                view.state.x.species(h1_idx),
+                he_core_h1,
+                h_env_limit,
+            ) {
+                self.cut_done = true;
+                return Ok(StepEdit {
+                    star_cut_k: Some(k),
+                    ..StepEdit::default()
+                });
+            }
+        }
         if self.part == 3 {
             let l_he =
                 view.report.power_he_burn().map_err(|e| e.to_string())?;
@@ -141,14 +205,6 @@ impl StarHooks for MakeCoWd {
         _view: &FinishView<'_>,
         _stopping: bool,
     ) -> Result<StepAction, String> {
-        if self.part == 2 {
-            return Err(format!(
-                "make_co_wd part 2 (x_integer_ctrl(1) == 2, \
-                 star_remove_surface_at_cell_k cut, x_ctrl(1)={:?}) is not \
-                 ported",
-                self.h_env_limit
-            ));
-        }
         Ok(StepAction::Continue)
     }
 }
@@ -156,12 +212,12 @@ impl StarHooks for MakeCoWd {
 const CONTROLS: &[ControlDecl] = &[
     ControlDecl {
         name: "x_integer_ctrl(1)",
-        usage: ControlUse::Hook("check_model, edit_step, finish_step"),
+        usage: ControlUse::Hook("check_model, edit_step"),
         reads: "src/run_star_extras.f90:70, 120, 191",
     },
     ControlDecl {
         name: "x_ctrl(1)",
-        usage: ControlUse::Hook("finish_step"),
+        usage: ControlUse::Hook("edit_step"),
         reads: "src/run_star_extras.f90:192",
     },
 ];
@@ -176,3 +232,25 @@ pub const DECL: Declaration = Declaration {
     redo: &[],
     other_hooks: &[],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn find_star_cut_k_matches_mesa_bottom_up_search() {
+        let dm = vec![
+            0.005 * M_SUN,
+            0.004 * M_SUN,
+            0.0005 * M_SUN,
+            0.0006 * M_SUN,
+            0.59 * M_SUN,
+        ];
+        // Cell 3 is innermost with X > 0.1 (bottom_mass = 0.5906 Msun).
+        // Cell 2 has m = 0.5911 (< 0.5916); cell 1 has m = 0.5951 (> 0.5916).
+        let h1 = vec![0.7, 0.7, 0.5, 0.2, 0.0];
+        let k = find_star_cut_k(&dm, 0.0, &h1, 0.1, 1.0e-3);
+        assert_eq!(k, Some(1));
+        assert_eq!(find_star_cut_k(&dm, 0.0, &h1, 0.1, 1.0), None);
+    }
+}

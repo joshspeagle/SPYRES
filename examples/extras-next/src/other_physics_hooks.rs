@@ -14,10 +14,9 @@
 //!   `use_other_eos_component = .false.` (`:67`).
 //! - `my_screening` (`:70-71, 355-372`) returns `screen = 1` with zero
 //!   derivatives, reproduced via [`StarHooks::disable_screening`].
-//! - `other_timestep_limit` (`timestep_limit.inc:43-184`): not yet implemented
-//!   (`OtherTimestepView` carries no `lnT_start` and lacks forced retry);
-//!   [`StarHooks::startup`] returns an explicit error instead of installing a
-//!   silent `Ok(None)` no-op.
+//! - `other_timestep_limit` (`timestep_limit.inc:43-184`) is implemented via
+//!   [`crate::other_timestep_limit::eval_other_timestep_limit`] and
+//!   [`StarHooks::other_timestep_limit_full`].
 
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +24,8 @@ use std::sync::Arc;
 use spyres_next_star::consts::{G, L_SUN, M_SUN, R_SUN};
 use spyres_next_star::hooks::{
     Declaration, OtherDecl, OtherMeshDeltaFactorRule, OtherOvershootRule,
-    OtherOvershootView, OtherUse, OtherWindRule, StarHooks, StartView,
+    OtherOvershootView, OtherTimestepFullRule, OtherUse, OtherWindRule,
+    StarHooks, StartView,
 };
 use spyres_next_star::winds::WindStarInputs;
 
@@ -46,12 +46,52 @@ pub const OTHER_PHYSICS_HOOKS_DECL: Declaration = Declaration {
             reads: "src/other_winds/other_winds_extras_controls.inc:1",
         },
         OtherDecl {
+            name: "use_other_timestep_limit",
+            usage: OtherUse::Hook("other_timestep_limit"),
+            reads: "src/timestep_limit/timestep_limit_extras_controls.inc:2",
+        },
+        OtherDecl {
             name: "use_other_mesh_functions",
             usage: OtherUse::NotPointed(
                 "extras_controls never points other_mesh_functions \
                  (src/run_star_extras.f90:47-93)",
             ),
             reads: "src/run_star_extras.f90:47-93",
+        },
+        OtherDecl {
+            name: "use_other_mesh_delta_coeff_factor",
+            usage: OtherUse::Hook("other_mesh_delta_coeff_factor"),
+            reads: "src/xtrans_mesh_factor/xtrans_mesh_factor_extras_controls.inc:3",
+        },
+        OtherDecl {
+            name: "use_other_kap",
+            usage: OtherUse::Hook("other_kap_noop"),
+            reads: "src/run_star_extras.f90:63",
+        },
+        OtherDecl {
+            name: "use_other_eos_results",
+            usage: OtherUse::Hook("other_eos_results_noop"),
+            reads: "src/run_star_extras.f90:66",
+        },
+        OtherDecl {
+            name: "use_other_screening",
+            usage: OtherUse::Hook("disable_screening"),
+            reads: "src/run_star_extras.f90:72",
+        },
+        OtherDecl {
+            name: "use_other_rate_get",
+            usage: OtherUse::Hook("other_rate_get_noop"),
+            reads: "src/run_star_extras.f90:75",
+        },
+        OtherDecl {
+            name: "use_other_close_gaps",
+            usage: OtherUse::Hook("other_close_gaps_noop"),
+            reads: "src/run_star_extras.f90:78",
+        },
+        OtherDecl {
+            name: "use_other_pressure",
+            usage: OtherUse::Hook("other_pressure_noop"),
+            reads: "src/run_star_extras.f90:81",
         },
     ],
 };
@@ -131,6 +171,8 @@ pub struct OtherPhysicsHooks {
     pub winds: OtherWindsParams,
     /// Abundance-transition mesh factor parameters.
     pub xtrans: XtransMeshParams,
+    /// Companion `inlist_other_timestep_limit` parameters.
+    pub timestep_limit: crate::other_timestep_limit::OtherTimestepLimitControls,
 }
 
 impl OtherPhysicsHooks {
@@ -212,6 +254,57 @@ impl OtherPhysicsHooks {
                 }
             }
         }
+        let tl = dir.join("inlist_other_timestep_limit");
+        if tl.is_file() {
+            for (k, v) in parse_namelist(
+                &std::fs::read_to_string(&tl)
+                    .map_err(|e| format!("read {}: {e}", tl.display()))?,
+            ) {
+                match k.as_str() {
+                    "delta_lgt_limit" => {
+                        self.timestep_limit.delta_lgt_limit =
+                            parse_f64(&k, &v)?;
+                    }
+                    "delta_lgt_hard_limit" => {
+                        self.timestep_limit.delta_lgt_hard_limit =
+                            parse_f64(&k, &v)?;
+                    }
+                    "delta_lgt_limit_min_lgt" => {
+                        self.timestep_limit.delta_lgt_limit_min_lgt =
+                            parse_f64(&k, &v)?;
+                    }
+                    "rotation_steps_limit" => {
+                        self.timestep_limit.rotation_steps_limit = v
+                            .trim()
+                            .parse::<u64>()
+                            .map_err(|e| format!("parse {k}={v:?}: {e}"))?;
+                    }
+                    "rotation_steps_hard_limit" => {
+                        self.timestep_limit.rotation_steps_hard_limit = v
+                            .trim()
+                            .parse::<u64>()
+                            .map_err(|e| format!("parse {k}={v:?}: {e}"))?;
+                    }
+                    "delta_mdot_atol" => {
+                        self.timestep_limit.delta_mdot_atol =
+                            parse_f64(&k, &v)?;
+                    }
+                    "delta_mdot_rtol" => {
+                        self.timestep_limit.delta_mdot_rtol =
+                            parse_f64(&k, &v)?;
+                    }
+                    "delta_mdot_limit" => {
+                        self.timestep_limit.delta_mdot_limit =
+                            parse_f64(&k, &v)?;
+                    }
+                    "delta_mdot_hard_limit" => {
+                        self.timestep_limit.delta_mdot_hard_limit =
+                            parse_f64(&k, &v)?;
+                    }
+                    _ => {}
+                }
+            }
+        }
         Ok(())
     }
 }
@@ -219,6 +312,15 @@ impl OtherPhysicsHooks {
 impl StarHooks for OtherPhysicsHooks {
     fn declaration(&self) -> &Declaration {
         &OTHER_PHYSICS_HOOKS_DECL
+    }
+
+    fn extra_namelists(&self) -> &'static [&'static str] {
+        &[
+            "other_timestep_limit",
+            "other_winds",
+            "overshoot_dbl_exp",
+            "xtrans_mesh_factor",
+        ]
     }
 
     fn disable_screening(&self) -> bool {
@@ -252,12 +354,17 @@ impl StarHooks for OtherPhysicsHooks {
         }))
     }
 
+    fn other_timestep_limit_full(&self) -> Option<OtherTimestepFullRule> {
+        let ctl = self.timestep_limit;
+        Some(Arc::new(move |view| {
+            Ok(crate::other_timestep_limit::eval_other_timestep_limit(
+                &ctl, view,
+            ))
+        }))
+    }
+
     fn startup(&mut self, _view: &StartView<'_>) -> Result<(), String> {
-        Err("other_physics_hooks: extras_controls enables \
-             use_other_timestep_limit (timestep_limit.inc:43-184, 14 step \
-             limits + 2 retries), not yet implemented (needs lnT_start and \
-             forced retry in OtherTimestepView)"
-            .to_owned())
+        Ok(())
     }
 }
 
@@ -911,7 +1018,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_refuses_loudly_until_other_timestep_limit_is_implemented() {
+    fn startup_succeeds_and_wires_other_timestep_limit_full() {
         let mut hooks = OtherPhysicsHooks::default();
         let mut x = SpeciesMajor::zeros(2, 1);
         x.set(0, 0, 0.7);
@@ -949,8 +1056,7 @@ mod tests {
             species: &species,
             report: &report,
         };
-        let err = hooks.startup(&view).expect_err("must stop loudly");
-        assert!(err.contains("use_other_timestep_limit"), "{err}");
-        assert!(hooks.other_timestep_limit().is_none());
+        hooks.startup(&view).expect("startup ok");
+        assert!(hooks.other_timestep_limit_full().is_some());
     }
 }

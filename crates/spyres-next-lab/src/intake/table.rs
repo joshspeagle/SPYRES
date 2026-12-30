@@ -2549,6 +2549,8 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "mass_upper_limit_for_min_d_mix"),
     ("controls", "min_center_ye_for_min_d_mix"),
     ("controls", "t_mix_limit"),
+    ("controls", "prune_bad_cz_min_hp_height"),
+    ("controls", "prune_bad_cz_min_log_eps_nuc"),
     ("controls", "mlt_make_surface_no_mixing"),
     ("controls", "use_t_tau_gradr_factor"),
     ("controls", "use_momentum_outer_bc"),
@@ -2953,7 +2955,6 @@ const DIFFUSION_SOLVER: &[&str] = &[
     "diffusion_x_total_atol",
     "diffusion_x_total_rtol",
     "diffusion_steps_limit",
-    "diffusion_steps_hard_limit",
     "diffusion_iters_limit",
     "diffusion_iters_hard_limit",
 ];
@@ -2969,7 +2970,7 @@ fn diffusion(
 ) -> Option<Class> {
     use spyres_next_star::element_diffusion::operator::StepControls;
     use spyres_next_star::element_diffusion::star_step::{
-        DiffusionSetup, Sedimentation,
+        DiffusionSetup, RadAccel, Sedimentation,
     };
     use spyres_next_star::element_diffusion::FaceControls;
     let g = "controls";
@@ -3016,6 +3017,36 @@ fn diffusion(
         real(get("diffusion_nsmooth_typical_charge"))?.max(0.0) as usize;
     let heating = flag(get("do_diffusion_heating"))?;
     let sedimentation = flag(get("do_wd_sedimentation_heating"))?;
+    let ad_dm_full_on = real(get("diffusion_ad_dm_full_on"))?;
+    let ad_dm_full_off = real(get("diffusion_ad_dm_full_off"))?;
+    let ad_boost_factor = real(get("diffusion_ad_boost_factor"))?;
+    let upwind_abs_v_limit = real(get("diffusion_upwind_abs_v_limit"))?;
+    let min_t_rad = real(get("diffusion_min_t_for_radaccel"))?;
+    let max_t_rad = real(get("diffusion_max_t_for_radaccel"))?;
+    #[allow(clippy::cast_possible_truncation)]
+    let min_z_rad = real(get("diffusion_min_z_for_radaccel"))?.round() as i32;
+    #[allow(clippy::cast_possible_truncation)]
+    let max_z_rad = real(get("diffusion_max_z_for_radaccel"))?.round() as i32;
+    let screening_rad = flag(get("diffusion_screening_for_radaccel"))?;
+    let radaccel = (max_t_rad > 0.0).then_some(RadAccel {
+        min_t: min_t_rad,
+        max_t: max_t_rad,
+        min_z: min_z_rad,
+        max_z: max_z_rad,
+        screening: screening_rad,
+    });
+    let steps_hard_limit_raw = real(get("diffusion_steps_hard_limit"))?;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let max_sub_calls =
+        if steps_hard_limit_raw.is_finite() && steps_hard_limit_raw >= 1.0 {
+            steps_hard_limit_raw.round() as usize
+        } else {
+            StepControls::default_controls().max_sub_calls
+        };
+    let step = StepControls {
+        max_sub_calls,
+        ..StepControls::default_controls()
+    };
     cfg.diffusion = Some(DiffusionSetup {
         class_rep: reps.clone(),
         full_net,
@@ -3037,7 +3068,7 @@ fn diffusion(
         min_dq_at_surface: real(get("diffusion_min_dq_at_surface"))?,
         nsmooth_charge: nsmooth,
         face,
-        step: StepControls::default_controls(),
+        step,
         heating,
         sedimentation: if sedimentation {
             Some(Sedimentation {
@@ -3047,6 +3078,11 @@ fn diffusion(
         } else {
             None
         },
+        ad_dm_full_on,
+        ad_dm_full_off,
+        ad_boost_factor,
+        upwind_abs_v_limit,
+        radaccel,
     });
     let at_or = |n: &str, why: &str| {
         if at_default(n) {
@@ -3126,26 +3162,75 @@ fn diffusion(
             Some(false) => Class::Honoured("Stanton & Murillo's ion coefficients at every coupling".to_owned()),
             None => refused(name, "a logical"),
         },
-        "diffusion_max_t_for_radaccel" => at_or(name, "no radiative levitation (0: off)"),
+        "diffusion_max_t_for_radaccel" => {
+            if !max_t_rad.is_finite() || max_t_rad < 0.0 {
+                refused(name, "must be finite and non-negative")
+            } else if max_t_rad > 0.0 {
+                Class::Honoured(format!(
+                    "radiative levitation enabled below T = {max_t_rad:e} K via OP mono ('hu') op_mono_get_radacc"
+                ))
+            } else {
+                Class::Honoured("radiative levitation off (0)".to_owned())
+            }
+        }
         "diffusion_min_t_for_radaccel"
         | "diffusion_min_z_for_radaccel"
         | "diffusion_max_z_for_radaccel"
         | "diffusion_screening_for_radaccel" => {
-            if real(get("diffusion_max_t_for_radaccel")).is_some_and(|t| t <= 0.0) {
+            if max_t_rad <= 0.0 {
                 Class::Inert("acts only with radiative levitation, off at diffusion_max_T_for_radaccel 0")
+            } else if name == "diffusion_min_t_for_radaccel"
+                && (!min_t_rad.is_finite() || min_t_rad < 0.0)
+            {
+                refused(name, "must be finite and non-negative")
+            } else if (name == "diffusion_min_z_for_radaccel"
+                || name == "diffusion_max_z_for_radaccel")
+                && min_z_rad > max_z_rad
+            {
+                refused(name, "diffusion_min_Z_for_radaccel exceeds diffusion_max_Z_for_radaccel")
             } else {
-                refused(name, "radiative levitation is not implemented")
+                Class::Honoured(format!("{name} as the case sets it (radiative levitation)"))
             }
         }
         "diffusion_sig_factor" | "diffusion_gt_factor" => at_or(name, "factor 1"),
         "diffusion_ad_dm_full_on" | "diffusion_ad_dm_full_off" | "diffusion_ad_boost_factor" => {
-            at_or(name, "no artificial diffusion")
+            if !ad_dm_full_on.is_finite()
+                || !ad_dm_full_off.is_finite()
+                || !ad_boost_factor.is_finite()
+                || ad_boost_factor < 0.0
+            {
+                refused(name, "must be finite with non-negative boost factor")
+            } else if ad_boost_factor > 0.0 && ad_dm_full_off > 0.0 {
+                Class::Honoured(format!(
+                    "{name} artificial diffusion ramp (diffusion_support.f90:207-225)"
+                ))
+            } else {
+                Class::Honoured("no artificial diffusion".to_owned())
+            }
         }
-        "diffusion_upwind_abs_v_limit" => at_or(name, "MESA's default"),
+        "diffusion_upwind_abs_v_limit" => {
+            if !upwind_abs_v_limit.is_finite() || upwind_abs_v_limit < 0.0 {
+                refused(name, "must be finite and non-negative")
+            } else {
+                Class::Honoured(format!(
+                    "upwind advection when |v_adv| >= {upwind_abs_v_limit:e} cm/s (diffusion.f90:1601-1613)"
+                ))
+            }
+        }
+        "diffusion_steps_hard_limit" => {
+            if !steps_hard_limit_raw.is_finite() || steps_hard_limit_raw < 1.0 {
+                refused(name, "must be finite and >= 1")
+            } else {
+                Class::Honoured(format!(
+                    "max accepted TR-BDF2 sub-calls per diffusion step = {max_sub_calls} (separate rejected guard = {}; declared scheme constants: tol=1e-2, substeps=8, floor=0.1, scale=0.1, est_floor=1e-14, safety=0.9, growth=[0.2, 4.0]; #2225)",
+                    max_sub_calls.saturating_mul(2).max(64)
+                ))
+            }
+        }
         "show_diffusion_info" | "show_diffusion_substep_info" | "show_diffusion_timing"
         | "diffusion_dump_call_number" => Class::Inert("output control"),
         n if DIFFUSION_SOLVER.contains(&n) => Class::Shortcut(
-            "the engine's operator (TR-BDF2 in sub-calls with error control at 1e-2 of each class's change, #2225) in place of MESA's solver and its controls".to_owned(),
+            "the engine's TR-BDF2 operator (declared constants: tol=1e-2, substeps=8, floor=0.1, scale=0.1, est_floor=1e-14, safety=0.9, growth=[0.2, 4.0]; #2225) in place of MESA's solver and its remaining controls".to_owned(),
         ),
         "diffusion_num_classes"
         | "diffusion_class_representative"
@@ -4045,6 +4130,30 @@ pub fn classify(
                         .to_owned()
                 }))
             }
+            "enable_adaptive_network" => {
+                let on = flag(v.get("star_job", "enable_adaptive_network", 1))
+                    == Some(true);
+                Some(Class::Honoured(if on {
+                    "on: rebuilds the network before each step from active abundances and neighbor rules (adjust_net.f90:31-247, run_star_support.f90:567-577)".to_owned()
+                } else {
+                    "off: adaptive network disabled (adjust_net.f90)".to_owned()
+                }))
+            }
+            "min_x_for_keep" | "min_x_for_n" | "min_x_for_add"
+            | "max_z_for_add" | "max_n_for_add" | "max_a_for_add" => {
+                let on = flag(v.get("star_job", "enable_adaptive_network", 1))
+                    == Some(true);
+                if on {
+                    Some(Class::Honoured(
+                        "read by enable_adaptive_network (adjust_net.f90:81-120)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(Class::InertByCase(
+                        "enable_adaptive_network is .false.".to_owned(),
+                    ))
+                }
+            }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
             )),
@@ -4541,6 +4650,131 @@ pub fn classify(
                     )
                 })
             }
+            "remove_surface_by_relax_to_star_cut"
+            | "remove_surface_do_jrot"
+            | "remove_surface_do_entropy"
+            | "remove_surface_turn_off_energy_sources_and_sinks"
+            | "timescale_for_relax_composition"
+            | "timescale_for_relax_entropy"
+            | "max_dt_for_relax_entropy"
+            | "num_timescales_for_relax_entropy"
+            | "max_steps_to_relax_entropy" => {
+                let enabled = flag(v.get(
+                    "star_job",
+                    "remove_surface_by_relax_to_star_cut",
+                    1,
+                )) == Some(true);
+                let mut scratch =
+                    spyres_next_star::relax_profiles::StarCutControls::default(
+                    );
+                let cut = if enabled {
+                    cfg.star_cut.get_or_insert_with(
+                        spyres_next_star::relax_profiles::StarCutControls::default,
+                    )
+                } else {
+                    &mut scratch
+                };
+                let val = v.get("star_job", name, 1);
+                match name {
+                    "remove_surface_by_relax_to_star_cut" => {
+                        match flag(val) {
+                            Some(b) => {
+                                cut.enabled = b;
+                                Some(Class::Honoured(format!(
+                                    "do_relax_to_star_cut enabled={b} \
+                                     (remove_shells.f90:1024-1404)"
+                                )))
+                            }
+                            None => Some(refused(name, "must be a logical")),
+                        }
+                    }
+                    "remove_surface_do_jrot" => match flag(val) {
+                        Some(b) => {
+                            cut.do_jrot = b;
+                            Some(Class::Honoured(format!(
+                                "do_relax_to_star_cut do_jrot={b} \
+                                 (remove_shells.f90:1032)"
+                            )))
+                        }
+                        None => Some(refused(name, "must be a logical")),
+                    },
+                    "remove_surface_do_entropy" => match flag(val) {
+                        Some(b) => {
+                            cut.do_entropy = b;
+                            Some(Class::Honoured(format!(
+                                "do_relax_to_star_cut do_entropy={b} \
+                                 (remove_shells.f90:1033)"
+                            )))
+                        }
+                        None => Some(refused(name, "must be a logical")),
+                    },
+                    "remove_surface_turn_off_energy_sources_and_sinks" => {
+                        match flag(val) {
+                            Some(b) => {
+                                cut.turn_off_energy_sources_and_sinks = b;
+                                Some(Class::Honoured(format!(
+                                    "do_relax_to_star_cut \
+                                     turn_off_energy_sources_and_sinks={b} \
+                                     (remove_shells.f90:1034,1316-1319)"
+                                )))
+                            }
+                            None => Some(refused(name, "must be a logical")),
+                        }
+                    }
+                    "timescale_for_relax_composition" => match real(val) {
+                        Some(x) if x.is_finite() => {
+                            cut.timescale_for_relax_composition = x;
+                            Some(Class::Honoured(format!(
+                                "do_relax_composition timescale={x:e} s \
+                                 (relax.f90:459-463,530-539)"
+                            )))
+                        }
+                        _ => Some(refused(name, "must be a finite real")),
+                    },
+                    "timescale_for_relax_entropy" => match real(val) {
+                        Some(x) if x.is_finite() && x > 0.0 => {
+                            cut.timescale_for_relax_entropy = x;
+                            Some(Class::Honoured(format!(
+                                "do_relax_entropy timescale={x:e} yr \
+                                 (relax.f90:870,943)"
+                            )))
+                        }
+                        _ => Some(refused(name, "must be finite and > 0")),
+                    },
+                    "max_dt_for_relax_entropy" => match real(val) {
+                        Some(x) if x.is_finite() && x > 0.0 => {
+                            cut.max_dt_for_relax_entropy = x;
+                            Some(Class::Honoured(format!(
+                                "do_relax_entropy max_dt={x:e} yr \
+                                 (relax.f90:756-757)"
+                            )))
+                        }
+                        _ => Some(refused(name, "must be finite and > 0")),
+                    },
+                    "num_timescales_for_relax_entropy" => match real(val) {
+                        Some(x) if x.is_finite() && x >= 0.0 => {
+                            cut.num_timescales_for_relax_entropy = x;
+                            Some(Class::Honoured(format!(
+                                "do_relax_entropy num_timescales={x:e} \
+                                 (relax.f90:870)"
+                            )))
+                        }
+                        _ => Some(refused(name, "must be finite and >= 0")),
+                    },
+                    _ => match real(val) {
+                        #[allow(clippy::cast_possible_truncation)]
+                        Some(x) if x.is_finite() && x > 0.0 => {
+                            cut.max_steps_to_relax_entropy = x as i64;
+                            Some(Class::Honoured(format!(
+                                "do_relax_entropy max_steps={} \
+                                 (remove_shells.f90:1347)",
+                                cut.max_steps_to_relax_entropy
+                            )))
+                        }
+                        _ => Some(refused(name, "must be finite and > 0")),
+                    },
+                }
+            }
             n if n.starts_with("pre_ms_") => Some(Class::Borrowed(
                 "pre-MS start: mapped into init_prems::PreMsSpec (no relax loop yet)"
                     .to_owned(),
@@ -4587,6 +4821,36 @@ pub fn classify(
         "max_q_for_k_below_const_q" => Class::Inert(
             "overwritten unconditionally by mold_o_mnew before read in MESA 26.4.1 (adjust_mass.f90:657,688,700)",
         ),
+        "min_q_for_k_below_const_q"
+        | "max_logt_for_k_below_const_q"
+        | "min_q_for_k_const_mass"
+        | "max_q_for_k_const_mass"
+        | "max_logt_for_k_const_mass" => match real(get(name)) {
+            Some(x) if x.is_finite() => {
+                match name {
+                    "min_q_for_k_below_const_q" => {
+                        cfg.adjust_mass.min_q_for_k_below_const_q = x;
+                    }
+                    "max_logt_for_k_below_const_q" => {
+                        cfg.adjust_mass.max_logt_for_k_below_const_q = x;
+                    }
+                    "min_q_for_k_const_mass" => {
+                        cfg.adjust_mass.min_q_for_k_const_mass = x;
+                    }
+                    "max_q_for_k_const_mass" => {
+                        cfg.adjust_mass.max_q_for_k_const_mass = x;
+                    }
+                    _ => {
+                        cfg.adjust_mass.max_logt_for_k_const_mass = x;
+                    }
+                }
+                Class::Honoured(format!(
+                    "three-region mass-adjustment bound {name} = {x:e} \
+                     (wind_mesh::AdjustMassControls; adjust_mass.f90:692-721)"
+                ))
+            }
+            _ => refused(name, "must be a finite real number"),
+        },
         "mass_change_full_on_dt" | "mass_change_full_off_dt"
             if !winds && !at_default(name) =>
         {
@@ -4940,6 +5204,33 @@ pub fn classify(
                 "off, MESA's default (mix_info.f90:1353)".to_owned()
             })
         }
+        "prune_bad_cz_min_hp_height" => {
+            let h = real(get(name))?;
+            if !h.is_finite() || h < 0.0 {
+                refused(name, "must be finite and non-negative")
+            } else {
+                cfg.prune_bad_cz_min_hp_height = h;
+                Class::Honoured(if h > 0.0 {
+                    format!(
+                        "prune convective zones thinner than {h} Hp without \
+                         burning (mix_info.f90:675-690)"
+                    )
+                } else {
+                    "off, MESA's default".to_owned()
+                })
+            }
+        }
+        "prune_bad_cz_min_log_eps_nuc" => {
+            let e = real(get(name))?;
+            if !e.is_finite() {
+                refused(name, "must be finite")
+            } else {
+                cfg.prune_bad_cz_min_log_eps_nuc = e;
+                Class::Honoured(format!(
+                    "prune_bad_cz_min_log_eps_nuc = {e} (mix_info.f90:676-679)"
+                ))
+            }
+        }
         "mlt_make_surface_no_mixing" => {
             cfg.surface_no_mixing = flag(get(name))?;
             Class::Honoured(if cfg.surface_no_mixing {
@@ -5264,6 +5555,20 @@ pub fn classify(
                 "gap {g:e} of the history's mass_conv_core when it follows the mixing table (core_definition; report.f90:456-475)"
             ))
         }
+        "relax_max_number_retries" => {
+            let n = real(get(name))?;
+            if !n.is_finite() || n < 0.0 {
+                return Some(refused(name, "must be finite and >= 0"));
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            {
+                cfg.relax_max_number_retries = n as u64;
+            }
+            Class::Honoured(format!(
+                "relax retry cap {} (relax.rs; relax.f90:3990)",
+                cfg.relax_max_number_retries
+            ))
+        }
         "max_number_retries" => {
             let n = real(get(name))?;
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -5540,10 +5845,21 @@ pub fn classify(
             }
         }
         "screening_mode" => {
-            if text(get(name)).eq_ignore_ascii_case("chugunov") {
+            let mode = text(get(name));
+            if mode.eq_ignore_ascii_case("chugunov") {
+                cfg.screening_mode = spyres_next_net::ScreeningMode::Chugunov;
                 Class::Honoured("Chugunov screening (net.f90)".to_owned())
+            } else if mode.eq_ignore_ascii_case("extended") {
+                cfg.screening_mode = spyres_next_net::ScreeningMode::Extended;
+                Class::Honoured(
+                    "Extended screening (Graboske et al. 1973 / Alastuey & Jancovici 1978, screen5.f90)"
+                        .to_owned(),
+                )
             } else {
-                refused(name, "only Chugunov screening")
+                refused(
+                    name,
+                    &format!("unsupported screening_mode '{mode}' (supported: chugunov, extended)"),
+                )
             }
         }
         "max_num_merge_cells" | "max_num_merge_surface_cells" => {

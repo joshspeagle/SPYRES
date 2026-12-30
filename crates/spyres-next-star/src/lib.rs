@@ -31,6 +31,7 @@
 #![allow(clippy::manual_midpoint)]
 
 pub mod accretion;
+pub mod adjust_net;
 pub mod alpha_mlt;
 pub mod amr;
 pub mod atm;
@@ -89,6 +90,7 @@ pub mod relax;
 pub mod relax_core;
 pub mod relax_omega;
 pub mod relax_ops;
+pub mod relax_profiles;
 pub mod relax_surface;
 pub mod remesh;
 pub mod report;
@@ -134,7 +136,7 @@ pub const MISSING: &[&str] = &[
     "composition: burn and mixing coupled implicitly, then the structure (Lie split); MESA couples all in one Newton",
     "burn: backward Euler at rho, T extrapolated linearly from the previous step (start-of-step on the first); eps_nuc in the structure solve at the iterate",
     "mixing: diffusion D = D_MLT implicit, split",
-    "network: species and their count from the network (species.rs); the composition solve is compiled for the counts in compose::SIZES (4 to 29 and 80 species) and refuses others",
+    "network: species and their count from the network (species.rs); compose::SIZES (4 to 29 and 80) use fixed-size kernels and any other count dispatches to solve_dyn",
     "stops: xa_central_lower_limit (h1), log_L_upper_limit, stop_near_zams/Lnuc_div_L_zams_limit and the step count; Teff_lower_limit and other MESA stop conditions are not implemented",
 ];
 

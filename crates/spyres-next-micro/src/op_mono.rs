@@ -21,7 +21,8 @@ use spyres_kap::op_mono::mombarg::{maxval_masked, mixture_fk};
 use spyres_kap::op_mono::{
     call_load_op_master, get_op_mono_args, kap_get_op_mono_with_alt,
     load_op_mono_data_with_cache, loaded_master_grid, loaded_op4stars,
-    mombarg_state, MasterGrid, Op4Stars, OpMonoError, NEL,
+    mombarg_state, op_mono_get_radacc, MasterGrid, Op4Stars, OpMonoArgs,
+    OpMonoError, NEL,
 };
 use spyres_kap::KapConfig;
 use spyres_next_num::{Exact, MathPolicy};
@@ -429,6 +430,127 @@ impl OpMonoRuntime {
         &self.cfg
     }
 
+    /// Replaces the per-species multiplicative opacity factors
+    /// (`op_mono_factors`, set by `set_op_mono_factors`).
+    ///
+    /// # Errors
+    /// When `factors.len()` does not match the species count or any factor is
+    /// negative or non-finite.
+    pub fn with_factors(mut self, factors: Vec<f64>) -> Result<Self, String> {
+        if factors.len() != self.factors.len() {
+            return Err(format!(
+                "op_mono_factors length {} does not match {} species",
+                factors.len(),
+                self.factors.len()
+            ));
+        }
+        if let Some((i, &v)) = factors
+            .iter()
+            .enumerate()
+            .find(|(_, v)| !v.is_finite() || **v < 0.0)
+        {
+            return Err(format!(
+                "op_mono_factors[{i}] = {v} must be finite and non-negative"
+            ));
+        }
+        self.factors = factors;
+        Ok(self)
+    }
+
+    /// Per-species multiplicative opacity factors (`op_mono_factors`).
+    #[must_use]
+    pub fn factors(&self) -> &[f64] {
+        &self.factors
+    }
+
+    /// Evaluates radiative accelerations (`cm s^-2`) for `class_z` classes
+    /// using `op_mono_method = 'hu'` (`set1_g_rad_hu`,
+    /// `star/private/diffusion_procs.f90:1555-1635`).
+    ///
+    /// Returns a vector of length `class_z.len()`, zero for classes outside
+    /// `iz_rad`. If `op_mono_get_radacc` reports `ierr == 101` (`logRho` out
+    /// of table range), returns all zeros matching MESA's early return.
+    ///
+    /// # Errors
+    /// When `op_mono_method != 'hu'`, input shapes disagree, data are missing,
+    /// or `op_mono_get_radacc` fails with an error other than `ierr == 101`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn eval_radacc_hu(
+        &self,
+        class_x: &[f64],
+        class_a: &[f64],
+        class_z: &[i32],
+        class_factors: &[f64],
+        iz_rad: &[i32],
+        flux: f64,
+        log_t: f64,
+        log_rho: f64,
+        screening: bool,
+    ) -> Result<Vec<f64>, String> {
+        if !self.cfg.is_hu() {
+            return Err(format!(
+                "radiative accelerations support op_mono_method = 'hu' only, \
+                 got '{}'",
+                self.cfg.op_mono_method
+            ));
+        }
+        let nc = class_z.len();
+        if class_x.len() != nc
+            || class_a.len() != nc
+            || class_factors.len() != nc
+        {
+            return Err(format!(
+                "eval_radacc_hu shape mismatch: nc={nc}, x={}, a={}, factors={}",
+                class_x.len(),
+                class_a.len(),
+                class_factors.len()
+            ));
+        }
+        let mut g_rad = vec![0.0_f64; nc];
+        if iz_rad.is_empty() {
+            return Ok(g_rad);
+        }
+        let mut fap = vec![0.0_f64; nc];
+        let mut tot = 0.0_f64;
+        for i in 0..nc {
+            let v = class_x[i] / class_a[i];
+            fap[i] = v;
+            tot += v;
+        }
+        if !(tot > 0.0 && tot.is_finite()) {
+            return Err(format!(
+                "eval_radacc_hu: invalid total number fraction sum {tot}"
+            ));
+        }
+        for v in &mut fap {
+            *v /= tot;
+        }
+        let args = OpMonoArgs {
+            nel: nc,
+            izzp: class_z.to_vec(),
+            fap,
+            fac: class_factors.to_vec(),
+        };
+        let data = self.load_hu()?;
+        let res = match op_mono_get_radacc(
+            &data, iz_rad, &args, flux, log_t, log_rho, screening,
+        ) {
+            Ok(r) => r,
+            Err(OpMonoError::Ierr(101, _)) => return Ok(g_rad),
+            Err(e) => {
+                return Err(format!(
+                    "op_mono_get_radacc (logT={log_t}, logRho={log_rho}): {e}"
+                ));
+            }
+        };
+        for (&zr, &lg) in iz_rad.iter().zip(&res.grl1) {
+            if let Some(i) = class_z.iter().position(|&z| z == zr) {
+                g_rad[i] = Exact::exp(lg * LN10);
+            }
+        }
+        Ok(g_rad)
+    }
+
     /// Initializes or refreshes the Mombarg kappa grid from centre mass
     /// fractions `xa_center` (`star/private/micro.f90:110-148`). No-op for
     /// `'hu'` or when `high_logT_op_mono_full_on - low_logT_op_mono_full_on <= 0`.
@@ -692,4 +814,72 @@ fn op_mono_tail(
         d1val2: dlnkap_op_dlnt,
     };
     Ok(OpMonoKap::Blend { beta, lnkap_op })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OpMonoConfig, OpMonoRuntime};
+
+    #[test]
+    fn with_factors_validates_and_stores_factors() {
+        let cfg = OpMonoConfig::default();
+        let chem = crate::species_of_net("basic.net").expect("basic.net");
+        let ids: Vec<usize> = chem.iter().map(|s| s.chem_id).collect();
+        let rt = OpMonoRuntime::new(&cfg, &ids).expect("runtime");
+        assert_eq!(rt.factors().len(), ids.len());
+        assert!(rt.factors().iter().all(|&f| f == 1.0));
+        let mut custom = vec![1.0; ids.len()];
+        custom[0] = 1.75;
+        let rt2 = rt.with_factors(custom.clone()).expect("with_factors");
+        assert_eq!(rt2.factors(), custom.as_slice());
+        let bad_len = OpMonoRuntime::new(&cfg, &ids)
+            .expect("rt")
+            .with_factors(vec![1.0]);
+        assert!(bad_len.is_err());
+        let mut bad_val = vec![1.0; ids.len()];
+        bad_val[0] = -0.5;
+        assert!(OpMonoRuntime::new(&cfg, &ids)
+            .expect("rt")
+            .with_factors(bad_val)
+            .is_err());
+    }
+
+    #[test]
+    fn eval_radacc_hu_rejects_mombarg_and_bad_shapes() {
+        let cfg = OpMonoConfig {
+            op_mono_method: String::from("mombarg"),
+            ..OpMonoConfig::default()
+        };
+        let chem = crate::species_of_net("basic.net").expect("basic.net");
+        let ids: Vec<usize> = chem.iter().map(|s| s.chem_id).collect();
+        let rt = OpMonoRuntime::new(&cfg, &ids).expect("runtime");
+        assert!(rt
+            .eval_radacc_hu(
+                &[1.0],
+                &[1.0],
+                &[1],
+                &[1.0],
+                &[],
+                1.0,
+                5.0,
+                -5.0,
+                true,
+            )
+            .is_err());
+        let hu =
+            OpMonoRuntime::new(&OpMonoConfig::default(), &ids).expect("hu");
+        assert!(hu
+            .eval_radacc_hu(
+                &[1.0, 0.0],
+                &[1.0],
+                &[1],
+                &[1.0],
+                &[],
+                1.0,
+                5.0,
+                -5.0,
+                true,
+            )
+            .is_err());
+    }
 }

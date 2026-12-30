@@ -764,6 +764,7 @@ impl CaseConfig {
             .entries()
             .into_iter()
             .map(|l| l.name.split('(').next().unwrap_or(&l.name).to_owned())
+            .filter(|k| k != "diffusion_steps_hard_limit")
             .collect();
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         let mut stops = CaseStops::default();
@@ -1012,6 +1013,55 @@ impl CaseConfig {
             }
         }
         codes
+    }
+
+    /// MESA's adaptive nuclear network when `&star_job
+    /// enable_adaptive_network = .true.` (`run_star_support.f90:567-577`,
+    /// `adjust_net.f90:31-247`). Returns `Ok(None)` when disabled.
+    ///
+    /// # Errors
+    /// Unparseable, non-finite, or negative threshold/bound values.
+    pub fn adjust_net(
+        &self,
+        case_dir: &Path,
+    ) -> Result<Option<spyres_next_star::adjust_net::AdaptiveNetControls>, String>
+    {
+        let line = |name: &str| {
+            self.report
+                .lines
+                .iter()
+                .find(|l| l.group == "star_job" && l.name == name)
+                .map(|l| l.value.trim())
+        };
+        let on = line("enable_adaptive_network")
+            .is_some_and(|v| v.eq_ignore_ascii_case(".true."));
+        if !on {
+            return Ok(None);
+        }
+        let f64_or = |name: &str, def: f64| -> Result<f64, String> {
+            let Some(raw) = line(name) else {
+                return Ok(def);
+            };
+            let v = raw
+                .replace(['D', 'd'], "E")
+                .parse::<f64>()
+                .map_err(|e| format!("&star_job {name} = {raw:?}: {e}"))?;
+            if !v.is_finite() || v < 0.0 {
+                return Err(format!(
+                    "&star_job {name} must be finite and >= 0, got {v:e}"
+                ));
+            }
+            Ok(v)
+        };
+        Ok(Some(spyres_next_star::adjust_net::AdaptiveNetControls {
+            min_x_for_keep: f64_or("min_x_for_keep", 1.0e-5)?,
+            min_x_for_n: f64_or("min_x_for_n", 1.0e-4)?,
+            min_x_for_add: f64_or("min_x_for_add", 1.0e-4)?,
+            max_z_for_add: f64_or("max_z_for_add", 999.0)?,
+            max_n_for_add: f64_or("max_n_for_add", 999.0)?,
+            max_a_for_add: f64_or("max_a_for_add", 999.0)?,
+            case_dir: case_dir.to_path_buf(),
+        }))
     }
 
     /// Parses `&star_job` `save_model_when_terminate`, `save_model_number`,
@@ -2048,8 +2098,9 @@ impl CaseConfig {
                     l.class = class;
                 } else if let OwnedOtherUse::Hook(m) = &o.usage {
                     l.class = Class::InertByCase(format!(
-                        "declared hook {m} is attached, but {} is {} in this \
-                         part (hook not invoked; not claimed .true.)",
+                        "declared hook {m} is attached; {} is {} in the \
+                         inlist (may be set by the case's own program; \
+                         not claimed .true.)",
                         o.name, l.value
                     ));
                 }
@@ -2168,6 +2219,9 @@ fn limit_lines(
     let finish = limits.finish();
     for l in limits.entries() {
         let base = l.name.split('(').next().unwrap_or(&l.name).to_owned();
+        if !owned.contains(&base) {
+            continue;
+        }
         let k = l
             .name
             .split_once('(')

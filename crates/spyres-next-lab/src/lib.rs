@@ -21,6 +21,7 @@ pub mod binary_run;
 pub mod intake;
 pub mod json;
 pub mod ledger;
+pub mod multi_stars;
 pub mod scoreboard_cmd;
 pub mod sha256;
 pub mod star_run;

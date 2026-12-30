@@ -46,7 +46,7 @@
 use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy, Real};
 
-use crate::consts::FOUR_PI;
+use crate::consts::{FOUR_PI, LN10, YEAR};
 
 /// Applies a part's request for face velocities (`change_v_flag` or
 /// `change_initial_v_flag` with `new_v_flag`) to the start state, as
@@ -96,6 +96,40 @@ pub fn acceleration_term<R: Real>(
     dm_bar: f64,
 ) -> R {
     acceleration(eliminated(r, r0, dt), v0, dt, (r, dm_bar))
+}
+
+/// Temperature/timestep bounds where MESA forces face velocity `v = 0`
+/// (`star/private/hydro_momentum.f90:561-575`).
+///
+/// Defaults (`-1.0e99`, `1.0e99`) match `controls.defaults` and force `v = 0`
+/// nowhere.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VelocityBounds {
+    /// `velocity_logT_lower_bound` (default `-1.0e99`).
+    pub logt_lower_bound: f64,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound` (default `1.0e99`).
+    pub max_dt_yrs_for_logt_lower_bound: f64,
+}
+
+impl Default for VelocityBounds {
+    fn default() -> Self {
+        Self {
+            logt_lower_bound: -1.0e99,
+            max_dt_yrs_for_logt_lower_bound: 1.0e99,
+        }
+    }
+}
+
+impl VelocityBounds {
+    /// Returns `true` iff both strict inequalities of MESA `26.4.1`
+    /// `hydro_momentum.f90:563-564` hold:
+    /// `ln_t_start / LN10 < logt_lower_bound && dt < YEAR * max_dt_yrs`.
+    #[inline]
+    #[must_use]
+    pub fn forces_zero_v(self, ln_t_start: f64, dt: f64) -> bool {
+        ln_t_start / LN10 < self.logt_lower_bound
+            && dt < YEAR * self.max_dt_yrs_for_logt_lower_bound
+    }
 }
 
 /// Face-velocity drag settings (`controls.defaults:8479-8510`).
@@ -406,7 +440,7 @@ fn face_intervals(dm: &[f64]) -> (Vec<f64>, Vec<f64>) {
 mod tests {
     use super::{
         acceleration_with_drag, apply_v_flag, drag_decel, drag_energy,
-        DragConfig, FOUR_PI,
+        DragConfig, VelocityBounds, FOUR_PI, LN10, YEAR,
     };
     use crate::dual::Dual;
     use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
@@ -513,5 +547,32 @@ mod tests {
         let off = DragConfig::default();
         assert_eq!(drag_decel(v, 0.99, dt, off).v, 0.0);
         assert_eq!(drag_energy((v, 0.99), (v_in, 0.95), true, dt, off).v, 0.0);
+    }
+
+    #[test]
+    fn velocity_bounds_force_zero_iff_both_strict_inequalities_hold() {
+        let off = VelocityBounds::default();
+        assert!(!off.forces_zero_v(0.0, 0.0));
+        assert!(!off.forces_zero_v(10.0 * LN10, YEAR));
+
+        let b = VelocityBounds {
+            logt_lower_bound: 4.5,
+            max_dt_yrs_for_logt_lower_bound: 0.1,
+        };
+        let t_eq = 4.5 * LN10;
+        let t_lo = 4.499 * LN10;
+        let t_hi = 4.501 * LN10;
+        let dt_eq = 0.1 * YEAR;
+        let dt_lo = 0.099 * YEAR;
+        let dt_hi = 0.101 * YEAR;
+
+        // Strict `<` on both fires.
+        assert!(b.forces_zero_v(t_lo, dt_lo));
+        // Equality or exceeding on either does not fire.
+        assert!(!b.forces_zero_v(t_eq, dt_lo));
+        assert!(!b.forces_zero_v(t_hi, dt_lo));
+        assert!(!b.forces_zero_v(t_lo, dt_eq));
+        assert!(!b.forces_zero_v(t_lo, dt_hi));
+        assert!(!b.forces_zero_v(t_eq, dt_eq));
     }
 }

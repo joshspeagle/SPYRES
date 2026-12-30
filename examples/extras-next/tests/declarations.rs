@@ -295,7 +295,8 @@ fn other_switches_on(text: &str) -> BTreeSet<String> {
             .filter(|c| !c.is_whitespace())
             .collect::<String>()
             .to_lowercase();
-        if let Some((name, value)) = code.split_once('=') {
+        if let Some((lhs, value)) = code.split_once('=') {
+            let name = lhs.rsplit('%').next().unwrap_or(lhs);
             if name.starts_with("use_other_") && value == ".true." {
                 out.insert(name.to_owned());
             }
@@ -304,11 +305,101 @@ fn other_switches_on(text: &str) -> BTreeSet<String> {
     out
 }
 
+/// Extracts the quoted target of a Fortran `include '...'` / `"..."` line.
+fn parse_fortran_include(line: &str) -> Option<&str> {
+    let code = line.split('!').next()?.trim();
+    let lower = code.to_ascii_lowercase();
+    let rest = lower.strip_prefix("include")?.trim_start();
+    let offset = code.len() - rest.len();
+    let rest = &code[offset..];
+    let quote = rest.as_bytes().first().copied()?;
+    if quote != b'\'' && quote != b'"' {
+        return None;
+    }
+    let tail = &rest[1..];
+    let end = tail.find(quote as char)?;
+    Some(&tail[..end])
+}
+
+/// Recursively collects `entry` and every Fortran `include` file it reaches,
+/// resolving relative to each file's parent and then `fallback_dirs`.
+/// Panics if any included file is missing or unreadable.
+fn collect_fortran_sources(
+    entry: &std::path::Path,
+    fallback_dirs: &[std::path::PathBuf],
+) -> Vec<std::path::PathBuf> {
+    fn walk(
+        file: &std::path::Path,
+        fallback_dirs: &[std::path::PathBuf],
+        visited: &mut BTreeSet<std::path::PathBuf>,
+        out: &mut Vec<std::path::PathBuf>,
+    ) {
+        let canon = std::fs::canonicalize(file).unwrap_or_else(|e| {
+            panic!("cannot resolve Fortran source {}: {e}", file.display())
+        });
+        if !visited.insert(canon.clone()) {
+            return;
+        }
+        let text = std::fs::read_to_string(&canon).unwrap_or_else(|e| {
+            panic!("cannot read Fortran source {}: {e}", canon.display())
+        });
+        out.push(canon.clone());
+        let parent = canon.parent();
+        for line in text.lines() {
+            let Some(inc) = parse_fortran_include(line) else {
+                continue;
+            };
+            let mut found = None;
+            if let Some(dir) = parent {
+                let cand = dir.join(inc);
+                if cand.is_file() {
+                    found = Some(cand);
+                }
+            }
+            if found.is_none() {
+                for dir in fallback_dirs {
+                    let cand = dir.join(inc);
+                    if cand.is_file() {
+                        found = Some(cand);
+                        break;
+                    }
+                }
+            }
+            let target = found.unwrap_or_else(|| {
+                panic!(
+                    "missing Fortran include '{inc}' referenced from {}",
+                    canon.display()
+                )
+            });
+            walk(&target, fallback_dirs, visited, out);
+        }
+    }
+
+    let mut visited = BTreeSet::new();
+    let mut out = Vec::new();
+    walk(entry, fallback_dirs, &mut visited, &mut out);
+    out
+}
+
+fn mesa_include_fallbacks() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(mesa_dir) = std::env::var("MESA_DIR") {
+        let base = std::path::PathBuf::from(mesa_dir);
+        dirs.push(base.join("include"));
+        dirs.push(base.join("star/test_suite"));
+    }
+    dirs
+}
+
 /// The lines of the extras file `text` that point MESA's routine
 /// `other_x` (the switch's name without `use_`) at the case's own.
 fn pointer_lines(text: &str, switch: &str) -> Vec<usize> {
     let routine = switch.trim_start_matches("use_");
-    let target = format!("%{routine}=>");
+    let target = if routine == "other_kap" {
+        "%other_kap_get=>".to_owned()
+    } else {
+        format!("%{routine}=>")
+    };
     text.lines()
         .enumerate()
         .filter(|(_, l)| {
@@ -326,25 +417,31 @@ fn pointer_lines(text: &str, switch: &str) -> Vec<usize> {
         .collect()
 }
 
-/// Every `use_other_*` switch any of a case's inlists turns on is
-/// declared, and only those; a switch declared as hooked is pointed by
-/// the extras at the first cited line, and one declared as not pointed is
-/// pointed nowhere in the file.
+/// Every `use_other_*` switch any of a case's inlists or recursively included
+/// `src/run_star_extras.f90` files turns on is declared, and only those; a
+/// switch declared as hooked is pointed by the extras at the first cited line,
+/// and one declared as not pointed is pointed nowhere in the file.
 #[test]
 fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
+    let fallbacks = mesa_include_fallbacks();
     let mut hooked = 0;
     for (case, d) in all() {
         let mut on = BTreeSet::new();
         for f in inlist_files(&case_dir(case)) {
             on.extend(other_switches_on(&std::fs::read_to_string(&f).unwrap()));
         }
+        let extras = case_dir(case).join("src/run_star_extras.f90");
+        if extras.is_file() {
+            for f in collect_fortran_sources(&extras, &fallbacks) {
+                on.extend(other_switches_on(
+                    &std::fs::read_to_string(&f).unwrap(),
+                ));
+            }
+        }
         let declared: BTreeSet<String> =
             d.other_hooks.iter().map(|o| o.name.to_owned()).collect();
         assert_eq!(declared, on, "{case}");
-        let text = std::fs::read_to_string(
-            case_dir(case).join("src/run_star_extras.f90"),
-        )
-        .unwrap();
+        let text = std::fs::read_to_string(&extras).unwrap();
         for o in d.other_hooks {
             match o.usage {
                 OtherUse::Hook(_) => {
@@ -378,15 +475,50 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // `12M_pre_ms_to_core_collapse` and `20M_pre_ms_to_core_collapse`
     // (`use_other_alpha_mlt`), `ns_he`, `ns_c` and `ns_h`
     // (`use_other_cgrav`), `accreted_material_j` (`use_other_adjust_mdot`),
-    // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`), plus
-    // the `rsp_*` hooks.
-    assert_eq!(hooked, 18);
+    // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`),
+    // `other_physics_hooks` (7 src/inc-enabled switches), plus the `rsp_*`
+    // hooks.
+    assert_eq!(hooked, 26);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),
     )
     .unwrap();
     assert_eq!(pointer_lines(&text, "use_other_alpha_mlt"), vec![59]);
+}
+
+#[test]
+fn recursive_include_scanner_finds_nested_switches_cycles_and_missing_files() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_inc_scan_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let a = dir.join("a.f90");
+    let b = sub.join("b.inc");
+    let c = sub.join("c.inc");
+    std::fs::write(&a, "include 'sub/b.inc'\n").unwrap();
+    std::fs::write(&b, "  INCLUDE \"c.inc\" ! nested\n").unwrap();
+    std::fs::write(
+        &c,
+        "include '../a.f90'\n s% use_other_nested_test = .true.\n",
+    )
+    .unwrap();
+    let files = collect_fortran_sources(&a, &[]);
+    assert_eq!(files.len(), 3);
+    let mut found = BTreeSet::new();
+    for f in &files {
+        found.extend(other_switches_on(&std::fs::read_to_string(f).unwrap()));
+    }
+    assert!(found.contains("use_other_nested_test"));
+
+    let missing_dir = dir.join("missing");
+    std::fs::create_dir_all(&missing_dir).unwrap();
+    let m = missing_dir.join("m.f90");
+    std::fs::write(&m, "include 'does_not_exist.inc'\n").unwrap();
+    let res = std::panic::catch_unwind(|| collect_fortran_sources(&m, &[]));
+    assert!(res.is_err(), "missing include must fail loudly");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Every part the intake can read today has no refused `x_*ctrl` entry

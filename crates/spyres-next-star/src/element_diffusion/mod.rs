@@ -61,7 +61,7 @@ mod paquette_tables;
 pub mod star_step;
 pub mod transport;
 
-use burgers::{solve, Gradients};
+use burgers::Gradients;
 use coeffs::resistances;
 pub use paquette::Paquette;
 
@@ -357,6 +357,8 @@ impl core::fmt::Display for FaceError {
     }
 }
 
+use burgers::solve_with_rad;
+
 /// The diffusion velocities at one face (`get1_coeffs_face` and the face
 /// part of `get_matrix_coeffs`, `diffusion_support.f90:120-175, 244-311`),
 /// for particle masses `a` (amu, electrons last).
@@ -370,6 +372,23 @@ pub fn face_velocities<M: MathPolicy>(
     s: &FaceState,
     ctl: &FaceControls,
     pairs: &dyn PairCoefficients,
+) -> Result<FaceVelocities, FaceError> {
+    face_velocities_with_rad::<M>(a, comp, s, ctl, pairs, None)
+}
+
+/// As [`face_velocities`], with optional per-class radiative accelerations
+/// `rad_accel` (`cm s^-2`, length `a.len() - 1`).
+///
+/// # Errors
+///
+/// When a Burgers system is singular.
+pub fn face_velocities_with_rad<M: MathPolicy>(
+    a: &[f64],
+    comp: &FaceComposition,
+    s: &FaceState,
+    ctl: &FaceControls,
+    pairs: &dyn PairCoefficients,
+    rad_accel: Option<&[f64]>,
 ) -> Result<FaceVelocities, FaceError> {
     let nc = a.len() - 1;
     if s.limit_coeff <= 0.0 {
@@ -387,15 +406,16 @@ pub fn face_velocities<M: MathPolicy>(
         });
     }
     let (charge, nd, kd) = resistances::<M>(a, comp, s, pairs, ctl.use_caplan);
+    let rad = rad_accel.filter(|r| r.iter().any(|&v| v != 0.0));
     let g = if s.eta < ctl.eta_full_on {
-        solve(a, &charge, &nd, &kd, true)?
+        solve_with_rad(a, &charge, &nd, &kd, true, rad)?
     } else if s.eta > ctl.eta_full_off {
-        solve(a, &charge, &nd, &kd, false)?
+        solve_with_rad(a, &charge, &nd, &kd, false, rad)?
     } else {
         let w =
             (s.eta - ctl.eta_full_on) / (ctl.eta_full_off - ctl.eta_full_on);
-        let g1 = solve(a, &charge, &nd, &kd, false)?;
-        let g2 = solve(a, &charge, &nd, &kd, true)?;
+        let g1 = solve_with_rad(a, &charge, &nd, &kd, false, rad)?;
+        let g2 = solve_with_rad(a, &charge, &nd, &kd, true, rad)?;
         g1.blend(&g2, w)
     };
     let mut v = velocities(a, comp, s, ctl, &g);

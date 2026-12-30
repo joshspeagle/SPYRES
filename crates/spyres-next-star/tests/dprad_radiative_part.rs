@@ -36,7 +36,7 @@ fn face(lum: f64, factor: f64, spot: Option<StarspotFace>) -> FaceIn<D> {
         m: 1.0e35,
         r: v(1.5e10, 3),
         lum: D::var(lum, L_SLOT),
-        gradr_factor: factor,
+        gradr_factor: D::cst(factor),
         starspot: spot,
         thermo: None,
         cgrav: 6.6743e-8,

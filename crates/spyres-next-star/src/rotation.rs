@@ -364,6 +364,263 @@ pub struct HeldRotation {
     pub ft: Vec<f64>,
 }
 
+/// Result of solving `do1_w_div_wc_eqn` (`hydro_eqns.f90:592-664`) locally at
+/// one face together with exact analytical `d/d(ln R)` slopes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WDivWcEval {
+    /// Dimensionless `w = omega / omega_crit` clamped to `[-0.99, 0.99]`.
+    pub w: f64,
+    /// `dw / d(ln R)` (`0.0` at `j_rot == 0` or at the `±0.99` clamp).
+    pub dw_dlnr: f64,
+    /// Gravity distortion factor `fp_rot`.
+    pub fp: f64,
+    /// `d(fp_rot) / d(ln R)`.
+    pub dfp_dlnr: f64,
+    /// Temperature distortion factor `ft_rot`.
+    pub ft: f64,
+    /// `d(ft_rot) / d(ln R)`.
+    pub dft_dlnr: f64,
+    /// Radiative gradient distortion factor `ft_rot / fp_rot`.
+    pub gradr: f64,
+    /// `d(ft_rot / fp_rot) / d(ln R)`.
+    pub dgradr_dlnr: f64,
+    /// Specific moment of inertia `i_rot` (cm^2).
+    pub i_rot: f64,
+    /// `d(i_rot) / d(ln R)` (cm^2).
+    pub di_rot_dlnr: f64,
+}
+
+/// Hard bound on `|w_div_w_crit_roche|` (`solver_support.f90:1276-1283`).
+pub const W_DIV_WC_HARD_LIMIT: f64 = 0.99;
+
+/// `dimless_j(w)` and its exact derivative `dg/dw` for `w in [0, 0.99]`.
+fn dimless_j_and_deriv<P: MathPolicy>(w: f64) -> (f64, f64) {
+    let w2 = w * w;
+    let w3 = w2 * w;
+    let w4 = w2 * w2;
+    let w5 = w4 * w;
+    let w6 = w4 * w2;
+    let wp = P::pow(w, LOG_TERM_POWER);
+    let one_minus_wp = 1.0 - wp;
+    let dlt = if w == 0.0 {
+        0.0
+    } else {
+        -LOG_TERM_POWER * P::pow(w, LOG_TERM_POWER - 1.0) / one_minus_wp
+    };
+    let lt = P::ln(one_minus_wp);
+    let a = roche_a(w4, w6, lt);
+    let c = roche_c(w2, w4, w6, lt);
+    let da = 4.0 * 0.3293 * w3 - 6.0 * 0.4926 * w5 - 0.5560 * dlt;
+    let dc = (17.0 / 30.0) * w + 4.0 * 0.4010 * w3
+        - 6.0 * 0.8606 * w5
+        - 0.9305 * dlt;
+    let g = TWO_THIRDS * w * c / a;
+    let dg = TWO_THIRDS * ((c + w * dc) * a - w * c * da) / (a * a);
+    (g, dg)
+}
+
+/// `sigmoid(x, xmax1, xmax2)` and its derivative `ds/dx` for `x >= 0`
+/// (`hydro_rotation.f90:916-920`).
+fn sigmoid_and_deriv<P: MathPolicy>(
+    x: f64,
+    xmax1: f64,
+    xmax2: f64,
+) -> (f64, f64) {
+    let d = xmax2 - xmax1;
+    let e = P::exp(-2.0 * (x - xmax1) / d);
+    let denom = 1.0 + e;
+    let s = 2.0 * d / denom - xmax2 + 2.0 * xmax1;
+    let ds = 4.0 * e / (denom * denom);
+    (s, ds)
+}
+
+/// Solves MESA's local `do1_w_div_wc_eqn` (`hydro_eqns.f90:592-664`) for `w`
+/// on `[-0.99, 0.99]` via safeguarded Newton/bisection to `1e-13`, and returns
+/// `(w, fp, ft, ft/fp, i_rot)` with exact analytical `d/d(ln R)` slopes.
+///
+/// # Errors
+///
+/// Non-finite or non-positive `(r, m, cgrav)`, non-finite `j_rot`, invalid
+/// `(w_max, w_max2)`, or any non-finite output value.
+pub fn solve_w_and_slopes<P: MathPolicy>(
+    r: f64,
+    m: f64,
+    j_rot: f64,
+    cgrav: f64,
+    c: &RotationControls,
+) -> Result<WDivWcEval, String> {
+    if !r.is_finite()
+        || r <= 0.0
+        || !m.is_finite()
+        || m <= 0.0
+        || !cgrav.is_finite()
+        || cgrav <= 0.0
+        || !j_rot.is_finite()
+    {
+        return Err(format!(
+            "w_div_wc: invalid inputs r={r:e} m={m:e} j_rot={j_rot:e} \
+             cgrav={cgrav:e}"
+        ));
+    }
+    if !(c.w_max.is_finite()
+        && c.w_max2.is_finite()
+        && c.w_max > 0.0
+        && c.w_max2 > c.w_max
+        && c.w_max2 < 1.0)
+    {
+        return Err(format!(
+            "w_div_wc: invalid limits w_max={} w_max2={}",
+            c.w_max, c.w_max2
+        ));
+    }
+    let (w_abs, dw_abs_dlnr, sign) = if j_rot == 0.0 {
+        (0.0, 0.0, 1.0)
+    } else {
+        let sign = if j_rot < 0.0 { -1.0 } else { 1.0 };
+        let x = j_rot.abs() / (cgrav * m * r).sqrt();
+        let (lim1, _) = dimless_j_and_deriv::<P>(c.w_max);
+        let (lim2, _) = dimless_j_and_deriv::<P>(c.w_max2);
+        let (eff_abs, deff_dx) = if x > lim1 {
+            sigmoid_and_deriv::<P>(x, lim1, lim2)
+        } else {
+            (x, 1.0)
+        };
+        let (g_hi, _) = dimless_j_and_deriv::<P>(W_DIV_WC_HARD_LIMIT);
+        if eff_abs >= g_hi {
+            (W_DIV_WC_HARD_LIMIT, 0.0, sign)
+        } else {
+            let mut lo = 0.0_f64;
+            let mut hi = W_DIV_WC_HARD_LIMIT;
+            let mut w = (eff_abs / TWO_THIRDS).clamp(lo, hi);
+            for _ in 0..80 {
+                let (g, dg) = dimless_j_and_deriv::<P>(w);
+                let f = g - eff_abs;
+                if f < 0.0 {
+                    lo = w;
+                } else {
+                    hi = w;
+                }
+                if f.abs() <= 1.0e-13 * (1.0 + eff_abs) || hi - lo <= 1.0e-14 {
+                    break;
+                }
+                let next = if dg.is_finite() && dg > 0.0 {
+                    w - f / dg
+                } else {
+                    0.5 * (lo + hi)
+                };
+                w = if next > lo && next < hi {
+                    next
+                } else {
+                    0.5 * (lo + hi)
+                };
+            }
+            let (_, dg) = dimless_j_and_deriv::<P>(w);
+            let deff_dlnr = -0.5 * x * deff_dx;
+            let dw_abs = if dg.is_finite() && dg > 0.0 {
+                deff_dlnr / dg
+            } else {
+                return Err(format!("w_div_wc: bad dg={dg:e} at w={w:e}"));
+            };
+            (w, dw_abs, sign)
+        }
+    };
+    let w = sign * w_abs;
+    let dw_dlnr = sign * dw_abs_dlnr;
+
+    let w2 = w_abs * w_abs;
+    let w3 = w2 * w_abs;
+    let w4 = w2 * w2;
+    let w5 = w4 * w_abs;
+    let w6 = w4 * w2;
+    let wp = P::pow(w_abs, LOG_TERM_POWER);
+    let one_minus_wp = 1.0 - wp;
+    let dlt = if w_abs == 0.0 {
+        0.0
+    } else {
+        -LOG_TERM_POWER * P::pow(w_abs, LOG_TERM_POWER - 1.0) / one_minus_wp
+    };
+    let lt = P::ln(one_minus_wp);
+    let a = roche_a(w4, w6, lt);
+    let da = 4.0 * 0.3293 * w3 - 6.0 * 0.4926 * w5 - 0.5560 * dlt;
+    let inv_a = 1.0 / a;
+    let inv_a2 = inv_a * inv_a;
+
+    let np = 1.0 - TWO_THIRDS * w2 - 0.2133 * w4 - 0.1068 * w6;
+    let dnp = -(4.0 / 3.0) * w_abs - 4.0 * 0.2133 * w3 - 6.0 * 0.1068 * w5;
+    let fp = np * inv_a;
+    let dfp_dw = (dnp * a - np * da) * inv_a2;
+
+    let nt = 1.0 - 0.07955 * w4 - 0.2322 * w6;
+    let dnt = -4.0 * 0.07955 * w3 - 6.0 * 0.2322 * w5;
+    let ft = nt * inv_a;
+    let dft_dw = (dnt * a - nt * da) * inv_a2;
+
+    let dfp_dlnr = dfp_dw * dw_abs_dlnr;
+    let dft_dlnr = dft_dw * dw_abs_dlnr;
+    let gradr = ft * (1.0 / fp);
+    let dgradr_dlnr = (dft_dlnr * fp - ft * dfp_dlnr) / (fp * fp);
+
+    let (ir, di_rot_dlnr) = if c.simple_i_rot {
+        let ir = TWO_THIRDS * r * r;
+        (ir, 2.0 * ir)
+    } else {
+        let re_fac = 1.0 + (1.0 / 6.0) * w2 - 0.000_250_7 * w4 + 0.06075 * w6;
+        let dre_fac =
+            (1.0 / 3.0) * w_abs - 4.0 * 0.000_250_7 * w3 + 6.0 * 0.06075 * w5;
+        let re = r * re_fac;
+        let one_minus_w4 = 1.0 - w4;
+        let lg = P::ln(one_minus_w4);
+        let dlg = -4.0 * w3 / one_minus_w4;
+        let b = 1.0 + (1.0 / 5.0) * w2
+            - 0.2735 * w4
+            - 0.4327 * w6
+            - ((3.0 / 2.0) * 0.5583) * lg;
+        let db = (2.0 / 5.0) * w_abs
+            - 4.0 * 0.2735 * w3
+            - 6.0 * 0.4327 * w5
+            - ((3.0 / 2.0) * 0.5583) * dlg;
+        let ai = 1.0 - 0.1076 * w4 - 0.2336 * w6 - 0.5583 * lg;
+        let dai = -4.0 * 0.1076 * w3 - 6.0 * 0.2336 * w5 - 0.5583 * dlg;
+        let inv_ai = 1.0 / ai;
+        let re2 = re * re;
+        let ir = TWO_THIRDS * re2 * b * inv_ai;
+        let dnum = (2.0 * re * r * dre_fac * b + re2 * db) * ai - re2 * b * dai;
+        let di_dw = TWO_THIRDS * dnum * (inv_ai * inv_ai);
+        (ir, 2.0 * ir + di_dw * dw_abs_dlnr)
+    };
+
+    let out = WDivWcEval {
+        w,
+        dw_dlnr,
+        fp,
+        dfp_dlnr,
+        ft,
+        dft_dlnr,
+        gradr,
+        dgradr_dlnr,
+        i_rot: ir,
+        di_rot_dlnr,
+    };
+    if ![
+        out.w,
+        out.dw_dlnr,
+        out.fp,
+        out.dfp_dlnr,
+        out.ft,
+        out.dft_dlnr,
+        out.gradr,
+        out.dgradr_dlnr,
+        out.i_rot,
+        out.di_rot_dlnr,
+    ]
+    .into_iter()
+    .all(f64::is_finite)
+    {
+        return Err(format!("w_div_wc: non-finite evaluation {out:?}"));
+    }
+    Ok(out)
+}
+
 impl HeldRotation {
     /// The held factors of a try whose faces have `ln r` (ln cm), enclosed
     /// mass `m` (g) and specific angular momentum `j_rot` (cm^2 s^-1),
@@ -371,9 +628,7 @@ impl HeldRotation {
     ///
     /// # Errors
     ///
-    /// `w_div_wc_flag`, whose path is not in (MESA then forms `fp` and
-    /// `ft` again inside the solve, with their partials in `w`,
-    /// `hydro_vars.f90:539`); inputs of different lengths.
+    /// Inputs of different lengths or a non-finite `w_div_wc` solve.
     pub fn form<P: MathPolicy>(
         rot: &StructureRotation,
         ln_r: &[f64],
@@ -381,11 +636,6 @@ impl HeldRotation {
         j_rot: &[f64],
         cgrav: f64,
     ) -> Result<Self, String> {
-        if rot.controls.w_div_wc_flag {
-            return Err("w_div_wc_flag: fp_rot and ft_rot formed inside \
-                        the solve with partials in w are not ported"
-                .into());
-        }
         let nz = ln_r.len();
         if m.len() != nz || j_rot.len() != nz {
             return Err(format!(
@@ -816,4 +1066,111 @@ pub fn install(
         omega_function_weight: 0.0,
     });
     ledger
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spyres_next_num::Exact;
+
+    #[test]
+    fn solve_w_and_slopes_matches_central_fd_across_regimes_and_clamp() {
+        let c = RotationControls {
+            w_max: 0.89,
+            w_max2: 0.90,
+            w_div_wc_flag: true,
+            simple_i_rot: false,
+        };
+        let r = 1.5e11_f64;
+        let m = 3.0 * 1.988409870698051e33_f64;
+        let cg = crate::consts::G;
+        let scale = (cg * m * r).sqrt();
+        // Fourth-order central FD (O(h^4) truncation, low cancellation).
+        let h = 1.0e-4_f64;
+
+        for w_target in [0.0, 0.3, 0.7, 0.895] {
+            let (j_dim, _) = dimless_j_and_deriv::<Exact>(w_target);
+            let j_rot = j_dim * scale;
+            let ev = solve_w_and_slopes::<Exact>(r, m, j_rot, cg, &c)
+                .expect("solve_w_and_slopes");
+            let ev_p1 =
+                solve_w_and_slopes::<Exact>(r * h.exp(), m, j_rot, cg, &c)
+                    .expect("p1");
+            let ev_m1 =
+                solve_w_and_slopes::<Exact>(r * (-h).exp(), m, j_rot, cg, &c)
+                    .expect("m1");
+            let ev_p2 = solve_w_and_slopes::<Exact>(
+                r * (2.0 * h).exp(),
+                m,
+                j_rot,
+                cg,
+                &c,
+            )
+            .expect("p2");
+            let ev_m2 = solve_w_and_slopes::<Exact>(
+                r * (-2.0 * h).exp(),
+                m,
+                j_rot,
+                cg,
+                &c,
+            )
+            .expect("m2");
+            let fd = |p2: f64, p1: f64, m1: f64, m2: f64| {
+                (-p2 + 8.0 * p1 - 8.0 * m1 + m2) / (12.0 * h)
+            };
+            let chk = |name: &str, got: f64, want: f64| {
+                let tol = 1.0e-10_f64.max(1.0e-9 * want.abs());
+                assert!(
+                    (got - want).abs() <= tol,
+                    "w={w_target} {name}: got={got:.15e} fd={want:.15e} \
+                     err={:.3e} tol={tol:.3e}",
+                    (got - want).abs()
+                );
+            };
+            chk(
+                "dw_dlnr",
+                ev.dw_dlnr,
+                fd(ev_p2.w, ev_p1.w, ev_m1.w, ev_m2.w),
+            );
+            chk(
+                "dfp_dlnr",
+                ev.dfp_dlnr,
+                fd(ev_p2.fp, ev_p1.fp, ev_m1.fp, ev_m2.fp),
+            );
+            chk(
+                "dft_dlnr",
+                ev.dft_dlnr,
+                fd(ev_p2.ft, ev_p1.ft, ev_m1.ft, ev_m2.ft),
+            );
+            chk(
+                "dgradr_dlnr",
+                ev.dgradr_dlnr,
+                fd(ev_p2.gradr, ev_p1.gradr, ev_m1.gradr, ev_m2.gradr),
+            );
+            chk(
+                "di_rot_dlnr",
+                ev.di_rot_dlnr,
+                fd(ev_p2.i_rot, ev_p1.i_rot, ev_m1.i_rot, ev_m2.i_rot),
+            );
+            if w_target == 0.895 {
+                assert!(ev.w > 0.89 && ev.w < 0.90, "sigmoid w={}", ev.w);
+            }
+        }
+
+        // Verify hard clamp at 0.99 when w_max/w_max2 allow approaching it.
+        let c_hi = RotationControls {
+            w_max: 0.992,
+            w_max2: 0.995,
+            w_div_wc_flag: true,
+            simple_i_rot: false,
+        };
+        let (j_hi, _) = dimless_j_and_deriv::<Exact>(0.991);
+        let ev_hi = solve_w_and_slopes::<Exact>(r, m, j_hi * scale, cg, &c_hi)
+            .expect("clamped");
+        assert!((ev_hi.w - W_DIV_WC_HARD_LIMIT).abs() < 1.0e-15);
+        assert_eq!(ev_hi.dw_dlnr, 0.0);
+        assert_eq!(ev_hi.dfp_dlnr, 0.0);
+        assert_eq!(ev_hi.dft_dlnr, 0.0);
+        assert_eq!(ev_hi.dgradr_dlnr, 0.0);
+    }
 }

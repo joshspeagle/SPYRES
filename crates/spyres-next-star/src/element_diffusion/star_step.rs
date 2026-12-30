@@ -86,6 +86,32 @@ pub struct DiffusionSetup {
     pub heating: bool,
     /// `do_WD_sedimentation_heating` (`None`: off, MESA's default).
     pub sedimentation: Option<Sedimentation>,
+    /// `diffusion_AD_dm_full_on` (`Msun`, `-1` default: off).
+    pub ad_dm_full_on: f64,
+    /// `diffusion_AD_dm_full_off` (`Msun`, `-1` default: off).
+    pub ad_dm_full_off: f64,
+    /// `diffusion_AD_boost_factor` (`0` default: off).
+    pub ad_boost_factor: f64,
+    /// `diffusion_upwind_abs_v_limit` (`cm s^-1`, `1e99` default: off).
+    pub upwind_abs_v_limit: f64,
+    /// Radiative levitation controls (`None`: off when
+    /// `diffusion_max_T_for_radaccel <= 0`).
+    pub radaccel: Option<RadAccel>,
+}
+
+/// Radiative levitation controls (`diffusion_*_radaccel`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RadAccel {
+    /// `diffusion_min_T_for_radaccel` (K).
+    pub min_t: f64,
+    /// `diffusion_max_T_for_radaccel` (K).
+    pub max_t: f64,
+    /// `diffusion_min_Z_for_radaccel`.
+    pub min_z: i32,
+    /// `diffusion_max_Z_for_radaccel`.
+    pub max_z: i32,
+    /// `diffusion_screening_for_radaccel`.
+    pub screening: bool,
 }
 
 /// MESA's white-dwarf sedimentation heating
@@ -291,6 +317,27 @@ fn limit_coeffs(
     Ok((k_max, out))
 }
 
+/// Failure of a diffusion call, preserving [`StepError`] so callers can
+/// retry recoverable operator failures with a shorter star step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiffuseError {
+    /// The diffusion operator failed.
+    Operator(super::operator::StepError),
+    /// A setup, EOS, radiative-acceleration, or normalization failure.
+    Other(String),
+}
+
+impl core::fmt::Display for DiffuseError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Operator(e) => write!(f, "diffusion operator: {e:?}"),
+            Self::Other(s) => f.write_str(s),
+        }
+    }
+}
+
+impl std::error::Error for DiffuseError {}
+
 /// Applies element diffusion over `dt` (s) to `state`'s composition.
 /// `derived` is the start of the step's microphysics, `d_face` the
 /// mixing's face coefficients (cm^2 s^-1, length `nz`), `species_a` and
@@ -324,6 +371,48 @@ pub fn diffuse<M: MathPolicy>(
     first: f64,
     core_merge: Option<(usize, Option<f64>)>,
 ) -> Result<DiffusionCall, String> {
+    diffuse_with_op_mono::<M>(
+        s,
+        state,
+        derived,
+        d_face,
+        grad_t,
+        eos,
+        species_a,
+        species_z,
+        rep,
+        dt,
+        first,
+        core_merge,
+        None,
+        &[],
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// As [`diffuse`], passing optional OP mono runtime and per-class opacity
+/// factors for radiative levitation.
+#[allow(
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
+    clippy::similar_names
+)]
+pub fn diffuse_with_op_mono<M: MathPolicy>(
+    s: &DiffusionSetup,
+    state: &mut State,
+    derived: &Derived,
+    d_face: &[f64],
+    grad_t: &[f64],
+    eos: &FastEos,
+    species_a: &[f64],
+    species_z: &[f64],
+    rep: &[(f64, f64)],
+    dt: f64,
+    first: f64,
+    core_merge: Option<(usize, Option<f64>)>,
+    op_mono: Option<&spyres_next_micro::OpMonoRuntime>,
+    op_mono_class_factors: &[f64],
+) -> Result<DiffusionCall, DiffuseError> {
     let t_call = std::time::Instant::now();
     if dt < s.dt_limit {
         return Ok(DiffusionCall {
@@ -340,18 +429,18 @@ pub fn diffuse<M: MathPolicy>(
     let nc = rep.len();
     if s.full_net && (nc != ns || ns > MAX_FULL_NET) {
         // MESA stops above 100 species (`element_diffusion.f90:118-120`).
-        return Err(format!(
+        return Err(DiffuseError::Other(format!(
             "diffusion_use_full_net with {ns} species and {nc} classes: one \
              class per species, at most {MAX_FULL_NET}"
-        ));
+        )));
     }
     if d_face.len() != nz || grad_t.len() != nz {
-        return Err(format!(
+        return Err(DiffuseError::Other(format!(
             "diffusion needs the mixing's {nz} face coefficients and \
              gradients, got {} and {}",
             d_face.len(),
             grad_t.len()
-        ));
+        )));
     }
     // Cells: (nz, ns) mass fractions, structure.
     let mut xa = vec![0.0; nz * ns];
@@ -377,7 +466,7 @@ pub fn diffuse<M: MathPolicy>(
     let merge_hi = resolve_core_merge(core_merge, lo, nz, &m_face);
     let hi0 = merge_hi.unwrap_or(hi_region);
     let merge_bottom = merge_hi.is_some();
-    if !check_region(lo, hi0)? {
+    if !check_region(lo, hi0).map_err(DiffuseError::Other)? {
         return Ok(DiffusionCall {
             region: Some((lo, hi0)),
             stepped: None,
@@ -408,12 +497,13 @@ pub fn diffuse<M: MathPolicy>(
             * M::pow(4.0 / 3.0 * PI * AVO * rho[k] * zbar / abar[k], 1.0 / 3.0)
             / (BOLTZM * t[k]);
     }
-    let (hi, limit) = limit_coeffs(s, lo, hi0, &gam, &t)?;
+    let (hi, limit) =
+        limit_coeffs(s, lo, hi0, &gam, &t).map_err(DiffuseError::Other)?;
     if hi < hi0 {
-        return Err(format!(
+        return Err(DiffuseError::Other(format!(
             "diffusion's limit coefficients end the region at cell {hi} above {hi0}, \
              which the engine does not handle yet"
-        ));
+        )));
     }
     let n = hi - lo + 1;
     // EOS for eta and free_e over the region's cells.
@@ -424,7 +514,11 @@ pub fn diffuse<M: MathPolicy>(
         let x = &xa[k * ns..(k + 1) * ns];
         let z = eos
             .eval_zone(state.ln_rho[k], state.ln_t[k], x, k)
-            .map_err(|e| format!("EOS for diffusion at cell {k}: {e}"))?;
+            .map_err(|e| {
+                DiffuseError::Other(format!(
+                    "EOS for diffusion at cell {k}: {e}"
+                ))
+            })?;
         let (_, side) = spyres_next_micro::finish_zone(
             &z,
             state.ln_rho[k],
@@ -535,7 +629,8 @@ pub fn diffuse<M: MathPolicy>(
             );
         }
     }
-    smooth(&mut charge, n, nc, s.nsmooth_charge)?;
+    smooth(&mut charge, n, nc, s.nsmooth_charge)
+        .map_err(DiffuseError::Other)?;
     // Faces: radius, gradients (element_diffusion.f90:270-295, 551-566):
     // dlnP/dm from hydrostatic equilibrium, dlnT/dm from it and the
     // convection's face gradT (`m_face` computed above).
@@ -572,6 +667,74 @@ pub fn diffuse<M: MathPolicy>(
     }
     let mut r_face = r[lo..=hi].to_vec();
     r_face[0] = r[0];
+    let rad_accel = match &s.radaccel {
+        None => Vec::new(),
+        Some(ra) => {
+            let rt = op_mono
+                .ok_or_else(|| {
+                    "radiative levitation (diffusion_max_T_for_radaccel > 0) \
+                 requires active OP mono opacities (op_mono_method = 'hu')"
+                        .to_owned()
+                })
+                .map_err(DiffuseError::Other)?;
+            let class_z_i32: Vec<i32> = class_z
+                .iter()
+                .map(|&z| {
+                    i32::try_from(z).map_err(|_| {
+                        format!("radaccel: class Z {z} overflows i32")
+                    })
+                })
+                .collect::<Result<_, _>>()
+                .map_err(DiffuseError::Other)?;
+            let mut iz_rad = Vec::new();
+            for &z in &class_z_i32 {
+                if z >= ra.min_z && z <= ra.max_z && !iz_rad.contains(&z) {
+                    iz_rad.push(z);
+                }
+            }
+            let factors: Vec<f64> = if op_mono_class_factors.is_empty() {
+                vec![1.0; nc]
+            } else {
+                op_mono_class_factors.to_vec()
+            };
+            let class_a_vec = &a[..nc];
+            let mut out = vec![0.0_f64; n * nc];
+            let mut x_face = vec![0.0_f64; nc];
+            for c in 1..n {
+                if limit[c] <= 0.0 {
+                    continue;
+                }
+                let t_face =
+                    alfa[c] * t[lo + c] + (1.0 - alfa[c]) * t[lo + c - 1];
+                if t_face < ra.min_t || t_face > ra.max_t {
+                    continue;
+                }
+                let rho_face =
+                    alfa[c] * rho[lo + c] + (1.0 - alfa[c]) * rho[lo + c - 1];
+                for i in 0..nc {
+                    x_face[i] = alfa[c] * x[c * nc + i]
+                        + (1.0 - alfa[c]) * x[(c - 1) * nc + i];
+                }
+                let rf = r_face[c];
+                let flux = state.lum[lo + c] / (4.0 * PI * rf * rf);
+                let g = rt
+                    .eval_radacc_hu(
+                        &x_face,
+                        class_a_vec,
+                        &class_z_i32,
+                        &factors,
+                        &iz_rad,
+                        flux,
+                        M::log10(t_face),
+                        M::log10(rho_face),
+                        ra.screening,
+                    )
+                    .map_err(DiffuseError::Other)?;
+                out[c * nc..(c + 1) * nc].copy_from_slice(&g);
+            }
+            out
+        }
+    };
     let col = Arc::new(Column {
         a,
         dm,
@@ -591,12 +754,17 @@ pub fn diffuse<M: MathPolicy>(
         xm,
         charge,
         star_dt: dt,
+        ad_dm_full_on: s.ad_dm_full_on,
+        ad_dm_full_off: s.ad_dm_full_off,
+        ad_boost_factor: s.ad_boost_factor,
+        upwind_abs_v_limit: s.upwind_abs_v_limit,
+        rad_accel,
     });
     let ctl = Arc::new(s.face.clone());
     let sc = StepControls { first, ..s.step };
     let stepped =
         step::<M, Paquette<M>>(&col, &mut x, dt, &ctl, &Paquette::new(), &sc)
-            .map_err(|e| format!("diffusion operator: {e:?}"))?;
+            .map_err(DiffuseError::Operator)?;
     // set_new_xa, then the merged cells take the first cell's result.
     for k in lo..=hi {
         let row = k - lo;
@@ -605,14 +773,18 @@ pub fn diffuse<M: MathPolicy>(
             let i = class[j];
             let x0 = x_init[row * nc + i];
             if x0 <= 0.0 || !x0.is_finite() {
-                return Err(format!("class {i} at cell {k} starts at {x0}"));
+                return Err(DiffuseError::Other(format!(
+                    "class {i} at cell {k} starts at {x0}"
+                )));
             }
             let v = xa[k * ns + j] * x[row * nc + i] / x0;
             xa[k * ns + j] = v;
             sum += v;
         }
         if sum <= 0.0 || !sum.is_finite() {
-            return Err(format!("species at cell {k} sum to {sum}"));
+            return Err(DiffuseError::Other(format!(
+                "species at cell {k} sum to {sum}"
+            )));
         }
         for j in 0..ns {
             xa[k * ns + j] /= sum;
@@ -643,7 +815,8 @@ pub fn diffuse<M: MathPolicy>(
             &ctl,
             (lo, hi, nz),
             (&xa, species_a, species_z, &class),
-        )?,
+        )
+        .map_err(DiffuseError::Other)?,
     };
     for k in 0..lo {
         for j in 0..ns {
@@ -949,6 +1122,11 @@ mod tests {
             xm,
             charge: vec![1.0; n * ns],
             star_dt: 1.0e13,
+            ad_dm_full_on: -1.0,
+            ad_dm_full_off: -1.0,
+            ad_boost_factor: 0.0,
+            upwind_abs_v_limit: 1.0e99,
+            rad_accel: Vec::new(),
         };
         let mut x = xa0[lo * ns..(hi + 1) * ns].to_vec();
         x[(n - 1) * ns..n * ns].copy_from_slice(&xa_bot);
@@ -1063,6 +1241,11 @@ mod tests {
             xm,
             charge: vec![1.0; n * ns],
             star_dt: 1.0e13,
+            ad_dm_full_on: -1.0,
+            ad_dm_full_off: -1.0,
+            ad_boost_factor: 0.0,
+            upwind_abs_v_limit: 1.0e99,
+            rad_accel: Vec::new(),
         };
         let mut x = xa0[lo * ns..(hi + 1) * ns].to_vec();
         x[(n - 1) * ns..n * ns].copy_from_slice(&xa_bot);
@@ -1144,6 +1327,11 @@ mod tests {
             xm,
             charge: vec![1.0; n * ns],
             star_dt: dt,
+            ad_dm_full_on: -1.0,
+            ad_dm_full_off: -1.0,
+            ad_boost_factor: 0.0,
+            upwind_abs_v_limit: 1.0e99,
+            rad_accel: Vec::new(),
         };
         let sigma: Vec<f64> =
             (0..n).flat_map(|_| [1.0, 0.0, 0.0, 0.0]).collect();

@@ -33,6 +33,7 @@ impl ConvectiveMixing {
             || self.min_d_mix.is_some()
             || self.predictive.is_some()
             || self.t_mix_limit > 0.0
+            || self.prune_bad_cz_min_hp_height > 0.0
             || self.rotation_hook.is_some()
             || self.gradt_fraction_slot.is_some()
     }
@@ -93,6 +94,15 @@ impl ConvectiveMixing {
         // boundary masses (`set_cz_bdy_mass`, the `mass_conv_core`
         // column).
         t.set_cz_boundary_info().map_err(mix_error)?;
+        // `prune_bad_cz_min_Hp_height` (`mix_info.f90:675-690`); `NetOut` is
+        // not available at mixing-table time, so the burn-region temperature/
+        // composition guard protects convective burning cores.
+        t.prune_bad_cz(
+            self.prune_bad_cz_min_hp_height,
+            self.prune_bad_cz_min_log_eps_nuc,
+            &self.overshoot.burn,
+            &[],
+        );
         if let Some(p) = &self.predictive {
             let b = t.locate_convection_boundaries(&self.overshoot.burn);
             p.run::<P>(

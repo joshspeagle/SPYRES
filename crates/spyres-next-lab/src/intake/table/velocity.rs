@@ -12,11 +12,8 @@ use crate::intake::Class;
 /// low-temperature acceleration (`:403-419`), with their defaults
 /// (`controls.defaults:8132-8166`: `1d99`, `-1d99`, `-1d99`), which force
 /// nothing.
-const FORCE_ZERO: &[&str] = &[
-    "velocity_q_upper_bound",
-    "velocity_tau_lower_bound",
-    "velocity_logt_lower_bound",
-];
+const FORCE_ZERO: &[&str] =
+    &["velocity_q_upper_bound", "velocity_tau_lower_bound"];
 
 /// Convection cut-offs on the start velocity
 /// (`star/private/turb_info.f90:165-205`), off at their defaults.
@@ -176,14 +173,32 @@ pub(super) fn classify(
                 )
             })
         }
+        ("controls", "velocity_logt_lower_bound") => {
+            let Some(val) = real(v.get(group, name, 1)) else {
+                return Some(refused(name, "expected a finite real number"));
+            };
+            if !val.is_finite() {
+                return Some(refused(name, "must be finite"));
+            }
+            cfg.velocity_bounds.logt_lower_bound = val;
+            Some(Class::Honoured(format!(
+                "forces v = 0 where lnT_start/ln10 < {val:e} and dt < secyer * max_dt_yrs_for_velocity_logT_lower_bound (hydro_momentum.f90:561-575)"
+            )))
+        }
         ("controls", "max_dt_yrs_for_velocity_logt_lower_bound") => {
+            let Some(val) = real(v.get(group, name, 1)) else {
+                return Some(refused(name, "expected a finite real number"));
+            };
+            if !val.is_finite() {
+                return Some(refused(name, "must be finite"));
+            }
+            cfg.velocity_bounds.max_dt_yrs_for_logt_lower_bound = val;
             Some(if v.at_default(group, "velocity_logt_lower_bound", 1) {
                 Class::Inert("acts only with velocity_logT_lower_bound, at its default (hydro_momentum.f90:565-567)")
             } else {
-                refused(
-                    name,
-                    "the regions where MESA forces v = 0 are not implemented",
-                )
+                Class::Honoured(format!(
+                    "forces v = 0 when velocity_logT_lower_bound applies and dt < {val:e} yr (hydro_momentum.f90:561-575)"
+                ))
             })
         }
         ("controls", "include_v_in_correction_limits") => {

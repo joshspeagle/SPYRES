@@ -181,17 +181,40 @@ impl OracleKap {
     /// # Errors
     /// When `cfg` holds an unknown species or invalid `op_mono_method`.
     pub fn with_op_mono(
+        self,
+        cfg: Option<&OpMonoConfig>,
+    ) -> Result<Self, MicroError> {
+        self.with_op_mono_and_factors(cfg, None)
+    }
+
+    /// As [`Self::with_op_mono`], also installing optional per-species
+    /// `op_mono_factors` (`set_op_mono_factors`).
+    ///
+    /// # Errors
+    /// When `cfg` holds an unknown species, `op_mono_method` is invalid, or
+    /// `factors` fails validation.
+    pub fn with_op_mono_and_factors(
         mut self,
         cfg: Option<&OpMonoConfig>,
+        factors: Option<Vec<f64>>,
     ) -> Result<Self, MicroError> {
         self.op_mono = match cfg {
             Some(c) if c.is_active() => {
-                Some(Arc::new(OpMonoRuntime::new(c, &self.chem_id).map_err(
+                let mut rt = OpMonoRuntime::new(c, &self.chem_id).map_err(
                     |message| MicroError::Oracle {
                         provider: NAME,
                         message,
                     },
-                )?))
+                )?;
+                if let Some(f) = factors {
+                    rt = rt.with_factors(f).map_err(|message| {
+                        MicroError::Oracle {
+                            provider: NAME,
+                            message,
+                        }
+                    })?;
+                }
+                Some(Arc::new(rt))
             }
             _ => None,
         };
@@ -219,6 +242,12 @@ impl OracleKap {
     #[must_use]
     pub fn op_mono(&self) -> Option<&OpMonoConfig> {
         self.op_mono.as_deref().map(OpMonoRuntime::config)
+    }
+
+    /// The attached OP mono runtime handle, if active.
+    #[must_use]
+    pub fn op_mono_runtime(&self) -> Option<Arc<OpMonoRuntime>> {
+        self.op_mono.clone()
     }
 
     /// `(kap, dlnkap/dln rho, dlnkap/dln T)` of one zone `zone` (for

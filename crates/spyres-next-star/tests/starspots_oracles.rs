@@ -91,7 +91,7 @@ fn starspot_tweak_gradr_matches_mesa_formula_and_lnp_partial() {
         m: 1.8e33,
         r: D2::cst(r_0),
         lum: D2::cst(lum_0),
-        gradr_factor: 1.0,
+        gradr_factor: D2::cst(1.0),
         starspot: None,
         thermo: None,
         cgrav: spyres_next_star::consts::G,

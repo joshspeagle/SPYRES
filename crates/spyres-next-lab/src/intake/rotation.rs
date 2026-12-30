@@ -59,7 +59,9 @@ use spyres_next_star::relax_omega::OmegaTarget;
 use spyres_next_star::rotation::{RotationControls, StructureRotation};
 use spyres_next_star::rotation_coeffs::RotMixControls;
 use spyres_next_star::rotation_mass::JLostControls;
-use spyres_next_star::rotation_run::{NearZams, RotationRun, UniformOmega};
+use spyres_next_star::rotation_run::{
+    NearZams, RotationRun, StartRelaxOmega, UniformOmega,
+};
 use spyres_next_star::winds::WindControls;
 use spyres_schema::ControlValue;
 
@@ -262,6 +264,18 @@ const EVOLVED: &[(&str, &str, &str)] = &[
         "new_d_omega_flag",
         "run_star_support.f90:2119-2121",
     ),
+    ("star_job", "change_w_div_wc_flag", "hydro_eqns.f90:592-664"),
+    (
+        "star_job",
+        "change_initial_w_div_wc_flag",
+        "hydro_eqns.f90:592-664",
+    ),
+    ("star_job", "new_w_div_wc_flag", "hydro_eqns.f90:592-664"),
+    (
+        "star_job",
+        "use_w_div_wc_flag_with_rotation",
+        "set_flags.f90:774-781",
+    ),
     ("star_job", "set_omega", "run_star_support.f90:2138-2142"),
     (
         "star_job",
@@ -288,6 +302,11 @@ const EVOLVED: &[(&str, &str, &str)] = &[
         "star_job",
         "new_omega_div_omega_crit",
         "run_star_support.f90:1040-1051; relax.f90:1357-1362",
+    ),
+    (
+        "star_job",
+        "relax_initial_omega_div_omega_crit",
+        "run_star_support.f90:2624-2634",
     ),
     (
         "star_job",
@@ -602,6 +621,29 @@ fn near_zams_armed(
     })
 }
 
+/// Whether `w_div_wc_flag` is enabled (local Roche solve inside the
+/// structure row; `hydro_eqns.f90:592-664`, `set_flags.f90:774-781`).
+fn w_div_wc_flag_on(v: &dyn Values) -> bool {
+    flag(v, "use_w_div_wc_flag_with_rotation")
+        || ((flag(v, "change_w_div_wc_flag")
+            || flag(v, "change_initial_w_div_wc_flag"))
+            && flag(v, "new_w_div_wc_flag"))
+}
+
+/// Whether `j_rot_flag` is turned on (unported alongside `w_div_wc_flag`).
+fn j_rot_flag_on(v: &dyn Values) -> bool {
+    (flag(v, "change_j_rot_flag") || flag(v, "change_initial_j_rot_flag"))
+        && flag(v, "new_j_rot_flag")
+}
+
+/// Whether `relax_initial_omega_div_omega_crit` runs at start time
+/// (`run_star_support.f90:2624-2634`): the switch is on and rotation turns
+/// on from the start via flag triggers.
+fn relax_initial_omega_crit_on(v: &dyn Values) -> bool {
+    flag(v, "relax_initial_omega_div_omega_crit")
+        && !flag_triggers(v).is_empty()
+}
+
 /// The near-ZAMS rotation start the engine runs, when the case asks for
 /// one of the three relaxations (`near_zams_relax_*`,
 /// `run_star_support.f90:1029-1064`) and nothing turns rotation on from
@@ -907,9 +949,9 @@ pub fn run_settings(
         controls: RotationControls {
             w_max: r("w_div_wcrit_max", rc.w_max),
             w_max2: r("w_div_wcrit_max2", rc.w_max2),
-            // use_w_div_wc_flag_with_rotation is off by default
-            // (star_job_dev.defaults:94; set_flags.f90:774-781).
-            w_div_wc_flag: false,
+            // Local `do1_w_div_wc_eqn` solve inside the structure row
+            // (`hydro_eqns.f90:592-664`, `set_flags.f90:774-781`).
+            w_div_wc_flag: w_div_wc_flag_on(v),
             simple_i_rot: b("simple_i_rot_flag", rc.simple_i_rot),
         },
         gravity_correction: b("use_gravity_rotation_correction", true),
@@ -1057,6 +1099,15 @@ pub fn run_settings(
             cumulative_energy_error: each_relax(v)
                 .then(|| job_real(v, "new_cumulative_energy_error", 0.0)),
         }),
+        relax_start: relax_initial_omega_crit_on(v).then(|| StartRelaxOmega {
+            target: OmegaTarget::OmegaDivOmegaCrit(job_real(
+                v,
+                "new_omega_div_omega_crit",
+                0.0,
+            )),
+            num_steps: job_int(v, "num_steps_to_relax_rotation", 100),
+            max_yrs_dt: job_real(v, "relax_omega_max_yrs_dt", 1e9),
+        }),
     };
     (structure, j_lost, run)
 }
@@ -1096,10 +1147,24 @@ pub(crate) fn classify(
         && name == "new_omega_div_omega_crit"
         && (flag(v, "set_omega_div_omega_crit")
             || flag(v, "set_initial_omega_div_omega_crit"));
+    let relax_init_w_crit = relax_initial_omega_crit_on(v);
+    let relax_init_key = relax_init_w_crit
+        && group == "star_job"
+        && matches!(
+            name,
+            "relax_initial_omega_div_omega_crit"
+                | "new_omega_div_omega_crit"
+                | "num_steps_to_relax_rotation"
+                | "relax_omega_max_yrs_dt"
+        );
     let honoured = evolved_at(group, name).filter(|_| {
+        if group == "star_job" && name == "relax_initial_omega_div_omega_crit" {
+            return relax_init_w_crit;
+        }
         !(group == "star_job" && NEAR_ZAMS_ONLY.contains(&name))
             || near_zams_start(v).is_some()
             || omega_crit_set
+            || relax_init_key
     });
     let only = rotation_only(group, name);
     if honoured.is_none() && only.is_none() {
@@ -1121,7 +1186,59 @@ pub(crate) fn classify(
                 .to_owned(),
         ));
     }
+    if group == "star_job"
+        && j_rot_flag_on(v)
+        && matches!(
+            name,
+            "change_j_rot_flag"
+                | "change_initial_j_rot_flag"
+                | "new_j_rot_flag"
+                | "change_w_div_wc_flag"
+                | "change_initial_w_div_wc_flag"
+                | "new_w_div_wc_flag"
+                | "use_w_div_wc_flag_with_rotation"
+        )
+    {
+        return Some(Class::Refused {
+            key: name.to_owned(),
+            why: "j_rot_flag (and w_div_wc_flag with j_rot_flag) is not ported"
+                .to_owned(),
+        });
+    }
     if evolved(v) {
+        if honoured.is_some() && relax_init_key {
+            match name {
+                "new_omega_div_omega_crit" => {
+                    let x = job_real(v, name, 0.0);
+                    if !x.is_finite() {
+                        return Some(Class::Refused {
+                            key: name.to_owned(),
+                            why: "must be finite".to_owned(),
+                        });
+                    }
+                }
+                "num_steps_to_relax_rotation" => {
+                    let n = job_int(v, name, 100);
+                    if n <= 0 {
+                        return Some(Class::Refused {
+                            key: name.to_owned(),
+                            why: "must be > 0 (relax.f90:1278-1282)".to_owned(),
+                        });
+                    }
+                }
+                "relax_omega_max_yrs_dt" => {
+                    let x = job_real(v, name, 1e9);
+                    if !x.is_finite() || x <= 0.0 {
+                        return Some(Class::Refused {
+                            key: name.to_owned(),
+                            why: "must be finite and > 0 (relax.f90:1292-1293)"
+                                .to_owned(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
         if honoured.is_some()
             && name == "set_cumulative_energy_error_each_relax"
             && !each_relax(v)

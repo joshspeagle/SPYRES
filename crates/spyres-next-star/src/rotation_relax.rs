@@ -176,6 +176,7 @@ pub fn relax_surface_averages_on<P: MathPolicy>(
     Ok((surf_avg_rotation::<P>(&p, win)?, info))
 }
 
+/// Temporary `#4802b` probe: computes `i_rot` and `r_equatorial` from the
 /// What `relax_uniform_omega` relaxes to (`relax.f90:1342-1351`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum RelaxOmegaKind {

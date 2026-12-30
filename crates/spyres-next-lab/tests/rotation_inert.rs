@@ -918,3 +918,96 @@ fn a_rotating_start_refuses_rotation_with_omega_zero() {
     let why = refused(&c, "change_rotation_flag").expect("refused");
     assert!(why.contains("m.mod"), "{why}");
 }
+
+#[test]
+fn relax_initial_omega_div_omega_crit_is_honoured_and_validates_inputs() {
+    let job = "  change_initial_rotation_flag = .true.\n\
+               \x20 new_rotation_flag = .true.\n\
+               \x20 relax_initial_omega_div_omega_crit = .true.\n\
+               \x20 new_omega_div_omega_crit = 0.9d0\n\
+               \x20 num_steps_to_relax_rotation = 100\n\
+               \x20 relax_omega_max_yrs_dt = 1d9\n";
+    let c = assert_evolved(
+        "relax_init_w_crit",
+        job,
+        "",
+        &[
+            "relax_initial_omega_div_omega_crit",
+            "new_omega_div_omega_crit",
+            "num_steps_to_relax_rotation",
+            "relax_omega_max_yrs_dt",
+        ],
+    );
+    let rs = c
+        .config
+        .rotation_run
+        .as_ref()
+        .and_then(|r| r.relax_start)
+        .expect("relax_start populated");
+    assert_eq!(rs.target, OmegaTarget::OmegaDivOmegaCrit(0.9));
+    assert_eq!(rs.num_steps, 100);
+    assert_eq!(rs.max_yrs_dt, 1.0e9);
+
+    let bad_steps = Scratch::new(
+        "relax_init_w_crit_bad_steps",
+        "  change_initial_rotation_flag = .true.\n\
+         \x20 new_rotation_flag = .true.\n\
+         \x20 relax_initial_omega_div_omega_crit = .true.\n\
+         \x20 new_omega_div_omega_crit = 0.9d0\n\
+         \x20 num_steps_to_relax_rotation = 0\n\
+         \x20 relax_omega_max_yrs_dt = 1d9\n",
+        "",
+        &[],
+    )
+    .read();
+    assert!(refused(&bad_steps, "num_steps_to_relax_rotation").is_some());
+
+    let bad_dt = Scratch::new(
+        "relax_init_w_crit_bad_dt",
+        "  change_initial_rotation_flag = .true.\n\
+         \x20 new_rotation_flag = .true.\n\
+         \x20 relax_initial_omega_div_omega_crit = .true.\n\
+         \x20 new_omega_div_omega_crit = 0.9d0\n\
+         \x20 num_steps_to_relax_rotation = 100\n\
+         \x20 relax_omega_max_yrs_dt = -1d0\n",
+        "",
+        &[],
+    )
+    .read();
+    assert!(refused(&bad_dt, "relax_omega_max_yrs_dt").is_some());
+}
+
+#[test]
+fn w_div_wc_flag_is_honoured_and_refuses_j_rot_flag() {
+    let ok = Scratch::new(
+        "w_div_wc_ok",
+        "  change_initial_rotation_flag = .true.\n\
+         \x20 new_rotation_flag = .true.\n\
+         \x20 set_initial_omega_div_omega_crit = .true.\n\
+         \x20 new_omega_div_omega_crit = 0.5d0\n\
+         \x20 change_initial_w_div_wc_flag = .true.\n\
+         \x20 new_w_div_wc_flag = .true.\n",
+        "",
+        &[],
+    )
+    .read();
+    let (sr, _) = ok.config.rotation.expect("rotation");
+    assert!(sr.controls.w_div_wc_flag);
+    assert!(refused(&ok, "change_initial_w_div_wc_flag").is_none());
+    assert!(refused(&ok, "new_w_div_wc_flag").is_none());
+
+    let bad = Scratch::new(
+        "w_div_wc_with_j_rot",
+        "  change_initial_rotation_flag = .true.\n\
+         \x20 new_rotation_flag = .true.\n\
+         \x20 change_initial_w_div_wc_flag = .true.\n\
+         \x20 new_w_div_wc_flag = .true.\n\
+         \x20 change_initial_j_rot_flag = .true.\n\
+         \x20 new_j_rot_flag = .true.\n",
+        "",
+        &[],
+    )
+    .read();
+    assert!(refused(&bad, "change_initial_w_div_wc_flag").is_some());
+    assert!(refused(&bad, "change_initial_j_rot_flag").is_some());
+}

@@ -200,6 +200,15 @@ pub trait RelaxOp {
         Ok(())
     }
 
+    /// Called once on the starting state `s0` right before the relax loop
+    /// begins (used by `RelaxComposition` for step-1 `adjust_model`).
+    ///
+    /// # Errors
+    /// Returns an error if the starting adjustment fails.
+    fn adjust_start(&mut self, _state: &mut State) -> Result<(), String> {
+        Ok(())
+    }
+
     /// The next step (`dt_next`, s) restored after the relax ends when
     /// `restore_at_end` is true; defaults to `start_dt`.
     fn post_dt(&self, _relax_dt: f64, start_dt: f64) -> f64 {
@@ -316,6 +325,7 @@ impl StarHooks for Driver<'_> {
             t_tau_relation: None,
             t_tau_opacity: None,
             diffusion_enabled: None,
+            star_cut_k: None,
         };
         let end = match action {
             RelaxAction::KeepGoing
@@ -956,6 +966,7 @@ pub fn relax_live<P: MathPolicy>(
         ));
     }
     let mut ctl = RelaxControls::mesa();
+    ctl.max_retries = cfg.relax_max_number_retries;
     let mut run_cfg = cfg.clone();
     run_cfg.receipts = cfg
         .receipts
@@ -977,6 +988,8 @@ pub fn relax_live<P: MathPolicy>(
     if let Some(dt) = ctl.dt_next {
         s0.dt = dt;
     }
+    op.adjust_start(&mut s0)
+        .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
     let mut driver = Driver {
         op,
         cfg: run_cfg.clone(),

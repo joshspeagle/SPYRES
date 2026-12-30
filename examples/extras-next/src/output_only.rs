@@ -23,18 +23,6 @@ impl StarHooks for Declared {
     }
 }
 
-const fn out(
-    name: &'static str,
-    what: &'static str,
-    reads: &'static str,
-) -> ControlDecl {
-    ControlDecl {
-        name,
-        usage: ControlUse::OutputOnly(what),
-        reads,
-    }
-}
-
 const fn unread(name: &'static str) -> ControlDecl {
     ControlDecl {
         name,
@@ -69,23 +57,6 @@ const HIGH_ROTATION_20M: Declaration = Declaration {
     }],
     not_written: &[
         "profile column zbar_div_abar (src/run_star_extras.f90:124-143)",
-    ],
-};
-
-const ADJUST_NET: Declaration = Declaration {
-    extras_sha256:
-        "dc2f5da57abb3bdac33cfdb13978cface3eaa7686a929e3eb7171eb5bd55bd83",
-    controls: &[out(
-        "x_integer_ctrl(1)",
-        "end-of-run species count and testhub value",
-        "src/run_star_extras.f90:79",
-    )],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &[
-        "end-of-run species-count message and testhub value num_isos \
-         (src/run_star_extras.f90:79-88)",
     ],
 };
 
@@ -196,7 +167,6 @@ const TWIN_STUDIES: Declaration = Declaration {
 /// The declared cases, by test-suite directory name.
 pub const DECLARED: &[(&str, &Declaration)] = &[
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
-    ("adjust_net", &ADJUST_NET),
     ("carbon_kh", &CARBON_KH),
     ("high_rot_darkening", &HIGH_ROT_DARKENING),
     ("low_z", &LOW_Z),

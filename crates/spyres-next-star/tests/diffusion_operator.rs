@@ -231,6 +231,15 @@ fn first_cells(col: &Column, n: usize) -> Column {
         xm: cut(&col.xm),
         charge: col.charge[..n * NC].to_vec(),
         star_dt: col.star_dt,
+        ad_dm_full_on: col.ad_dm_full_on,
+        ad_dm_full_off: col.ad_dm_full_off,
+        ad_boost_factor: col.ad_boost_factor,
+        upwind_abs_v_limit: col.upwind_abs_v_limit,
+        rad_accel: if col.rad_accel.is_empty() {
+            Vec::new()
+        } else {
+            col.rad_accel[..n * NC].to_vec()
+        },
     }
 }
 

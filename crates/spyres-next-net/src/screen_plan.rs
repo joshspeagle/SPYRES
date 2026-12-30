@@ -13,7 +13,8 @@ use spyres_net::NetGeneralInfo;
 use crate::math::NetMath;
 use crate::net::CompileError;
 use crate::screen::{
-    chugunov_h0, chugunov_pair, PairConst, PairScreen, ZonePlasma,
+    chugunov_h0, chugunov_pair, extended_h0, extended_pair, PairConst,
+    PairScreen, ZonePlasma,
 };
 
 const IH1: usize = 2;
@@ -90,6 +91,8 @@ pub struct ScreenPlan {
     /// When `true`, skips plasma screening (`F_sc = 1`, zero derivatives;
     /// matches `other_screening` returning `screen = 1`).
     no_screening: bool,
+    /// Screening prescription evaluated by this plan.
+    screening_mode: spyres_rates::ScreeningMode,
 }
 
 /// Buffers of the screening stage.
@@ -114,14 +117,14 @@ fn err<T>(s: impl Into<String>) -> Result<T, CompileError> {
 
 impl ScreenPlan {
     /// Screening prescription actually compiled and evaluated by this plan
-    /// (`screen_plan.rs` calls `chugunov_h0` / `chugunov_pair` unless
+    /// (`screen_plan.rs` evaluates `screening_mode` unless
     /// `set_no_screening(true)`).
     #[must_use]
     pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
         if self.no_screening {
             spyres_rates::ScreeningMode::NoScreening
         } else {
-            spyres_rates::ScreeningMode::Chugunov
+            self.screening_mode
         }
     }
 
@@ -145,13 +148,41 @@ impl ScreenPlan {
         g: &NetGeneralInfo,
         semantics: Semantics,
     ) -> Result<Self, CompileError> {
+        Self::compile_with_mode::<P>(
+            g,
+            semantics,
+            spyres_rates::ScreeningMode::Chugunov,
+        )
+    }
+
+    /// As [`ScreenPlan::compile_with`] for the given screening mode
+    /// (`Chugunov` or `Extended`).
+    ///
+    /// # Errors
+    /// On an unsupported screening mode or where [`ScreenPlan::compile`] fails.
+    #[allow(clippy::too_many_lines)]
+    pub fn compile_with_mode<P: NetMath>(
+        g: &NetGeneralInfo,
+        semantics: Semantics,
+        screening_mode: spyres_rates::ScreeningMode,
+    ) -> Result<Self, CompileError> {
+        if !matches!(
+            screening_mode,
+            spyres_rates::ScreeningMode::Chugunov
+                | spyres_rates::ScreeningMode::Extended
+        ) {
+            return err(format!(
+                "unsupported screening mode {screening_mode:?} in ScreenPlan \
+                 (supported: Chugunov, Extended)"
+            ));
+        }
         let cat = NuclideCatalog::builtin_ref();
         let nr = g.num_reactions;
-        let z_of = |cid: usize| -> Result<f64, CompileError> {
-            Ok(cat
+        let za_of = |cid: usize| -> Result<(f64, f64), CompileError> {
+            let e = cat
                 .get_by_id(cid)
-                .ok_or_else(|| CompileError(format!("cid {cid}")))?
-                .z as f64)
+                .ok_or_else(|| CompileError(format!("cid {cid}")))?;
+            Ok((e.z as f64, e.z_plus_n as f64))
         };
         let net_iso = |cid: usize| g.net_iso.get(cid).copied().unwrap_or(0);
         // `net_screen.f90:181-190`: approx21 leaves pairs with an isotope
@@ -167,26 +198,47 @@ impl ScreenPlan {
                     || c2 == ICO57
                     || c2 == IH2)
         };
+        let is_ext = screening_mode == spyres_rates::ScreeningMode::Extended;
         let mut pairs: Vec<PairConst> = Vec::new();
-        let mut pair_id = |z1: f64, z2: f64| -> usize {
-            let (a, b) = if z1 <= z2 { (z1, z2) } else { (z2, z1) };
-            if let Some(k) = pairs.iter().position(|p| p.z1 == a && p.z2 == b) {
-                return k;
+        let mut pair_id = |a1: f64, z1: f64, a2: f64, z2: f64| -> usize {
+            let (ma, za, mb, zb) = if z1 < z2 || (z1 == z2 && a1 <= a2) {
+                (a1, z1, a2, z2)
+            } else {
+                (a2, z2, a1, z1)
+            };
+            if is_ext {
+                if let Some(k) = pairs.iter().position(|p| {
+                    p.z1 == za && p.z2 == zb && p.a1 == ma && p.a2 == mb
+                }) {
+                    return k;
+                }
+                pairs.push(PairConst::new_extended::<P>(ma, za, mb, zb));
+            } else {
+                if let Some(k) =
+                    pairs.iter().position(|p| p.z1 == za && p.z2 == zb)
+                {
+                    return k;
+                }
+                pairs.push(PairConst::new::<P>(za, zb));
             }
-            pairs.push(PairConst::new::<P>(a, b));
             pairs.len() - 1
         };
         // One pair call: (factor id if screened, contributes-cut flag).
-        let mut factor =
-            |c1: usize, z1: f64, c2: usize, z2: f64| -> (Option<usize>, bool) {
-                if skip21(c1, c2) {
-                    (None, false)
-                } else if z1 <= 0.0 || z2 <= 0.0 {
-                    (None, true)
-                } else {
-                    (Some(pair_id(z1, z2)), true)
-                }
-            };
+        let mut factor = |c1: usize,
+                          a1: f64,
+                          z1: f64,
+                          c2: usize,
+                          a2: f64,
+                          z2: f64|
+         -> (Option<usize>, bool) {
+            if skip21(c1, c2) {
+                (None, false)
+            } else if z1 <= 0.0 || z2 <= 0.0 {
+                (None, true)
+            } else {
+                (Some(pair_id(a1, z1, a2, z2)), true)
+            }
+        };
         let mut spec = Vec::with_capacity(nr);
         let mut n_screened = 0;
         for i in 0..nr {
@@ -199,8 +251,9 @@ impl ScreenPlan {
             let sp = if s[2] > 0 {
                 let (mut i1, mut i2, mut i3) =
                     (s[0] as usize, s[1] as usize, s[2] as usize);
-                let (mut z1, mut z2, mut z3) =
-                    (z_of(i1)?, z_of(i2)?, z_of(i3)?);
+                let (mut z1, mut a1) = za_of(i1)?;
+                let (mut z2, mut a2) = za_of(i2)?;
+                let (mut z3, mut a3) = za_of(i3)?;
                 if z2 == 0.0 {
                     if z1 == 0.0 {
                         return err(format!(
@@ -210,24 +263,23 @@ impl ScreenPlan {
                     }
                     std::mem::swap(&mut i1, &mut i2);
                     std::mem::swap(&mut z1, &mut z2);
+                    std::mem::swap(&mut a1, &mut a2);
                 }
                 if z3 == 0.0 {
                     std::mem::swap(&mut i1, &mut i3);
                     std::mem::swap(&mut z1, &mut z3);
+                    std::mem::swap(&mut a1, &mut a3);
                 }
                 let _ = i1;
-                fs.push(factor(i2, z2, i3, z3));
+                fs.push(factor(i2, a2, z2, i3, a3, z3));
                 if z1 != 0.0 {
-                    fs.push(factor(i1, z1, 0, z2 + z3));
+                    fs.push(factor(i1, a1, z1, 0, a2 + a3, z2 + z3));
                 }
                 true
             } else if s[1] > 0 {
-                fs.push(factor(
-                    s[0] as usize,
-                    z_of(s[0] as usize)?,
-                    s[1] as usize,
-                    z_of(s[1] as usize)?,
-                ));
+                let (z1, a1) = za_of(s[0] as usize)?;
+                let (z2, a2) = za_of(s[1] as usize)?;
+                fs.push(factor(s[0] as usize, a1, z1, s[1] as usize, a2, z2));
                 true
             } else {
                 false
@@ -372,6 +424,7 @@ impl ScreenPlan {
             pair_users,
             skip_zero_pairs: true,
             no_screening: false,
+            screening_mode,
         })
     }
 
@@ -473,6 +526,29 @@ impl ScreenPlan {
         abar: f64,
         zbar: f64,
     ) -> Result<(), CompileError> {
+        self.apply_values_with_z2bar::<P>(
+            b, raw, y, t, log_t, rho, abar, zbar, 0.0,
+        )
+    }
+
+    /// As [`ScreenPlan::apply_values`], supplying `z2bar` for
+    /// `ScreeningMode::Extended`.
+    ///
+    /// # Errors
+    /// As [`ScreenPlan::apply`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_values_with_z2bar<P: NetMath>(
+        &self,
+        b: &mut ScreenBuf,
+        raw: &[f64],
+        y: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+        z2bar: f64,
+    ) -> Result<(), CompileError> {
         let below_lo = log_t < self.log_tcut_lo;
         if self.no_screening {
             for i in 0..self.nr {
@@ -483,18 +559,34 @@ impl ScreenPlan {
             }
         } else {
             if !below_lo {
-                let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
-                for (k, pc) in self.pairs.iter().enumerate() {
-                    if self.skip_zero_pairs
-                        && self.pair_users[k]
-                            .iter()
-                            .all(|i| raw[*i].to_bits() == 0)
-                        && zp.pair_is_finite(pc)
-                    {
-                        b.pexp[k] = 1.0;
-                        continue;
+                if self.screening_mode == spyres_rates::ScreeningMode::Extended
+                {
+                    for (k, pc) in self.pairs.iter().enumerate() {
+                        if self.skip_zero_pairs
+                            && self.pair_users[k]
+                                .iter()
+                                .all(|i| raw[*i].to_bits() == 0)
+                        {
+                            b.pexp[k] = 1.0;
+                            continue;
+                        }
+                        b.pexp[k] =
+                            P::exp(extended_h0(t, rho, abar, zbar, z2bar, pc));
                     }
-                    b.pexp[k] = P::exp(chugunov_h0::<P>(&zp, pc));
+                } else {
+                    let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
+                    for (k, pc) in self.pairs.iter().enumerate() {
+                        if self.skip_zero_pairs
+                            && self.pair_users[k]
+                                .iter()
+                                .all(|i| raw[*i].to_bits() == 0)
+                            && zp.pair_is_finite(pc)
+                        {
+                            b.pexp[k] = 1.0;
+                            continue;
+                        }
+                        b.pexp[k] = P::exp(chugunov_h0::<P>(&zp, pc));
+                    }
                 }
             }
             for i in 0..self.nr {
@@ -583,6 +675,27 @@ impl ScreenPlan {
         abar: f64,
         zbar: f64,
     ) -> Result<(), CompileError> {
+        self.apply_with_z2bar::<P>(b, raw, y, t, log_t, rho, abar, zbar, 0.0)
+    }
+
+    /// As [`ScreenPlan::apply`], supplying `z2bar` for
+    /// `ScreeningMode::Extended`.
+    ///
+    /// # Errors
+    /// As [`ScreenPlan::apply`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_with_z2bar<P: NetMath>(
+        &self,
+        b: &mut ScreenBuf,
+        raw: (&[f64], &[f64], &[f64]),
+        y: &[f64],
+        t: f64,
+        log_t: f64,
+        rho: f64,
+        abar: f64,
+        zbar: f64,
+        z2bar: f64,
+    ) -> Result<(), CompileError> {
         let (raw, raw_t, raw_r) = raw;
         let below_lo = log_t < self.log_tcut_lo;
         if self.no_screening {
@@ -602,28 +715,44 @@ impl ScreenPlan {
             }
         } else {
             if !below_lo {
-                let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
-                for (k, pc) in self.pairs.iter().enumerate() {
-                    // A pair read only by rates that are `+0.0` with `+0.0`
-                    // partials leaves them `+0.0` whatever its finite factor
-                    // (`+0 * sc`, `+0 * sc + (+-0)`), so it is not evaluated
-                    // where it is sure to be finite (#2228).
-                    let zero = |i: &usize| {
-                        raw[*i].to_bits() == 0
-                            && raw_t[*i].to_bits() == 0
-                            && raw_r[*i].to_bits() == 0
-                    };
-                    if self.skip_zero_pairs
-                        && self.pair_users[k].iter().all(zero)
-                        && zp.pair_is_finite(pc)
-                    {
-                        b.ps[k] = PairScreen::default();
-                        b.pexp[k] = 1.0;
-                        continue;
+                let zero = |i: &usize| {
+                    raw[*i].to_bits() == 0
+                        && raw_t[*i].to_bits() == 0
+                        && raw_r[*i].to_bits() == 0
+                };
+                if self.screening_mode == spyres_rates::ScreeningMode::Extended
+                {
+                    for (k, pc) in self.pairs.iter().enumerate() {
+                        if self.skip_zero_pairs
+                            && self.pair_users[k].iter().all(zero)
+                        {
+                            b.ps[k] = PairScreen::default();
+                            b.pexp[k] = 1.0;
+                            continue;
+                        }
+                        let s = extended_pair(t, rho, abar, zbar, z2bar, pc);
+                        b.ps[k] = s;
+                        b.pexp[k] = P::exp(s.h0);
                     }
-                    let s = chugunov_pair::<P>(&zp, pc);
-                    b.ps[k] = s;
-                    b.pexp[k] = P::exp(s.h0);
+                } else {
+                    let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
+                    for (k, pc) in self.pairs.iter().enumerate() {
+                        // A pair read only by rates that are `+0.0` with `+0.0`
+                        // partials leaves them `+0.0` whatever its finite factor
+                        // (`+0 * sc`, `+0 * sc + (+-0)`), so it is not evaluated
+                        // where it is sure to be finite (#2228).
+                        if self.skip_zero_pairs
+                            && self.pair_users[k].iter().all(zero)
+                            && zp.pair_is_finite(pc)
+                        {
+                            b.ps[k] = PairScreen::default();
+                            b.pexp[k] = 1.0;
+                            continue;
+                        }
+                        let s = chugunov_pair::<P>(&zp, pc);
+                        b.ps[k] = s;
+                        b.pexp[k] = P::exp(s.h0);
+                    }
                 }
             }
             let (inv_t, inv_rho) = (1.0 / t, 1.0 / rho);
@@ -860,6 +989,7 @@ mod tests {
             pair_users: Vec::new(),
             skip_zero_pairs: true,
             no_screening: false,
+            screening_mode: spyres_rates::ScreeningMode::Chugunov,
         };
         assert_eq!(
             plan.screening_mode(),

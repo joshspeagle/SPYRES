@@ -286,7 +286,7 @@ pub struct FaceIn<R> {
     /// [`crate::rotation::gradr_factors`]). Every reader of `grad_rad`
     /// takes the corrected one: the instability criterion, `grad_T`, the
     /// time-dependent and the Cox theories, and `no_mixing`.
-    pub gradr_factor: f64,
+    pub gradr_factor: R,
     /// Optional starspot tweak applied to the radiative gradient at this face
     /// (`star/private/starspots.f90:41-66`); `None` when inactive.
     pub starspot: Option<StarspotFace>,
@@ -447,7 +447,21 @@ impl<R> FaceIn<R> {
     /// The same inputs with the factor `g` on the radiative gradient
     /// ([`FaceIn::gradr_factor`]).
     #[must_use]
-    pub fn with_gradr_factor(self, g: f64) -> Self {
+    pub fn with_gradr_factor(self, g: f64) -> Self
+    where
+        R: Real,
+    {
+        Self {
+            gradr_factor: R::cst(g),
+            ..self
+        }
+    }
+
+    /// The same inputs with an arbitrary `Real` radiative-gradient factor `g`
+    /// ([`FaceIn::gradr_factor`]), carrying partials when `g` depends on
+    /// structure unknowns (such as `w_div_wc_flag`).
+    #[must_use]
+    pub fn with_gradr_factor_val(self, g: R) -> Self {
         Self {
             gradr_factor: g,
             ..self
@@ -964,11 +978,7 @@ fn gradr_hp<R: Real>(f: &FaceIn<R>) -> (R, R) {
         * f.p
         / (t2 * t2);
     // `gradr_ad*gradr_factor` (`turb_info.f90:134`).
-    let grad_rad = if f.gradr_factor.to_bits() == 1.0_f64.to_bits() {
-        grad_rad
-    } else {
-        grad_rad * c(f.gradr_factor)
-    };
+    let grad_rad = grad_rad * f.gradr_factor;
     let grad_rad = match f.starspot {
         Some(sp) => starspot_tweak_gradr(f.p, grad_rad, sp),
         None => grad_rad,
@@ -1072,7 +1082,7 @@ mod tests {
             m,
             r: c(1e10),
             lum: c(lum),
-            gradr_factor: 1.0,
+            gradr_factor: c(1.0),
             starspot: None,
             thermo: None,
             cgrav: G,
@@ -1233,7 +1243,7 @@ mod tests {
             m: 2.0e33,
             r: c(5.0e10),
             lum: c(3.8e33),
-            gradr_factor: 1.0,
+            gradr_factor: c(1.0),
             starspot: None,
             thermo: None,
             cgrav: G,
@@ -1543,7 +1553,7 @@ mod tests {
             m: f0.m,
             r: c(f0.r.val()),
             lum: d(x[1], 1),
-            gradr_factor: 1.0,
+            gradr_factor: c(1.0),
             starspot: None,
             thermo: None,
             cgrav: G,

@@ -77,6 +77,22 @@ pub struct RotationRun {
     /// then relaxes it ([`crate::relax_omega::RelaxUniformOmega`]). `None`
     /// (default): rotation from the start.
     pub near_zams: Option<NearZams>,
+    /// Start-time uniform-omega relaxation
+    /// (`relax_initial_omega_div_omega_crit`;
+    /// `run_star_support.f90:2624-2634`), run once right after
+    /// `set_rotation_flag` on non-restart runs.
+    pub relax_start: Option<StartRelaxOmega>,
+}
+
+/// Start-time uniform-omega relaxation ([`RotationRun::relax_start`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StartRelaxOmega {
+    /// What the rotation is relaxed to.
+    pub target: crate::relax_omega::OmegaTarget,
+    /// `num_steps_to_relax_rotation`.
+    pub num_steps: i64,
+    /// `relax_omega_max_yrs_dt`.
+    pub max_yrs_dt: f64,
 }
 
 /// A near-ZAMS rotation start ([`RotationRun::near_zams`]).
@@ -110,6 +126,7 @@ impl Default for RotationRun {
             retry_fault: 0,
             st_follow: true,
             near_zams: None,
+            relax_start: None,
         }
     }
 }

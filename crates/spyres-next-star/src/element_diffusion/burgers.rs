@@ -231,34 +231,42 @@ fn burgers_matrix(
 }
 
 /// Solves the Burgers system for the response to gravity, the temperature
-/// gradient and each concentration gradient.
-pub(super) fn solve(
+/// gradient, each concentration gradient, and optionally the
+/// radiative-acceleration column
+/// (`beta(i) = -nd(i) * A(i) * amu * rad_accel(i)`,
+/// `diffusion_support.f90:1133-1135, 1168-1174`).
+pub(super) fn solve_with_rad(
     a: &[f64],
     z: &[f64],
     nd: &[f64],
     r: &Resist,
     thermal: bool,
+    rad_accel: Option<&[f64]>,
 ) -> Result<Gradients, FaceError> {
     let m = a.len();
     let n = size(m, thermal);
     let d = burgers_matrix(a, z, nd, &r.k, (&r.z0, &r.z1, &r.z2), thermal);
     let (rows, col_e) = scaling(a, z, nd, &r.k, thermal);
     let ds = scaled(&d, n, &rows, col_e);
-    // Fixed sizes for the case's eight classes: the same operations in the
-    // same order, with loop bounds the compiler knows.
-    match (m, thermal) {
-        (9, true) => {
-            return solve_n::<19, 361, 10, 190>(a, nd, &ds, &rows, col_e, m)
+    // Fixed sizes for the case's eight classes without radiative levitation:
+    // the same operations in the same order, with loop bounds the compiler
+    // knows.
+    if rad_accel.is_none() {
+        match (m, thermal) {
+            (9, true) => {
+                return solve_n::<19, 361, 10, 190>(a, nd, &ds, &rows, col_e, m)
+            }
+            (9, false) => {
+                return solve_n::<10, 100, 10, 100>(a, nd, &ds, &rows, col_e, m)
+            }
+            _ => {}
         }
-        (9, false) => {
-            return solve_n::<10, 100, 10, 100>(a, nd, &ds, &rows, col_e, m)
-        }
-        _ => {}
     }
-    solve_general(a, nd, &ds, &rows, col_e, m, n)
+    solve_general_with_rad(a, nd, &ds, &rows, col_e, m, n, rad_accel)
 }
 
-/// The part of [`solve`] after scaling for any size `n` (`m` particles).
+/// The part of [`solve_with_rad`] after scaling for any size `n` (`m` particles).
+#[cfg(test)]
 fn solve_general(
     a: &[f64],
     nd: &[f64],
@@ -268,15 +276,34 @@ fn solve_general(
     m: usize,
     n: usize,
 ) -> Result<Gradients, FaceError> {
+    solve_general_with_rad(a, nd, ds, rows, col_e, m, n, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_general_with_rad(
+    a: &[f64],
+    nd: &[f64],
+    ds: &[f64],
+    rows: &[f64],
+    col_e: f64,
+    m: usize,
+    n: usize,
+    rad_accel: Option<&[f64]>,
+) -> Result<Gradients, FaceError> {
     let (lu, piv) = factor(ds, n)?;
     // The right-hand sides as the columns of `b` (row-major, `n x w`): the
-    // pressure term, the thermal term, and one per ion class.
-    let w = m + 1;
+    // pressure term, the thermal term, one per ion class, and optionally the
+    // radiative-acceleration term.
+    let has_rad = rad_accel.is_some();
+    let w = m + 1 + usize::from(has_rad);
     let mut b = vec![0.0_f64; n * w];
     for i in 0..m - 1 {
         b[i * w] = nd[i] * a[i];
         b[i * w + 1] = nd[i];
         b[i * w + 2 + i] = nd[i];
+        if let Some(rad) = rad_accel {
+            b[i * w + m + 1] = -nd[i] * a[i] * crate::consts::AMU * rad[i];
+        }
     }
     if n == 2 * m + 1 {
         for i in 0..m {
@@ -315,19 +342,25 @@ fn solve_general(
             ax[i * m + j] = col(2 + j, i);
         }
     }
+    let ar = if has_rad {
+        (0..m).map(|i| col(m + 1, i)).collect()
+    } else {
+        vec![0.0; m]
+    };
+    let e_ar = if has_rad { col(m + 1, n - 1) } else { 0.0 };
     Ok(Gradients {
         ap: (0..m).map(|i| col(0, i)).collect(),
         at: (0..m).map(|i| col(1, i)).collect(),
-        ar: vec![0.0; m],
+        ar,
         ax,
-        e_apr: [col(0, n - 1), col(1, n - 1), 0.0],
+        e_apr: [col(0, n - 1), col(1, n - 1), e_ar],
         e_ax: (0..m)
             .map(|j| if j < m - 1 { col(2 + j, n - 1) } else { 0.0 })
             .collect(),
     })
 }
 
-/// The part of [`solve`] after scaling for a system of fixed size `N`
+/// The part of [`solve_with_rad`] after scaling for a system of fixed size `N`
 /// (`NN = N * N`) with `W` right-hand sides (`NW = N * W`).
 fn solve_n<const N: usize, const NN: usize, const W: usize, const NW: usize>(
     a: &[f64],
@@ -597,5 +630,46 @@ mod tests {
         // The factorisation swaps rows, with and without the heat-flow
         // terms (on these faces it always does).
         assert!(pivoted.iter().all(|&p| p > 0), "{pivoted:?}");
+    }
+
+    #[test]
+    fn solve_with_rad_produces_nonzero_ar_and_conserves_mass_and_charge() {
+        let mut a = A.to_vec();
+        a.push(M_ELECTRON / AMU);
+        let x = [0.70, 3e-5, 0.28, 3e-3, 1e-3, 9e-3, 2e-3, 2e-3];
+        let z = [1.0, 2.0, 2.0, 6.0, 7.0, 8.0, 10.0, 12.0];
+        let outer = CellComposition::new(&x, &z, &a);
+        let inner = CellComposition::new(&x, &z, &a);
+        let comp = face_composition(&outer, &inner, &a, 0.5, 1e-9, -1e-10);
+        let s = FaceState {
+            t: 2.0e5,
+            rho: 1.0e-4,
+            eta: -3.0,
+            grav: 1.0e5,
+            dln_t_dr: -1.0e-10,
+            limit_coeff: 1.0,
+            xm: 1.0e28,
+            dr: 1.0e7,
+            dt: 1.0e10,
+            gam: 0.0,
+        };
+        let pq = Paquette::<Exact>::new();
+        let (charge, nd, r) = resistances::<Exact>(&a, &comp, &s, &pq, false);
+        let mut rad = vec![0.0_f64; a.len() - 1];
+        rad[7] = 1.0e6;
+        let g = super::solve_with_rad(&a, &charge, &nd, &r, true, Some(&rad))
+            .expect("solve_with_rad");
+        assert!(
+            g.ar[7] > 0.0,
+            "expected positive outward v_rad, got {}",
+            g.ar[7]
+        );
+        let mass_flux: f64 = (0..a.len()).map(|j| a[j] * nd[j] * g.ar[j]).sum();
+        let charge_flux: f64 =
+            (0..a.len()).map(|j| charge[j] * nd[j] * g.ar[j]).sum();
+        let scale: f64 =
+            (0..a.len()).map(|j| (a[j] * nd[j] * g.ar[j]).abs()).sum();
+        assert!(mass_flux.abs() <= 1.0e-12 * scale);
+        assert!(charge_flux.abs() <= 1.0e-12 * scale);
     }
 }

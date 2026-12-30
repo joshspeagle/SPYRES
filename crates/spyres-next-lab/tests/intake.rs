@@ -659,6 +659,30 @@ fn wd_diffusion_takes_the_full_net_classes_and_its_min_dq() {
 }
 
 #[test]
+fn diffusion_steps_hard_limit_sets_max_sub_calls_and_refuses_non_positive() {
+    let s = scratch_case(
+        "diff_steps_ok",
+        "  do_element_diffusion = .true.\n  diffusion_steps_hard_limit = 400\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(!c
+        .report
+        .refused_keys()
+        .contains("diffusion_steps_hard_limit"));
+    let d = c.config.diffusion.as_ref().expect("diffusion on");
+    assert_eq!(d.step.max_sub_calls, 400);
+    let s_bad = scratch_case(
+        "diff_steps_zero",
+        "  do_element_diffusion = .true.\n  diffusion_steps_hard_limit = 0\n",
+    );
+    let c_bad = CaseConfig::read(&s_bad.path("head"), &inputs()).unwrap();
+    assert!(c_bad
+        .report
+        .refused_keys()
+        .contains("diffusion_steps_hard_limit"));
+}
+
+#[test]
 fn max_dq_caps_the_remesher_and_one_below_min_dq_is_refused() {
     let h = header("15M_dynamo", "inlist_zams_header");
     let c = CaseConfig::read(&h, &inputs()).unwrap();
@@ -4839,4 +4863,230 @@ fn surf_avg_tau_and_window_validation_are_honoured() {
         .find(|l| l.group == "controls" && l.name == "surf_avg_tau_min")
         .expect("surf_avg_tau_min line");
     assert!(matches!(l.class, Class::Refused { .. }), "{l:?}");
+}
+
+#[test]
+fn screening_mode_accepts_chugunov_and_extended_and_refuses_unknown() {
+    use spyres_next_lab::intake::Class;
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .expect("control line")
+            .class
+    }
+    let chug = scratch_case("scr_chug", "  screening_mode = 'chugunov'\n");
+    let c = CaseConfig::read(&chug.path("head"), &inputs()).unwrap();
+    assert!(matches!(class(&c, "screening_mode"), Class::Honoured(_)));
+    assert_eq!(
+        c.config.screening_mode,
+        spyres_next_net::ScreeningMode::Chugunov
+    );
+
+    let ext = scratch_case("scr_ext", "  screening_mode = 'extended'\n");
+    let c = CaseConfig::read(&ext.path("head"), &inputs()).unwrap();
+    assert!(matches!(class(&c, "screening_mode"), Class::Honoured(_)));
+    assert_eq!(
+        c.config.screening_mode,
+        spyres_next_net::ScreeningMode::Extended
+    );
+
+    let bad = scratch_case("scr_bad", "  screening_mode = 'salpeter'\n");
+    let c = CaseConfig::read(&bad.path("head"), &inputs()).unwrap();
+    assert!(matches!(class(&c, "screening_mode"), Class::Refused { .. }));
+}
+
+#[test]
+fn velocity_logt_lower_bound_controls_are_taken_and_refuse_invalid() {
+    use spyres_next_lab::intake::Class;
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .expect("control line")
+            .class
+    }
+    let both = scratch_case(
+        "vel_bounds",
+        "  velocity_logT_lower_bound = 4.2d0\n  max_dt_yrs_for_velocity_logT_lower_bound = 0.1d0\n",
+    );
+    let c = CaseConfig::read(&both.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&c, "velocity_logt_lower_bound"),
+        Class::Honoured(_)
+    ));
+    assert!(matches!(
+        class(&c, "max_dt_yrs_for_velocity_logt_lower_bound"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(c.config.velocity_bounds.logt_lower_bound, 4.2);
+    assert_eq!(
+        c.config.velocity_bounds.max_dt_yrs_for_logt_lower_bound,
+        0.1
+    );
+
+    let dt_only = scratch_case(
+        "vel_dt_only",
+        "  max_dt_yrs_for_velocity_logT_lower_bound = 0.2d0\n",
+    );
+    let c = CaseConfig::read(&dt_only.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&c, "max_dt_yrs_for_velocity_logt_lower_bound"),
+        Class::Inert(_)
+    ));
+    assert_eq!(
+        c.config.velocity_bounds.max_dt_yrs_for_logt_lower_bound,
+        0.2
+    );
+
+    let q_bound =
+        scratch_case("vel_q_bad", "  velocity_q_upper_bound = 0.9d0\n");
+    let c = CaseConfig::read(&q_bound.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&c, "velocity_q_upper_bound"),
+        Class::Refused { .. }
+    ));
+}
+
+#[test]
+fn three_region_adjust_mass_bounds_are_honoured_and_stored() {
+    use spyres_next_lab::intake::Class;
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .unwrap_or_else(|| panic!("missing controls.{name}"))
+            .class
+    }
+    let s = scratch_case(
+        "adjust_mass_bounds",
+        "  min_q_for_k_below_const_q = 0.995d0\n\
+         \x20 max_logT_for_k_below_const_q = 100.0d0\n\
+         \x20 min_q_for_k_const_mass = 0.99d0\n\
+         \x20 max_q_for_k_const_mass = 0.99d0\n\
+         \x20 max_logT_for_k_const_mass = 100.0d0\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for name in [
+        "min_q_for_k_below_const_q",
+        "max_logt_for_k_below_const_q",
+        "min_q_for_k_const_mass",
+        "max_q_for_k_const_mass",
+        "max_logt_for_k_const_mass",
+    ] {
+        assert!(
+            matches!(class(&c, name), Class::Honoured(_)),
+            "{name}: {:?}",
+            class(&c, name)
+        );
+    }
+    let am = c.config.adjust_mass;
+    assert_eq!(am.min_q_for_k_below_const_q, 0.995);
+    assert_eq!(am.max_logt_for_k_below_const_q, 100.0);
+    assert_eq!(am.min_q_for_k_const_mass, 0.99);
+    assert_eq!(am.max_q_for_k_const_mass, 0.99);
+    assert_eq!(am.max_logt_for_k_const_mass, 100.0);
+
+    let bad = scratch_case(
+        "adjust_mass_bounds_bad",
+        "  min_q_for_k_const_mass = 'nope'\n",
+    );
+    let err = CaseConfig::read(&bad.path("head"), &inputs())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("min_q_for_k_const_mass")
+            && err.contains("wrong type, the control is Real"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn relax_to_star_cut_and_relax_max_number_retries_are_honoured() {
+    use spyres_next_lab::intake::Class;
+    fn line_class<'a>(c: &'a CaseConfig, group: &str, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.group == group && l.name == name)
+            .unwrap_or_else(|| panic!("missing {group}.{name}"))
+            .class
+    }
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        line_class(c, "controls", name)
+    }
+    let s = Scratch::new(
+        "star_cut_p4",
+        &[(
+            "head",
+            "&star_job\n\
+             \x20 remove_surface_by_relax_to_star_cut = .true.\n\
+             \x20 remove_surface_do_jrot = .false.\n\
+             \x20 remove_surface_do_entropy = .true.\n\
+             \x20 remove_surface_turn_off_energy_sources_and_sinks = .true.\n\
+             \x20 timescale_for_relax_composition = 1d12\n\
+             \x20 timescale_for_relax_entropy = 1d-5\n\
+             \x20 max_dt_for_relax_entropy = 1d-6\n\
+             \x20 num_timescales_for_relax_entropy = 50\n\
+             \x20 max_steps_to_relax_entropy = 10000\n\
+             /\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n\
+             \x20 relax_max_number_retries = 3000\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    for key in [
+        "remove_surface_by_relax_to_star_cut",
+        "remove_surface_do_jrot",
+        "remove_surface_do_entropy",
+        "remove_surface_turn_off_energy_sources_and_sinks",
+        "timescale_for_relax_composition",
+        "timescale_for_relax_entropy",
+        "max_dt_for_relax_entropy",
+        "num_timescales_for_relax_entropy",
+        "max_steps_to_relax_entropy",
+    ] {
+        assert!(
+            matches!(line_class(&c, "star_job", key), Class::Honoured(_)),
+            "{key}: {:?}",
+            line_class(&c, "star_job", key)
+        );
+    }
+    assert!(matches!(
+        class(&c, "relax_max_number_retries"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(c.config.relax_max_number_retries, 3000);
+    let cut = c.config.star_cut.as_ref().expect("star_cut");
+    assert!(cut.enabled);
+    assert!(!cut.do_jrot);
+    assert!(cut.do_entropy);
+    assert!(cut.turn_off_energy_sources_and_sinks);
+    assert_eq!(cut.timescale_for_relax_composition, 1.0e12);
+    assert_eq!(cut.timescale_for_relax_entropy, 1.0e-5);
+    assert_eq!(cut.max_dt_for_relax_entropy, 1.0e-6);
+    assert_eq!(cut.num_timescales_for_relax_entropy, 50.0);
+    assert_eq!(cut.max_steps_to_relax_entropy, 10_000);
+
+    let bad = Scratch::new(
+        "star_cut_p4_bad",
+        &[(
+            "head",
+            "&star_job\n\
+             \x20 timescale_for_relax_entropy = -1d0\n\
+             /\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n\
+             \x20 relax_max_number_retries = -5\n/\n",
+        )],
+    );
+    let cb = CaseConfig::read(&bad.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        line_class(&cb, "star_job", "timescale_for_relax_entropy"),
+        Class::Refused { .. }
+    ));
+    assert!(matches!(
+        class(&cb, "relax_max_number_retries"),
+        Class::Refused { .. }
+    ));
 }

@@ -437,10 +437,123 @@ impl MixTable {
         core
     }
 
+    /// `prune_bad_cz_min_Hp_height` (`star/private/mix_info.f90:675-690`):
+    /// clears convective zones whose radial extent `dr / Hp` is below
+    /// `min_hp_height` when burning is negligible and no interior cell is
+    /// `MixClass::Thermohaline`.
+    ///
+    /// When `eps_nuc` has length `nz`, checks `max(eps_nuc[k..=k_bot]) <
+    /// 10^min_log_eps_nuc` directly; when empty, protects any region whose
+    /// peak temperature and composition match [`BurnRegions`].
+    ///
+    /// Returns the number of pruned zones.
+    pub fn prune_bad_cz(
+        &mut self,
+        min_hp_height: f64,
+        min_log_eps_nuc: f64,
+        burn: &BurnRegions,
+        eps_nuc: &[f64],
+    ) -> usize {
+        if !(min_hp_height > 0.0) {
+            return 0;
+        }
+        let nz = self.nz();
+        if nz < 2 {
+            return 0;
+        }
+        let eps_limit = 10.0_f64.powf(min_log_eps_nuc);
+        let mut pruned = 0_usize;
+        let mut in_region = self.class[nz - 1] == MixClass::Convective;
+        let mut k_bot = nz - 1;
+        for k in (1..nz - 1).rev() {
+            if in_region {
+                if self.class[k] != MixClass::Convective {
+                    if self.prune_one_cz(
+                        k,
+                        k_bot,
+                        min_hp_height,
+                        eps_limit,
+                        burn,
+                        eps_nuc,
+                    ) {
+                        pruned += 1;
+                    }
+                    in_region = false;
+                }
+            } else if self.class[k] == MixClass::Convective {
+                k_bot = k + 1;
+                in_region = true;
+            }
+        }
+        if in_region
+            && self.prune_one_cz(
+                0,
+                k_bot,
+                min_hp_height,
+                eps_limit,
+                burn,
+                eps_nuc,
+            )
+        {
+            pruned += 1;
+        }
+        pruned
+    }
+
+    fn prune_one_cz(
+        &mut self,
+        k: usize,
+        k_bot: usize,
+        min_hp_height: f64,
+        eps_limit: f64,
+        burn: &BurnRegions,
+        eps_nuc: &[f64],
+    ) -> bool {
+        let nz = self.nz();
+        let dr = self.r[k] - self.r[k_bot];
+        let hp = 0.5 * (self.scale_height[k_bot] + self.scale_height[k]);
+        if !(hp > 0.0) || dr / hp >= min_hp_height {
+            return false;
+        }
+        if (k + 1..k_bot).any(|kk| self.class[kk] == MixClass::Thermohaline) {
+            return false;
+        }
+        let suppress = if eps_nuc.len() == nz {
+            let max_eps = (k..=k_bot)
+                .map(|kk| eps_nuc[kk])
+                .fold(f64::NEG_INFINITY, f64::max);
+            max_eps < eps_limit
+        } else {
+            let mut max_log_t = -1e99_f64;
+            let mut max_x = 0.0_f64;
+            let mut max_y = 0.0_f64;
+            for kk in k..=(k_bot + 1).min(nz - 1) {
+                max_log_t = max_log_t.max(self.t_log10(kk));
+                max_x = max_x.max(self.x[kk]);
+                max_y = max_y.max(self.y[kk]);
+            }
+            let burning = (max_log_t > burn.z_log_t
+                && max_y < burn.max_y_for_z)
+                || (max_log_t > burn.he_log_t && max_x < burn.max_x_for_he)
+                || max_log_t > burn.h_log_t;
+            !burning
+        };
+        if !suppress {
+            return false;
+        }
+        for kk in k..=k_bot {
+            self.grad_t[kk] = self.gradr[kk];
+            self.cdc[kk] = 0.0;
+            self.d[kk] = 0.0;
+            self.conv_vel[kk] = 0.0;
+            self.class[kk] = MixClass::None;
+        }
+        true
+    }
+
     /// `locate_convection_boundaries` (`star/private/mix_info.f90:532-
-    /// 788`) with MESA's default `prune_bad_cz_min_Hp_height = 0` (no
-    /// pruning; there is no setting for it here), so the burning rates
-    /// values), so the burning rates it would read are not needed.
+    /// 788`). Call [`Self::prune_bad_cz`] first when
+    /// `prune_bad_cz_min_Hp_height > 0`.
     #[must_use]
     pub fn locate_convection_boundaries(
         &self,
@@ -621,4 +734,78 @@ pub fn two_piece_linear_coeffs(
         let a2 = clip((x - x1) / (x2 - x1));
         [0.0, 1.0 - a2, a2]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BurnRegions, MixTable};
+    use crate::mlt::MixClass;
+
+    fn sample_table(nz: usize) -> MixTable {
+        MixTable {
+            d: vec![0.0; nz],
+            cdc: vec![0.0; nz],
+            conv_vel: vec![0.0; nz],
+            class: vec![MixClass::None; nz],
+            floor_only: Vec::new(),
+            cz_bdy_dq: vec![0.0; nz],
+            gradr: vec![0.4; nz],
+            grad_t: vec![0.25; nz],
+            grad_l: vec![0.3; nz],
+            grada: vec![0.3; nz],
+            scale_height: vec![1.0e8; nz],
+            mixing_length: vec![2.0e8; nz],
+            alpha_mlt: vec![2.0; nz],
+            r: (0..nz).map(|k| 1.0e10 - k as f64 * 5.0e6).collect(),
+            rho: vec![1.0e-5; nz],
+            ln_t: vec![5.0 * core::f64::consts::LN_10; nz],
+            peos: vec![1.0e8; nz],
+            ln_peos: vec![8.0 * core::f64::consts::LN_10; nz],
+            ln_d: vec![-5.0 * core::f64::consts::LN_10; nz],
+            grav: vec![1.0e5; nz],
+            q: vec![1.0; nz],
+            dq: vec![0.1; nz],
+            m: vec![1.0e33; nz],
+            x: vec![0.7; nz],
+            y: vec![0.28; nz],
+            cgrav: Vec::new(),
+            m_center: 0.0,
+            xmstar: 1.0e33,
+            r_center: 0.0,
+            mixing_length_alpha: 2.0,
+        }
+    }
+
+    #[test]
+    fn prune_bad_cz_clears_thin_nonburning_zone_and_keeps_burning_or_thick() {
+        let burn = BurnRegions::default();
+        // Thin zone: k=2..=4 has boundary span k=1..=5, dr = 2e7, Hp = 1e8
+        // -> dr/Hp = 0.2.
+        let mut t = sample_table(8);
+        for k in 2..=4 {
+            t.class[k] = MixClass::Convective;
+            t.d[k] = 1.0e10;
+            t.cdc[k] = 1.0e30;
+            t.conv_vel[k] = 1.0e5;
+            t.grad_t[k] = 0.2;
+        }
+        // Threshold 0.25 > dr/Hp = 0.2 -> pruned (including radiative k=1,5).
+        assert_eq!(t.prune_bad_cz(0.25, -99.0, &burn, &[0.0; 8]), 1);
+        for k in 1..=4 {
+            assert_eq!(t.class[k], MixClass::None);
+            assert_eq!(t.d[k], 0.0);
+            assert_eq!(t.cdc[k], 0.0);
+            assert_eq!(t.conv_vel[k], 0.0);
+            assert_eq!(t.grad_t[k], t.gradr[k]);
+        }
+        // Burning protects the zone even when dr/Hp < min_hp_height.
+        let mut t2 = sample_table(8);
+        for k in 2..=4 {
+            t2.class[k] = MixClass::Convective;
+        }
+        let mut eps = [0.0; 8];
+        eps[3] = 1.0e-5;
+        assert_eq!(t2.prune_bad_cz(0.5, -10.0, &burn, &eps), 0);
+        assert_eq!(t2.class[3], MixClass::Convective);
+    }
 }
