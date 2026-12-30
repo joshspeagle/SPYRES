@@ -10,7 +10,9 @@ use spyres_extras_next::{
 use spyres_next_astero::gyre::compute_grad_t_and_brunt_n2;
 use spyres_next_engine::micro::{EosOut, Field, KapOut, NetOut, NeuOut};
 use spyres_next_engine::state::{Derived, SpeciesMajor, State};
-use spyres_next_star::hooks::{EndView, FinishView, GyreAux, StarHooks};
+use spyres_next_star::hooks::{
+    CheckVerdict, EndView, FinishView, GyreAux, StarHooks,
+};
 use spyres_next_star::mlt::{
     Convection, Criterion, MltOption, ZetaForm, HENYEY_NU, HENYEY_Y,
 };
@@ -161,8 +163,8 @@ fn diffusion_smoothness_distinguishes_literal_bug_from_3pt_stencil() {
     .expect("parse");
     assert_eq!(hook.part, 1);
 
-    // after_evolve verdict: unavailable -> Err, steep (BAD literal) -> Err,
-    // linear (GOOD literal) -> Ok.
+    // after_evolve verdict: unavailable -> Failed, steep (BAD literal) ->
+    // Failed, linear (GOOD literal) -> Passed.
     let (state, species, _, _, _) = test_star();
     let report = Report::new(&state, &species, &[], ReportControls::default());
     let unavail = EndView {
@@ -175,10 +177,13 @@ fn diffusion_smoothness_distinguishes_literal_bug_from_3pt_stencil() {
     };
     let err_u = hook
         .after_evolve(&unavail)
-        .expect_err("unavailable brunt_n2_comp must fail");
+        .expect("unavailable brunt_n2_comp returns ending")
+        .expect("ending");
+    assert_eq!(err_u.verdict, CheckVerdict::Failed);
     assert!(
-        err_u.contains("0 checked") && err_u.contains("BAD"),
-        "{err_u}"
+        err_u.lines[0].contains("0 checked") && err_u.lines[0].contains("BAD"),
+        "{}",
+        err_u.lines[0]
     );
 
     let bad_view = EndView {
@@ -187,8 +192,10 @@ fn diffusion_smoothness_distinguishes_literal_bug_from_3pt_stencil() {
     };
     let err_b = hook
         .after_evolve(&bad_view)
-        .expect_err("literal >= 5e-2 must fail even when stencil_3pt < 5e-2");
-    assert!(err_b.contains("BAD"), "{err_b}");
+        .expect("literal >= 5e-2 returns ending even when stencil_3pt < 5e-2")
+        .expect("ending");
+    assert_eq!(err_b.verdict, CheckVerdict::Failed);
+    assert!(err_b.lines[0].contains("BAD"), "{}", err_b.lines[0]);
 
     let good_view = EndView {
         brunt_n2_comp: Some(&n2),
@@ -198,6 +205,7 @@ fn diffusion_smoothness_distinguishes_literal_bug_from_3pt_stencil() {
         .after_evolve(&good_view)
         .expect("literal < 5e-2 must pass")
         .expect("ending");
+    assert_eq!(ok_end.verdict, CheckVerdict::Passed);
     assert!(ok_end.lines[0].contains("GOOD"), "{:?}", ok_end.lines);
     assert!(
         ok_end.lines[1].contains("note (not verdict)"),

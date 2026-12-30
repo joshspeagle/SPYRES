@@ -153,6 +153,25 @@ fn rsp_verdict_checks_energy_and_period_with_case_tolerances() {
         RspVerdict::BadPeriod { .. }
     ));
 
+    let save_load = RspCase::from_values(
+        "rsp_save_and_load_file",
+        &StaticVals(&[("x_integer_ctrl(1)", "10"), ("x_ctrl(1)", "3.92305d0")]),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(matches!(
+        save_load.verdict(3.923_960, -5.0e-6),
+        RspVerdict::GoodMatch { .. }
+    ));
+    assert!(matches!(
+        save_load.verdict(3.923_960, 2.0e-5),
+        RspVerdict::BadEnergy { .. }
+    ));
+    assert!(matches!(
+        save_load.verdict(3.94, -5.0e-6),
+        RspVerdict::BadPeriod { .. }
+    ));
+
     let good = cepheid
         .rsp_verdict(3.923_960, Some(3.923_05), -3.865e-10)
         .expect("cepheid good");

@@ -2567,6 +2567,36 @@ fn run_just_call_my_extras_case(
         policy,
         &intake_warnings,
     )?;
+    let case_name = opts
+        .case_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("astero");
+    let own_line = match extras_decl.mode {
+        AsteroExtrasMode::ModeCheck { rel_tol, .. } => {
+            if let Some(ref fc) = freq_check_result {
+                let ok = fc.ok;
+                let verdict = if ok { "good" } else { "bad" };
+                format!(
+                    "own_check {case_name} {verdict} \
+                     actual_uhz={:e},expected_uhz={:e} rel_tol={rel_tol:e}",
+                    fc.actual_freq_uhz.unwrap_or(f64::NAN),
+                    fc.expected_freq_uhz
+                )
+            } else {
+                format!("own_check {case_name} none - no_expected_freq")
+            }
+        }
+        AsteroExtrasMode::SurfaceEffects => {
+            let verdict = if case_stop_ok { "good" } else { "bad" };
+            format!(
+                "own_check {case_name} {verdict} check_okay={case_stop_ok} -"
+            )
+        }
+        AsteroExtrasMode::Search => unreachable!(),
+    };
+    println!("{own_line}");
+    append_astero_line(&run_txt, &own_line);
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
@@ -2580,6 +2610,25 @@ fn run_just_call_my_extras_case(
         output_path,
         freq_check_result,
     })
+}
+
+/// Formats `example_astero`'s `own_check` line for `1 < best_chi2 < 15`
+/// (`astero/test_suite/example_astero/src/run_star_extras.f90:211-221`).
+#[must_use]
+pub fn format_example_astero_own_check(best_chi2: f64) -> String {
+    let ok = best_chi2.is_finite() && best_chi2 > 1.0 && best_chi2 < 15.0;
+    let verdict = if ok { "good" } else { "bad" };
+    format!(
+        "own_check example_astero {verdict} best_chi2={best_chi2:e} \
+         limit=(1,15)"
+    )
+}
+
+fn append_astero_line(run_txt: &Path, line: &str) {
+    if let Ok(mut txt) = std::fs::read_to_string(run_txt) {
+        let _ = writeln!(txt, "{line}");
+        let _ = std::fs::write(run_txt, txt);
+    }
 }
 
 /// Dispatches a supported `search_type` (`"from_file"`, `"use_first_values"`,
@@ -3304,6 +3353,16 @@ fn run_param_rows(
         policy,
         &intake_warnings,
     )?;
+    let case_name = opts
+        .case_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("astero");
+    if case_name == "example_astero" {
+        let own_line = format_example_astero_own_check(comparison.best_chi2);
+        println!("{own_line}");
+        append_astero_line(&run_txt, &own_line);
+    }
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
@@ -3317,4 +3376,21 @@ fn run_param_rows(
         output_path,
         freq_check_result,
     })
+}
+
+#[cfg(test)]
+mod own_check_tests {
+    use super::format_example_astero_own_check;
+
+    #[test]
+    fn example_astero_own_check_emits_good_and_bad() {
+        assert!(format_example_astero_own_check(5.0)
+            .starts_with("own_check example_astero good "));
+        assert!(format_example_astero_own_check(1.0)
+            .starts_with("own_check example_astero bad "));
+        assert!(format_example_astero_own_check(15.0)
+            .starts_with("own_check example_astero bad "));
+        assert!(format_example_astero_own_check(f64::NAN)
+            .starts_with("own_check example_astero bad "));
+    }
 }

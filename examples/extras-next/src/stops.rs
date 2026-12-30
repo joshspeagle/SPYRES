@@ -2,8 +2,8 @@
 //! Cases whose extras stop the run (`#2225`, hooks slices 1 and 2).
 
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
-    StarHooks, StepAction,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, StarHooks, StepAction,
 };
 
 use spyres_next_num::{Exact, MathPolicy};
@@ -77,6 +77,9 @@ impl StarHooks for ShockStop {
 pub struct WdAic {
     /// `x_integer_ctrl(1)`, the part number.
     pub part: i64,
+    /// Structured verdict recorded when `check_model` triggers a `PASS`/`FAIL`
+    /// stop (`src/run_star_extras.f90:149-170`).
+    pub verdict: Option<(CheckVerdict, &'static str)>,
 }
 
 const WD_AIC: Declaration = Declaration {
@@ -139,6 +142,15 @@ pub fn wd_aic_test(c: &WdAicCentre) -> Option<&'static str> {
 }
 
 impl WdAic {
+    /// Creates a new `wd_aic` hook for `part`.
+    #[must_use]
+    pub const fn new(part: i64) -> Self {
+        Self {
+            part,
+            verdict: None,
+        }
+    }
+
     /// The central quantities of the step `view`.
     ///
     /// # Errors
@@ -174,8 +186,59 @@ impl StarHooks for WdAic {
         if self.part <= 0 {
             return Ok(StepAction::Continue);
         }
-        Ok(wd_aic_test(&Self::centre(view)?)
-            .map_or(StepAction::Continue, |t| StepAction::Terminate(t.into())))
+        Ok(wd_aic_test(&Self::centre(view)?).map_or(
+            StepAction::Continue,
+            |t| {
+                let v = if t.starts_with("PASS:") {
+                    CheckVerdict::Passed
+                } else {
+                    CheckVerdict::Failed
+                };
+                self.verdict = Some((v, t));
+                StepAction::Terminate(t.into())
+            },
+        ))
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        if self.part <= 0 {
+            return Ok(None);
+        }
+        let values = vec![
+            ("log_center_density", view.report.log_center_density()),
+            (
+                "log_center_temperature",
+                view.report.log_center_temperature(),
+            ),
+        ];
+        if let Some((verdict, msg)) = self.verdict {
+            return Ok(Some(Ending {
+                values,
+                lines: vec![msg.to_owned()],
+                verdict,
+            }));
+        }
+        if view.stop.starts_with("max_steps") {
+            return Ok(Some(Ending {
+                values,
+                lines: vec![format!(
+                    "wd_aic: end check not reached ({})",
+                    view.stop
+                )],
+                verdict: CheckVerdict::None,
+            }));
+        }
+        Ok(Some(Ending {
+            values,
+            lines: vec![format!(
+                "wd_aic: no PASS/FAIL stop triggered before {}",
+                view.stop
+            )],
+            verdict: CheckVerdict::Failed,
+        }))
     }
 }
 
@@ -657,6 +720,7 @@ impl StarHooks for RcrbStar {
         Ok(Some(Ending {
             values: vec![("set_nzhi", k_f64)],
             lines: vec![format!("wrote inlist_nzhi with set_nzhi = {k}")],
+            verdict: CheckVerdict::None,
         }))
     }
 }
@@ -805,6 +869,24 @@ pub(crate) fn for_case(
             } else {
                 false
             };
+            let part = if matches!(
+                case,
+                "12M_pre_ms_to_core_collapse"
+                    | "20M_pre_ms_to_core_collapse"
+                    | "zams_to_cc_80"
+            ) {
+                int(values, "x_integer_ctrl(5)")?
+            } else {
+                0
+            };
+            let fe_core_infall_limit =
+                match values.value("fe_core_infall_limit") {
+                    None => crate::alpha::DEFAULT_FE_CORE_INFALL_LIMIT,
+                    Some(v) if v == "(default)" || v == "(unset)" => {
+                        crate::alpha::DEFAULT_FE_CORE_INFALL_LIMIT
+                    }
+                    Some(_) => real(values, "fe_core_infall_limit")?,
+                };
             crate::alpha::HydrogenAlpha::for_case(
                 case,
                 [
@@ -814,16 +896,18 @@ pub(crate) fn for_case(
                 ],
             )
             .map(|h| {
-                Box::new(h.with_custom_mass_change(custom_mdot))
-                    as Box<dyn StarHooks>
+                Box::new(
+                    h.with_custom_mass_change(custom_mdot)
+                        .with_fe_core_check(part, fe_core_infall_limit),
+                ) as Box<dyn StarHooks>
             })
         }
         "make_o_ne_wd" => Some(Box::new(InertPartStop {
             part: int(values, "x_integer_ctrl(1)")?,
         })),
-        "wd_aic" => Some(Box::new(WdAic {
-            part: int(values, "x_integer_ctrl(1)")?,
-        })),
+        "wd_aic" => {
+            Some(Box::new(WdAic::new(int(values, "x_integer_ctrl(1)")?)))
+        }
         "wd_nova_burst" => Some(Box::new(NovaBurst::new())),
         "R_CrB_star" => Some(Box::new(RcrbStar::new(logical(
             values,
@@ -858,6 +942,63 @@ mod rcrb_tests {
         assert_eq!(rcrb_nzhi(&[below, at_or_below, above]), 3);
         assert_eq!(rcrb_nzhi(&[above, below]), 1);
         assert_eq!(rcrb_nzhi(&[below, at_or_below]), 3);
+    }
+
+    #[test]
+    fn wd_aic_after_evolve_reports_pass_fail_and_none() {
+        use super::WdAic;
+        use spyres_next_engine::state::State;
+        use spyres_next_star::hooks::{CheckVerdict, EndView, StarHooks};
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::species::Species;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let s = State {
+            dm: vec![1.0],
+            ln_r: vec![1.0],
+            ln_t: vec![1.0],
+            ln_rho: vec![1.0],
+            lum: vec![1.0],
+            ..State::default()
+        };
+        let r = Report::new(&s, &sp, &[], ReportControls::default());
+        let view = EndView {
+            state: &s,
+            species: &sp,
+            report: &r,
+            stop: "max_age",
+            brunt_n2_comp: None,
+            end_diags: None,
+        };
+
+        let mut pass = WdAic::new(2);
+        pass.verdict = Some((
+            CheckVerdict::Passed,
+            "PASS: A=20 electron captures have started a thermal runaway in the core",
+        ));
+        let ok = pass.after_evolve(&view).unwrap().expect("ending");
+        assert_eq!(ok.verdict, CheckVerdict::Passed);
+
+        let mut fail = WdAic::new(2);
+        fail.verdict = Some((
+            CheckVerdict::Failed,
+            "FAIL: A=24 electron captures should have occurred by now",
+        ));
+        let bad = fail.after_evolve(&view).unwrap().expect("ending");
+        assert_eq!(bad.verdict, CheckVerdict::Failed);
+
+        let mut early = WdAic::new(2);
+        let early_end = early
+            .after_evolve(&EndView {
+                stop: "max_steps 10",
+                ..view
+            })
+            .unwrap()
+            .expect("ending");
+        assert_eq!(early_end.verdict, CheckVerdict::None);
+
+        let mut prep = WdAic::new(0);
+        assert!(prep.after_evolve(&view).unwrap().is_none());
     }
 
     #[test]

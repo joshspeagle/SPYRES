@@ -925,7 +925,6 @@ const INERT_PREFIXES: &[&str] = &[
     "save_",
     "pgstar",
     "first_model_for_timing",
-    "required_termination_code_string",
     "filename_for_profile_when_terminate",
     "warn_when_",
     "echo_",
@@ -3725,6 +3724,12 @@ pub fn classify(
     if group == "star_job" {
         if let Some(c) = save_model_controls(name, v) {
             return Some(c);
+        }
+        if name == "required_termination_code_string" {
+            return Some(Class::Honoured(
+                "checked against termination code -> stop_ok/stop_wrong"
+                    .to_owned(),
+            ));
         }
     }
     if let Some(c) = classify_rsp(group, name, v) {

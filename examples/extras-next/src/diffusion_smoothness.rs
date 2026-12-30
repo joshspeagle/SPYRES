@@ -14,7 +14,8 @@
 //! only (not part of the verdict).
 
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, StarHooks,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    StarHooks,
 };
 
 use crate::CaseValues;
@@ -146,7 +147,11 @@ impl StarHooks for DiffusionSmoothness {
             let line = "diffusion_smoothness: brunt_N2_composition_term \
                         unavailable at end of run (0 checked, BAD)";
             eprintln!("{line}");
-            return Err(line.to_owned());
+            return Ok(Some(Ending {
+                values: Vec::new(),
+                lines: vec![line.to_owned()],
+                verdict: CheckVerdict::Failed,
+            }));
         };
         let m = diffusion_smoothness_metrics(n2_comp)?;
         let lit_tag = if m.literal_good { "GOOD" } else { "BAD" };
@@ -167,15 +172,17 @@ impl StarHooks for DiffusionSmoothness {
         );
         eprintln!("{line1}");
         eprintln!("{note}");
-        if !m.literal_good {
-            return Err(line1);
-        }
         Ok(Some(Ending {
             values: vec![
                 ("sum_d2N2_div_150_literal", m.literal),
                 ("limit", SMOOTHNESS_LIMIT),
             ],
             lines: vec![line1, note],
+            verdict: if m.literal_good {
+                CheckVerdict::Passed
+            } else {
+                CheckVerdict::Failed
+            },
         }))
     }
 }

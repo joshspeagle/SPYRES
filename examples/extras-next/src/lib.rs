@@ -16,10 +16,13 @@
 mod accreted_material_j;
 mod alpha;
 mod check_pulse_atm;
+mod conv_core_cpm;
 mod diffusion_smoothness;
 mod dynamo_15m;
 mod extended_cp;
 mod gyre_in_mesa;
+mod hb_2m;
+mod hot_cool_wind;
 mod make_co_wd;
 mod make_env;
 mod make_sdb;
@@ -51,6 +54,7 @@ pub use accreted_material_j::{
 };
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
+pub use conv_core_cpm::ConvCoreCpm;
 pub use diffusion_smoothness::{
     diffusion_smoothness_metrics, DiffusionSmoothness, SmoothnessMetrics,
     SMOOTHNESS_LIMIT, SMOOTHNESS_WINDOW,
@@ -64,6 +68,8 @@ pub use gyre_in_mesa::{
     build_gyre_model, format_mode_row, mode_matches_target, GyreInMesa,
     GYRE_IN_MESA_DECL, GYRE_IN_MESA_RSG_DECL,
 };
+pub use hb_2m::Hb2m;
+pub use hot_cool_wind::HotCoolWind;
 pub use make_co_wd::{
     c12_c12_luminosity_lsun, MakeCoWd, C12_C12_CATEGORY, C_BURN_LIMIT_LSUN,
 };
@@ -192,6 +198,15 @@ pub fn hooks_for(
     if case == "wd_acc_small_dm" {
         return Ok(Some(Box::new(WdAccSmallDmCheck::from_values(values))));
     }
+    if case == "hb_2M" {
+        return Ok(Some(Box::new(Hb2m::from_values(values)?)));
+    }
+    if case == "hot_cool_wind" {
+        return Ok(Some(Box::new(HotCoolWind::from_values(values)?)));
+    }
+    if case == "conv_core_cpm" {
+        return Ok(Some(Box::new(ConvCoreCpm::from_values(values)?)));
+    }
     if case == "1.4M_ms_op_mono" {
         return Ok(Some(Box::new(OpMonoCheck)));
     }
@@ -214,8 +229,11 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 52] = [
+pub const HOOKED: [&str; 55] = [
     "accreted_material_j",
+    "conv_core_cpm",
+    "hb_2M",
+    "hot_cool_wind",
     "1.4M_ms_op_mono",
     "15M_dynamo",
     "1M_pre_ms_to_wd",

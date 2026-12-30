@@ -89,76 +89,6 @@ const ADJUST_NET: Declaration = Declaration {
     ],
 };
 
-const CONV_CORE_CPM: Declaration = Declaration {
-    extras_sha256:
-        "eaca8e274a87bf3e9a15b0d26a415c2544482c33f8a2b40548381facd7f14c66",
-    controls: &[
-        out(
-            "x_ctrl(1)",
-            "end-of-run range check of mass_conv_core",
-            "src/run_star_extras.f90:93",
-        ),
-        out(
-            "x_ctrl(2)",
-            "end-of-run range check of mass_conv_core",
-            "src/run_star_extras.f90:94",
-        ),
-    ],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &["end-of-run range check of mass_conv_core \
-         (src/run_star_extras.f90:93-107)"],
-};
-
-const HB_2M: Declaration = Declaration {
-    extras_sha256:
-        "2176023213d4aad34bb37e2ae938338b8facf46e4f069309ec0a880a1b067a6d",
-    controls: &[
-        out(
-            "x_integer_ctrl(1)",
-            "part number selecting the recorded core mass and its photo \
-             record",
-            "src/run_star_extras.f90:48, 64, 123, 232",
-        ),
-        out(
-            "x_ctrl(1)",
-            "end-of-run range check of mass_conv_core_y050",
-            "src/run_star_extras.f90:135",
-        ),
-        out(
-            "x_ctrl(2)",
-            "end-of-run range check of mass_conv_core_y050",
-            "src/run_star_extras.f90:136",
-        ),
-    ],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &[
-        "history column mass_conv_core_y050 (src/run_star_extras.f90:172-186), \
-         set by extras_finish_step at the first step with center_he4 < 0.5 \
-         (:232-237)",
-        "profile column zbar_div_abar (src/run_star_extras.f90:198-217)",
-        "photo record of mass_conv_core_y050 (src/run_star_extras.f90:48-67)",
-        "end-of-run range check and testhub value mass_conv_core_y050 \
-         (src/run_star_extras.f90:123-147)",
-    ],
-};
-
-const HOT_COOL_WIND: Declaration = Declaration {
-    extras_sha256:
-        "c3933ef9b055130c7265b4320146efa7931e91ee1e419ecd44c1861da7695f43",
-    controls: &[],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &[
-        "end-of-run tolerance check of log_surface_luminosity and mass \
-         printed by extras_after_evolve (src/run_star_extras.f90:78-86)",
-    ],
-};
-
 const CARBON_KH: Declaration = Declaration {
     extras_sha256:
         "168d2c0650a75259d37dacd9ffb1a3d609c75c29f68a024959f6345451c0b908",
@@ -222,10 +152,7 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
     ("adjust_net", &ADJUST_NET),
     ("carbon_kh", &CARBON_KH),
-    ("conv_core_cpm", &CONV_CORE_CPM),
-    ("hb_2M", &HB_2M),
     ("high_rot_darkening", &HIGH_ROT_DARKENING),
-    ("hot_cool_wind", &HOT_COOL_WIND),
     ("low_z", &LOW_Z),
     ("wd_cool_0.6M", &WD_COOL_0_6M),
 ];

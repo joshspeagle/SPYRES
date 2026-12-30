@@ -10,7 +10,7 @@ use spyres_extras_next::{
 };
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_star::consts::{M_SUN, R_SUN};
-use spyres_next_star::hooks::{EndDiags, EndView, StarHooks};
+use spyres_next_star::hooks::{CheckVerdict, EndDiags, EndView, StarHooks};
 use spyres_next_star::mlt::MixClass;
 use spyres_next_star::report::{Report, ReportControls};
 use spyres_next_star::species::Species;
@@ -62,8 +62,13 @@ fn minimal_state(nz: usize, m_msun: f64, model_number: u64) -> State {
 
 #[test]
 fn evaluate_checks_treats_zero_checked_and_out_of_range_as_bad() {
-    let zero = evaluate_checks("case", &[], &[]).unwrap_err();
-    assert!(zero.contains("0 checked") && zero.contains("BAD"), "{zero}");
+    let zero = evaluate_checks("case", &[], &[]).expect("ending");
+    assert_eq!(zero.verdict, CheckVerdict::Failed);
+    let zero_l = zero.lines.last().unwrap();
+    assert!(
+        zero_l.contains("0 checked") && zero_l.contains("BAD"),
+        "{zero_l}"
+    );
 
     let ok = evaluate_checks(
         "case",
@@ -76,6 +81,7 @@ fn evaluate_checks_treats_zero_checked_and_out_of_range_as_bad() {
         &[],
     )
     .expect("in range");
+    assert_eq!(ok.verdict, CheckVerdict::Passed);
     assert!(ok.lines[0].contains("GOOD"), "{}", ok.lines[0]);
 
     let bad = evaluate_checks(
@@ -88,8 +94,9 @@ fn evaluate_checks_treats_zero_checked_and_out_of_range_as_bad() {
         }],
         &[],
     )
-    .unwrap_err();
-    assert!(bad.contains("BAD"), "{bad}");
+    .expect("ending");
+    assert_eq!(bad.verdict, CheckVerdict::Failed);
+    assert!(bad.lines.last().unwrap().contains("BAD"), "{:?}", bad.lines);
 
     // Any missing required field must also fail the verdict as BAD.
     let miss = evaluate_checks(
@@ -102,8 +109,13 @@ fn evaluate_checks_treats_zero_checked_and_out_of_range_as_bad() {
         }],
         &["missing_field"],
     )
-    .unwrap_err();
-    assert!(miss.contains("1 missing") && miss.contains("BAD"), "{miss}");
+    .expect("ending");
+    assert_eq!(miss.verdict, CheckVerdict::Failed);
+    let miss_l = miss.lines.last().unwrap();
+    assert!(
+        miss_l.contains("1 missing") && miss_l.contains("BAD"),
+        "{miss_l}"
+    );
 }
 
 #[test]
@@ -121,8 +133,14 @@ fn op_mono_check_good_and_zero_steps_bad() {
             brunt_n2_comp: None,
             end_diags: None,
         })
-        .unwrap_err();
-    assert!(err.contains("0 checked") && err.contains("BAD"), "{err}");
+        .unwrap()
+        .expect("ending");
+    assert_eq!(err.verdict, CheckVerdict::Failed);
+    let err_l = err.lines.last().unwrap();
+    assert!(
+        err_l.contains("0 checked") && err_l.contains("BAD"),
+        "{err_l}"
+    );
 
     let s1 = minimal_state(4, 1.4, 10);
     let r1 = Report::new(&s1, &sp, &[], ReportControls::default());
@@ -137,6 +155,7 @@ fn op_mono_check_good_and_zero_steps_bad() {
         })
         .unwrap()
         .expect("ending");
+    assert_eq!(ok.verdict, CheckVerdict::Passed);
     assert!(ok.lines[0].contains("GOOD"), "{}", ok.lines[0]);
 }
 
@@ -145,8 +164,13 @@ fn wd_acc_small_dm_profile_good_bad_and_zero_accreted_bad() {
     // 0 accreted mass -> 0 checked -> BAD.
     let zero =
         check_accretion_profile(&[1.0e20; 4], &[0.7; 4], 0.0, 0.7, 0.0, 0.0)
-            .unwrap_err();
-    assert!(zero.contains("0 checked") && zero.contains("BAD"), "{zero}");
+            .expect("ending");
+    assert_eq!(zero.verdict, CheckVerdict::Failed);
+    let zero_l = zero.lines.last().unwrap();
+    assert!(
+        zero_l.contains("0 checked") && zero_l.contains("BAD"),
+        "{zero_l}"
+    );
 
     // Clean step profile: 10 zones of 1e24 g each; accreted = 4e24 g.
     let dm = vec![1.0e24; 10];
@@ -157,13 +181,15 @@ fn wd_acc_small_dm_profile_good_bad_and_zero_accreted_bad() {
     let m0 = 0.0;
     let ok = check_accretion_profile(&dm, &h1, 4.0e24, 0.7, 0.0, m0)
         .expect("clean accretion profile");
+    assert_eq!(ok.verdict, CheckVerdict::Passed);
     assert!(ok.lines.last().unwrap().contains("GOOD"), "{:?}", ok.lines);
 
-    // Corrupted accreted layer -> BAD -> Err.
+    // Corrupted accreted layer -> BAD -> Failed verdict (ending preserved).
     h1[0] = 0.2;
-    let bad =
-        check_accretion_profile(&dm, &h1, 4.0e24, 0.7, 0.0, m0).unwrap_err();
-    assert!(bad.contains("BAD"), "{bad}");
+    let bad = check_accretion_profile(&dm, &h1, 4.0e24, 0.7, 0.0, m0)
+        .expect("ending");
+    assert_eq!(bad.verdict, CheckVerdict::Failed);
+    assert!(bad.lines.last().unwrap().contains("BAD"), "{:?}", bad.lines);
 }
 
 #[test]
@@ -182,13 +208,19 @@ fn unconfigured_wd_acc_and_wd_diffusion_and_dynamo_return_bad() {
     let empty = MapValues(&[]);
     let err_acc = WdAccSmallDmCheck::from_values(&empty)
         .after_evolve(&view)
-        .unwrap_err();
-    assert!(err_acc.contains("0 checked") && err_acc.contains("BAD"));
+        .unwrap()
+        .expect("ending");
+    assert_eq!(err_acc.verdict, CheckVerdict::Failed);
+    let acc_l = err_acc.lines.last().unwrap();
+    assert!(acc_l.contains("0 checked") && acc_l.contains("BAD"));
 
     let err_diff = WdDiffusionCheck::from_values(&empty)
         .after_evolve(&view)
-        .unwrap_err();
-    assert!(err_diff.contains("0 checked") && err_diff.contains("BAD"));
+        .unwrap()
+        .expect("ending");
+    assert_eq!(err_diff.verdict, CheckVerdict::Failed);
+    let diff_l = err_diff.lines.last().unwrap();
+    assert!(diff_l.contains("0 checked") && diff_l.contains("BAD"));
 
     // The parts that ask for no test end well and say that nothing was
     // checked; the part that asks for it cannot pass on an empty star.
@@ -196,19 +228,27 @@ fn unconfigured_wd_acc_and_wd_diffusion_and_dynamo_return_bad() {
         .after_evolve(&view)
         .expect("a part without a test ends well")
         .expect("and says so");
+    assert_eq!(prep.verdict, CheckVerdict::None);
     assert!(prep.lines[0].contains("0 checked"), "{:?}", prep.lines);
     assert!(!prep.lines[0].contains("GOOD"), "{:?}", prep.lines);
     let err_dyn =
         Dynamo15M::from_values(&MapValues(&[("x_logical_ctrl(1)", ".true.")]))
             .after_evolve(&view)
-            .unwrap_err();
-    assert!(err_dyn.contains("BAD"), "{err_dyn}");
+            .unwrap()
+            .expect("ending");
+    assert_eq!(err_dyn.verdict, CheckVerdict::Failed);
+    assert!(err_dyn.lines.last().unwrap().contains("BAD"));
 
-    let err_th = Thermohaline1M.after_evolve(&view).unwrap_err();
-    assert!(err_th.contains("BAD"), "{err_th}");
+    let err_th = Thermohaline1M.after_evolve(&view).unwrap().expect("ending");
+    assert_eq!(err_th.verdict, CheckVerdict::Failed);
+    assert!(err_th.lines.last().unwrap().contains("BAD"));
 
-    let err_sc = SemiconvectionCheck.after_evolve(&view).unwrap_err();
-    assert!(err_sc.contains("BAD"), "{err_sc}");
+    let err_sc = SemiconvectionCheck
+        .after_evolve(&view)
+        .unwrap()
+        .expect("ending");
+    assert_eq!(err_sc.verdict, CheckVerdict::Failed);
+    assert!(err_sc.lines.last().unwrap().contains("BAD"));
 }
 
 #[test]
@@ -240,6 +280,7 @@ fn end_diags_wire_wd_diffusion_and_semiconvection_honestly() {
         })
         .unwrap()
         .expect("ending");
+    assert_eq!(sc_ok.verdict, CheckVerdict::Passed);
     assert!(
         sc_ok.lines.last().unwrap().contains("GOOD"),
         "{:?}",
@@ -261,8 +302,10 @@ fn end_diags_wire_wd_diffusion_and_semiconvection_honestly() {
             brunt_n2_comp: None,
             end_diags: Some(&diags_bad),
         })
-        .unwrap_err();
-    assert!(sc_bad.contains("BAD"), "{sc_bad}");
+        .unwrap()
+        .expect("ending");
+    assert_eq!(sc_bad.verdict, CheckVerdict::Failed);
+    assert!(sc_bad.lines.last().unwrap().contains("BAD"));
 
     let wd_ok = WdDiffusionCheck::from_values(&MapValues(&[(
         "teff_lower_limit",
@@ -278,6 +321,7 @@ fn end_diags_wire_wd_diffusion_and_semiconvection_honestly() {
     })
     .unwrap()
     .expect("ending");
+    assert_eq!(wd_ok.verdict, CheckVerdict::Passed);
     assert!(
         wd_ok.lines.last().unwrap().contains("GOOD"),
         "{:?}",
@@ -300,8 +344,10 @@ fn end_diags_wire_wd_diffusion_and_semiconvection_honestly() {
             brunt_n2_comp: None,
             end_diags: Some(&diags_bad),
         })
-        .unwrap_err();
-    assert!(wd_bad.contains("BAD"), "{wd_bad}");
+        .unwrap()
+        .expect("ending");
+    assert_eq!(wd_bad.verdict, CheckVerdict::Failed);
+    assert!(wd_bad.lines.last().unwrap().contains("BAD"));
 }
 
 #[test]
@@ -342,6 +388,7 @@ fn end_diags_wire_thermohaline_rotation_checks_honestly() {
         })
         .unwrap()
         .expect("ending");
+    assert_eq!(ok.verdict, CheckVerdict::Passed);
     assert!(ok.lines.last().unwrap().contains("GOOD"), "{:?}", ok.lines);
     assert!(ok.lines.iter().any(|l| l.contains("avg_D_ST_0.24_0.25")));
     assert!(ok.lines.iter().any(|l| l.contains("avg_nu_ST_0.24_0.25")));
@@ -361,6 +408,67 @@ fn end_diags_wire_thermohaline_rotation_checks_honestly() {
             brunt_n2_comp: None,
             end_diags: Some(&diags_bad),
         })
-        .unwrap_err();
-    assert!(bad.contains("BAD"), "{bad}");
+        .unwrap()
+        .expect("ending");
+    assert_eq!(bad.verdict, CheckVerdict::Failed);
+    assert!(bad.lines.last().unwrap().contains("BAD"));
+}
+
+#[test]
+fn dynamo_15m_after_evolve_passed_and_failed() {
+    let sp = Species::of_net_name("basic.net").expect("basic.net");
+    let nz = 14;
+    let mut s = minimal_state(nz, 14.0, 5);
+    s.ln_t.fill(10.0_f64.powf(7.5).ln());
+    s.ln_rho.fill(10.0_f64.powf(2.0).ln());
+    s.ln_r = (0..nz)
+        .map(|k| if k == 0 { 1.0e3 * R_SUN } else { 1.0e10 }.ln())
+        .collect();
+    let mut j_rot = vec![1.0e15; nz];
+    j_rot[0] = 1.0e18;
+    s.j_rot = Some(j_rot);
+    for k in 11..nz {
+        s.x.set(sp.h1, k, 0.0);
+        s.x.set(sp.he4, k, 0.98);
+    }
+    let r = Report::new(&s, &sp, &[], ReportControls::default());
+    let diags_ok = EndDiags {
+        d_es: Some(vec![1.0e3; nz]),
+        d_st: Some(vec![1.0e6; nz]),
+        nu_st: Some(vec![1.0e10; nz]),
+        ..EndDiags::default()
+    };
+    let mut hook =
+        Dynamo15M::from_values(&MapValues(&[("x_logical_ctrl(1)", ".true.")]));
+    let ok = hook
+        .after_evolve(&EndView {
+            state: &s,
+            species: &sp,
+            report: &r,
+            stop: "max_age",
+            brunt_n2_comp: None,
+            end_diags: Some(&diags_ok),
+        })
+        .unwrap()
+        .expect("ending");
+    assert_eq!(ok.verdict, CheckVerdict::Passed, "{:?}", ok.lines);
+
+    let diags_bad = EndDiags {
+        d_es: Some(vec![1.0; nz]), // log10 = 0 < 1.0 -> BAD
+        d_st: Some(vec![1.0e6; nz]),
+        nu_st: Some(vec![1.0e10; nz]),
+        ..EndDiags::default()
+    };
+    let bad = hook
+        .after_evolve(&EndView {
+            state: &s,
+            species: &sp,
+            report: &r,
+            stop: "max_age",
+            brunt_n2_comp: None,
+            end_diags: Some(&diags_bad),
+        })
+        .unwrap()
+        .expect("ending");
+    assert_eq!(bad.verdict, CheckVerdict::Failed, "{:?}", bad.lines);
 }

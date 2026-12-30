@@ -4,7 +4,8 @@
 
 use spyres_next_star::consts::{LN10, M_SUN};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, StarHooks,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    StarHooks,
 };
 
 use crate::own_check::{
@@ -66,6 +67,7 @@ impl StarHooks for Dynamo15M {
             return Ok(Some(Ending {
                 values: vec![("checked", 0.0)],
                 lines: vec![line.to_owned()],
+                verdict: CheckVerdict::None,
             }));
         }
         let s = view.state;

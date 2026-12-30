@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 
 use spyres_next_star::consts::{G, L_SUN, M_SUN, R_SUN};
 use spyres_next_star::hooks::{
-    require_good_verdict, ControlDecl, ControlUse, Declaration, EndView,
-    Ending, FinishView, OtherDecl, OtherTimestepRule, OtherTorqueRule,
-    OtherUse, OtherWindRule, StarHooks, StepAction,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, OtherDecl, OtherTimestepRule, OtherTorqueRule, OtherUse,
+    OtherWindRule, StarHooks, StepAction,
 };
 use spyres_next_star::rotation::total_angular_momentum;
 
@@ -403,34 +403,43 @@ impl StarHooks for MagneticBraking {
              residual={residual:.6e} ({resid_pct:+.3}%, incl. wind loss) \
              calls={torque_calls}"
         );
-        let verdict = if view.stop.starts_with("max_steps") {
-            None
-        } else if v_rot >= V_ROT_LIMIT_CM_S {
-            Some(format!(
-                "BAD — Test failed: surf_avg_v_rot={v_rot:.3e} cm/s >= limit \
-                 {V_ROT_LIMIT_CM_S:.3e} cm/s (1.0 km/s); {j_line}"
-            ))
-        } else if torque_calls == 0 {
-            None
-        } else {
-            Some(format!(
-                "GOOD — Test is ok: surf_avg_v_rot={v_rot:.3e} cm/s < limit \
-                 {V_ROT_LIMIT_CM_S:.3e} cm/s (1.0 km/s)"
-            ))
-        };
-        require_good_verdict(
-            "magnetic_braking",
-            view.stop,
-            verdict.as_deref(),
-        )?;
-        let line = verdict.unwrap_or_else(|| {
-            format!(
-                "skipped on {}: end check not reached; \
-                 surf_avg_v_rot={v_rot:.3e} cm/s (limit < \
-                 {V_ROT_LIMIT_CM_S:.3e} cm/s)",
-                view.stop
+        let (line, check_verdict) = if view.stop.starts_with("max_steps") {
+            (
+                format!(
+                    "skipped on {}: end check not reached; \
+                     surf_avg_v_rot={v_rot:.3e} cm/s (limit < \
+                     {V_ROT_LIMIT_CM_S:.3e} cm/s)",
+                    view.stop
+                ),
+                CheckVerdict::None,
             )
-        });
+        } else if !(v_rot < V_ROT_LIMIT_CM_S) {
+            (
+                format!(
+                    "BAD — Test failed: surf_avg_v_rot={v_rot:.3e} cm/s >= limit \
+                     {V_ROT_LIMIT_CM_S:.3e} cm/s (1.0 km/s); {j_line}"
+                ),
+                CheckVerdict::Failed,
+            )
+        } else if torque_calls == 0 {
+            (
+                format!(
+                    "BAD — 0 torque calls checked on {}; \
+                     surf_avg_v_rot={v_rot:.3e} cm/s (limit < \
+                     {V_ROT_LIMIT_CM_S:.3e} cm/s)",
+                    view.stop
+                ),
+                CheckVerdict::Failed,
+            )
+        } else {
+            (
+                format!(
+                    "GOOD — Test is ok: surf_avg_v_rot={v_rot:.3e} cm/s < limit \
+                     {V_ROT_LIMIT_CM_S:.3e} cm/s (1.0 km/s)"
+                ),
+                CheckVerdict::Passed,
+            )
+        };
         Ok(Some(Ending {
             values: vec![
                 ("surf_avg_v_rot_cm_s", v_rot),
@@ -440,6 +449,7 @@ impl StarHooks for MagneticBraking {
                 ("sum_torque_dt", sum_tdt),
             ],
             lines: vec![j_line, line],
+            verdict: check_verdict,
         }))
     }
 }
@@ -633,7 +643,7 @@ mod tests {
     #[test]
     fn magnetic_braking_reads_view_mstar_dot_and_fails_bad_end_check() {
         use spyres_next_engine::state::State;
-        use spyres_next_star::hooks::{EndView, OtherTorqueView};
+        use spyres_next_star::hooks::{CheckVerdict, EndView, OtherTorqueView};
         use spyres_next_star::report::Report;
         use spyres_next_star::species::Species;
 
@@ -724,10 +734,14 @@ mod tests {
                 brunt_n2_comp: None,
                 end_diags: Some(&fast_diags),
             })
-            .unwrap_err();
+            .unwrap()
+            .unwrap();
+        assert_eq!(err.verdict, CheckVerdict::Failed);
         assert!(
-            err.contains("Test failed") && err.contains("J_check"),
-            "{err}"
+            err.lines[1].contains("Test failed")
+                && err.lines[1].contains("J_check"),
+            "{:?}",
+            err.lines
         );
 
         // No torque check on a non-max_steps stop must fail as BAD.
@@ -748,8 +762,24 @@ mod tests {
                 brunt_n2_comp: None,
                 end_diags: Some(&slow_diags),
             })
-            .unwrap_err();
-        assert!(bad.contains("BAD"), "{bad}");
+            .unwrap()
+            .unwrap();
+        assert_eq!(bad.verdict, CheckVerdict::Failed);
+        assert!(bad.lines[1].contains("BAD"), "{:?}", bad.lines);
+
+        // Early max_steps stop reports CheckVerdict::None.
+        let early = cold
+            .after_evolve(&EndView {
+                state: &st,
+                species: &sp,
+                report: &rep,
+                stop: "max_steps",
+                brunt_n2_comp: None,
+                end_diags: Some(&slow_diags),
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(early.verdict, CheckVerdict::None);
 
         // Active torque check + v_rot_avg_surf < 1 km/s passes and preserves
         // the first half's accumulated `sum_torque_dt`.
@@ -764,6 +794,7 @@ mod tests {
             })
             .unwrap()
             .unwrap();
+        assert_eq!(ok.verdict, CheckVerdict::Passed);
         assert!(ok.lines[0].contains("J_check"), "{:?}", ok.lines);
         let sum_tdt = ok
             .values
