@@ -461,6 +461,10 @@ pub struct StarConfig {
     /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
     /// `None`, the default: no limit) (`#2225`).
     pub mesh_cell_limits: (Option<f64>, Option<f64>),
+    /// MESA's `T_function1_weight` (default `110.0`).
+    pub mesh_t_weight: f64,
+    /// MESA's `include_L_in_correction_limits` (default `true`).
+    pub include_l_in_correction_limits: bool,
     /// MESA's `merge_if_dlnR_too_small` in the remesher
     /// ([`crate::remesh::MeshControls::merge_if_dlnr_too_small`]; `false`,
     /// MESA's default).
@@ -1194,6 +1198,8 @@ impl StarConfig {
             mesh_burn: None,
             mesh_logx: Vec::new(),
             mesh_cell_limits: (None, None),
+            mesh_t_weight: crate::remesh::MeshControls::default().t_weight,
+            include_l_in_correction_limits: true,
             mesh_high_t: None,
             mesh_conv_bdy: None,
             mesh_xa: crate::remesh::MeshControls::default().xa,
@@ -2193,6 +2199,7 @@ impl StarConfig {
             mesh.controls.max_center_cell_dq,
         ) = self.mesh_cell_limits;
         mesh.controls.high_t = self.mesh_high_t;
+        mesh.controls.t_weight = self.mesh_t_weight;
         mesh.controls.merge_if_dlnr_too_small =
             self.mesh_merge_if_dlnr_too_small;
         mesh.controls.no_split_thin = self.mesh_no_split_thin;
@@ -2355,6 +2362,8 @@ impl StarConfig {
                     );
                 }
                 s.surface = self.surface;
+                s.include_l_in_correction_limits =
+                    self.include_l_in_correction_limits;
                 if let Some(rc) = &self.receipts {
                     use crate::receipts::ReceiptValue;
                     let at = "crates/spyres-next-star/src/recipe.rs:2083";
@@ -2481,7 +2490,9 @@ impl StarConfig {
                                 at,
                             );
                         }
-                        Surface::Grey | Surface::Irradiated(_) => {
+                        Surface::Grey
+                        | Surface::Irradiated(_)
+                        | Surface::ConstantPt { .. } => {
                             rc.wait(
                                 "atm_table",
                                 "atm_option = 'table'",
@@ -3237,6 +3248,8 @@ impl StarConfig {
             mesh_burn,
             mesh_logx,
             mesh_cell_limits,
+            mesh_t_weight,
+            include_l_in_correction_limits,
             mesh_high_t,
             mesh_conv_bdy,
             mesh_xa,
@@ -3454,6 +3467,11 @@ impl StarConfig {
             ("mesh_burn", d(mesh_burn)),
             ("mesh_logx", d(mesh_logx)),
             ("mesh_cell_limits", d(mesh_cell_limits)),
+            ("mesh_t_weight", d(mesh_t_weight)),
+            (
+                "include_l_in_correction_limits",
+                d(include_l_in_correction_limits),
+            ),
             ("mesh_high_t", d(mesh_high_t)),
             ("mesh_conv_bdy", d(mesh_conv_bdy)),
             ("remove_singletons", d(remove_singletons)),

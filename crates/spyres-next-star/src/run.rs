@@ -76,6 +76,28 @@ pub struct Micro {
     pub cgrav: Option<crate::cgrav::Cgrav>,
 }
 
+/// Evaluates gas pressure `ln(P_gas / dyn cm^-2)` under `cfg`'s EOS settings
+/// for a single zone `(ln_rho, ln_t, xa)` (e.g. `build_isothermal_ball`).
+///
+/// # Errors
+/// When the network species cannot be resolved or the EOS evaluation fails.
+pub fn eval_ln_pgas(
+    cfg: &StarConfig,
+    ln_rho: f64,
+    ln_t: f64,
+    xa: &[f64],
+) -> Result<f64, String> {
+    let sp =
+        species_of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())?;
+    let chem_id: Vec<usize> = sp.iter().map(|s| s.chem_id).collect();
+    let eos = spyres_next_eos::FastEos::with_config(chem_id, cfg.eos_config())
+        .map_err(|e| format!("FastEos init: {e}"))?;
+    let z = eos
+        .eval_zone(ln_rho, ln_t, xa, 0)
+        .map_err(|e| format!("eval_ln_pgas: {e}"))?;
+    Ok(z.res[spyres_eos::I_LN_PGAS])
+}
+
 impl Micro {
     /// The per-face gravitational constant the energy balance reads: the
     /// case's held `cgrav` ([`crate::cgrav::Cgrav::held`]), empty
@@ -4999,6 +5021,14 @@ pub(crate) fn evolve_core_stoppable(
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     cfg.validate_core_edge()?;
+    let mut cfg = cfg.clone();
+    if let Some((ln_p, ln_t)) = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_surface_pt)
+    {
+        cfg.surface = crate::surface::Surface::ConstantPt { ln_p, ln_t };
+    }
+    let cfg = &cfg;
     let no_screening = hooks
         .as_deref()
         .is_some_and(crate::hooks::StarHooks::disable_screening);

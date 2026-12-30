@@ -16,6 +16,7 @@
 mod accreted_material_j;
 mod alpha;
 mod check_pulse_atm;
+mod conductive_flame;
 mod conv_core_cpm;
 mod diffusion_smoothness;
 mod dynamo_15m;
@@ -57,6 +58,10 @@ pub use accreted_material_j::{
 };
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
+pub use conductive_flame::{
+    build_isothermal_ball_state, flame_properties, ConductiveFlame,
+    ConductiveFlameParams, CONDUCTIVE_FLAME_DECL,
+};
 pub use conv_core_cpm::ConvCoreCpm;
 pub use diffusion_smoothness::{
     diffusion_smoothness_metrics, DiffusionSmoothness, SmoothnessMetrics,
@@ -230,6 +235,9 @@ pub fn hooks_for(
     if case == "other_physics_hooks" {
         return Ok(Some(Box::new(OtherPhysicsHooks::from_values(values)?)));
     }
+    if case == "conductive_flame" {
+        return Ok(Some(Box::new(ConductiveFlame::from_values(values)?)));
+    }
     if matches!(
         case,
         "gyre_in_mesa_bcep"
@@ -249,9 +257,10 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 58] = [
+pub const HOOKED: [&str; 59] = [
     "other_physics_hooks",
     "accreted_material_j",
+    "conductive_flame",
     "conv_core_cpm",
     "hb_2M",
     "hot_cool_wind",

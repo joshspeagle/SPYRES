@@ -470,35 +470,71 @@ pub fn parse_initial_model_start_request(
     if !job_bool(report, "create_initial_model") {
         return Ok(None);
     }
-    if let Some(l) = report.lines.iter().find(|l| {
-        l.group == "eos"
-            && l.source != "default"
-            && !l.name.starts_with("read_extra_")
-            && !l.name.starts_with("extra_")
-    }) {
-        return Err(format!(
-            "create_initial_model intake does not yet map non-default &eos \
-             {} = {}",
-            l.name, l.value
-        ));
+    let use_other_builder = report.lines.iter().any(|l| {
+        l.group == "controls"
+            && l.name == "use_other_build_initial_model"
+            && matches!(
+                l.value.trim().to_ascii_lowercase().as_str(),
+                ".true." | "true" | "t"
+            )
+    });
+    if !use_other_builder {
+        if let Some(l) = report.lines.iter().find(|l| {
+            l.group == "eos"
+                && l.source != "default"
+                && !l.name.starts_with("read_extra_")
+                && !l.name.starts_with("extra_")
+        }) {
+            return Err(format!(
+                "create_initial_model intake does not yet map non-default \
+                 &eos {} = {}",
+                l.name, l.value
+            ));
+        }
     }
-    let mass_g =
-        parse_required_f64(report, "mass_in_gm_for_create_initial_model")?;
-    if !mass_g.is_finite() || mass_g <= 0.0 {
-        return Err(format!(
-            "&star_job mass_in_gm_for_create_initial_model = {mass_g} must be \
-             positive"
-        ));
-    }
-    let radius_cm =
-        parse_required_f64(report, "radius_in_cm_for_create_initial_model")?;
-    if !radius_cm.is_finite() || radius_cm <= 0.0 {
-        return Err(format!(
-            "&star_job radius_in_cm_for_create_initial_model = {radius_cm} \
-             must be positive"
-        ));
-    }
-    let initial_z = parse_controls_required_f64(report, "initial_z")?;
+    let mass_g = if use_other_builder {
+        parse_opt_f64(
+            report,
+            "star_job",
+            "mass_in_gm_for_create_initial_model",
+        )?
+        .unwrap_or(0.0)
+    } else {
+        let m =
+            parse_required_f64(report, "mass_in_gm_for_create_initial_model")?;
+        if !m.is_finite() || m <= 0.0 {
+            return Err(format!(
+                "&star_job mass_in_gm_for_create_initial_model = {m} must be \
+                 positive"
+            ));
+        }
+        m
+    };
+    let radius_cm = if use_other_builder {
+        parse_opt_f64(
+            report,
+            "star_job",
+            "radius_in_cm_for_create_initial_model",
+        )?
+        .unwrap_or(0.0)
+    } else {
+        let r = parse_required_f64(
+            report,
+            "radius_in_cm_for_create_initial_model",
+        )?;
+        if !r.is_finite() || r <= 0.0 {
+            return Err(format!(
+                "&star_job radius_in_cm_for_create_initial_model = {r} \
+                 must be positive"
+            ));
+        }
+        r
+    };
+    let initial_z = if use_other_builder {
+        parse_opt_f64(report, "controls", "initial_z")?.unwrap_or(cfg.zbase)
+    } else {
+        parse_controls_required_f64(report, "initial_z")?
+    };
     let mut spec = InitialModelSpec::new(mass_g, radius_cm, initial_z);
     if let Some(v) = parse_opt_f64(report, "controls", "initial_y")? {
         spec.initial_y = v;

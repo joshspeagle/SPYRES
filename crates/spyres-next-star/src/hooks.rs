@@ -1013,6 +1013,12 @@ pub trait StarHooks {
         false
     }
 
+    /// Optional constant `(ln P, ln T)` outer boundary installed for
+    /// `use_other_surface_PT` (called after [`Self::start_model`]).
+    fn other_surface_pt(&self) -> Option<(f64, f64)> {
+        None
+    }
+
     /// The rule for MESA's `other_mesh_functions`; `None` when the case's
     /// extras do not point it.
     fn other_mesh_functions(&self) -> Option<OtherMeshRule> {

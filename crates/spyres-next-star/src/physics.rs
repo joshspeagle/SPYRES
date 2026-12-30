@@ -1310,6 +1310,9 @@ fn zone_rows<R: Real, E: Extras>(
             None,
             Surface::TTau(_) | Surface::Table(_) | Surface::Irradiated(_),
         ) => t_tau_rows(z, &own, rho, p)?,
+        (None, Surface::ConstantPt { ln_p, ln_t }) => {
+            (own.ln_p - c(ln_p), own.ln_t - c(ln_t))
+        }
         (Some(o), _) => {
             let (t_out, t_own) = (o.ln_t.exp(), own.ln_t.exp());
             let face =
@@ -2109,6 +2112,9 @@ pub struct StarStructure {
     /// The outer boundary: [`Surface::Grey`] (default) or MESA's `T_tau`
     /// atmosphere ([`crate::surface`]).
     pub surface: Surface,
+    /// `include_L_in_correction_limits` (default `true`): when `false`, zeroes
+    /// luminosity weights in Newton's correction norm and max.
+    pub include_l_in_correction_limits: bool,
     /// The atmosphere's microphysics, for the `T_tau` opacity choices
     /// that need it ([`crate::surface_solve`]).
     pub atm_micro: Option<crate::surface_solve::AtmMicro>,
@@ -2634,6 +2640,7 @@ impl StarStructure {
             surface_half_cell: true,
             momentum_outer_bc: false,
             surface: Surface::Grey,
+            include_l_in_correction_limits: true,
             atm_micro: None,
             atm_tables: None,
             starspots: None,
@@ -2959,7 +2966,10 @@ impl StarStructure {
             // (`atm_support.f90:487-490`), and the grey boundary has none:
             // a relax of `tau_factor` refuses both at its start.
             // The irradiated atmosphere sets its own (`atm_support.f90:839`).
-            Surface::Table(_) | Surface::Grey | Surface::Irradiated(_) => {}
+            Surface::Table(_)
+            | Surface::Grey
+            | Surface::Irradiated(_)
+            | Surface::ConstantPt { .. } => {}
         }
     }
 
@@ -4627,6 +4637,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
     fn newton_weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
         self.lum_noise_weights(layout, w);
         self.u_weights(layout, x, w);
+        if !self.include_l_in_correction_limits {
+            if let Some(o) = layout.offset(VarClass::Structure(StructVar::Lum))
+            {
+                let nb = layout.block_size();
+                for k in 0..(w.len() / nb) {
+                    w[k * nb + o] = 0.0;
+                }
+            }
+        }
         if self.v_start.is_empty() {
             return;
         }
@@ -6624,5 +6643,63 @@ mod eps_mdot_corrector_tests {
         )
         .expect_err("eps_grav with eps_mdot_factor != 0 must refuse");
         assert!(err.to_string().contains("eps_mdot_factor != 0"));
+    }
+
+    #[test]
+    fn include_l_in_correction_limits_false_zeroes_only_lum_weights() {
+        use crate::species::StarNetwork;
+        use crate::surface::Surface;
+        use spyres_next_engine::physics::declare_hydrostatic;
+        use spyres_next_engine::state::{LayoutBuilder, StructVar, VarClass};
+        use spyres_next_micro::OracleEos;
+
+        let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
+        let eos = OracleEos::new(
+            spyres_next_micro::species_of_net("basic.net")
+                .expect("species")
+                .into_iter()
+                .map(|s| s.chem_id)
+                .collect(),
+        );
+        let conv = crate::mlt::Convection {
+            alpha: 2.0,
+            criterion: crate::mlt::Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: crate::mlt::MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut phys = StarStructure::new(conv, net, eos);
+        phys.surface = Surface::ConstantPt {
+            ln_p: 20.0,
+            ln_t: 15.0,
+        };
+        assert_eq!(phys.surface.mesa_option(), "other");
+        assert!(phys.surface.t_tau().is_none());
+        let mut lb = LayoutBuilder::default();
+        declare_hydrostatic(&mut lb).expect("declare_hydrostatic");
+        let layout = lb.build(|n| n);
+        let nb = layout.block_size();
+        let x = vec![1.0; 3 * nb];
+        let mut w_on = vec![1.0; 3 * nb];
+        phys.include_l_in_correction_limits = true;
+        <StarStructure as RowContributor<Exact>>::newton_weights(
+            &phys, &layout, &x, &mut w_on,
+        );
+        let mut w_off = vec![1.0; 3 * nb];
+        phys.include_l_in_correction_limits = false;
+        <StarStructure as RowContributor<Exact>>::newton_weights(
+            &phys, &layout, &x, &mut w_off,
+        );
+        let o_lum = layout.offset(VarClass::Structure(StructVar::Lum)).unwrap();
+        for k in 0..3 {
+            assert_eq!(w_off[k * nb + o_lum], 0.0);
+            for j in 0..nb {
+                if j != o_lum {
+                    assert_eq!(w_off[k * nb + j], w_on[k * nb + j]);
+                }
+            }
+        }
     }
 }

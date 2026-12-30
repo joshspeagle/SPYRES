@@ -2573,6 +2573,7 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "mesh_max_allowed_ratio"),
     ("controls", "p_function_weight"),
     ("controls", "t_function1_weight"),
+    ("controls", "include_l_in_correction_limits"),
     ("controls", "xa_function_species"),
     ("controls", "xa_function_weight"),
     ("controls", "xa_function_param"),
@@ -4177,12 +4178,21 @@ pub fn classify(
             },
             "create_initial_model" => match flag(get(name)) {
                 Some(true) => {
+                    let custom =
+                        flag(v.get("controls", "use_other_build_initial_model", 1))
+                            == Some(true);
                     let m = real(get("mass_in_gm_for_create_initial_model"));
                     let r = real(get("radius_in_cm_for_create_initial_model"));
                     let pos = |x: Option<f64>| {
                         x.is_some_and(|v| v.is_finite() && v > 0.0)
                     };
-                    if pos(m) && pos(r) {
+                    if custom {
+                        Some(Class::Honoured(
+                            "create_initial_model delegated to \
+                             use_other_build_initial_model hook"
+                                .to_owned(),
+                        ))
+                    } else if pos(m) && pos(r) {
                         Some(Class::Honoured(format!(
                             "init_initial_model (M={} g, R={} cm; \
                              create_initial_model.f90:70-501)",
@@ -4211,17 +4221,25 @@ pub fn classify(
             | "radius_in_cm_for_create_initial_model"
                 if flag(get("create_initial_model")) == Some(true) =>
             {
-                match real(get(name)) {
-                    Some(x) if x.is_finite() && x > 0.0 => {
-                        Some(Class::Honoured(format!(
-                            "{x:e} for create_initial_model \
-                             (create_initial_model.f90:103-116)"
-                        )))
+                if flag(v.get("controls", "use_other_build_initial_model", 1))
+                    == Some(true)
+                {
+                    Some(Class::Inert(
+                        "ignored when use_other_build_initial_model is true",
+                    ))
+                } else {
+                    match real(get(name)) {
+                        Some(x) if x.is_finite() && x > 0.0 => {
+                            Some(Class::Honoured(format!(
+                                "{x:e} for create_initial_model \
+                                 (create_initial_model.f90:103-116)"
+                            )))
+                        }
+                        _ => Some(refused(
+                            name,
+                            &format!("{name} must be finite and positive"),
+                        )),
                     }
-                    _ => Some(refused(
-                        name,
-                        &format!("{name} must be finite and positive"),
-                    )),
                 }
             }
             // `init.f90:1110-1117`: the relax runs only after
@@ -5138,7 +5156,7 @@ pub fn classify(
                 ))
             }
         }
-        "mesh_max_allowed_ratio" | "p_function_weight" | "t_function1_weight" => {
+        "mesh_max_allowed_ratio" | "p_function_weight" => {
             if v.set_elements(group, name).iter().all(|k| v.at_default(group, name, *k))
                 && at_default(name)
             {
@@ -5146,6 +5164,28 @@ pub fn classify(
             } else {
                 refused(name, "the remesher holds MESA's default")
             }
+        }
+        "t_function1_weight" => {
+            let w = real(get(name))?;
+            if !w.is_finite() || w < 0.0 {
+                refused(name, "must be finite and non-negative")
+            } else {
+                cfg.mesh_t_weight = w;
+                Class::Honoured(format!(
+                    "remesher log10(T) weight T_function1_weight = {w}"
+                ))
+            }
+        }
+        "include_l_in_correction_limits" => {
+            let on = flag(get(name))?;
+            cfg.include_l_in_correction_limits = on;
+            Class::Honoured(if on {
+                "luminosity included in Newton correction norm and max"
+                    .to_owned()
+            } else {
+                "luminosity excluded from Newton correction norm and max"
+                    .to_owned()
+            })
         }
         "merge_if_dlnr_too_small" if remesh => {
             cfg.mesh_merge_if_dlnr_too_small = flag(get(name))?;

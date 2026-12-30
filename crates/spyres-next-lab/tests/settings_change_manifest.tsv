@@ -325,6 +325,7 @@ controls	hydro_mtx_min_allowed_logrho	timestep_solver	refused_by_name	12m_s5	5	-
 controls	hydro_mtx_min_allowed_logt	timestep_solver	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	implicit_mdot_boost	mass_loss_winds	fail_rc	accreted_material_j	5	rc 1/1: both 0.1/0.9 hit 100 tries; mdot_redo rejected the try	FAIL_RC
 controls	include_composition_in_eps_grav	eos_kap_atm	pass_weak	1M_prems	3	-	PASS_WEAK
+controls	include_l_in_correction_limits	timestep_solver	skipped	conductive_flame	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	include_l_in_velocity_time_centering	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	include_mlt_corr_to_tdc	mixing_overshoot	pass_weak	timing_10	10	-	PASS_WEAK
 controls	include_mlt_in_velocity_time_centering	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
@@ -734,6 +735,7 @@ controls	use_momentum_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_
 controls	use_op_mono_alt_get_kap	eos_kap	skipped	1.4M_ms_op_mono	5	SKIPPED_MISSING_OP_MONO_GRID	SKIPPED
 controls	use_other_adjust_mdot	hooks	passed	accreted_material_j	5	21 diff cols, num_zones:6	PASS
 controls	use_other_alpha_mlt	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
+controls	use_other_build_initial_model	hooks	skipped	conductive_flame	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	use_other_cgrav	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
 controls	use_other_diffusion	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:2936 intake refuses non-default (no user diffusion hooks)	CANNOT_MATTER_BY_CODE
 controls	use_other_diffusion_coefficients	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:2936 intake refuses non-default (no user diffusion hooks)	CANNOT_MATTER_BY_CODE
@@ -741,6 +743,7 @@ controls	use_other_diffusion_factor	enforced_invariant	cannot_matter	timing	5	cr
 controls	use_other_mesh_delta_coeff_factor	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
 controls	use_other_rsp_build_model	rsp	refused_by_name	rsp_Cepheid	5	-	REFUSED_BY_NAME
 controls	use_other_rsp_linear_analysis	rsp	refused_by_name	rsp_Cepheid	5	-	REFUSED_BY_NAME
+controls	use_other_surface_pt	hooks	skipped	conductive_flame	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	use_other_timestep_limit	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
 controls	use_other_torque	hooks	skipped	q1_simple_hooks	5	SKIPPED_NEEDS_EXTRAS_HOOK_BUILD	SKIPPED
 controls	use_other_wind	winds	refused_by_name	timing	5	-	REFUSED_BY_NAME

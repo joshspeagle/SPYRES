@@ -3198,22 +3198,46 @@ pub fn run_with(
         Some(crate::intake::start::StartSource::InitialModel {
             req, ..
         }) => {
-            let (st, stats) =
-                crate::intake::start::build_and_relax_initial_model(&cfg, req)?;
-            eprintln!(
-                "create_initial_model: converged in {} shoots, {} FastEos \
-                 evals, {} zones",
-                stats.shoots, stats.eos_evals, stats.built_zones
-            );
-            if let Some(rc) = &cfg.receipts {
-                rc.take(
-                    "create_initial_model",
-                    spyres_next_star::receipts::ReceiptValue::Bool(true),
-                    "star_run",
-                    "crates/spyres-next-lab/src/star_run.rs:2170",
+            if let Some(h) =
+                hooks.as_deref_mut().filter(|h| h.builds_start_model())
+            {
+                let mut lm = h.start_model(&cfg, &req.spec.overrides)?.ok_or(
+                    "use_other_build_initial_model hook returned None",
+                )?;
+                spyres_next_star::init_mod::apply_start_overrides_with_receipts(
+                    &mut lm,
+                    &req.spec.overrides,
+                    cfg.receipts.as_ref(),
                 );
+                if let Some(rc) = &cfg.receipts {
+                    rc.take(
+                        "create_initial_model",
+                        spyres_next_star::receipts::ReceiptValue::Bool(true),
+                        "star_run",
+                        "crates/spyres-next-lab/src/star_run.rs:2455",
+                    );
+                }
+                Some(lm.state)
+            } else {
+                let (st, stats) =
+                    crate::intake::start::build_and_relax_initial_model(
+                        &cfg, req,
+                    )?;
+                eprintln!(
+                    "create_initial_model: converged in {} shoots, {} FastEos \
+                     evals, {} zones",
+                    stats.shoots, stats.eos_evals, stats.built_zones
+                );
+                if let Some(rc) = &cfg.receipts {
+                    rc.take(
+                        "create_initial_model",
+                        spyres_next_star::receipts::ReceiptValue::Bool(true),
+                        "star_run",
+                        "crates/spyres-next-lab/src/star_run.rs:2170",
+                    );
+                }
+                Some(st)
             }
-            Some(st)
         }
         _ => None,
     };

@@ -2095,6 +2095,8 @@ const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_adjust_mdot", "other_adjust_mdot"),
     ("use_other_torque", "other_torque"),
     ("use_other_timestep_limit", "other_timestep_limit"),
+    ("use_other_build_initial_model", "start_model"),
+    ("use_other_surface_pt", "other_surface_pt"),
 ];
 
 /// The class of a declared `use_other_*` switch.

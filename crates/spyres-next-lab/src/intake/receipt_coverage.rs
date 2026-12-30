@@ -2223,6 +2223,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "include_l_in_correction_limits",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4950",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "include_l_in_velocity_time_centering",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2229",
     },
@@ -3958,6 +3963,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "use_other_build_initial_model",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:2048",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "use_other_diffusion",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2893",
     },
@@ -3970,6 +3980,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "use_other_diffusion_factor",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2893",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "use_other_surface_pt",
+        used_at: "crates/spyres-next-lab/src/intake/mod.rs:2049",
     },
     UnreceiptedControl {
         group: "controls",

@@ -36,6 +36,9 @@ pub fn t_tau_factor(surface: &Surface) -> Result<f64, String> {
         Surface::Irradiated(_) => Err("the irradiated atmosphere sets \
              tau_factor itself (atm_support.f90:839)"
             .to_owned()),
+        Surface::ConstantPt { .. } => {
+            Err("a constant PT boundary has no tau_factor".to_owned())
+        }
     }
 }
 
@@ -44,7 +47,7 @@ pub(crate) fn live_from(cfg: &StarConfig) -> LiveValues {
     let tau_factor = match &cfg.surface {
         Surface::TTau(t) => t.tau_factor,
         Surface::Table(t) => t.off_table.tau_factor,
-        Surface::Grey => 1.0,
+        Surface::Grey | Surface::ConstantPt { .. } => 1.0,
         Surface::Irradiated(t) => t.base.tau_factor,
     };
     LiveValues {

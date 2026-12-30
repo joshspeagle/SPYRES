@@ -262,6 +262,14 @@ pub enum Surface {
     /// MESA's irradiated grey atmosphere at the surface face
     /// ([`crate::surface_irradiated`]).
     Irradiated(crate::surface_irradiated::Irradiated),
+    /// Fixed constant `(ln P, ln T)` outer boundary with zero partials
+    /// (`use_other_surface_PT`, e.g. `constant_surface_PT`).
+    ConstantPt {
+        /// Fixed `ln(P_surf / dyn cm^-2)`.
+        ln_p: f64,
+        /// Fixed `ln(T_surf / K)`.
+        ln_t: f64,
+    },
 }
 
 impl Surface {
@@ -273,6 +281,7 @@ impl Surface {
             Self::TTau(_) => "t_tau",
             Self::Table(_) => "table",
             Self::Irradiated(_) => "irradiated_grey",
+            Self::ConstantPt { .. } => "other",
         }
     }
 
@@ -281,7 +290,7 @@ impl Surface {
     #[must_use]
     pub const fn t_tau(&self) -> Option<&TTau> {
         match self {
-            Self::Grey => None,
+            Self::Grey | Self::ConstantPt { .. } => None,
             Self::TTau(t) => Some(t),
             Self::Table(t) => Some(&t.off_table),
             Self::Irradiated(t) => Some(&t.base),
@@ -294,6 +303,9 @@ impl Surface {
         match self {
             Self::Grey => "grey".to_owned(),
             Self::Irradiated(t) => t.describe(),
+            Self::ConstantPt { ln_p, ln_t } => {
+                format!("constant_PT lnP={ln_p} lnT={ln_t}")
+            }
             Self::Table(t) => format!(
                 "table {} off-table {}{}",
                 t.table.mesa_name(),
