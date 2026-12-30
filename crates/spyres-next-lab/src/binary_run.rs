@@ -2053,34 +2053,36 @@ fn binary_trace_enabled() -> bool {
     })
 }
 
-/// Formats the canonical `own_check` line for analytic binary separation
-/// checks (`jdot_gr_check` `run_binary_extras.f90:164`, `jdot_ml_check`
-/// `:173`).
+/// Extracts the case folder name from `opts.inlist_project`, falling back to
+/// `"binary"`.
+fn binary_case_name(opts: &BinaryRunOptions) -> &str {
+    opts.inlist_project
+        .as_deref()
+        .and_then(|p| p.parent())
+        .and_then(|d| d.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("binary")
+}
+
+/// Formats the canonical `own_check` line for a binary run. When `limit` is
+/// `None`, emits `none - -` without judging the error.
 #[must_use]
 pub fn format_binary_own_check(
     case: &str,
     checked: u64,
-    err: f64,
-    limit: f64,
+    err: Option<f64>,
+    limit: Option<f64>,
 ) -> String {
+    let Some(limit) = limit else {
+        return format!("own_check {case} none - -");
+    };
+    let err = err.unwrap_or(f64::NAN);
     let ok = checked > 0 && err.is_finite() && err <= limit;
     let verdict = if ok { "good" } else { "bad" };
     format!(
         "own_check {case} {verdict} checked={checked},max_sep_rel_err={err:e} \
          limit={limit:e}"
     )
-}
-
-/// Formats the `own_check none` line for a binary case whose MESA extras
-/// check is not yet wired in the binary runner.
-#[must_use]
-pub fn format_binary_unwired_own_check(case: &str) -> String {
-    let reason = if case == "wind_fed_bhhmxb" {
-        "per_step_binary_mdot_hook_not_wired"
-    } else {
-        "-"
-    };
-    format!("own_check {case} none - {reason}")
 }
 
 /// CLI entry point for `binary_run`.
@@ -2103,12 +2105,14 @@ pub fn run_with_hooks(
     let opts = parse_args(args)?;
     if opts.orbit_check {
         let summary = run_orbit_check(&opts)?;
-        let limit = 1.0e-2_f64;
+        let case_name = binary_case_name(&opts);
         let err = summary.max_analytic_rel_err;
-        let bad = summary.steps == 0 || !err.is_finite() || err > limit;
-        let verdict = if bad { "BAD" } else { "GOOD" };
-        let own_line =
-            format_binary_own_check("jdot_gr_check", summary.steps, err, limit);
+        let own_line = format_binary_own_check(
+            case_name,
+            summary.steps,
+            Some(err),
+            opts.max_sep_err,
+        );
         println!(
             "binary_orbit_check done: check={} steps={} age_yr={:.6e} a_rsun={:.12e} P_days={:.9e} max_analytic_rel_err={:.3e} final_analytic_rel_err={:.3e} mesa_sep_rel_err={:?} unsupported={}",
             summary.analytic_check,
@@ -2122,16 +2126,20 @@ pub fn run_with_hooks(
             summary.unsupported_controls.len(),
         );
         println!("{own_line}");
-        eprintln!(
-            "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, {verdict}",
-            summary.steps,
-        );
-        if bad {
-            return Err(format!(
-                "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, BAD",
+        if let Some(limit) = opts.max_sep_err {
+            let bad = summary.steps == 0 || !err.is_finite() || err > limit;
+            let verdict = if bad { "BAD" } else { "GOOD" };
+            eprintln!(
+                "{case_name}: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, {verdict}",
                 summary.steps,
-            )
-            .into());
+            );
+            if bad {
+                return Err(format!(
+                    "{case_name}: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, BAD",
+                    summary.steps,
+                )
+                .into());
+            }
         }
         return Ok(());
     }
@@ -2153,28 +2161,19 @@ pub fn run_with_hooks(
             analytic_err,
             mesa_err,
         );
-        let case_name = opts
-            .inlist_project
-            .as_deref()
-            .and_then(|p| p.parent())
-            .and_then(|d| d.file_name())
-            .and_then(|n| n.to_str())
-            .unwrap_or("");
-        if case_name == "jdot_ml_check" {
+        let case_name = binary_case_name(&opts);
+        let own = format_binary_own_check(
+            case_name,
+            summary.models,
+            analytic_err,
+            opts.max_sep_err,
+        );
+        println!("{own}");
+        if let Some(limit) = opts.max_sep_err {
             let err = analytic_err.unwrap_or(f64::NAN);
-            let limit = 1.0e-4_f64;
-            let own = format_binary_own_check(
-                "jdot_ml_check",
-                summary.models,
-                err,
-                limit,
-            );
-            println!("{own}");
             if summary.models == 0 || !err.is_finite() || err > limit {
                 return Err(own.into());
             }
-        } else if case_name == "wind_fed_bhhmxb" {
-            println!("{}", format_binary_unwired_own_check(case_name));
         }
         return Ok(());
     }
@@ -2190,6 +2189,15 @@ pub fn run_with_hooks(
         summary.final_period_days,
         summary.final_masses_msun[0],
         summary.final_masses_msun[1],
+    );
+    println!(
+        "{}",
+        format_binary_own_check(
+            binary_case_name(&opts),
+            summary.models,
+            None,
+            opts.max_sep_err,
+        )
     );
     Ok(())
 }
@@ -2332,28 +2340,36 @@ mod tests {
     }
 
     #[test]
-    fn format_binary_own_check_emits_good_and_bad() {
-        let ml_ok =
-            format_binary_own_check("jdot_ml_check", 10, 5.0e-5, 1.0e-4);
-        assert!(
-            ml_ok.starts_with("own_check jdot_ml_check good "),
-            "{ml_ok}"
+    fn format_binary_own_check_emits_good_bad_and_none() {
+        let alpha_ok = format_binary_own_check(
+            "alpha_case",
+            10,
+            Some(5.0e-5),
+            Some(1.0e-4),
         );
-        let ml_bad =
-            format_binary_own_check("jdot_ml_check", 10, 2.0e-4, 1.0e-4);
         assert!(
-            ml_bad.starts_with("own_check jdot_ml_check bad "),
-            "{ml_bad}"
+            alpha_ok.starts_with("own_check alpha_case good "),
+            "{alpha_ok}"
         );
-        let gr_zero = format_binary_own_check("jdot_gr_check", 0, 0.0, 1.0e-2);
+        let alpha_bad = format_binary_own_check(
+            "alpha_case",
+            10,
+            Some(2.0e-4),
+            Some(1.0e-4),
+        );
         assert!(
-            gr_zero.starts_with("own_check jdot_gr_check bad "),
-            "{gr_zero}"
+            alpha_bad.starts_with("own_check alpha_case bad "),
+            "{alpha_bad}"
+        );
+        let beta_zero =
+            format_binary_own_check("beta_case", 0, Some(0.0), Some(1.0e-2));
+        assert!(
+            beta_zero.starts_with("own_check beta_case bad "),
+            "{beta_zero}"
         );
         assert_eq!(
-            format_binary_unwired_own_check("wind_fed_bhhmxb"),
-            "own_check wind_fed_bhhmxb none - \
-             per_step_binary_mdot_hook_not_wired"
+            format_binary_own_check("gamma_case", 10, Some(5.0e-5), None),
+            "own_check gamma_case none - -"
         );
     }
 }

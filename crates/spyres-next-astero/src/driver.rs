@@ -101,6 +101,9 @@ pub struct AsteroExtrasDeclaration {
     pub constraints: &'static [&'static str],
     /// Execution mode implemented by the matched extras file.
     pub mode: AsteroExtrasMode,
+    /// Optional open interval `(lo, hi)` checked against `best_chi2` at end of
+    /// a search run (`lo < best_chi2 < hi`).
+    pub chi2_bounds: Option<(f64, f64)>,
 }
 
 static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
@@ -117,6 +120,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
         mode: AsteroExtrasMode::Search,
+        chi2_bounds: Some((1.0, 15.0)),
     },
     // Extended 8-parameter astero extras (0 extra history/profile columns or
     // header items).
@@ -135,6 +139,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
         mode: AsteroExtrasMode::Search,
+        chi2_bounds: None,
     },
     // Single-star GYRE mode-check extras (`l=0`, `n=4`, `x_ctrl(1)`, 3% tol,
     // periodic check every 50 steps; 0 extra history/profile columns).
@@ -148,6 +153,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
             check_interval: 50,
             rel_tol: 0.03,
         },
+        chi2_bounds: None,
     },
     // Single-star ADIPLS mode-check extras (`l=0`, `n=4`, `x_ctrl(1)`, 3% tol,
     // periodic check every 50 steps; `my_other_adipls_mode_info` is print-only;
@@ -162,6 +168,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
             check_interval: 50,
             rel_tol: 0.03,
         },
+        chi2_bounds: None,
     },
     // Single-star surface-effects extras (`run_star_extras.f90` + `targets.inc`,
     // `l=0..3` ADIPLS scan at end of run, 5 correction fits; 0 extra columns).
@@ -171,6 +178,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         set_params: &[],
         constraints: &[],
         mode: AsteroExtrasMode::SurfaceEffects,
+        chi2_bounds: None,
     },
     // Standard 5-parameter astero extras with `mv` output-file moves in
     // `extras_after_evolve` (0 extra history/profile columns or header items;
@@ -187,6 +195,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
         mode: AsteroExtrasMode::Search,
+        chi2_bounds: None,
     },
     // Standard 5-parameter astero extras with `mv` output-file moves in
     // `extras_after_evolve` (0 extra history/profile columns or header items;
@@ -203,6 +212,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
         mode: AsteroExtrasMode::Search,
+        chi2_bounds: None,
     },
     // Standard 5-parameter astero extras calling only
     // `test_suite_after_evolve` (0 extra history/profile columns;
@@ -219,6 +229,7 @@ static KNOWN_EXTRAS_DECLARATIONS: &[AsteroExtrasDeclaration] = &[
         ],
         constraints: &["M_H", "surface_Z_div_X", "surface_He", "Rcz"],
         mode: AsteroExtrasMode::Search,
+        chi2_bounds: None,
     },
 ];
 
@@ -2612,15 +2623,22 @@ fn run_just_call_my_extras_case(
     })
 }
 
-/// Formats `example_astero`'s `own_check` line for `1 < best_chi2 < 15`
-/// (`astero/test_suite/example_astero/src/run_star_extras.f90:211-221`).
+/// Formats the canonical `own_check` line for an asteroseismology search run
+/// against optional declared open interval `bounds = Some((lo, hi))`.
 #[must_use]
-pub fn format_example_astero_own_check(best_chi2: f64) -> String {
-    let ok = best_chi2.is_finite() && best_chi2 > 1.0 && best_chi2 < 15.0;
+pub fn format_search_chi2_own_check(
+    case_name: &str,
+    best_chi2: f64,
+    bounds: Option<(f64, f64)>,
+) -> String {
+    let Some((lo, hi)) = bounds else {
+        return format!("own_check {case_name} none - -");
+    };
+    let ok = best_chi2.is_finite() && best_chi2 > lo && best_chi2 < hi;
     let verdict = if ok { "good" } else { "bad" };
     format!(
-        "own_check example_astero {verdict} best_chi2={best_chi2:e} \
-         limit=(1,15)"
+        "own_check {case_name} {verdict} best_chi2={best_chi2:e} \
+         limit=({lo},{hi})"
     )
 }
 
@@ -3358,11 +3376,13 @@ fn run_param_rows(
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("astero");
-    if case_name == "example_astero" {
-        let own_line = format_example_astero_own_check(comparison.best_chi2);
-        println!("{own_line}");
-        append_astero_line(&run_txt, &own_line);
-    }
+    let own_line = format_search_chi2_own_check(
+        case_name,
+        comparison.best_chi2,
+        extras_decl.chi2_bounds,
+    );
+    println!("{own_line}");
+    append_astero_line(&run_txt, &own_line);
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
@@ -3380,17 +3400,37 @@ fn run_param_rows(
 
 #[cfg(test)]
 mod own_check_tests {
-    use super::format_example_astero_own_check;
+    use super::format_search_chi2_own_check;
 
     #[test]
-    fn example_astero_own_check_emits_good_and_bad() {
-        assert!(format_example_astero_own_check(5.0)
-            .starts_with("own_check example_astero good "));
-        assert!(format_example_astero_own_check(1.0)
-            .starts_with("own_check example_astero bad "));
-        assert!(format_example_astero_own_check(15.0)
-            .starts_with("own_check example_astero bad "));
-        assert!(format_example_astero_own_check(f64::NAN)
-            .starts_with("own_check example_astero bad "));
+    fn search_chi2_own_check_emits_good_bad_and_none() {
+        assert!(format_search_chi2_own_check(
+            "alpha_search",
+            5.0,
+            Some((1.0, 15.0))
+        )
+        .starts_with("own_check alpha_search good "));
+        assert!(format_search_chi2_own_check(
+            "alpha_search",
+            1.0,
+            Some((1.0, 15.0))
+        )
+        .starts_with("own_check alpha_search bad "));
+        assert!(format_search_chi2_own_check(
+            "alpha_search",
+            15.0,
+            Some((1.0, 15.0))
+        )
+        .starts_with("own_check alpha_search bad "));
+        assert!(format_search_chi2_own_check(
+            "alpha_search",
+            f64::NAN,
+            Some((1.0, 15.0))
+        )
+        .starts_with("own_check alpha_search bad "));
+        assert_eq!(
+            format_search_chi2_own_check("alpha_search", 5.0, None),
+            "own_check alpha_search none - -"
+        );
     }
 }

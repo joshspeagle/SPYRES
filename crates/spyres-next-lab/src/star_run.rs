@@ -136,21 +136,11 @@ pub fn format_own_check_line_with_required(
     }
     if let Some(e) = ending {
         let (values, limits) = format_ending(e);
-        let limits = if case == "rsp_check_2nd_crossing" && limits == "-" {
-            "rsp_verdict_not_wired_in_hook_path".to_owned()
-        } else {
-            limits
-        };
         return format!("own_check {case} none {values} {limits}");
     }
     if let Some(err) = err_msg {
         let err_clean = err.replace(['\r', '\n'], " ");
         return format!("own_check {case} none - {err_clean}");
-    }
-    if case == "rsp_check_2nd_crossing" {
-        return format!(
-            "own_check {case} none - rsp_verdict_not_wired_in_hook_path"
-        );
     }
     format!("own_check {case} none - -")
 }
@@ -5834,7 +5824,7 @@ mod tests {
         // Passed verdict stays good even when lines contain empty strings or
         // text like "BAD" / "0 checked".
         let good_end = Ending {
-            values: vec![("pocket_mass_c13", 4.5e-5), ("max_c13", 5.1e-2)],
+            values: vec![("metric_a", 4.5e-5), ("metric_b", 5.1e-2)],
             lines: vec![
                 "GOOD: BAD 0 checked ignored when verdict is Passed".to_owned(),
                 String::new(),
@@ -5843,33 +5833,31 @@ mod tests {
         };
         assert_eq!(
             format_own_check_line(
-                "c13_pocket",
+                "alpha_case",
                 StopKind::CaseHook,
                 Some(&good_end),
                 None,
             ),
-            "own_check c13_pocket good \
-             pocket_mass_c13=4.5e-5,max_c13=5.1e-2 \
+            "own_check alpha_case good \
+             metric_a=4.5e-5,metric_b=5.1e-2 \
              GOOD: BAD 0 checked ignored when verdict is Passed; "
         );
 
         // Failed verdict emits "bad" with values and limits preserved.
         let bad_end = Ending {
-            values: vec![("pocket_mass_c13", 5.9e-5)],
-            lines: vec![
-                "BAD: bad value for pocket_mass_c13\nlimit 1e-5".to_owned()
-            ],
+            values: vec![("metric_a", 5.9e-5)],
+            lines: vec!["BAD: bad value for metric_a\nlimit 1e-5".to_owned()],
             verdict: CheckVerdict::Failed,
         };
         assert_eq!(
             format_own_check_line(
-                "c13_pocket",
+                "alpha_case",
                 StopKind::CaseHook,
                 Some(&bad_end),
                 None,
             ),
-            "own_check c13_pocket bad pocket_mass_c13=5.9e-5 \
-             BAD: bad value for pocket_mass_c13 limit 1e-5"
+            "own_check alpha_case bad metric_a=5.9e-5 \
+             BAD: bad value for metric_a limit 1e-5"
         );
 
         // Table/lines only (CheckVerdict::None) emits "none", including with
@@ -5884,47 +5872,52 @@ mod tests {
         };
         assert_eq!(
             format_own_check_line(
-                "R_CrB_star",
+                "beta_case",
                 StopKind::CaseHook,
                 Some(&info_end),
                 None,
             ),
-            "own_check R_CrB_star none set_nzhi=4.2e1 \
+            "own_check beta_case none set_nzhi=4.2e1 \
              wrote inlist_nzhi with set_nzhi = 42; "
         );
 
         // Non-check hook error (ending == None) emits "none" with message.
         assert_eq!(
             format_own_check_line(
-                "c13_pocket",
+                "alpha_case",
                 StopKind::CaseHook,
                 None,
-                Some("hook error: missing c13"),
+                Some("hook error: missing input"),
             ),
-            "own_check c13_pocket none - hook error: missing c13"
-        );
-
-        assert_eq!(
-            format_own_check_line("timing", StopKind::StepLimit, None, None),
-            "own_check timing none - -"
+            "own_check alpha_case none - hook error: missing input"
         );
 
         assert_eq!(
             format_own_check_line(
-                "c13_pocket",
+                "gamma_case",
+                StopKind::StepLimit,
+                None,
+                None
+            ),
+            "own_check gamma_case none - -"
+        );
+
+        assert_eq!(
+            format_own_check_line(
+                "alpha_case",
                 StopKind::External,
                 Some(&good_end),
                 None,
             ),
-            "own_check c13_pocket none - stopped_from_outside"
+            "own_check alpha_case none - stopped_from_outside"
         );
 
-        // 1.3M_ms_high_Z: CaseStop strips description and compares
-        // case-insensitively (`log_l_upper_limit` vs `log_L_upper_limit`).
+        // CaseStop strips description and compares case-insensitively
+        // (`log_l_upper_limit` vs `log_L_upper_limit`).
         let req_logl = vec!["log_L_upper_limit".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
-                "1.3M_ms_high_Z",
+                "delta_case",
                 StopKind::CaseStop,
                 None,
                 None,
@@ -5932,14 +5925,14 @@ mod tests {
                  (do_one_utils.f90:1049)",
                 &req_logl,
             ),
-            "own_check 1.3M_ms_high_Z stop_ok \
+            "own_check delta_case stop_ok \
              actual=log_l_upper_limit required=log_L_upper_limit"
         );
         // Subscripted CaseStop strips `(1) h1: ...`.
         let req = vec!["xa_central_lower_limit".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
-                "timing",
+                "gamma_case",
                 StopKind::CaseStop,
                 None,
                 None,
@@ -5947,7 +5940,7 @@ mod tests {
                  (do_one_utils.f90:1249)",
                 &req,
             ),
-            "own_check timing stop_ok \
+            "own_check gamma_case stop_ok \
              actual=xa_central_lower_limit \
              required=xa_central_lower_limit"
         );
@@ -5955,7 +5948,7 @@ mod tests {
         let req_sp = vec!["star_species_mass_min_limit".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
-                "5M_cepheid_blue_loop",
+                "epsilon_case",
                 StopKind::CaseStop,
                 None,
                 None,
@@ -5963,7 +5956,7 @@ mod tests {
                  (do_one_utils.f90:1300)",
                 &req_sp,
             ),
-            "own_check 5M_cepheid_blue_loop stop_ok \
+            "own_check epsilon_case stop_ok \
              actual=star_species_mass_min_limit \
              required=star_species_mass_min_limit"
         );
@@ -5971,67 +5964,61 @@ mod tests {
         let req_hook = vec!["extras_finish_step".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
-                "cburn_inward",
+                "zeta_case",
                 StopKind::CaseHook,
                 None,
                 None,
                 "case hook: flame reached half way",
                 &req_hook,
             ),
-            "own_check cburn_inward stop_ok \
+            "own_check zeta_case stop_ok \
              actual=flame_reached_half_way required=extras_finish_step"
         );
         // CaseHook strips `case hook:` prefix for custom termination text.
         let req_tp = vec!["one thermal pulse cycle complete".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
-                "c13_pocket",
+                "alpha_case",
                 StopKind::CaseHook,
                 None,
                 None,
                 "case hook: one thermal pulse cycle complete",
                 &req_tp,
             ),
-            "own_check c13_pocket stop_ok \
+            "own_check alpha_case stop_ok \
              actual=one_thermal_pulse_cycle_complete \
              required=one_thermal_pulse_cycle_complete"
         );
         // Mismatched CaseStop reports stop_wrong with normalized actual token.
         assert_eq!(
             super::format_own_check_line_with_required(
-                "1.3M_ms_high_Z",
+                "delta_case",
                 StopKind::CaseStop,
                 Some(&info_end),
                 None,
                 "max_age: the age is reached",
                 &req,
             ),
-            "own_check 1.3M_ms_high_Z stop_wrong \
+            "own_check delta_case stop_wrong \
              actual=max_age required=xa_central_lower_limit"
         );
         // StepLimit never falsely matches a required stop code.
         let req_mmn = vec!["max_model_number".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
-                "1.3M_ms_high_Z",
+                "delta_case",
                 StopKind::StepLimit,
                 None,
                 None,
                 "max_steps 100",
                 &req_mmn,
             ),
-            "own_check 1.3M_ms_high_Z stop_wrong \
+            "own_check delta_case stop_wrong \
              actual=max_steps_100 required=max_model_number"
         );
         assert_eq!(
-            format_own_check_line(
-                "rsp_check_2nd_crossing",
-                StopKind::CaseHook,
-                None,
-                None,
-            ),
-            "own_check rsp_check_2nd_crossing none - \
-             rsp_verdict_not_wired_in_hook_path"
+            format_own_check_line("omega_case", StopKind::CaseHook, None, None),
+            "own_check omega_case none - -"
         );
     }
 }
