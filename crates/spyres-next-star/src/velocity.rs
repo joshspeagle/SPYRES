@@ -440,7 +440,7 @@ fn face_intervals(dm: &[f64]) -> (Vec<f64>, Vec<f64>) {
 mod tests {
     use super::{
         acceleration_with_drag, apply_v_flag, drag_decel, drag_energy,
-        DragConfig, FOUR_PI,
+        DragConfig, VelocityBounds, FOUR_PI, LN10, YEAR,
     };
     use crate::dual::Dual;
     use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};

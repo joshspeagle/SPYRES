@@ -4450,9 +4450,15 @@ mod tests {
         let mut s = zone(1e13, &[hot, hot], &[comp(0.7), comp(0.6)]);
         let c = bdf2();
         step(&c, &mut s, &faces(2, &[], 0.0, 1.0), 2e13);
-        assert!(c.bdf2_previous::<8>(&s, 2e13).expect("ok").is_some());
+        assert!(c
+            .bdf2_previous_dim(FixedDim::<8, 64, 24>, &s, 2e13)
+            .expect("ok")
+            .is_some());
         c.forget_increments();
-        assert!(c.bdf2_previous::<8>(&s, 2e13).expect("ok").is_none());
+        assert!(c
+            .bdf2_previous_dim(FixedDim::<8, 64, 24>, &s, 2e13)
+            .expect("ok")
+            .is_none());
         assert_eq!(word(&c), Some("no history"));
     }
 
@@ -4474,14 +4480,20 @@ mod tests {
         let y1 = y(&s);
         step(&c, &mut s, &a, 2e13);
         let y2 = y(&s);
-        let (w, b) = c.bdf2_previous::<8>(&s, 1.2e13).expect("ok").expect("b");
+        let (w, b) = c
+            .bdf2_previous_dim(FixedDim::<8, 64, 24>, &s, 1.2e13)
+            .expect("ok")
+            .expect("b");
         assert_eq!(w.to_bits(), 0.6f64.to_bits());
         let (cw, _) = increment_weights(w);
         let (aw, bw) = (1.0 + cw, cw);
         for k in 0..2 {
             for i in 0..8 {
-                assert_eq!(b[k][i].to_bits(), (y2[k][i] - y1[k][i]).to_bits());
-                let start = y2[k][i] + cw * b[k][i];
+                assert_eq!(
+                    b[k * 8 + i].to_bits(),
+                    (y2[k][i] - y1[k][i]).to_bits()
+                );
+                let start = y2[k][i] + cw * b[k * 8 + i];
                 let bdf = aw * y2[k][i] - bw * y1[k][i];
                 let ulp = f64::EPSILON * (aw * y2[k][i]).abs();
                 assert!(

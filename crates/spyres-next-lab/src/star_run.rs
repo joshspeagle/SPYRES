@@ -3707,11 +3707,12 @@ pub fn run_with(
         if !rec.net_changed || net_err.is_some() {
             return;
         }
-        let next = cfg
-            .extend_net
-            .as_ref()
-            .and_then(|ax| ax.nets.successor(&net_now.borrow()))
-            .map(str::to_owned);
+        let next = resolve_net_change(
+            &cfg,
+            &net_now.borrow(),
+            rec.new_net_name.as_deref(),
+            rec.new_net_dir.as_deref(),
+        );
         let changed = next
             .ok_or_else(|| {
                 format!(
@@ -3719,12 +3720,12 @@ pub fn run_with(
                     net_now.borrow()
                 )
             })
-            .and_then(|to| {
-                let sp = Species::of_net_in_dir(&to, cfg.special_rates.dir.as_deref())
+            .and_then(|(to, dir, label)| {
+                let sp = Species::of_net_in_dir(&to, dir.as_deref())
                     .map_err(|e| format!("network {to}: {e}"))?;
                 *q_per_a.borrow_mut() = q_of(&sp)?;
                 eprintln!(
-                    "new net = {to} ({} species) before model {} (auto_extend_net, run_star_support.f90:1875)",
+                    "new net = {to} ({} species) before model {} ({label})",
                     sp.n(),
                     rec.model
                 );
@@ -6232,6 +6233,44 @@ fn run_tau_factor(cfg: &spyres_next_star::StarConfig) -> f64 {
     )
 }
 
+/// Resolves the target `(net_name, net_dir, label)` for a step record with
+/// `net_changed == true`: prefers `rec.new_net_name` / `rec.new_net_dir`
+/// (covering both `adjust_net` and `extend_net`), falling back to
+/// `cfg.extend_net`'s successor chain only when `rec.new_net_name` is `None`.
+fn resolve_net_change(
+    cfg: &StarConfig,
+    cur_net: &str,
+    new_net_name: Option<&str>,
+    new_net_dir: Option<&Path>,
+) -> Option<(String, Option<std::path::PathBuf>, &'static str)> {
+    let ext_match = |name: &str| {
+        cfg.extend_net
+            .as_ref()
+            .is_some_and(|ax| ax.nets.successor(cur_net) == Some(name))
+    };
+    if let Some(to) = new_net_name {
+        let dir = new_net_dir
+            .or(cfg.special_rates.dir.as_deref())
+            .map(Path::to_path_buf);
+        let label = if ext_match(to) {
+            "auto_extend_net, run_star_support.f90:1875"
+        } else {
+            "adjust_net, run_star_support.f90:567-577"
+        };
+        return Some((to.to_owned(), dir, label));
+    }
+    cfg.extend_net
+        .as_ref()
+        .and_then(|ax| ax.nets.successor(cur_net))
+        .map(|to| {
+            (
+                to.to_owned(),
+                cfg.special_rates.dir.clone(),
+                "auto_extend_net, run_star_support.f90:1875",
+            )
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -6907,5 +6946,26 @@ mod tests {
             opted_out.corrector,
             spyres_next_star::recipe::CorrectorPass::HeldD
         ));
+    }
+
+    #[test]
+    fn resolve_net_change_prefers_record_name_and_dir_for_adjust_net() {
+        use super::resolve_net_change;
+        use spyres_next_star::recipe::StarConfig;
+        use std::path::Path;
+        let cfg = StarConfig::new("approx21.net", 0.02, 15.0);
+        let adj_dir = Path::new("/tmp/case_dir");
+        let (to, dir, label) = resolve_net_change(
+            &cfg,
+            "approx21.net",
+            Some("nets/00034_62.net"),
+            Some(adj_dir),
+        )
+        .expect("adjust_net target resolved");
+        assert_eq!(to, "nets/00034_62.net");
+        assert_eq!(dir.as_deref(), Some(adj_dir));
+        assert!(label.starts_with("adjust_net"));
+
+        assert!(resolve_net_change(&cfg, "approx21.net", None, None).is_none());
     }
 }

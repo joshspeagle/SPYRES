@@ -23,18 +23,6 @@ impl StarHooks for Declared {
     }
 }
 
-const fn out(
-    name: &'static str,
-    what: &'static str,
-    reads: &'static str,
-) -> ControlDecl {
-    ControlDecl {
-        name,
-        usage: ControlUse::OutputOnly(what),
-        reads,
-    }
-}
-
 const fn unread(name: &'static str) -> ControlDecl {
     ControlDecl {
         name,

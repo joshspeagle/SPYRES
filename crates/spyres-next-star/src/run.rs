@@ -1891,7 +1891,7 @@ pub fn history_columns(first: Option<&HistoryRow>) -> Vec<&'static str> {
 }
 
 /// Per-step record of the run.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct StepRecord {
     /// Model number after the step.
     pub model: u64,
@@ -1899,6 +1899,12 @@ pub struct StepRecord {
     /// ([`crate::extend_net::ExtendNet::successor`] of the last one;
     /// [`RunOutput::net_changes`]).
     pub net_changed: bool,
+    /// Name of the new network when `net_changed` is true (`adjust_net` or
+    /// `auto_extend_net`).
+    pub new_net_name: Option<String>,
+    /// Directory containing the new network file (and any custom rates), when
+    /// it differs from the default built-in networks.
+    pub new_net_dir: Option<std::path::PathBuf>,
     /// Step (s).
     pub dt: f64,
     /// Wall time of the step (s).
@@ -5007,6 +5013,8 @@ pub(crate) fn evolve_core_stoppable(
     let mut retired = Retired::default();
     // The next step is the first on a new network.
     let mut first_on_new_net = false;
+    let mut pending_new_net: Option<(String, Option<std::path::PathBuf>)> =
+        None;
     let mut start = start;
     crate::riemann::apply_flags(cfg.v_flag, cfg.u_flag, &mut start);
     let with_u_flag = config_for_start_u(cfg, &start);
@@ -5351,6 +5359,8 @@ pub(crate) fn evolve_core_stoppable(
             change.wall_s = t_change.elapsed().as_secs_f64();
             net_changes.push(change);
             first_on_new_net = true;
+            pending_new_net =
+                Some((adj.net_name.clone(), Some(ctl.case_dir.clone())));
             extended = Some(new_cfg);
         }
     }
@@ -5371,6 +5381,7 @@ pub(crate) fn evolve_core_stoppable(
         let cfg = extended.as_ref().unwrap_or(cfg);
         let ledd_next_before = ledd_next;
         let first_on_new_net_before = first_on_new_net;
+        let pending_new_net_before = pending_new_net.clone();
         let redos_before = redos;
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
@@ -5679,9 +5690,14 @@ pub(crate) fn evolve_core_stoppable(
             }
         };
         let w = diff(engine.work(), &before);
+        let (new_net_name, new_net_dir) = pending_new_net
+            .take()
+            .map_or((None, None), |(n, d)| (Some(n), d));
         let mut rec = StepRecord {
             model: engine.state().model_number,
             net_changed: std::mem::take(&mut first_on_new_net),
+            new_net_name,
+            new_net_dir,
             dt,
             wall_s: wall,
             work: w,
@@ -5869,6 +5885,7 @@ pub(crate) fn evolve_core_stoppable(
                             was_in_implicit_wind_limit = was_in_limit_before;
                             ledd_next = ledd_next_before;
                             first_on_new_net = first_on_new_net_before;
+                            pending_new_net = pending_new_net_before;
                             redos = redos_before;
                             if let (Some(slot), Some(b)) =
                                 (&mesh.burn, rec.burn_scheme)
@@ -6485,6 +6502,8 @@ pub(crate) fn evolve_core_stoppable(
                 change.wall_s = t_change.elapsed().as_secs_f64();
                 net_changes.push(change);
                 first_on_new_net = true;
+                pending_new_net =
+                    Some((adj.net_name.clone(), Some(ctl.case_dir.clone())));
                 extended = Some(new_cfg);
                 continue;
             }
@@ -6545,6 +6564,7 @@ pub(crate) fn evolve_core_stoppable(
             change.wall_s = t_change.elapsed().as_secs_f64();
             net_changes.push(change);
             first_on_new_net = true;
+            pending_new_net = Some((to.clone(), cfg.special_rates.dir.clone()));
             extended = Some(new_cfg);
             continue;
         }

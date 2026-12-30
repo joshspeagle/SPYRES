@@ -159,7 +159,7 @@ fn a_joined_run_is_its_parts_concatenated_and_summed_field_by_field() {
     history.extend(second.history.iter().skip(1));
     assert_eq!(printed(&joined.history), printed(&history));
     let mut steps = first.steps.clone();
-    steps.extend(&second.steps);
+    steps.extend(second.steps.iter().cloned());
     assert_eq!(printed(&joined.steps), printed(&steps));
     let mut work = first.work;
     work.accumulate(&second.work);

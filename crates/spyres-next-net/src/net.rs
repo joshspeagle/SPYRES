@@ -1054,7 +1054,8 @@ impl<'g> CompiledNet<'g> {
         if self.plan.screening_mode() == mode {
             return Ok(());
         }
-        let mut plan = ScreenPlan::compile_with_mode::<crate::math::Exact>(
+        let mut plan =
+            ScreenPlan::compile_with_mode::<spyres_next_num::Exact>(
             &self.g,
             self.plan.semantics(),
             mode,

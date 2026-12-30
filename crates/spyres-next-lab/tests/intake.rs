@@ -4843,6 +4843,15 @@ fn surf_avg_tau_and_window_validation_are_honoured() {
 
 #[test]
 fn screening_mode_accepts_chugunov_and_extended_and_refuses_unknown() {
+    use spyres_next_lab::intake::Class;
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .expect("control line")
+            .class
+    }
     let chug = scratch_case("scr_chug", "  screening_mode = 'chugunov'\n");
     let c = CaseConfig::read(&chug.path("head"), &inputs()).unwrap();
     assert!(matches!(class(&c, "screening_mode"), Class::Honoured(_)));
@@ -4866,6 +4875,15 @@ fn screening_mode_accepts_chugunov_and_extended_and_refuses_unknown() {
 
 #[test]
 fn velocity_logt_lower_bound_controls_are_taken_and_refuse_invalid() {
+    use spyres_next_lab::intake::Class;
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .expect("control line")
+            .class
+    }
     let both = scratch_case(
         "vel_bounds",
         "  velocity_logT_lower_bound = 4.2d0\n  max_dt_yrs_for_velocity_logT_lower_bound = 0.1d0\n",
