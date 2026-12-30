@@ -461,6 +461,7 @@ fn relax_config(
         c.core_edge_use = crate::recipe::CoreEdgeUse::Off;
         if matches!(c.corrector, CorrectorPass::Response(_)) {
             c.corrector = CorrectorPass::Off;
+            c.burn_row_compose = false;
             swapped.push("corrector response -> off".to_owned());
         }
     }

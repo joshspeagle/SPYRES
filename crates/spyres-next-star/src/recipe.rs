@@ -1319,6 +1319,27 @@ impl StarConfig {
         }
     }
 
+    /// Default [`ResponseCorrector`] configuration for `burn_row_compose`:
+    /// multi-sweep compose-structure consistency checking without the
+    /// single-pass response step control or regrowth.
+    #[must_use]
+    pub fn response_burn_row() -> ResponseCorrector {
+        ResponseCorrector {
+            second_pass_above: f64::INFINITY,
+            reject_est_above: f64::INFINITY,
+            reject_clip_above: f64::INFINITY,
+            regrow_factor: 0.0,
+            ..ResponseCorrector::default()
+        }
+    }
+
+    /// Enables compose-row burn consistency with `sweeps` maximum sweeps.
+    pub fn enable_burn_row_compose(&mut self, sweeps: usize) {
+        self.corrector = CorrectorPass::Response(Self::response_burn_row());
+        self.burn_row_compose = true;
+        self.passes = sweeps;
+    }
+
     /// Whether the response corrector may run past the step schedule:
     /// under MESA's limits with no veto, where MESA's limits and the
     /// corrector's own step control choose the step and no splitting
@@ -1564,7 +1585,8 @@ impl StarConfig {
         composer.burn_record = composer
             .response
             .map(|_| Arc::new(std::sync::Mutex::new(BurnRecord::default())));
-        composer.burn_row_compose = self.burn_row_compose;
+        composer.burn_row_compose =
+            self.burn_row_compose && composer.response.is_some();
         composer.burn_row_cell_tol = self.burn_row_cell_tol;
         composer.burn_row_l1_tol = self.burn_row_l1_tol;
         composer.burn_row_trace_model = self.burn_row_trace_model;

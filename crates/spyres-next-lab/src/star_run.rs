@@ -1398,12 +1398,19 @@ fn apply_env(
     // `STAR_PASS_TRIGGER=<lambda>` (`#2226`): the swing trigger's calm
     // `|lambda|` (default 0.25); 0 turns the trigger, and with it the
     // corrector pass, off.
+    let explicit_corrector_env = env.raw("STAR_CORRECTOR").is_some()
+        || env.raw("STAR_PASS_TRIGGER").is_some()
+        || on("STAR_CORRECTOR_RESPONSE")?;
     if let Some(v) = num("STAR_PASS_TRIGGER")? {
         if v.is_nan() || v < 0.0 {
             return Err(
                 format!("STAR_PASS_TRIGGER={v}: not a number >= 0").into()
             );
         }
+        if cfg.burn_row_compose && env.raw("STAR_PASSES").is_none() {
+            cfg.passes = 2;
+        }
+        cfg.burn_row_compose = false;
         cfg.corrector = if v == 0.0 {
             CorrectorPass::Off
         } else {
@@ -1419,6 +1426,10 @@ fn apply_env(
                  STAR_PASS_TRIGGER cannot be set with it"
                 .into());
         }
+        if cfg.burn_row_compose && env.raw("STAR_PASSES").is_none() {
+            cfg.passes = 2;
+        }
+        cfg.burn_row_compose = false;
         cfg.corrector = if on("STAR_CORRECTOR")? {
             CorrectorPass::HeldD
         } else {
@@ -1459,74 +1470,147 @@ fn apply_env(
         if let Some(t) = num("STAR_RESPONSE_REGROW")? {
             r.regrow_factor = t;
         }
+        cfg.burn_row_compose = false;
+        if env.raw("STAR_PASSES").is_none() {
+            cfg.passes = 2;
+        }
         cfg.corrector = CorrectorPass::Response(r);
     }
-    // `STAR_BURN_ROW=compose`: opt-in burn-row consistency mode reusing
-    // `CorrectorPass::Response` with multi-sweep compose-structure checks,
-    // binding-energy fallback where `|reaction heat| > 1e3 * |net heat|`,
-    // and half-step retry when sweeps do not converge.
-    if let Some(v) = env.raw("STAR_BURN_ROW") {
-        match v.as_str() {
-            "" | "default" | "mesa" => {}
-            "compose" => {
-                let mut r = ResponseCorrector::default();
-                r.second_pass_above = f64::INFINITY;
-                r.reject_est_above = f64::INFINITY;
-                r.reject_clip_above = f64::INFINITY;
-                r.regrow_factor = 0.0;
-                if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
-                    r.second_pass_above = t;
+    // `STAR_BURN_ROW=compose|default|mesa|off`: burn-row consistency mode
+    // is the default under MESA's limits with coupled burning (`sweeps=4`);
+    // `mesa` or `off` opts out to `CorrectorPass::HeldD` with 2 passes.
+    match env.raw("STAR_BURN_ROW").as_deref() {
+        None | Some("") | Some("default") => {
+            if cfg.mesa_limits
+                && cfg.coupled_composition
+                && cfg.burn_composition
+                && !cfg.time_lte
+                && !cfg.burn_lte
+                && !explicit_corrector_env
+            {
+                if !cfg.burn_row_compose {
+                    cfg.enable_burn_row_compose(4);
                 }
-                if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
-                    r.reject_est_above = t;
+                if let CorrectorPass::Response(ref mut r) = cfg.corrector {
+                    if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
+                        r.second_pass_above = t;
+                    }
+                    if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
+                        r.reject_est_above = t;
+                    }
+                    if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
+                        r.reject_clip_above = t;
+                    }
+                    if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
+                        r.est_order = t;
+                    }
+                    if let Some(t) = num("STAR_RESPONSE_REGROW")? {
+                        r.regrow_factor = t;
+                    }
                 }
-                if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
-                    r.reject_clip_above = t;
+                if let Some(sweeps) =
+                    env.num::<usize>("STAR_BURN_ROW_SWEEPS")?
+                {
+                    if sweeps < 2 {
+                        return Err(format!(
+                            "STAR_BURN_ROW_SWEEPS={sweeps}: must be >= 2"
+                        )
+                        .into());
+                    }
+                    cfg.passes = sweeps;
                 }
-                if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
-                    r.est_order = t;
+                if let Some(cell_tol) = num("STAR_BURN_ROW_CELL_TOL")? {
+                    if !cell_tol.is_finite() || cell_tol < 0.0 {
+                        return Err(format!(
+                            "STAR_BURN_ROW_CELL_TOL={cell_tol}: must be finite >= 0"
+                        )
+                        .into());
+                    }
+                    cfg.burn_row_cell_tol = cell_tol;
                 }
-                if let Some(t) = num("STAR_RESPONSE_REGROW")? {
-                    r.regrow_factor = t;
+                if let Some(l1_tol) = num("STAR_BURN_ROW_L1_TOL")? {
+                    if !l1_tol.is_finite() || l1_tol < 0.0 {
+                        return Err(format!(
+                            "STAR_BURN_ROW_L1_TOL={l1_tol}: must be finite >= 0"
+                        )
+                        .into());
+                    }
+                    cfg.burn_row_l1_tol = l1_tol;
                 }
-                let sweeps =
-                    env.num::<usize>("STAR_BURN_ROW_SWEEPS")?.unwrap_or(4);
-                if sweeps < 2 {
-                    return Err(format!(
-                        "STAR_BURN_ROW_SWEEPS={sweeps}: must be >= 2"
-                    )
-                    .into());
+                if let Some(tm) = env.num::<u64>("STAR_BURN_ROW_TRACE_MODEL")? {
+                    cfg.burn_row_trace_model = Some(tm);
                 }
-                let cell_tol = num("STAR_BURN_ROW_CELL_TOL")?
-                    .unwrap_or(spyres_next_star::response::BURN_ROW_GAP_TOL);
-                if !cell_tol.is_finite() || cell_tol < 0.0 {
-                    return Err(format!(
-                        "STAR_BURN_ROW_CELL_TOL={cell_tol}: must be finite >= 0"
-                    )
-                    .into());
+            } else if !explicit_corrector_env && cfg.burn_row_compose {
+                cfg.burn_row_compose = false;
+                if matches!(cfg.corrector, CorrectorPass::Response(_)) {
+                    cfg.corrector = CorrectorPass::HeldD;
                 }
-                let l1_tol = num("STAR_BURN_ROW_L1_TOL")?
-                    .unwrap_or(spyres_next_star::response::BURN_ROW_L1_TOL);
-                if !l1_tol.is_finite() || l1_tol < 0.0 {
-                    return Err(format!(
-                        "STAR_BURN_ROW_L1_TOL={l1_tol}: must be finite >= 0"
-                    )
-                    .into());
+                if env.raw("STAR_PASSES").is_none() {
+                    cfg.passes = 2;
                 }
-                cfg.corrector = CorrectorPass::Response(r);
-                cfg.burn_row_compose = true;
-                cfg.burn_row_cell_tol = cell_tol;
-                cfg.burn_row_l1_tol = l1_tol;
-                cfg.burn_row_trace_model =
-                    env.num::<u64>("STAR_BURN_ROW_TRACE_MODEL")?;
-                cfg.passes = sweeps;
             }
-            other => {
+        }
+        Some("compose") => {
+            let mut r =
+                spyres_next_star::recipe::StarConfig::response_burn_row();
+            if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
+                r.second_pass_above = t;
+            }
+            if let Some(t) = num("STAR_RESPONSE_REJECT_EST")? {
+                r.reject_est_above = t;
+            }
+            if let Some(t) = num("STAR_RESPONSE_REJECT_CLIP")? {
+                r.reject_clip_above = t;
+            }
+            if let Some(t) = num("STAR_RESPONSE_EST_ORDER")? {
+                r.est_order = t;
+            }
+            if let Some(t) = num("STAR_RESPONSE_REGROW")? {
+                r.regrow_factor = t;
+            }
+            let sweeps = env.num::<usize>("STAR_BURN_ROW_SWEEPS")?.unwrap_or(4);
+            if sweeps < 2 {
                 return Err(format!(
-                    "STAR_BURN_ROW={other}: expected compose, default, or mesa"
+                    "STAR_BURN_ROW_SWEEPS={sweeps}: must be >= 2"
                 )
                 .into());
             }
+            let cell_tol = num("STAR_BURN_ROW_CELL_TOL")?
+                .unwrap_or(spyres_next_star::response::BURN_ROW_GAP_TOL);
+            if !cell_tol.is_finite() || cell_tol < 0.0 {
+                return Err(format!(
+                    "STAR_BURN_ROW_CELL_TOL={cell_tol}: must be finite >= 0"
+                )
+                .into());
+            }
+            let l1_tol = num("STAR_BURN_ROW_L1_TOL")?
+                .unwrap_or(spyres_next_star::response::BURN_ROW_L1_TOL);
+            if !l1_tol.is_finite() || l1_tol < 0.0 {
+                return Err(format!(
+                    "STAR_BURN_ROW_L1_TOL={l1_tol}: must be finite >= 0"
+                )
+                .into());
+            }
+            cfg.corrector = CorrectorPass::Response(r);
+            cfg.burn_row_compose = true;
+            cfg.burn_row_cell_tol = cell_tol;
+            cfg.burn_row_l1_tol = l1_tol;
+            cfg.burn_row_trace_model =
+                env.num::<u64>("STAR_BURN_ROW_TRACE_MODEL")?;
+            cfg.passes = sweeps;
+        }
+        Some("mesa" | "off") => {
+            cfg.burn_row_compose = false;
+            cfg.corrector = CorrectorPass::HeldD;
+            if env.raw("STAR_PASSES").is_none() {
+                cfg.passes = 2;
+            }
+        }
+        Some(other) => {
+            return Err(format!(
+                "STAR_BURN_ROW={other}: expected compose, default, mesa, or off"
+            )
+            .into());
         }
     }
     // `STAR_MESH_OPS=split|merge` (lab probe): only splits or only merges.
@@ -3997,6 +4081,36 @@ pub fn run_with(
                     );
                 }
                 let status = if sig_stop {
+                    let net_name = net_now.borrow().clone();
+                    let mut meta = spyres_next_star::write_mod::ModMeta::new(
+                        &net_name,
+                        saved_initial_z,
+                    );
+                    meta.teff = Exact::exp10(row.log_teff);
+                    meta.tau_factor = run_tau_factor(&cfg);
+                    meta.total_energy = rec.total_energy;
+                    meta.cumulative_energy_error = cum_energy_err.get();
+                    meta.num_retries =
+                        i64::try_from(row.num_retries).unwrap_or(i64::MAX);
+                    meta.prev =
+                        Some(spyres_next_star::write_mod::PrevModelFooter {
+                            n_shells: prev_nz_term,
+                            mass_g: prev_mass_term,
+                            dt_s: rec.dt,
+                            dt_next_s: st.dt,
+                        });
+                    let omega = mod_omega(st);
+                    meta.omega = omega.as_deref();
+                    if let Err(e) = spyres_next_star::write_mod::write_mod_file(
+                        &out.join("final.mod"),
+                        st,
+                        &species_now.borrow(),
+                        &meta,
+                    ) {
+                        eprintln!(
+                            "warning: failed to write final.mod on signal: {e}"
+                        );
+                    }
                     "SIGTERM/SIGINT"
                 } else {
                     "running"
@@ -5477,7 +5591,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_CORRECTOR_RESPONSE", Form::Flag),
     (
         "STAR_BURN_ROW",
-        Form::Words(&["compose", "default", "mesa"]),
+        Form::Words(&["compose", "default", "mesa", "off"]),
     ),
     ("STAR_BURN_ROW_SWEEPS", Form::Count),
     ("STAR_BURN_ROW_CELL_TOL", Form::Real),
@@ -6747,5 +6861,41 @@ mod tests {
             warn.contains("g_minus_c_over_rad_plus_neu=0.000e0"),
             "{warn}"
         );
+    }
+
+    #[test]
+    fn burn_row_compose_defaults_on_for_mesa_intake_and_opts_out_with_mesa() {
+        let inputs = spyres_utils::resolve_mesa_test_inputs_dir();
+        let h = inputs
+            .join("star/test_suite/1M_pre_ms_to_wd")
+            .join("inlist_to_wd_header");
+        let read = crate::intake::CaseConfig::read(&h, &inputs)
+            .expect("read 1M_pre_ms_to_wd intake");
+        assert!(read.config.burn_row_compose);
+        assert_eq!(read.config.passes, 4);
+        assert!(matches!(
+            read.config.corrector,
+            spyres_next_star::recipe::CorrectorPass::Response(_)
+        ));
+
+        let empty = Env {
+            vars: std::collections::BTreeMap::new(),
+        };
+        let mut default_cfg = read.config.clone();
+        apply_env(&empty, &mut default_cfg).expect("apply empty env");
+        assert!(default_cfg.burn_row_compose);
+        assert_eq!(default_cfg.passes, 4);
+
+        let mut mesa_vars = std::collections::BTreeMap::new();
+        mesa_vars.insert("STAR_BURN_ROW".to_owned(), "mesa".to_owned());
+        let mesa_env = Env { vars: mesa_vars };
+        let mut opted_out = read.config.clone();
+        apply_env(&mesa_env, &mut opted_out).expect("apply mesa opt-out");
+        assert!(!opted_out.burn_row_compose);
+        assert_eq!(opted_out.passes, 2);
+        assert!(matches!(
+            opted_out.corrector,
+            spyres_next_star::recipe::CorrectorPass::HeldD
+        ));
     }
 }

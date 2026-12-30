@@ -579,6 +579,9 @@ fn load_star(
     cfg.mesh_delta_coeff = opts.mesh_delta_coeff;
     cfg.varcontrol_target = opts.varcontrol_target;
     cfg.mesa_limits = opts.mesa_limits;
+    if cfg.mesa_limits && cfg.coupled_composition && cfg.burn_composition {
+        cfg.enable_burn_row_compose(4);
+    }
     cfg.mesa_controls = MesaLimitControls::default();
     cfg.schedule = Vec::new();
     cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
