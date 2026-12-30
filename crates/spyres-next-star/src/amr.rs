@@ -970,6 +970,84 @@ pub fn do_merge<E: AmrEos>(
     Ok(true)
 }
 
+/// Splits cell mass fractions conservatively by mass (`X_L dm_L + X_R dm_R = X dm`),
+/// using one common gradient factor `alpha in [0, 1]` across all species so both
+/// halves remain in `[0, 1]` and sum to `1` without per-species clamping or
+/// renormalization (issue #2446; departs from MESA `adjust_mesh_split_merge.f90`).
+#[must_use]
+pub fn split_xa_mass_conservative(
+    xa: &[f64],
+    grad_xa: &[f64],
+    dr: f64,
+    dm_l: f64,
+    dm_r: f64,
+) -> (Vec<f64>, Vec<f64>, f64) {
+    let ns = xa.len();
+    let dm = dm_l + dm_r;
+    if ns == 0
+        || grad_xa.len() != ns
+        || !(dr.is_finite() && dr > 0.0)
+        || !(dm_l.is_finite() && dm_l > 0.0)
+        || !(dm_r.is_finite() && dm_r > 0.0)
+        || !(dm.is_finite() && dm > 0.0)
+    {
+        return (xa.to_vec(), xa.to_vec(), 0.0);
+    }
+
+    let mut g = grad_xa.to_vec();
+    let sum_g: f64 = g.iter().sum();
+    let adj = if sum_g > 0.0 {
+        g.iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map_or(0, |(idx, _)| idx)
+    } else {
+        g.iter()
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(b.1))
+            .map_or(0, |(idx, _)| idx)
+    };
+    g[adj] = 0.0;
+    g[adj] = -g.iter().sum::<f64>();
+
+    let scale_r = (dm_l / dm) * (0.5 * dr);
+    let scale_l = -(dm_r / dm) * (0.5 * dr);
+    let mut delta_r = vec![0.0_f64; ns];
+    let mut delta_l = vec![0.0_f64; ns];
+    let mut alpha = 1.0_f64;
+    for q in 0..ns {
+        let x = xa[q];
+        let dr_q = scale_r * g[q];
+        let dl_q = scale_l * g[q];
+        delta_r[q] = dr_q;
+        delta_l[q] = dl_q;
+        for d in [dr_q, dl_q] {
+            if d < 0.0 {
+                let bound = if x <= 0.0 { 0.0 } else { x / (-d) };
+                alpha = alpha.min(bound);
+            } else if d > 0.0 {
+                let bound = if x >= 1.0 { 0.0 } else { (1.0 - x) / d };
+                alpha = alpha.min(bound);
+            }
+        }
+    }
+    alpha = alpha.clamp(0.0, 1.0);
+    if alpha > 0.0 && alpha < 1.0 {
+        let oob = (0..ns).any(|q| {
+            let xr = xa[q] + alpha * delta_r[q];
+            let xl = xa[q] + alpha * delta_l[q];
+            !(0.0..=1.0).contains(&xr) || !(0.0..=1.0).contains(&xl)
+        });
+        if oob {
+            alpha *= 1.0 - 4.0 * f64::EPSILON;
+        }
+    }
+
+    let xa_l: Vec<f64> = (0..ns).map(|q| xa[q] + alpha * delta_l[q]).collect();
+    let xa_r: Vec<f64> = (0..ns).map(|q| xa[q] + alpha * delta_r[q]).collect();
+    (xa_l, xa_r, alpha)
+}
+
 /// Splits cell `i_split` at its midpoint radius (`do_split`,
 /// `adjust_mesh_split_merge.f90:817-1324`).
 ///
@@ -1220,50 +1298,14 @@ pub fn do_split<E: AmrEos>(
         return Err(format!("amr: non-finite tau at ip={ip}"));
     }
 
+    let dm_r = dm - d_ml;
     if i > 0 && ns > 0 {
-        let sum_g: f64 = grad_xa.iter().sum();
-        let adj = if sum_g > 0.0 {
-            grad_xa
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .map_or(0, |(idx, _)| idx)
-        } else {
-            grad_xa
-                .iter()
-                .enumerate()
-                .min_by(|a, b| a.1.total_cmp(b.1))
-                .map_or(0, |(idx, _)| idx)
-        };
-        grad_xa[adj] = 0.0;
-        grad_xa[adj] = -grad_xa.iter().sum::<f64>();
-        for q in 0..ns {
-            let (new_l, new_r) = split1_non_negative(
-                state.xa[i][q],
-                grad_xa[q],
-                dr,
-                dv,
-                dvr,
-                dvl,
-            );
-            state.xa[i][q] = new_r.clamp(0.0, 1.0);
-            state.xa[ip][q] = new_l.clamp(0.0, 1.0);
-        }
-        let sum_i: f64 = state.xa[i].iter().sum();
-        let sum_ip: f64 = state.xa[ip].iter().sum();
-        if sum_i > 0.0 {
-            for x in &mut state.xa[i] {
-                *x /= sum_i;
-            }
-        }
-        if sum_ip > 0.0 {
-            for x in &mut state.xa[ip] {
-                *x /= sum_ip;
-            }
-        }
+        let (xa_l, xa_r, _) =
+            split_xa_mass_conservative(&state.xa[i], &grad_xa, dr, d_ml, dm_r);
+        state.xa[i] = xa_r;
+        state.xa[ip] = xa_l;
     }
 
-    let dm_r = dm - d_ml;
     state.dm[i] = dm_r;
     state.dq[i] = dm_r / state.xmstar;
     state.r[ip] = r_c;
@@ -1645,79 +1687,15 @@ mod tests {
         let ctl = AmrControls::default();
         let mut eos = IdealGasEos { cv: 1.0e8 };
 
-        let i_split = 2;
-        let xa0 = st.xa.clone();
-        let r0 = st.r.clone();
-        let r_r = r0[i_split];
-        let r_l = r0[i_split + 1];
-        let dr = r_r - r_l;
-        let r_c = 0.5 * (r_r + r_l);
-        let dv = FOUR_THIRDS_PI * (r_r * r_r * r_r - r_l * r_l * r_l);
-        let dvr = FOUR_THIRDS_PI * (r_r * r_r * r_r - r_c * r_c * r_c);
-        let dvl = dv - dvr;
-        let d_left = 0.5 * (r0[i_split] - r0[i_split + 2]);
-        let d_rght = 0.5 * (r0[i_split - 1] - r0[i_split + 1]);
-        let d_cntr = d_left + d_rght;
-        let mut grad_xa: Vec<f64> = (0..st.species())
-            .map(|q| {
-                get1_grad(
-                    xa0[i_split + 1][q],
-                    xa0[i_split][q],
-                    xa0[i_split - 1][q],
-                    d_left,
-                    d_cntr,
-                    d_rght,
-                )
-            })
-            .collect();
-        let sum_g: f64 = grad_xa.iter().sum();
-        let adj = if sum_g > 0.0 {
-            grad_xa
-                .iter()
-                .enumerate()
-                .max_by(|a, b| a.1.total_cmp(b.1))
-                .map_or(0, |(idx, _)| idx)
-        } else {
-            grad_xa
-                .iter()
-                .enumerate()
-                .min_by(|a, b| a.1.total_cmp(b.1))
-                .map_or(0, |(idx, _)| idx)
-        };
-        grad_xa[adj] = 0.0;
-        grad_xa[adj] = -grad_xa.iter().sum::<f64>();
-        let mut want_r = vec![0.0; st.species()];
-        let mut want_l = vec![0.0; st.species()];
-        for q in 0..st.species() {
-            let (nl, nr) = split1_non_negative(
-                xa0[i_split][q],
-                grad_xa[q],
-                dr,
-                dv,
-                dvr,
-                dvl,
-            );
-            assert!(
-                (nl * dvl + nr * dvr - xa0[i_split][q] * dv).abs()
-                    <= 1.0e-14 * xa0[i_split][q] * dv
-            );
-            want_r[q] = nr.clamp(0.0, 1.0);
-            want_l[q] = nl.clamp(0.0, 1.0);
-        }
-        let sum_r: f64 = want_r.iter().sum();
-        let sum_l: f64 = want_l.iter().sum();
-        for q in 0..st.species() {
-            want_r[q] /= sum_r;
-            want_l[q] /= sum_l;
-        }
-
         let m0: f64 = st.dm.iter().sum();
         let ie0 = total_ie(&st);
         let ke0 = total_ke(&st);
         let j0 = total_j(&st);
+        let x0: Vec<f64> =
+            (0..st.species()).map(|s| species_mass(&st, s)).collect();
 
-        let split = do_split(&mut st, &ctl, i_split, 100.0, &mut eos)
-            .expect("split ok");
+        let split =
+            do_split(&mut st, &ctl, 2, 100.0, &mut eos).expect("split ok");
         assert!(split);
         assert_eq!(st.nz(), 6);
 
@@ -1729,33 +1707,100 @@ mod tests {
         assert!((ie1 - ie0).abs() <= 1.0e-14 * ie0);
         assert!((ke1 - ke0).abs() <= 1.0e-14 * ke0);
         assert!((j1 - j0).abs() <= 1.0e-14 * j0);
-        assert!((st.xa[i_split].iter().sum::<f64>() - 1.0).abs() <= 1.0e-14);
-        assert!(
-            (st.xa[i_split + 1].iter().sum::<f64>() - 1.0).abs() <= 1.0e-14
-        );
-        for q in 0..st.species() {
-            assert!((0.0..=1.0).contains(&st.xa[i_split][q]));
-            assert!((0.0..=1.0).contains(&st.xa[i_split + 1][q]));
-            assert!((st.xa[i_split][q] - want_r[q]).abs() <= 1.0e-14);
-            assert!((st.xa[i_split + 1][q] - want_l[q]).abs() <= 1.0e-14);
+        for (s, &xm0) in x0.iter().enumerate() {
+            let xm1 = species_mass(&st, s);
+            assert!((xm1 - xm0).abs() <= 1.0e-14 * m0);
+        }
+    }
+
+    #[test]
+    fn do_split_steep_composition_edge_uses_common_slope_factor() {
+        let edges = [1.0e10, 8.0e9, 5.0e9, 3.5e9, 2.0e9];
+        let mut st = uniform_state(&edges, true, true);
+        let ctl = AmrControls::default();
+        let mut eos = IdealGasEos { cv: 1.0e8 };
+
+        // Vary both density and composition steeply across cell i=2 so a
+        // common gradient factor alpha < 1 is required to keep [0, 1].
+        let rhos = [1.0e-4, 4.0e-4, 1.0e-3, 3.0e-3, 8.0e-3];
+        let xas = [
+            vec![0.99, 0.01, 0.0],
+            vec![0.95, 0.04, 0.01],
+            vec![0.50, 0.49, 0.01],
+            vec![0.01, 0.01, 0.98],
+            vec![0.0, 0.0, 1.0],
+        ];
+        let mut acc = st.m_center;
+        for k in (0..st.nz()).rev() {
+            st.rho[k] = rhos[k];
+            st.lnd[k] = log(rhos[k]);
+            st.dm[k] = rhos[k] * get_dv(&st.r, st.r_center, k);
+            st.xa[k] = xas[k].clone();
+            acc += st.dm[k];
+            st.m[k] = acc;
+        }
+        st.xmstar = st.dm.iter().sum();
+        for k in 0..st.nz() {
+            st.dq[k] = st.dm[k] / st.xmstar;
+            st.q[k] = (st.m[k] - st.m_center) / st.xmstar;
         }
 
-        // Uniform composition (grad_xa == 0): MESA do_split conserves species
-        // mass strictly to machine precision.
-        let mut st_uni = uniform_state(&edges, true, true);
-        for cell_xa in &mut st_uni.xa {
-            *cell_xa = vec![0.7, 0.28, 0.02];
-        }
-        let mu0: f64 = st_uni.dm.iter().sum();
-        let xu0: Vec<f64> = (0..st_uni.species())
-            .map(|s| species_mass(&st_uni, s))
+        let i_split = 2;
+        let dr = st.r[i_split] - st.r[i_split + 1];
+        let d_left = 0.5 * (st.r[i_split] - st.r[i_split + 2]);
+        let d_rght = 0.5 * (st.r[i_split - 1] - st.r[i_split + 1]);
+        let d_cntr = d_left + d_rght;
+        let grad_xa: Vec<f64> = (0..st.species())
+            .map(|q| {
+                get1_grad(
+                    st.xa[i_split + 1][q],
+                    st.xa[i_split][q],
+                    st.xa[i_split - 1][q],
+                    d_left,
+                    d_cntr,
+                    d_rght,
+                )
+            })
             .collect();
-        let split_uni = do_split(&mut st_uni, &ctl, i_split, 100.0, &mut eos)
-            .expect("uniform split ok");
-        assert!(split_uni);
-        for (s, &xm0) in xu0.iter().enumerate() {
-            let xm1 = species_mass(&st_uni, s);
-            assert!((xm1 - xm0).abs() <= 1.0e-14 * mu0);
+        let dv = get_dv(&st.r, st.r_center, i_split);
+        let r_c = 0.5 * (st.r[i_split] + st.r[i_split + 1]);
+        let dvl =
+            FOUR_THIRDS_PI * (r_c * r_c * r_c - st.r[i_split + 1].powi(3));
+        let dm_l = st.rho[i_split] * dvl;
+        let dm_r = st.rho[i_split] * dv - dm_l;
+        let (_xl, _xr, alpha) = split_xa_mass_conservative(
+            &st.xa[i_split],
+            &grad_xa,
+            dr,
+            dm_l,
+            dm_r,
+        );
+        assert!(
+            alpha > 0.0 && alpha < 1.0,
+            "expected common limiter 0 < alpha < 1, got {alpha}"
+        );
+
+        let m0: f64 = st.dm.iter().sum();
+        let x0: Vec<f64> =
+            (0..st.species()).map(|s| species_mass(&st, s)).collect();
+        let split = do_split(&mut st, &ctl, i_split, 100.0, &mut eos)
+            .expect("steep split ok");
+        assert!(split);
+        for cell in [i_split, i_split + 1] {
+            for &xq in &st.xa[cell] {
+                assert!((0.0..=1.0).contains(&xq), "xa out of [0,1]: {xq}");
+            }
+            let s: f64 = st.xa[cell].iter().sum();
+            assert!((s - 1.0).abs() <= 1.0e-14, "xa sum={s}");
+        }
+        for (s, &xm0) in x0.iter().enumerate() {
+            let xm1 = species_mass(&st, s);
+            assert!(
+                (xm1 - xm0).abs() <= 1.0e-14 * m0,
+                "species {s} drift: {} vs {}",
+                xm1 - xm0,
+                1.0e-14 * m0
+            );
         }
     }
 
