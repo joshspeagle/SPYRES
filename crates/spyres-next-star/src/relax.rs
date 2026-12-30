@@ -507,18 +507,20 @@ fn relax_config(
     }
     // `no_dedt_form_during_relax`: a run in the `dedt` form relaxes in the
     // `eps_grav` form (`hydro_energy.f90:400-403`), with face velocities
-    // too (its `dwork_dm` without `P`, no `dke_dt`, `:102-104`). Not yet
-    // with a mass change inside the step (`relax_mass`: the form's start
-    // `(ln rho, ln T)` are not remapped after `adjust_mass`): that keeps
-    // the `dedt` form and says so.
+    // too (its `dwork_dm` without `P`, no `dke_dt`, `:102-104`). During
+    // `relax_mass`, `eps_mdot_factor == 0`, so MESA's unremapped
+    // `dxh_lnd = lnd - xh_start(i_lnd)` / `dxh_lnT = lnT - xh_start(i_lnT)`
+    // (`adjust_mass.f90:163`, `eps_grav.f90:152-153`) matches directly;
+    // keep `dedt` only when `external_mass_change && eps_mdot_factor != 0`.
+    #[allow(clippy::float_cmp)]
     if c.relax_eps_grav_form
         && c.energy_form == crate::physics::EnergyForm::TotalEnergy
     {
-        if c.external_mass_change {
+        if c.external_mass_change && c.eps_mdot_factor != 0.0 {
             swapped.push(
-                "energy stays dedt with a mass change in the step, where \
-                 MESA takes the eps_grav form (no_dedt_form_during_relax, \
-                 hydro_energy.f90:400-403)"
+                "energy stays dedt with eps_mdot_factor != 0 and a mass \
+                 change in the step, where MESA takes the eps_grav form \
+                 (no_dedt_form_during_relax, hydro_energy.f90:400-403)"
                     .to_owned(),
             );
         } else {
@@ -769,12 +771,16 @@ mod tests {
         let form = |cfg: &StarConfig| relax_config(cfg, &ctl).0.energy_form;
         assert_eq!(form(&cfg), EnergyForm::EpsGrav);
         cfg.external_mass_change = true;
+        cfg.eps_mdot_factor = 0.0;
+        assert_eq!(form(&cfg), EnergyForm::EpsGrav);
+        cfg.eps_mdot_factor = 1.0;
         let (out, lines) = relax_config(&cfg, &ctl);
         assert_eq!(out.energy_form, EnergyForm::TotalEnergy);
         assert!(lines
             .iter()
-            .any(|l| l.contains("stays dedt with a mass change")));
+            .any(|l| l.contains("stays dedt with eps_mdot_factor != 0")));
         cfg.external_mass_change = false;
+        cfg.eps_mdot_factor = 0.0;
         cfg.relax_eps_grav_form = false;
         assert_eq!(form(&cfg), EnergyForm::TotalEnergy);
         cfg.relax_eps_grav_form = true;

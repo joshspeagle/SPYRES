@@ -4818,13 +4818,18 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         }
         self.check_velocities(nz)?;
         if self.energy_form == EnergyForm::EpsGrav {
-            // The form's start `(ln rho, ln T)` are the cells' own: not
-            // remapped after a mass change.
-            if products.mass_map.is_some() {
+            // MESA evaluates `eps_grav` from `dxh_lnd = lnd - xh_start(i_lnd)`
+            // and `dxh_lnT = lnT - xh_start(i_lnT)` without remapping
+            // `(ln rho, ln T)` in `do_adjust_mass` (`struct_burn_mix.f90:338`,
+            // `adjust_mass.f90:163`, `solver_support.f90:1142,1328`,
+            // `eps_grav.f90:152-153`). Refuse only when `eps_mdot_factor != 0`,
+            // since `prepare_eps_mdot` targets the `dedt` form.
+            #[allow(clippy::float_cmp)]
+            if products.mass_map.is_some() && self.eps_mdot_factor != 0.0 {
                 return Err(EngineError::Component {
                     component: "star-structure",
                     message: "the eps_grav energy form is not provided with \
-                              a mass change"
+                              eps_mdot_factor != 0 and a mass change"
                         .into(),
                 });
             }
@@ -6402,5 +6407,126 @@ mod eps_mdot_corrector_tests {
         )
         .expect_err("must error without record after on_accept");
         assert!(err.to_string().contains("left no record for eps_mdot"));
+    }
+
+    #[test]
+    fn eps_grav_allows_mass_map_without_eps_mdot_and_uses_unremapped_start() {
+        use crate::dual::Dual;
+        use crate::physics::{std_eps_grav, Cell};
+        use spyres_next_num::MathPolicy as _;
+        type D5 = Dual<Exact, 5>;
+
+        let dt = 1.0e-4 * YEAR;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.external_mass_change = true;
+        cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+        cfg.energy_form = EnergyForm::EpsGrav;
+        cfg.eps_mdot_factor = 0.0;
+
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+        start.dt = dt;
+        let (derived, _) = micro.evaluate(&start).expect("eval start");
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut phys = comps.physics;
+        let mut work = CostCounters::default();
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut phys, &start, &derived, &mut work,
+        )
+        .expect("prepare");
+
+        let mdot = -1.0e-12 * M_SUN / YEAR;
+        let mut wm =
+            WindMesh::new(false).with_rule(WindMassRule::MesaThreeRegion);
+        let mut trial = start.clone();
+        let rate = MassRate {
+            mdot,
+            accreted_x: Vec::new(),
+            accreted_j: 0.0,
+        };
+        <WindMesh as Mesh<Exact>>::change_mass(
+            &mut wm,
+            &mut trial,
+            mdot * dt,
+            &rate,
+            &mut work,
+        )
+        .expect("change_mass");
+        let products = StepProducts {
+            mass_map: <WindMesh as Mesh<Exact>>::take_mass_map(&mut wm),
+            ..StepProducts::default()
+        };
+        assert!(products.mass_map.is_some());
+
+        // `eps_mdot_factor == 0.0` succeeds and leaves start `(ln rho, ln T)`
+        // unremapped (matching MESA `xh_start(i_lnd)`/`xh_start(i_lnT)`).
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("eps_grav with mass_map and eps_mdot_factor == 0");
+        bits_eq(&phys.ln_rho_start, &start.ln_rho, "ln_rho_start");
+        bits_eq(&phys.ln_t_start, &start.ln_t, "ln_t_start");
+
+        // Verify `std_eps_grav` derivatives match `dxh_lnd`/`dxh_lnT`
+        // (`auto_diff_support.f90:248-255,350-357`).
+        let k_mu = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+        let (ln_rho0, ln_t0) = (start.ln_rho[0], start.ln_t[0]);
+        let (dlnd, dlnt) = (-1.0e-3, 5.0e-4);
+        let own = Cell::<D5> {
+            ln_rho: D5::var(ln_rho0 + dlnd, 0),
+            ln_t: D5::var(ln_t0 + dlnt, 1),
+            ln_p: D5::new(0.0, [0.0; 5]),
+            e: D5::new(0.0, [0.0; 5]),
+            grad_ad: D5::new(0.4, [0.0; 5]),
+            cp: D5::new(2.5 * k_mu, [0.0; 5]),
+            chi_rho: D5::new(1.0, [0.0; 5]),
+            chi_t: D5::new(1.0, [0.0; 5]),
+            kap: D5::new(0.0, [0.0; 5]),
+            eps: D5::new(0.0, [0.0; 5]),
+            ln_r: D5::new(0.0, [0.0; 5]),
+            lum: D5::new(0.0, [0.0; 5]),
+        };
+        let eg = std_eps_grav(own, ln_rho0, ln_t0, dt);
+        let t = Exact::exp(ln_t0 + dlnt);
+        let want_val = -t
+            * k_mu
+            * (1.5 * ((ln_t0 + dlnt) - ln_t0) - ((ln_rho0 + dlnd) - ln_rho0))
+            / dt;
+        assert!(eg.v.is_finite());
+        assert!(
+            (eg.v - want_val).abs() <= 1.0e-13 * want_val.abs(),
+            "val got {:e} want {:e}",
+            eg.v,
+            want_val
+        );
+        let want_d_lnd = t * k_mu / dt;
+        assert!(
+            (eg.d[0] - want_d_lnd).abs() <= 1.0e-13 * want_d_lnd.abs(),
+            "d/dlnd got {:e} want {:e}",
+            eg.d[0],
+            want_d_lnd
+        );
+        let held_t = (ln_t0 + dlnt) - ln_t0;
+        let held_rho = (ln_rho0 + dlnd) - ln_rho0;
+        let want_d_lnt = -t * k_mu * (1.5 + (1.5 * held_t - held_rho)) / dt;
+        assert!(
+            (eg.d[1] - want_d_lnt).abs() <= 1.0e-13 * want_d_lnt.abs(),
+            "d/dlnT got {:e} want {:e}",
+            eg.d[1],
+            want_d_lnt
+        );
+
+        // `eps_mdot_factor != 0.0` still refuses cleanly.
+        phys.eps_mdot_factor = 1.0;
+        let err = <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect_err("eps_grav with eps_mdot_factor != 0 must refuse");
+        assert!(err.to_string().contains("eps_mdot_factor != 0"));
     }
 }
