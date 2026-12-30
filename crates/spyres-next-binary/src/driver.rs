@@ -3231,6 +3231,7 @@ mod do_j_accretion_tests {
             ln_t: vec![10.0; dm.len()],
             ln_r: r.iter().map(|v| v.ln()).collect(),
             lum: vec![LSUN; dm.len()],
+            u: None,
             vel: None,
             j_rot: None,
             x: spyres_next_engine::state::SpeciesMajor::zeros(1, dm.len()),

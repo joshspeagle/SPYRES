@@ -4591,6 +4591,96 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         name: "steps_to_take_before_terminate",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2479",
     },
+    UnreceiptedControl {
+        group: "controls",
+        name: "check_remnant_only_for_dt_div_min_dr_div_cs_limit",
+        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:490",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "include_u_in_correction_limits",
+        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:129",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "max_q_for_dt_div_min_dr_div_cs_limit",
+        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:489",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit",
+        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:492",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit",
+        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:491",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_k_for_dt_div_min_dr_div_cs_limit",
+        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:487",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_kap_for_dprad_dm_eqn",
+        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:95",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_q_for_dt_div_min_dr_div_cs_limit",
+        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:488",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_log_zoning",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4906",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_max_iters",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4922",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_maxlong",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4936",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_maxshort",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4945",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_nz_baseline",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4911",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "use_flux_limiting_with_dprad_dm_form",
+        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:102",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "use_split_merge_amr",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4896",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "change_initial_u_flag",
+        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:46",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "change_u_flag",
+        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:46",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "new_u_flag",
+        used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:46",
+    },
 ];
 
 /// Strips any `(k)` array subscript from a lower-case control name.

@@ -1645,15 +1645,79 @@ mod tests {
         let ctl = AmrControls::default();
         let mut eos = IdealGasEos { cv: 1.0e8 };
 
+        let i_split = 2;
+        let xa0 = st.xa.clone();
+        let r0 = st.r.clone();
+        let r_r = r0[i_split];
+        let r_l = r0[i_split + 1];
+        let dr = r_r - r_l;
+        let r_c = 0.5 * (r_r + r_l);
+        let dv = FOUR_THIRDS_PI * (r_r * r_r * r_r - r_l * r_l * r_l);
+        let dvr = FOUR_THIRDS_PI * (r_r * r_r * r_r - r_c * r_c * r_c);
+        let dvl = dv - dvr;
+        let d_left = 0.5 * (r0[i_split] - r0[i_split + 2]);
+        let d_rght = 0.5 * (r0[i_split - 1] - r0[i_split + 1]);
+        let d_cntr = d_left + d_rght;
+        let mut grad_xa: Vec<f64> = (0..st.species())
+            .map(|q| {
+                get1_grad(
+                    xa0[i_split + 1][q],
+                    xa0[i_split][q],
+                    xa0[i_split - 1][q],
+                    d_left,
+                    d_cntr,
+                    d_rght,
+                )
+            })
+            .collect();
+        let sum_g: f64 = grad_xa.iter().sum();
+        let adj = if sum_g > 0.0 {
+            grad_xa
+                .iter()
+                .enumerate()
+                .max_by(|a, b| a.1.total_cmp(b.1))
+                .map_or(0, |(idx, _)| idx)
+        } else {
+            grad_xa
+                .iter()
+                .enumerate()
+                .min_by(|a, b| a.1.total_cmp(b.1))
+                .map_or(0, |(idx, _)| idx)
+        };
+        grad_xa[adj] = 0.0;
+        grad_xa[adj] = -grad_xa.iter().sum::<f64>();
+        let mut want_r = vec![0.0; st.species()];
+        let mut want_l = vec![0.0; st.species()];
+        for q in 0..st.species() {
+            let (nl, nr) = split1_non_negative(
+                xa0[i_split][q],
+                grad_xa[q],
+                dr,
+                dv,
+                dvr,
+                dvl,
+            );
+            assert!(
+                (nl * dvl + nr * dvr - xa0[i_split][q] * dv).abs()
+                    <= 1.0e-14 * xa0[i_split][q] * dv
+            );
+            want_r[q] = nr.clamp(0.0, 1.0);
+            want_l[q] = nl.clamp(0.0, 1.0);
+        }
+        let sum_r: f64 = want_r.iter().sum();
+        let sum_l: f64 = want_l.iter().sum();
+        for q in 0..st.species() {
+            want_r[q] /= sum_r;
+            want_l[q] /= sum_l;
+        }
+
         let m0: f64 = st.dm.iter().sum();
         let ie0 = total_ie(&st);
         let ke0 = total_ke(&st);
         let j0 = total_j(&st);
-        let x0: Vec<f64> =
-            (0..st.species()).map(|s| species_mass(&st, s)).collect();
 
-        let split =
-            do_split(&mut st, &ctl, 2, 100.0, &mut eos).expect("split ok");
+        let split = do_split(&mut st, &ctl, i_split, 100.0, &mut eos)
+            .expect("split ok");
         assert!(split);
         assert_eq!(st.nz(), 6);
 
@@ -1665,9 +1729,33 @@ mod tests {
         assert!((ie1 - ie0).abs() <= 1.0e-14 * ie0);
         assert!((ke1 - ke0).abs() <= 1.0e-14 * ke0);
         assert!((j1 - j0).abs() <= 1.0e-14 * j0);
-        for (s, &xm0) in x0.iter().enumerate() {
-            let xm1 = species_mass(&st, s);
-            assert!((xm1 - xm0).abs() <= 1.0e-14 * m0);
+        assert!((st.xa[i_split].iter().sum::<f64>() - 1.0).abs() <= 1.0e-14);
+        assert!(
+            (st.xa[i_split + 1].iter().sum::<f64>() - 1.0).abs() <= 1.0e-14
+        );
+        for q in 0..st.species() {
+            assert!((0.0..=1.0).contains(&st.xa[i_split][q]));
+            assert!((0.0..=1.0).contains(&st.xa[i_split + 1][q]));
+            assert!((st.xa[i_split][q] - want_r[q]).abs() <= 1.0e-14);
+            assert!((st.xa[i_split + 1][q] - want_l[q]).abs() <= 1.0e-14);
+        }
+
+        // Uniform composition (grad_xa == 0): MESA do_split conserves species
+        // mass strictly to machine precision.
+        let mut st_uni = uniform_state(&edges, true, true);
+        for cell_xa in &mut st_uni.xa {
+            *cell_xa = vec![0.7, 0.28, 0.02];
+        }
+        let mu0: f64 = st_uni.dm.iter().sum();
+        let xu0: Vec<f64> = (0..st_uni.species())
+            .map(|s| species_mass(&st_uni, s))
+            .collect();
+        let split_uni = do_split(&mut st_uni, &ctl, i_split, 100.0, &mut eos)
+            .expect("uniform split ok");
+        assert!(split_uni);
+        for (s, &xm0) in xu0.iter().enumerate() {
+            let xm1 = species_mass(&st_uni, s);
+            assert!((xm1 - xm0).abs() <= 1.0e-14 * mu0);
         }
     }
 

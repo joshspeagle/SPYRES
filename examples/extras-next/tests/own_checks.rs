@@ -45,6 +45,7 @@ fn minimal_state(nz: usize, m_msun: f64, model_number: u64) -> State {
             .map(|k| ((nz - k) as f64 / nz as f64 * R_SUN).ln())
             .collect(),
         lum: vec![3.828e33; nz],
+        u: None,
         vel: None,
         j_rot: None,
         x,
