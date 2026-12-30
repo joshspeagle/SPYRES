@@ -209,6 +209,12 @@ pub trait RelaxOp {
     /// Records receipts consumed by this operation on the relax fork's handle.
     fn record_op_receipts(&self, _rc: &crate::receipts::ReceiptHandle) {}
 
+    /// Optional `other_torque` rule supplied by this relax operation (e.g.
+    /// [`crate::relax_ops::RelaxAngularMomentum`]).
+    fn other_torque(&self) -> Option<crate::hooks::OtherTorqueRule> {
+        None
+    }
+
     /// Physics MESA has during this relax that this engine leaves out,
     /// named in the run's output.
     fn missing(&self) -> &[&'static str] {
@@ -325,6 +331,10 @@ impl StarHooks for Driver<'_> {
     fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
         let _ = view;
         Ok(std::mem::take(&mut self.pending))
+    }
+
+    fn other_torque(&self) -> Option<crate::hooks::OtherTorqueRule> {
+        self.op.other_torque()
     }
 }
 

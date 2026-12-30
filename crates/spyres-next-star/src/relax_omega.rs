@@ -283,7 +283,7 @@ impl RelaxOp for RelaxUniformOmega {
                     t.tau_surf(),
                     G,
                     &c,
-                    SurfAvgWindow::default(),
+                    view.cfg.surf_avg_window(),
                 )?;
                 (avg.omega_crit, None)
             }

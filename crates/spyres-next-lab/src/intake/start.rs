@@ -95,6 +95,9 @@ pub struct SavedModSpec {
     /// `relax_initial_to_xaccrete`, before the mass relaxes
     /// (`run_star_support.f90:2241-2244`).
     pub relax_to_xaccrete: Option<RelaxToXaccreteSpec>,
+    /// `relax_initial_composition`, `relax_initial_angular_momentum`, and
+    /// `relax_initial_entropy` (`run_star_support.f90:2236-2259`).
+    pub profile_relaxes: InitialProfileRelaxes,
     /// Optional pre-evolution mass relaxation (`relax_initial_mass` or
     /// `relax_initial_mass_to_remove_H_env`).
     pub relax_mass: Option<RelaxMassSpec>,
@@ -185,6 +188,65 @@ pub struct InitialModelStartRequest {
     pub spec: InitialModelSpec,
 }
 
+/// `&star_job relax_initial_composition` (`run_star_support.f90:2236-2239`,
+/// `relax.f90:316-545`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxCompositionSpec {
+    /// Resolved path to `relax_composition_filename`.
+    pub path: PathBuf,
+    /// `num_steps_to_relax_composition` (default `100`).
+    pub num_steps: i64,
+    /// `timescale_for_relax_composition` (seconds; default `-1.0`).
+    pub timescale_s: f64,
+}
+
+/// `&star_job relax_initial_angular_momentum`
+/// (`run_star_support.f90:2251-2254`, `relax.f90:947-1238`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxAngularMomentumSpec {
+    /// Resolved path to `relax_angular_momentum_filename`.
+    pub path: PathBuf,
+    /// `timescale_for_relax_angular_momentum` (yr; default `1e-10`).
+    pub timescale_yr: f64,
+    /// `max_dt_for_relax_angular_momentum` (yr; default `1e-9`).
+    pub max_dt_yr: f64,
+    /// `num_timescales_for_relax_angular_momentum` (default `1000`).
+    pub num_timescales: f64,
+    /// `max_steps_to_relax_angular_momentum` (default `1000`).
+    pub max_steps: i64,
+    /// `relax_angular_momentum_constant_omega_center` (default `true`).
+    pub constant_omega_center: bool,
+}
+
+/// `&star_job relax_initial_entropy` (`run_star_support.f90:2256-2259`,
+/// `relax.f90:694-945`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxEntropySpec {
+    /// Resolved path to `relax_entropy_filename`.
+    pub path: PathBuf,
+    /// `timescale_for_relax_entropy` (yr; default `1e-9`).
+    pub timescale_yr: f64,
+    /// `max_dt_for_relax_entropy` (yr; default `1e-9`).
+    pub max_dt_yr: f64,
+    /// `num_timescales_for_relax_entropy` (default `100`).
+    pub num_timescales: f64,
+    /// `max_steps_to_relax_entropy` (default `1000`).
+    pub max_steps: i64,
+}
+
+/// Profile-driven initial relaxes shared by saved-model and ZAMS starts, in
+/// MESA's order (`run_star_support.f90:2236-2259`): composition, then angular
+/// momentum, then entropy.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InitialProfileRelaxes {
+    /// `relax_initial_composition`.
+    pub composition: Option<RelaxCompositionSpec>,
+    /// `relax_initial_angular_momentum`.
+    pub angular_momentum: Option<RelaxAngularMomentumSpec>,
+    /// `relax_initial_entropy`.
+    pub entropy: Option<RelaxEntropySpec>,
+}
+
 /// Resolved default ZAMS catalog path and parameters for a native start.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ZamsStartSpec {
@@ -193,6 +255,9 @@ pub struct ZamsStartSpec {
     /// Parameters and `&star_job` overrides passed to
     /// [`spyres_next_star::init_zams`].
     pub spec: ZamsSpec,
+    /// `relax_initial_composition`, `relax_initial_angular_momentum`, and
+    /// `relax_initial_entropy` (`run_star_support.f90:2236-2259`).
+    pub profile_relaxes: InitialProfileRelaxes,
 }
 
 /// How a `star_run` invocation obtains its starting state.
@@ -1257,6 +1322,7 @@ pub fn parse_saved_mod(
         .unwrap_or_else(|| case_dir.join(raw_file));
     let overrides = parse_start_overrides(report)?;
     let relax_to_xaccrete = parse_relax_to_xaccrete(report)?;
+    let profile_relaxes = parse_initial_profile_relaxes(case_dir, report)?;
     let relax_mass = parse_relax_mass(report)?;
     let relax_mass_scale = parse_relax_mass_scale(report)?;
     let relax_surface = parse_relax_surface(report, &path)?;
@@ -1264,6 +1330,7 @@ pub fn parse_saved_mod(
         path,
         overrides,
         relax_to_xaccrete,
+        profile_relaxes,
         relax_mass,
         relax_mass_scale,
         relax_surface,
@@ -1288,6 +1355,247 @@ fn parse_relax_to_xaccrete(
         num_steps,
         accretion,
     }))
+}
+
+fn parse_job_profile_path(
+    case_dir: &Path,
+    report: &Report,
+    flag_name: &str,
+    file_key: &str,
+) -> Result<PathBuf, String> {
+    let raw = job_value(report, file_key)
+        .ok_or_else(|| {
+            format!("&star_job {flag_name} = .true. requires {file_key}")
+        })?
+        .trim_matches(['\'', '"'])
+        .trim();
+    if raw.is_empty() {
+        return Err(format!(
+            "&star_job {file_key} must not be blank when {flag_name} = .true."
+        ));
+    }
+    let candidate = PathBuf::from(raw);
+    let path = if candidate.is_absolute() {
+        candidate
+    } else {
+        case_dir.join(candidate)
+    };
+    if !path.is_file() {
+        return Err(format!(
+            "&star_job {file_key} = {raw:?} not found at {}",
+            path.display()
+        ));
+    }
+    Ok(path)
+}
+
+fn parse_opt_job_bool(
+    report: &Report,
+    name: &str,
+    default: bool,
+) -> Result<bool, String> {
+    let Some(raw) = job_value(report, name) else {
+        return Ok(default);
+    };
+    let v = raw.trim();
+    if v.eq_ignore_ascii_case(".true.") || v.eq_ignore_ascii_case("true") {
+        Ok(true)
+    } else if v.eq_ignore_ascii_case(".false.")
+        || v.eq_ignore_ascii_case("false")
+    {
+        Ok(false)
+    } else {
+        Err(format!(
+            "&star_job {name} = {v:?} is not a valid logical (.true./.false.)"
+        ))
+    }
+}
+
+/// Parses `relax_initial_composition`, `relax_initial_angular_momentum`, and
+/// `relax_initial_entropy` (`run_star_support.f90:2236-2259`).
+///
+/// # Errors
+/// Missing/blank/absent profile filename, unparseable or non-finite values, or
+/// out-of-domain bounds.
+pub fn parse_initial_profile_relaxes(
+    case_dir: &Path,
+    report: &Report,
+) -> Result<InitialProfileRelaxes, String> {
+    let composition = if job_bool(report, "relax_initial_composition") {
+        let path = parse_job_profile_path(
+            case_dir,
+            report,
+            "relax_initial_composition",
+            "relax_composition_filename",
+        )?;
+        let num_steps = parse_opt_i64(
+            report,
+            "star_job",
+            "num_steps_to_relax_composition",
+        )?
+        .unwrap_or(100);
+        let timescale_s = parse_opt_f64(
+            report,
+            "star_job",
+            "timescale_for_relax_composition",
+        )?
+        .unwrap_or(-1.0);
+        if !timescale_s.is_finite() {
+            return Err(format!(
+                "&star_job timescale_for_relax_composition must be finite, \
+                 got {timescale_s:e}"
+            ));
+        }
+        if timescale_s < 0.0 && num_steps <= 0 {
+            return Err(format!(
+                "&star_job num_steps_to_relax_composition = {num_steps} must \
+                 be > 0 when timescale_for_relax_composition < 0"
+            ));
+        }
+        Some(RelaxCompositionSpec {
+            path,
+            num_steps,
+            timescale_s,
+        })
+    } else {
+        None
+    };
+
+    let angular_momentum = if job_bool(report, "relax_initial_angular_momentum")
+    {
+        let path = parse_job_profile_path(
+            case_dir,
+            report,
+            "relax_initial_angular_momentum",
+            "relax_angular_momentum_filename",
+        )?;
+        let timescale_yr = parse_opt_f64(
+            report,
+            "star_job",
+            "timescale_for_relax_angular_momentum",
+        )?
+        .unwrap_or(1.0e-10);
+        let max_dt_yr = parse_opt_f64(
+            report,
+            "star_job",
+            "max_dt_for_relax_angular_momentum",
+        )?
+        .unwrap_or(1.0e-9);
+        let num_timescales = parse_opt_f64(
+            report,
+            "star_job",
+            "num_timescales_for_relax_angular_momentum",
+        )?
+        .unwrap_or(1000.0);
+        let max_steps = parse_opt_i64(
+            report,
+            "star_job",
+            "max_steps_to_relax_angular_momentum",
+        )?
+        .unwrap_or(1000);
+        let constant_omega_center = parse_opt_job_bool(
+            report,
+            "relax_angular_momentum_constant_omega_center",
+            true,
+        )?;
+        if !timescale_yr.is_finite() || timescale_yr <= 0.0 {
+            return Err(format!(
+                "&star_job timescale_for_relax_angular_momentum must be \
+                     finite and > 0, got {timescale_yr:e}"
+            ));
+        }
+        if !max_dt_yr.is_finite() || max_dt_yr <= 0.0 {
+            return Err(format!(
+                "&star_job max_dt_for_relax_angular_momentum must be \
+                     finite and > 0, got {max_dt_yr:e}"
+            ));
+        }
+        if !num_timescales.is_finite() || num_timescales <= 0.0 {
+            return Err(format!(
+                "&star_job num_timescales_for_relax_angular_momentum must \
+                     be finite and > 0, got {num_timescales:e}"
+            ));
+        }
+        if max_steps <= 0 {
+            return Err(format!(
+                "&star_job max_steps_to_relax_angular_momentum = \
+                     {max_steps} must be > 0"
+            ));
+        }
+        Some(RelaxAngularMomentumSpec {
+            path,
+            timescale_yr,
+            max_dt_yr,
+            num_timescales,
+            max_steps,
+            constant_omega_center,
+        })
+    } else {
+        None
+    };
+
+    let entropy = if job_bool(report, "relax_initial_entropy") {
+        let path = parse_job_profile_path(
+            case_dir,
+            report,
+            "relax_initial_entropy",
+            "relax_entropy_filename",
+        )?;
+        let timescale_yr =
+            parse_opt_f64(report, "star_job", "timescale_for_relax_entropy")?
+                .unwrap_or(1.0e-9);
+        let max_dt_yr =
+            parse_opt_f64(report, "star_job", "max_dt_for_relax_entropy")?
+                .unwrap_or(1.0e-9);
+        let num_timescales = parse_opt_f64(
+            report,
+            "star_job",
+            "num_timescales_for_relax_entropy",
+        )?
+        .unwrap_or(100.0);
+        let max_steps =
+            parse_opt_i64(report, "star_job", "max_steps_to_relax_entropy")?
+                .unwrap_or(1000);
+        if !timescale_yr.is_finite() || timescale_yr <= 0.0 {
+            return Err(format!(
+                "&star_job timescale_for_relax_entropy must be finite and > 0, \
+                 got {timescale_yr:e}"
+            ));
+        }
+        if !max_dt_yr.is_finite() || max_dt_yr <= 0.0 {
+            return Err(format!(
+                "&star_job max_dt_for_relax_entropy must be finite and > 0, \
+                 got {max_dt_yr:e}"
+            ));
+        }
+        if !num_timescales.is_finite() || num_timescales <= 0.0 {
+            return Err(format!(
+                "&star_job num_timescales_for_relax_entropy must be finite \
+                 and > 0, got {num_timescales:e}"
+            ));
+        }
+        if max_steps <= 0 {
+            return Err(format!(
+                "&star_job max_steps_to_relax_entropy = {max_steps} must be \
+                 > 0"
+            ));
+        }
+        Some(RelaxEntropySpec {
+            path,
+            timescale_yr,
+            max_dt_yr,
+            num_timescales,
+            max_steps,
+        })
+    } else {
+        None
+    };
+
+    Ok(InitialProfileRelaxes {
+        composition,
+        angular_momentum,
+        entropy,
+    })
 }
 
 /// A `&controls` real, as the intake report holds it.
@@ -1561,12 +1869,21 @@ fn validate_common_start_gates(
                     | "relax_core"
                     | "relax_initial_to_xaccrete"
             );
+        let allowed_profile = (mode == "STAR_START=mod"
+            || mode == "STAR_START=zams")
+            && matches!(
+                l.name.as_str(),
+                "relax_initial_composition"
+                    | "relax_initial_angular_momentum"
+                    | "relax_initial_entropy"
+            );
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_")
             || l.name == "relax_core"
             || l.name == "relax_mass")
             && l.value.trim().eq_ignore_ascii_case(".true.")
             && !allowed_mod
+            && !allowed_profile
             && !matches!(
                 l.class,
                 super::Class::Inert(_) | super::Class::InertByCase(_)
@@ -1672,9 +1989,11 @@ pub fn validate_zams_start(
         )
     })?;
     let path = resolve_zams_file(case_dir, mesa_dir, &req.filename)?;
+    let profile_relaxes = parse_initial_profile_relaxes(case_dir, report)?;
     Ok(ZamsStartSpec {
         path,
         spec: req.spec,
+        profile_relaxes,
     })
 }
 
@@ -4147,5 +4466,86 @@ mod tests {
             &[],
         );
         assert!(parse_start_overrides(&r_zbad).is_err());
+    }
+
+    #[test]
+    fn parse_initial_profile_relaxes_defaults_and_refusals() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-profile-relax-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let c_file = dir.join("comp.dat");
+        let j_file = dir.join("j.dat");
+        let s_file = dir.join("s.dat");
+        std::fs::write(&c_file, "1 1\n0.5 1.0\n").unwrap();
+        std::fs::write(&j_file, "1\n0.5 1.0e17\n").unwrap();
+        std::fs::write(&s_file, "1\n0.5 1.0e9\n").unwrap();
+
+        let r_ok = zams_report(
+            &[
+                ("relax_initial_composition", ".true."),
+                ("relax_composition_filename", "'comp.dat'"),
+                ("relax_initial_angular_momentum", ".true."),
+                ("relax_angular_momentum_filename", "'j.dat'"),
+                ("relax_initial_entropy", ".true."),
+                ("relax_entropy_filename", "'s.dat'"),
+            ],
+            &[],
+        );
+        let pr = parse_initial_profile_relaxes(&dir, &r_ok).unwrap();
+        let rc = pr.composition.expect("composition");
+        assert_eq!(rc.num_steps, 100);
+        assert_eq!(rc.timescale_s, -1.0);
+        let rj = pr.angular_momentum.expect("angular_momentum");
+        assert_eq!(rj.timescale_yr, 1.0e-10);
+        assert_eq!(rj.max_dt_yr, 1.0e-9);
+        assert_eq!(rj.num_timescales, 1000.0);
+        assert_eq!(rj.max_steps, 1000);
+        assert!(rj.constant_omega_center);
+        let re = pr.entropy.expect("entropy");
+        assert_eq!(re.timescale_yr, 1.0e-9);
+        assert_eq!(re.max_dt_yr, 1.0e-9);
+        assert_eq!(re.num_timescales, 100.0);
+        assert_eq!(re.max_steps, 1000);
+
+        let r_miss = zams_report(
+            &[
+                ("relax_initial_entropy", ".true."),
+                ("relax_entropy_filename", "'missing.dat'"),
+            ],
+            &[],
+        );
+        assert!(parse_initial_profile_relaxes(&dir, &r_miss)
+            .unwrap_err()
+            .contains("missing.dat"));
+
+        let r_bad_tau = zams_report(
+            &[
+                ("relax_initial_angular_momentum", ".true."),
+                ("relax_angular_momentum_filename", "'j.dat'"),
+                ("timescale_for_relax_angular_momentum", "-1d-9"),
+            ],
+            &[],
+        );
+        assert!(parse_initial_profile_relaxes(&dir, &r_bad_tau)
+            .unwrap_err()
+            .contains("timescale_for_relax_angular_momentum"));
+
+        let r_bad_steps = zams_report(
+            &[
+                ("relax_initial_composition", ".true."),
+                ("relax_composition_filename", "'comp.dat'"),
+                ("timescale_for_relax_composition", "-1d0"),
+                ("num_steps_to_relax_composition", "0"),
+            ],
+            &[],
+        );
+        assert!(parse_initial_profile_relaxes(&dir, &r_bad_steps)
+            .unwrap_err()
+            .contains("num_steps_to_relax_composition"));
+
+        let _ = std::fs::remove_file(&c_file);
+        let _ = std::fs::remove_file(&j_file);
+        let _ = std::fs::remove_file(&s_file);
+        let _ = std::fs::remove_dir(&dir);
     }
 }

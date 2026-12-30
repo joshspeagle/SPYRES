@@ -11,10 +11,14 @@
 //! ([`pre_ms_relax_surface`], `:1126-1142`) and the mass relax before
 //! them.
 
+use std::path::Path;
+use std::sync::Arc;
+
 use spyres_next_engine::state::State;
 use spyres_next_num::{Exact, MathPolicy};
 
 use crate::consts::{L_SUN, M_SUN, YEAR};
+use crate::hooks::{OtherTorqueRule, OtherTorqueView};
 use crate::recipe::StarConfig;
 use crate::relax::{RelaxAction, RelaxControls, RelaxEdit, RelaxOp, RelaxView};
 use crate::surface::{Surface, TTau, TTauOpacity, TTauRelation};
@@ -820,5 +824,1019 @@ mod relax_mass_tests {
     fn relax_mass_and_relax_mass_scale_set_rho_from_volume_by_default() {
         assert!(RelaxMassScale::new(250.0, 2e-3, 1e-2).rho_from_volume);
         assert!(RelaxMass::new(0.15, -3.0).rho_from_volume);
+    }
+}
+
+/// Cell-center exterior mass fraction `xq` (surface first), matching MESA's
+/// `relax.f90:489-492, 935-938, 1185-1188`.
+///
+/// # Errors
+/// Empty `dm`, non-finite or non-positive total mass, or negative `dm`.
+pub fn cell_center_xq(dm: &[f64]) -> Result<Vec<f64>, String> {
+    if dm.is_empty() {
+        return Err("cell_center_xq: empty mesh".to_owned());
+    }
+    let mut total = 0.0;
+    for (k, &d) in dm.iter().enumerate() {
+        if !d.is_finite() || d < 0.0 {
+            return Err(format!(
+                "cell_center_xq: invalid cell mass dm[{k}] = {d:e}"
+            ));
+        }
+        total += d;
+    }
+    if !total.is_finite() || total <= 0.0 {
+        return Err(format!(
+            "cell_center_xq: non-positive total mass {total:e}"
+        ));
+    }
+    let mut xq = Vec::with_capacity(dm.len());
+    let mut prev_dq = dm[0] / total;
+    let mut cur = 0.5 * prev_dq;
+    xq.push(cur);
+    for &d in &dm[1..] {
+        let dq = d / total;
+        cur += 0.5 * (dq + prev_dq);
+        xq.push(cur);
+        prev_dq = dq;
+    }
+    Ok(xq)
+}
+
+/// Piecewise-monotone cubic Hermite profile matching MESA's `interp_pm`
+/// (`interp_1d_pm.f90`) with endpoint clamping matching `interp_values`.
+/// Uses [`crate::conv_speed::pm_slopes`] for `n >= 4`, linear interpolation
+/// for `n == 2`, constant for `n == 1`, and monotone three-point slopes for
+/// `n == 3`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PmProfile {
+    x: Vec<f64>,
+    y: Vec<f64>,
+    d: Vec<f64>,
+}
+
+impl PmProfile {
+    /// Builds a validated profile from strictly increasing knots `x` and
+    /// values `y`.
+    ///
+    /// # Errors
+    /// Empty inputs, mismatched lengths, non-finite values, or non-increasing
+    /// `x`.
+    pub fn new(x: Vec<f64>, y: Vec<f64>) -> Result<Self, String> {
+        let n = x.len();
+        if n == 0 {
+            return Err("PmProfile: empty table".to_owned());
+        }
+        if y.len() != n {
+            return Err(format!(
+                "PmProfile: length mismatch ({n} x knots vs {} y values)",
+                y.len()
+            ));
+        }
+        for i in 0..n {
+            if !x[i].is_finite() || !y[i].is_finite() {
+                return Err(format!(
+                    "PmProfile: non-finite entry at row {i} \
+                     (x={:e}, y={:e})",
+                    x[i], y[i]
+                ));
+            }
+            if i > 0 && x[i] <= x[i - 1] {
+                return Err(format!(
+                    "PmProfile: x must be strictly increasing at row {i} \
+                     ({:e} <= {:e})",
+                    x[i],
+                    x[i - 1]
+                ));
+            }
+        }
+        let d = match n {
+            1 => vec![0.0],
+            2 => {
+                let s = (y[1] - y[0]) / (x[1] - x[0]);
+                vec![s, s]
+            }
+            3 => {
+                let h0 = x[1] - x[0];
+                let h1 = x[2] - x[1];
+                let s0 = (y[1] - y[0]) / h0;
+                let s1 = (y[2] - y[1]) / h1;
+                let end = |sa: f64, sb: f64, ha: f64, hb: f64| {
+                    let p = sa * (1.0 + ha / (ha + hb)) - sb * ha / (ha + hb);
+                    if p * sa <= 0.0 {
+                        0.0
+                    } else if p.abs() > 2.0 * sa.abs() {
+                        2.0 * sa
+                    } else {
+                        p
+                    }
+                };
+                let p = (s0 * h1 + s1 * h0) / (h0 + h1);
+                let d1 = (1.0_f64.copysign(s0) + 1.0_f64.copysign(s1))
+                    * s0.abs().min(s1.abs()).min(0.5 * p.abs());
+                vec![end(s0, s1, h0, h1), d1, end(s1, s0, h1, h0)]
+            }
+            _ => crate::conv_speed::pm_slopes(&x, &y),
+        };
+        Ok(Self { x, y, d })
+    }
+
+    /// Outermost knot `x` coordinate.
+    #[must_use]
+    pub fn x_min(&self) -> f64 {
+        self.x[0]
+    }
+
+    /// Innermost knot `x` coordinate.
+    #[must_use]
+    pub fn x_max(&self) -> f64 {
+        self.x[self.x.len() - 1]
+    }
+
+    /// Node values.
+    #[must_use]
+    pub fn values(&self) -> &[f64] {
+        &self.y
+    }
+
+    /// Evaluates the interpolant at `xq`, clamping outside
+    /// `[x_min(), x_max()]`.
+    #[must_use]
+    pub fn eval_at(&self, xq: f64) -> f64 {
+        let n = self.x.len();
+        if n == 1 || xq <= self.x[0] {
+            return self.y[0];
+        }
+        if xq >= self.x[n - 1] {
+            return self.y[n - 1];
+        }
+        let i = self.x.partition_point(|&v| v <= xq) - 1;
+        let h = self.x[i + 1] - self.x[i];
+        let t = (xq - self.x[i]) / h;
+        let t2 = t * t;
+        let t3 = t2 * t;
+        let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
+        let h10 = t3 - 2.0 * t2 + t;
+        let h01 = -2.0 * t3 + 3.0 * t2;
+        let h11 = t3 - t2;
+        h00 * self.y[i]
+            + h10 * h * self.d[i]
+            + h01 * self.y[i + 1]
+            + h11 * h * self.d[i + 1]
+    }
+}
+
+fn parse_fortran_f64(tok: &str, label: &str) -> Result<f64, String> {
+    let val = tok
+        .replace(['D', 'd'], "E")
+        .parse::<f64>()
+        .map_err(|e| format!("{label}: invalid float {tok:?} ({e})"))?;
+    if !val.is_finite() {
+        return Err(format!("{label}: non-finite value {tok:?}"));
+    }
+    Ok(val)
+}
+
+/// Reads a MESA scalar relax profile (`run_star_support.f90:2875-2950`):
+/// header `num_pts`, followed by `num_pts` rows `xq value`.
+///
+/// # Errors
+/// Missing/unreadable file, malformed header or row, wrong row count,
+/// non-finite values, or non-increasing `xq`.
+pub fn parse_scalar_profile(path: &Path) -> Result<PmProfile, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    parse_scalar_profile_str(&text, &path.display().to_string())
+}
+
+/// Parses a MESA scalar relax profile from text.
+///
+/// # Errors
+/// Malformed header or row, wrong row count, non-finite values, or
+/// non-increasing `xq`.
+pub fn parse_scalar_profile_str(
+    text: &str,
+    label: &str,
+) -> Result<PmProfile, String> {
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let header = lines
+        .next()
+        .ok_or_else(|| format!("{label}: empty profile file"))?;
+    let n_tok = header
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| format!("{label}: missing num_pts header"))?;
+    let n: usize = n_tok
+        .parse()
+        .map_err(|e| format!("{label}: invalid num_pts {n_tok:?} ({e})"))?;
+    if n == 0 {
+        return Err(format!("{label}: num_pts must be > 0"));
+    }
+    let mut x = Vec::with_capacity(n);
+    let mut y = Vec::with_capacity(n);
+    for row in 0..n {
+        let line = lines.next().ok_or_else(|| {
+            format!("{label}: expected {n} rows, ended after {row}")
+        })?;
+        let mut it = line.split_whitespace();
+        let x_tok = it.next().ok_or_else(|| {
+            format!("{label}: row {row} missing xq coordinate")
+        })?;
+        let y_tok = it
+            .next()
+            .ok_or_else(|| format!("{label}: row {row} missing value"))?;
+        let rlabel = format!("{label} row {row}");
+        x.push(parse_fortran_f64(x_tok, &rlabel)?);
+        y.push(parse_fortran_f64(y_tok, &rlabel)?);
+    }
+    PmProfile::new(x, y).map_err(|e| format!("{label}: {e}"))
+}
+
+/// Reads a MESA composition relax profile (`run_star_support.f90:2793-2860`):
+/// header `num_pts num_species`, followed by `num_pts` rows
+/// `xq xa(1..num_species)`.
+///
+/// # Errors
+/// Missing/unreadable file, species mismatch, malformed header or row, wrong
+/// row count, non-finite values, or non-increasing `xq`.
+pub fn parse_composition_profile(
+    path: &Path,
+    expected_species: usize,
+) -> Result<Vec<PmProfile>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    parse_composition_profile_str(
+        &text,
+        expected_species,
+        &path.display().to_string(),
+    )
+}
+
+/// Parses a MESA composition relax profile from text.
+///
+/// # Errors
+/// Species mismatch, malformed header or row, wrong row count, non-finite
+/// values, or non-increasing `xq`.
+pub fn parse_composition_profile_str(
+    text: &str,
+    expected_species: usize,
+    label: &str,
+) -> Result<Vec<PmProfile>, String> {
+    let mut lines = text.lines().filter(|l| !l.trim().is_empty());
+    let header = lines
+        .next()
+        .ok_or_else(|| format!("{label}: empty composition profile file"))?;
+    let mut hdr = header.split_whitespace();
+    let n_tok = hdr
+        .next()
+        .ok_or_else(|| format!("{label}: missing num_pts header"))?;
+    let s_tok = hdr
+        .next()
+        .ok_or_else(|| format!("{label}: missing num_species header"))?;
+    let n: usize = n_tok
+        .parse()
+        .map_err(|e| format!("{label}: invalid num_pts {n_tok:?} ({e})"))?;
+    let ns: usize = s_tok
+        .parse()
+        .map_err(|e| format!("{label}: invalid num_species {s_tok:?} ({e})"))?;
+    if n == 0 {
+        return Err(format!("{label}: num_pts must be > 0"));
+    }
+    if ns != expected_species {
+        return Err(format!(
+            "{label}: num_species = {ns}, expected {expected_species} \
+             for active network"
+        ));
+    }
+    let mut x = Vec::with_capacity(n);
+    let mut cols: Vec<Vec<f64>> = vec![Vec::with_capacity(n); ns];
+    for row in 0..n {
+        let line = lines.next().ok_or_else(|| {
+            format!("{label}: expected {n} rows, ended after {row}")
+        })?;
+        let mut it = line.split_whitespace();
+        let x_tok = it.next().ok_or_else(|| {
+            format!("{label}: row {row} missing xq coordinate")
+        })?;
+        let rlabel = format!("{label} row {row}");
+        x.push(parse_fortran_f64(x_tok, &rlabel)?);
+        for (j, col) in cols.iter_mut().enumerate() {
+            let tok = it.next().ok_or_else(|| {
+                format!("{label}: row {row} missing species column {j}")
+            })?;
+            col.push(parse_fortran_f64(tok, &rlabel)?);
+        }
+    }
+    cols.into_iter()
+        .enumerate()
+        .map(|(j, y)| {
+            PmProfile::new(x.clone(), y)
+                .map_err(|e| format!("{label} species {j}: {e}"))
+        })
+        .collect()
+}
+
+/// `do_relax_composition` (`star/private/relax.f90:316-545`): relaxes cell
+/// mass fractions toward interpolated target profiles while burning, mixing,
+/// and element diffusion are disabled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxComposition {
+    /// `num_steps_to_relax_composition` (`star_job.defaults:892`, `100`).
+    pub num_steps: u64,
+    /// `timescale_for_relax_composition` in **seconds**
+    /// (`star_job.defaults:894`, `-1.0`; `< 0` uses the linear step-count
+    /// ramp over `num_steps`).
+    pub timescale_s: f64,
+    /// Per-species target profiles over cell-center exterior mass fraction
+    /// `xq`.
+    pub profiles: Vec<PmProfile>,
+    prev_dt: Option<f64>,
+}
+
+impl RelaxComposition {
+    /// Constructs a validated composition-relax operation.
+    ///
+    /// # Errors
+    /// Non-finite `timescale_s`, `num_steps <= 0` when `timescale_s < 0`, or
+    /// empty `profiles`.
+    pub fn new(
+        num_steps: i64,
+        timescale_s: f64,
+        profiles: Vec<PmProfile>,
+    ) -> Result<Self, String> {
+        if !timescale_s.is_finite() {
+            return Err(format!(
+                "timescale_for_relax_composition must be finite, \
+                 got {timescale_s:e}"
+            ));
+        }
+        if profiles.is_empty() {
+            return Err("relax_composition: empty species profiles".to_owned());
+        }
+        let steps = if timescale_s < 0.0 {
+            match u64::try_from(num_steps) {
+                Ok(n) if n > 0 => n,
+                _ => {
+                    return Err(format!(
+                        "invalid num_steps_to_relax_composition {num_steps} \
+                         (relax.f90:334-340)"
+                    ));
+                }
+            }
+        } else {
+            u64::try_from(num_steps.max(0)).unwrap_or(0)
+        };
+        Ok(Self {
+            num_steps: steps,
+            timescale_s,
+            profiles,
+            prev_dt: None,
+        })
+    }
+
+    fn lambda(&self, model: u64, dt: f64) -> f64 {
+        if self.timescale_s < 0.0 {
+            #[allow(clippy::cast_precision_loss)]
+            let denom = self.num_steps.saturating_sub(1).max(1) as f64;
+            #[allow(clippy::cast_precision_loss)]
+            let num = model.saturating_sub(1) as f64;
+            (num / denom).clamp(0.0, 1.0)
+        } else if self.timescale_s == 0.0 {
+            1.0
+        } else {
+            (dt / self.timescale_s).clamp(0.0, 1.0)
+        }
+    }
+
+    fn blend(
+        &self,
+        model: u64,
+        dt: f64,
+        dm: &[f64],
+        x: &mut spyres_next_engine::state::SpeciesMajor,
+    ) -> Result<f64, String> {
+        if self.profiles.len() != x.n_species() {
+            return Err(format!(
+                "relax_composition: {} target species for {} state species",
+                self.profiles.len(),
+                x.n_species()
+            ));
+        }
+        let xq = cell_center_xq(dm)?;
+        let lam = self.lambda(model, dt);
+        for (k, &q) in xq.iter().enumerate() {
+            for (j, prof) in self.profiles.iter().enumerate() {
+                let mut target = prof.eval_at(q);
+                // Enforce non-negative mass fractions against tiny cubic
+                // overshoot (~ -1e-115; `relax.f90:497-502`).
+                if target < 0.0 {
+                    target = 0.0;
+                }
+                let cur = x.get(j, k);
+                x.set(j, k, (1.0 - lam) * cur + lam * target);
+            }
+        }
+        Ok(lam)
+    }
+}
+
+impl RelaxOp for RelaxComposition {
+    fn name(&self) -> &'static str {
+        "relax_composition"
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        if self.profiles.len() != start.x.n_species() {
+            return Err(format!(
+                "relax_composition: {} target species for {} state species",
+                self.profiles.len(),
+                start.x.n_species()
+            ));
+        }
+        // `relax.f90:369-376`: disable burning, mixing, and element
+        // diffusion for the relax; `relax_config` restores evolution settings
+        // afterward.
+        cfg.diffusion = None;
+        ctl.burn_composition = false;
+        ctl.mixing = false;
+        self.prev_dt = None;
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        let model = view.state.model_number;
+        let dt = view.state.dt;
+        let mut st = view.state.clone();
+        self.blend(model, dt, &st.dm, &mut st.x)?;
+        edit.state = Some(st);
+        let done = if self.timescale_s < 0.0 {
+            model >= self.num_steps
+        } else {
+            model > 1
+                && dt > self.timescale_s
+                && self.prev_dt.is_some_and(|p| p > self.timescale_s)
+        };
+        self.prev_dt = Some(dt);
+        Ok(if done {
+            RelaxAction::Finished
+        } else {
+            RelaxAction::KeepGoing
+        })
+    }
+}
+
+/// Evaluates MESA's `angular_momentum_relax_other_torque`
+/// (`star/private/relax.f90:1165-1238`) for one face array.
+///
+/// Departure from MESA: for `constant_omega_center = true`, selects the first
+/// cell beyond `profile.x_max()` (`k_inner = k - 1`) to hold central angular
+/// velocity constant as intended by the comment at `relax.f90:1207`; upstream
+/// omits `exit` at `relax.f90:1209-1215`.
+///
+/// # Errors
+/// Non-positive `dt_total`, bad mesh, non-positive `i_rot` at `k_inner`, or
+/// non-finite torque values.
+pub fn angular_momentum_relax_torque(
+    profile: &PmProfile,
+    timescale_yr: f64,
+    constant_omega_center: bool,
+    dm: &[f64],
+    i_rot: &[f64],
+    j_rot: &[f64],
+    dt_total: f64,
+    out: &mut [f64],
+) -> Result<(), String> {
+    let nz = dm.len();
+    if i_rot.len() != nz || j_rot.len() != nz || out.len() != nz {
+        return Err(format!(
+            "angular_momentum_relax_torque: length mismatch (nz={nz}, \
+             i_rot={}, j_rot={}, out={})",
+            i_rot.len(),
+            j_rot.len(),
+            out.len()
+        ));
+    }
+    if dt_total <= 0.0 {
+        out.fill(0.0);
+        return Ok(());
+    }
+    let tau_s = timescale_yr * YEAR;
+    if !tau_s.is_finite() || tau_s <= 0.0 {
+        return Err(format!(
+            "timescale_for_relax_angular_momentum must be finite and > 0, \
+             got {timescale_yr:e} yr"
+        ));
+    }
+    let xq = cell_center_xq(dm)?;
+    let frac = 1.0 - Exact::exp(-dt_total / tau_s);
+    let mut vals: Vec<f64> = xq.iter().map(|&q| profile.eval_at(q)).collect();
+    if constant_omega_center {
+        if let Some(k_first) = (1..nz).find(|&k| xq[k] > profile.x_max()) {
+            let k_inner = k_first - 1;
+            let i_in = i_rot[k_inner];
+            if !i_in.is_finite() || i_in <= 0.0 {
+                return Err(format!(
+                    "angular_momentum_relax_torque: invalid \
+                     i_rot[{k_inner}] = {i_in:e} for constant_omega_center"
+                ));
+            }
+            let omega_target = vals[k_inner] / i_in;
+            if !omega_target.is_finite() {
+                return Err(format!(
+                    "angular_momentum_relax_torque: non-finite \
+                     omega_target at face {k_inner}"
+                ));
+            }
+            for k in (k_inner + 1)..nz {
+                vals[k] = omega_target * i_rot[k];
+            }
+        }
+    }
+    for k in 0..nz {
+        let jdot = frac * (vals[k] - j_rot[k]) / dt_total;
+        if !jdot.is_finite() {
+            return Err(format!(
+                "angular_momentum_relax_torque: non-finite torque at face {k}"
+            ));
+        }
+        out[k] = jdot;
+    }
+    Ok(())
+}
+
+/// `do_relax_angular_momentum` (`star/private/relax.f90:947-1238`): drives
+/// `j_rot` toward an interpolated profile using [`RelaxOp::other_torque`]
+/// while burning, mixing, element diffusion, and rotational angular-momentum
+/// mixing are disabled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxAngularMomentum {
+    /// Target specific angular momentum profile (`cm^2 s^-1`) over `xq`.
+    pub profile: PmProfile,
+    /// `timescale_for_relax_angular_momentum` (`yr`, default `1e-10`).
+    pub timescale_yr: f64,
+    /// `max_dt_for_relax_angular_momentum` (`yr`, default `1e-9`).
+    pub max_dt_yr: f64,
+    /// `num_timescales_for_relax_angular_momentum` (default `1000`).
+    pub num_timescales: f64,
+    /// `max_steps_to_relax_angular_momentum` (default `1000`).
+    pub max_steps: u64,
+    /// `relax_angular_momentum_constant_omega_center` (default `true`).
+    pub constant_omega_center: bool,
+    elapsed_s: f64,
+}
+
+impl RelaxAngularMomentum {
+    /// Constructs a validated angular-momentum relax operation.
+    ///
+    /// # Errors
+    /// Non-finite or non-positive timescale, `max_dt_yr`, `num_timescales`, or
+    /// `max_steps == 0`.
+    pub fn new(
+        profile: PmProfile,
+        timescale_yr: f64,
+        max_dt_yr: f64,
+        num_timescales: f64,
+        max_steps: i64,
+        constant_omega_center: bool,
+    ) -> Result<Self, String> {
+        if !timescale_yr.is_finite() || timescale_yr <= 0.0 {
+            return Err(format!(
+                "timescale_for_relax_angular_momentum must be finite and > 0, \
+                 got {timescale_yr:e}"
+            ));
+        }
+        if !max_dt_yr.is_finite() || max_dt_yr <= 0.0 {
+            return Err(format!(
+                "max_dt_for_relax_angular_momentum must be finite and > 0, \
+                 got {max_dt_yr:e}"
+            ));
+        }
+        if !num_timescales.is_finite() || num_timescales <= 0.0 {
+            return Err(format!(
+                "num_timescales_for_relax_angular_momentum must be finite and \
+                 > 0, got {num_timescales:e}"
+            ));
+        }
+        let max_steps = match u64::try_from(max_steps) {
+            Ok(n) if n > 0 => n,
+            _ => {
+                return Err(format!(
+                    "max_steps_to_relax_angular_momentum must be > 0, \
+                     got {max_steps}"
+                ));
+            }
+        };
+        Ok(Self {
+            profile,
+            timescale_yr,
+            max_dt_yr,
+            num_timescales,
+            max_steps,
+            constant_omega_center,
+            elapsed_s: 0.0,
+        })
+    }
+
+    fn stop_time_s(&self) -> f64 {
+        self.timescale_yr * self.num_timescales * YEAR
+    }
+}
+
+impl RelaxOp for RelaxAngularMomentum {
+    fn name(&self) -> &'static str {
+        "relax_angular_momentum"
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        if start.j_rot.is_none() {
+            return Err(
+                "relax_angular_momentum requires a rotating start with j_rot"
+                    .to_owned(),
+            );
+        }
+        cfg.diffusion = None;
+        if let Some(rr) = cfg.rotation_run.as_mut() {
+            rr.mix.am_d_mix_factor = 0.0;
+        }
+        ctl.burn_composition = false;
+        ctl.mixing = false;
+        let max_dt_s = self.max_dt_yr * YEAR;
+        ctl.max_dt = Some(max_dt_s);
+        ctl.dt_next = Some(if start.dt > 0.0 {
+            start.dt.min(max_dt_s)
+        } else {
+            max_dt_s
+        });
+        self.elapsed_s = 0.0;
+        Ok(())
+    }
+
+    fn other_torque(&self) -> Option<OtherTorqueRule> {
+        let profile = self.profile.clone();
+        let timescale_yr = self.timescale_yr;
+        let constant_omega_center = self.constant_omega_center;
+        Some(Arc::new(
+            move |view: &OtherTorqueView<'_>, out: &mut [f64]| {
+                angular_momentum_relax_torque(
+                    &profile,
+                    timescale_yr,
+                    constant_omega_center,
+                    &view.state.dm,
+                    view.i_rot,
+                    view.j_rot,
+                    view.dt_total,
+                    out,
+                )
+            },
+        ))
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        let _ = edit;
+        // Track elapsed relax time (matches `star_job.defaults:1058`; avoids
+        // exiting on model 1 when `set_initial_age` exceeds the relax window).
+        self.elapsed_s += view.state.dt;
+        let done = self.elapsed_s >= self.stop_time_s()
+            || view.state.model_number >= self.max_steps;
+        Ok(if done {
+            RelaxAction::Finished
+        } else {
+            RelaxAction::KeepGoing
+        })
+    }
+}
+
+/// Backing handle for [`RelaxEntropy`]'s extra heating term
+/// (`entropy_relax_other_energy`, `star/private/relax.f90:919-945`).
+///
+/// Equality compares allocation identity (`Arc::ptr_eq`), matching
+/// [`crate::irradiation::LiveControls`].
+#[derive(Clone)]
+pub struct RelaxEntropyHeat(pub Arc<RelaxEntropyHeatInner>);
+
+/// Parameters of [`RelaxEntropyHeat`].
+pub struct RelaxEntropyHeatInner {
+    /// Target specific entropy (`erg g^-1 K^-1`) over cell-center `xq`.
+    pub profile: PmProfile,
+    /// Relaxation timescale (`s`, `timescale_for_relax_entropy * YEAR`).
+    pub timescale_s: f64,
+}
+
+impl RelaxEntropyHeat {
+    /// Evaluates MESA's `entropy_relax_other_energy` heating rate
+    /// (`erg g^-1 s^-1`) for cell `k` with O(1) `xq` from `m_face[k]`.
+    #[must_use]
+    pub fn eval_cell(
+        &self,
+        xmstar: f64,
+        m_face_k: f64,
+        dm_k: f64,
+        s_k: f64,
+        e_k: f64,
+    ) -> f64 {
+        if !xmstar.is_finite() || xmstar <= 0.0 {
+            return f64::NAN;
+        }
+        let xq_k = (xmstar - m_face_k + 0.5 * dm_k) / xmstar;
+        let s_target = self.0.profile.eval_at(xq_k);
+        if !s_target.is_finite() || s_target <= 0.0 {
+            return f64::NAN;
+        }
+        (1.0 - s_k / s_target) * e_k / self.0.timescale_s
+    }
+}
+
+impl std::fmt::Debug for RelaxEntropyHeat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RelaxEntropyHeat")
+    }
+}
+
+impl PartialEq for RelaxEntropyHeat {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// `do_relax_entropy` (`star/private/relax.f90:694-945`): adds
+/// `extra_heat(k) = (1 - s / s_target) * e / (timescale * YEAR)` with zero
+/// partials while burning, mixing, and element diffusion are disabled.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RelaxEntropy {
+    /// Shared handle passed into `StarConfig::relax_extra_heat`.
+    pub heat: RelaxEntropyHeat,
+    /// `timescale_for_relax_entropy` (`yr`, default `1e-9`).
+    pub timescale_yr: f64,
+    /// `max_dt_for_relax_entropy` (`yr`, default `1e-9`).
+    pub max_dt_yr: f64,
+    /// `num_timescales_for_relax_entropy` (default `100`).
+    pub num_timescales: f64,
+    /// `max_steps_to_relax_entropy` (default `1000`).
+    pub max_steps: u64,
+    elapsed_s: f64,
+}
+
+impl RelaxEntropy {
+    /// Constructs a validated entropy-relax operation.
+    ///
+    /// # Errors
+    /// Non-finite or non-positive timescale, `max_dt_yr`, `num_timescales`,
+    /// `max_steps == 0`, or any non-positive entropy knot.
+    pub fn new(
+        profile: PmProfile,
+        timescale_yr: f64,
+        max_dt_yr: f64,
+        num_timescales: f64,
+        max_steps: i64,
+    ) -> Result<Self, String> {
+        if !timescale_yr.is_finite() || timescale_yr <= 0.0 {
+            return Err(format!(
+                "timescale_for_relax_entropy must be finite and > 0, \
+                 got {timescale_yr:e}"
+            ));
+        }
+        if !max_dt_yr.is_finite() || max_dt_yr <= 0.0 {
+            return Err(format!(
+                "max_dt_for_relax_entropy must be finite and > 0, \
+                 got {max_dt_yr:e}"
+            ));
+        }
+        if !num_timescales.is_finite() || num_timescales <= 0.0 {
+            return Err(format!(
+                "num_timescales_for_relax_entropy must be finite and > 0, \
+                 got {num_timescales:e}"
+            ));
+        }
+        let max_steps = match u64::try_from(max_steps) {
+            Ok(n) if n > 0 => n,
+            _ => {
+                return Err(format!(
+                    "max_steps_to_relax_entropy must be > 0, got {max_steps}"
+                ));
+            }
+        };
+        if let Some((i, &s)) = profile
+            .values()
+            .iter()
+            .enumerate()
+            .find(|(_, &v)| !v.is_finite() || v <= 0.0)
+        {
+            return Err(format!(
+                "relax_entropy: target entropy knot {i} must be finite and \
+                 > 0, got {s:e}"
+            ));
+        }
+        let heat = RelaxEntropyHeat(Arc::new(RelaxEntropyHeatInner {
+            profile,
+            timescale_s: timescale_yr * YEAR,
+        }));
+        Ok(Self {
+            heat,
+            timescale_yr,
+            max_dt_yr,
+            num_timescales,
+            max_steps,
+            elapsed_s: 0.0,
+        })
+    }
+
+    fn stop_time_s(&self) -> f64 {
+        self.timescale_yr * self.num_timescales * YEAR
+    }
+}
+
+impl RelaxOp for RelaxEntropy {
+    fn name(&self) -> &'static str {
+        "relax_entropy"
+    }
+
+    fn configure(
+        &mut self,
+        cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        start: &State,
+    ) -> Result<(), String> {
+        cfg.diffusion = None;
+        cfg.relax_extra_heat = Some(self.heat.clone());
+        ctl.burn_composition = false;
+        ctl.mixing = false;
+        let max_dt_s = self.max_dt_yr * YEAR;
+        ctl.max_dt = Some(max_dt_s);
+        ctl.dt_next = Some(if start.dt > 0.0 {
+            start.dt.min(max_dt_s)
+        } else {
+            max_dt_s
+        });
+        self.elapsed_s = 0.0;
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        let _ = edit;
+        // Track elapsed relax time (matches `star_job.defaults:1114`; avoids
+        // exiting on model 1 when `set_initial_age` exceeds the relax window).
+        self.elapsed_s += view.state.dt;
+        let done = self.elapsed_s >= self.stop_time_s()
+            || view.state.model_number >= self.max_steps;
+        Ok(if done {
+            RelaxAction::Finished
+        } else {
+            RelaxAction::KeepGoing
+        })
+    }
+}
+
+#[cfg(test)]
+mod relax_profile_tests {
+    use super::*;
+
+    #[test]
+    fn pm_profile_interpolates_clamps_and_rejects_bad_tables() {
+        let p = PmProfile::new(
+            vec![0.0, 0.25, 0.5, 0.75, 1.0],
+            vec![1.0, 2.0, 4.0, 8.0, 16.0],
+        )
+        .unwrap();
+        assert!((p.eval_at(-0.1) - 1.0).abs() < 1e-15);
+        assert!((p.eval_at(1.2) - 16.0).abs() < 1e-15);
+        assert!((p.eval_at(0.5) - 4.0).abs() < 1e-15);
+        // Monotone between knots.
+        let mid = p.eval_at(0.375);
+        assert!(mid > 2.0 && mid < 4.0, "{mid}");
+        assert!(PmProfile::new(vec![], vec![]).is_err());
+        assert!(PmProfile::new(vec![0.2, 0.2], vec![1.0, 2.0]).is_err());
+        assert!(PmProfile::new(vec![0.0, 0.5], vec![1.0, f64::NAN]).is_err());
+
+        let scalar = "3\n0.0 1.0d2\n0.5 2.0D2\n1.0 4.0e2\n";
+        let sp = parse_scalar_profile_str(scalar, "test").unwrap();
+        assert_eq!(sp.values(), &[100.0, 200.0, 400.0]);
+        assert!(parse_scalar_profile_str("2\n0.0 1.0\n", "short").is_err());
+
+        let comp = "2 2\n0.0 0.7d0 0.3d0\n1.0 0.0 1.0\n";
+        let cp = parse_composition_profile_str(comp, 2, "comp").unwrap();
+        assert_eq!(cp.len(), 2);
+        assert!((cp[0].eval_at(0.5) - 0.35).abs() < 1e-15);
+        assert!(parse_composition_profile_str(comp, 3, "comp").is_err());
+    }
+
+    #[test]
+    fn relax_composition_blends_clamps_negative_and_stops() {
+        let p0 = PmProfile::new(vec![0.0, 1.0], vec![0.0, 0.0]).unwrap();
+        let p1 = PmProfile::new(vec![0.0, 1.0], vec![1.0, 1.0]).unwrap();
+        let op = RelaxComposition::new(3, -1.0, vec![p0, p1]).unwrap();
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(2, 2);
+        x.set(0, 0, 0.8);
+        x.set(1, 0, 0.2);
+        x.set(0, 1, 0.6);
+        x.set(1, 1, 0.4);
+        // Step 1 of 3: lambda = 0.0.
+        assert_eq!(op.blend(1, 10.0, &[1.0, 1.0], &mut x).unwrap(), 0.0);
+        assert!((x.get(0, 0) - 0.8).abs() < 1e-15);
+        // Step 2 of 3: lambda = 0.5.
+        assert_eq!(op.blend(2, 10.0, &[1.0, 1.0], &mut x).unwrap(), 0.5);
+        assert!((x.get(0, 0) - 0.4).abs() < 1e-15);
+        assert!((x.get(1, 0) - 0.6).abs() < 1e-15);
+        // Step 3 of 3: lambda = 1.0 -> exact target.
+        assert_eq!(op.blend(3, 10.0, &[1.0, 1.0], &mut x).unwrap(), 1.0);
+        assert_eq!((x.get(0, 1), x.get(1, 1)), (0.0, 1.0));
+        // Negative target knot is clamped to 0 (relax.f90:497-502).
+        let neg = PmProfile::new(vec![0.0, 1.0], vec![-1e-115, 0.0]).unwrap();
+        let pos = PmProfile::new(vec![0.0, 1.0], vec![1.0, 1.0]).unwrap();
+        let op_neg =
+            RelaxComposition::new(2, 5.0, vec![neg, pos.clone()]).unwrap();
+        let mut x2 = spyres_next_engine::state::SpeciesMajor::zeros(2, 1);
+        x2.set(0, 0, 0.5);
+        x2.set(1, 0, 0.5);
+        assert_eq!(op_neg.blend(1, 10.0, &[1.0], &mut x2).unwrap(), 1.0);
+        assert_eq!(x2.get(0, 0), 0.0);
+        assert_eq!(x2.get(1, 0), 1.0);
+        // Negative num_steps refused when timescale_s < 0.
+        assert!(RelaxComposition::new(0, -1.0, vec![pos]).is_err());
+    }
+
+    #[test]
+    fn relax_angular_momentum_torque_and_constant_omega_center() {
+        // Profile covers xq in [0.0, 0.6]; innermost cell (xq = 0.75) lies
+        // beyond x_max and takes omega_target from cell 1 (xq = 0.5).
+        let prof =
+            PmProfile::new(vec![0.0, 0.6], vec![1.0e17, 4.0e17]).unwrap();
+        let dm = vec![0.2, 0.4, 0.4];
+        // xq = [0.1, 0.4, 0.8] -> first k >= 1 with xq[k] > 0.6 is k=2, so k_inner=1.
+        let i_rot = vec![1.0e20, 2.0e20, 5.0e20];
+        let j_rot = vec![1.0e16, 2.0e16, 3.0e16];
+        let tau_yr = 1.0e-10;
+        let dt = 0.5 * tau_yr * YEAR;
+        let frac = 1.0 - Exact::exp(-0.5);
+        let mut out = vec![0.0; 3];
+        angular_momentum_relax_torque(
+            &prof, tau_yr, true, &dm, &i_rot, &j_rot, dt, &mut out,
+        )
+        .unwrap();
+        let v0 = prof.eval_at(0.1);
+        let v1 = prof.eval_at(0.4);
+        let v2_const_omega = (v1 / i_rot[1]) * i_rot[2];
+        assert!(
+            (out[0] - frac * (v0 - j_rot[0]) / dt).abs()
+                <= 1e-12 * out[0].abs()
+        );
+        assert!(
+            (out[1] - frac * (v1 - j_rot[1]) / dt).abs()
+                <= 1e-12 * out[1].abs()
+        );
+        assert!(
+            (out[2] - frac * (v2_const_omega - j_rot[2]) / dt).abs()
+                <= 1e-12 * out[2].abs()
+        );
+        // Without constant_omega_center, cell 2 clamps to prof.eval_at(0.6).
+        angular_momentum_relax_torque(
+            &prof, tau_yr, false, &dm, &i_rot, &j_rot, dt, &mut out,
+        )
+        .unwrap();
+        assert!(
+            (out[2] - frac * (4.0e17 - j_rot[2]) / dt).abs()
+                <= 1e-12 * out[2].abs()
+        );
+        // Refuses invalid bounds.
+        assert!(RelaxAngularMomentum::new(prof, 0.0, 1e-9, 100.0, 10, true)
+            .is_err());
+    }
+
+    #[test]
+    fn relax_entropy_heat_matches_formula_and_rejects_nonpositive_knots() {
+        let prof = PmProfile::new(vec![0.0, 1.0], vec![1.0e9, 2.0e9]).unwrap();
+        let tau_yr = 1.0e-9;
+        let op = RelaxEntropy::new(prof, tau_yr, 1.0e-9, 100.0, 500).unwrap();
+        // Two equal cells: m_face = [2.0, 1.0], xmstar = 2.0, xq = [0.25, 0.75].
+        let s_k = 1.5e9;
+        let e_k = 3.0e15;
+        let got = op.heat.eval_cell(2.0, 1.0, 1.0, s_k, e_k);
+        let s_target = 1.75e9;
+        let want = (1.0 - s_k / s_target) * e_k / (tau_yr * YEAR);
+        assert!((got - want).abs() <= 1e-12 * want.abs(), "{got} vs {want}");
+        // Non-positive knot refused.
+        let bad = PmProfile::new(vec![0.0, 1.0], vec![0.0, 1.0e9]).unwrap();
+        assert!(RelaxEntropy::new(bad, tau_yr, 1.0e-9, 100.0, 500).is_err());
     }
 }

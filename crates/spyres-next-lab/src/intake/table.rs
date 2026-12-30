@@ -966,6 +966,25 @@ pub(crate) const START_ONLY: &[&str] = &[
     // models (`run_star_support.f90:2241-2244`, `relax.f90:550-684`).
     "relax_initial_to_xaccrete",
     "num_steps_to_relax_composition",
+    // `relax_initial_composition`, `relax_initial_angular_momentum`, and
+    // `relax_initial_entropy` (`run_star_support.f90:2236-2259`,
+    // `relax.f90:316-545, 694-945, 947-1238`).
+    "relax_initial_composition",
+    "relax_composition_filename",
+    "timescale_for_relax_composition",
+    "relax_initial_angular_momentum",
+    "relax_angular_momentum_filename",
+    "timescale_for_relax_angular_momentum",
+    "max_dt_for_relax_angular_momentum",
+    "num_timescales_for_relax_angular_momentum",
+    "max_steps_to_relax_angular_momentum",
+    "relax_angular_momentum_constant_omega_center",
+    "relax_initial_entropy",
+    "relax_entropy_filename",
+    "timescale_for_relax_entropy",
+    "max_dt_for_relax_entropy",
+    "num_timescales_for_relax_entropy",
+    "max_steps_to_relax_entropy",
     // Read only when a start model's composition is built: the pre-main-
     // sequence and initial models and set_uniform_initial_composition
     // (run_star_support.f90:1665, 1694, 2232).
@@ -3797,6 +3816,34 @@ pub fn classify(
         }
     }
     if group == "controls" {
+        if matches!(name, "surf_avg_tau_min" | "surf_avg_tau") {
+            let tau_min =
+                real(v.get("controls", "surf_avg_tau_min", 1)).unwrap_or(1.0);
+            let tau_max =
+                real(v.get("controls", "surf_avg_tau", 1)).unwrap_or(100.0);
+            if !(tau_min.is_finite()
+                && tau_max.is_finite()
+                && tau_min >= 0.0
+                && tau_max >= 0.0
+                && tau_min <= tau_max)
+            {
+                return Some(refused(
+                    name,
+                    "requires finite 0 <= surf_avg_tau_min <= surf_avg_tau",
+                ));
+            }
+            cfg.surf_avg_tau_min = tau_min;
+            cfg.surf_avg_tau = tau_max;
+            let val = if name == "surf_avg_tau_min" {
+                tau_min
+            } else {
+                tau_max
+            };
+            return Some(Class::Honoured(format!(
+                "surface-average optical depth bound {val:e} \
+                 (controls.defaults:4890, 4900)"
+            )));
+        }
         if let Some(c) = implicit_mdot_controls(name, v, cfg) {
             return Some(c);
         }

@@ -65,6 +65,9 @@ pub struct Micro {
     /// The irradiation, for the energy balance
     /// ([`StarConfig::irradiation`]).
     pub irradiation: crate::irradiation::Irradiation,
+    /// Optional entropy-relaxation extra heating term for the energy balance
+    /// ([`StarConfig::relax_extra_heat`]).
+    pub relax_extra_heat: Option<crate::relax_ops::RelaxEntropyHeat>,
     /// The run's values a relax changes ([`StarConfig::live`]), which
     /// replace [`Self::irradiation`] when set.
     pub live: Option<crate::irradiation::LiveControls>,
@@ -345,6 +348,7 @@ impl Micro {
             total_work: cfg.total_work,
             kinetic_in_balance: !cfg.kinetic_balance_fault,
             irradiation: cfg.irradiation,
+            relax_extra_heat: cfg.relax_extra_heat.clone(),
             live: cfg.live.clone(),
             cgrav: cfg.cgrav.clone(),
         })
@@ -646,6 +650,11 @@ impl Micro {
         let irr_heat = irradiation
             .is_on()
             .then(|| irradiation.heats(cur.ln_r[0], &cur.dm));
+        let relax_xmstar = self
+            .relax_extra_heat
+            .is_some()
+            .then(|| cur.dm.iter().sum::<f64>());
+        let mut relax_m_above = 0.0;
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
@@ -665,8 +674,20 @@ impl Micro {
                 },
                 |b| b[k],
             );
+            let relax_h = match (&self.relax_extra_heat, relax_xmstar) {
+                (Some(eh), Some(xmstar)) => eh.eval_cell(
+                    xmstar,
+                    xmstar - relax_m_above,
+                    cur.dm[k],
+                    d.eos.s.val[k],
+                    d.eos.e.val[k],
+                ),
+                _ => 0.0,
+            };
+            relax_m_above += cur.dm[k];
             let eps = eps_nuc - d.neu.eps_neu.val[k]
-                + irr_heat.as_ref().map_or(0.0, |h| h[k]);
+                + irr_heat.as_ref().map_or(0.0, |h| h[k])
+                + relax_h;
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
             let (mut eps_grav, mut eps_grav_c) = match bdf {
                 None => (
@@ -2905,13 +2926,28 @@ fn start_surf_avg_rotation(
         ));
     };
     let nz = s.n_zones();
+    let win = cfg.surf_avg_window();
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "surf_avg_tau_min",
+            crate::receipts::ReceiptValue::Float(win.tau_min),
+            "start_surf_avg_rotation",
+            "crates/spyres-next-star/src/run.rs:2932",
+        );
+        rc.take(
+            "surf_avg_tau",
+            crate::receipts::ReceiptValue::Float(win.tau_max),
+            "start_surf_avg_rotation",
+            "crates/spyres-next-star/src/run.rs:2938",
+        );
+    }
     let (avg, _) = crate::rotation_relax::relax_surface_averages::<Exact>(
         s,
         kap.get(..nz).unwrap_or(kap),
         t.tau_surf(),
         spyres_next_micro::consts::STANDARD_CGRAV,
         &rot.controls,
-        crate::rotation_surface::SurfAvgWindow::default(),
+        win,
     )
     .map_err(StarError::Model)?;
     Ok(avg)
@@ -2944,6 +2980,14 @@ pub fn prev_ledd(
     let nz = s.n_zones();
     let r: Vec<f64> = s.ln_r.iter().take(nz).map(|&v| Exact::exp(v)).collect();
     let m = s.dm.iter().sum::<f64>() + s.inner.m;
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "surf_avg_tau",
+            crate::receipts::ReceiptValue::Float(cfg.surf_avg_tau),
+            "prev_ledd",
+            "crates/spyres-next-star/src/run.rs:2985",
+        );
+    }
     crate::winds::eval_ledd_with::<Exact>(
         &s.dm,
         kap.get(..nz).unwrap_or(kap),
@@ -2953,7 +2997,7 @@ pub fn prev_ledd(
         // MESA's `cgrav(1)` ([`crate::cgrav`]).
         cfg.cgrav_surf(),
         t.tau_surf(),
-        crate::winds::SURF_AVG_TAU,
+        cfg.surf_avg_tau,
     )
 }
 
@@ -6031,7 +6075,7 @@ pub(crate) fn evolve_core_stoppable(
                                     t.tau_surf(),
                                     spyres_next_micro::consts::STANDARD_CGRAV,
                                     &rot.controls,
-                                    crate::rotation_surface::SurfAvgWindow::default(),
+                                    cfg.surf_avg_window(),
                                 )
                                 .map_err(StarError::Model)?;
                             Some(avg.v_rot)
@@ -6331,7 +6375,7 @@ pub(crate) fn evolve_core_stoppable(
                         t.tau_surf(),
                         spyres_next_micro::consts::STANDARD_CGRAV,
                         &rot.controls,
-                        crate::rotation_surface::SurfAvgWindow::default(),
+                        cfg.surf_avg_window(),
                     )
                     .map_err(StarError::Model)?;
                 let r_surf = Exact::exp(engine.state().ln_r[0]);

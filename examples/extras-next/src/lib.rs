@@ -32,6 +32,7 @@ mod output_only;
 mod own_check;
 mod pulses;
 mod redo;
+mod relax_composition_j_entropy;
 mod rotation;
 mod rsp;
 mod rsp_crossing;
@@ -81,6 +82,7 @@ pub use output_only::{Declared, DECLARED};
 pub use own_check::{evaluate_checks, RangeCheck};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
 pub use redo::CheckRedo;
+pub use relax_composition_j_entropy::RelaxCompositionJEntropy;
 pub use rotation::{conserve_j_check, ConserveAngularMomentum};
 pub use rsp::{RspCase, RspVerdict};
 pub use rsp_crossing::{pchip_eval, RspCheck2ndCrossing, RSP_CHECK_2ND_DECL};
@@ -180,6 +182,11 @@ pub fn hooks_for(
     if case == "jdot_ls_check" {
         return Ok(Some(Box::new(JdotLsCheck)));
     }
+    if case == "relax_composition_j_entropy" {
+        return Ok(Some(Box::new(RelaxCompositionJEntropy::from_values(
+            values,
+        )?)));
+    }
     if case == "diffusion_smoothness" {
         return Ok(Some(Box::new(DiffusionSmoothness::from_values(values)?)));
     }
@@ -229,7 +236,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 55] = [
+pub const HOOKED: [&str; 56] = [
     "accreted_material_j",
     "conv_core_cpm",
     "hb_2M",
@@ -285,6 +292,7 @@ pub const HOOKED: [&str; 55] = [
     "magnetic_braking",
     "double_bh",
     "jdot_ls_check",
+    "relax_composition_j_entropy",
 ];
 
 struct Unset;

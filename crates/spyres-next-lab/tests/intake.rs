@@ -4802,3 +4802,36 @@ fn implicit_mdot_redo_controls_honoured_when_enabled_and_validated() {
         Class::Refused { .. }
     ));
 }
+
+#[test]
+fn surf_avg_tau_and_window_validation_are_honoured() {
+    let s = scratch_case(
+        "surf_avg_tau_custom",
+        "  surf_avg_tau_min = 0\n  surf_avg_tau = 10\n",
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert_eq!(c.config.surf_avg_tau_min, 0.0);
+    assert_eq!(c.config.surf_avg_tau, 10.0);
+    let w = c.config.surf_avg_window();
+    assert_eq!((w.tau_min, w.tau_max), (0.0, 10.0));
+    for name in ["surf_avg_tau_min", "surf_avg_tau"] {
+        let l = c
+            .report
+            .lines
+            .iter()
+            .find(|l| l.group == "controls" && l.name == name)
+            .expect("surf_avg line");
+        assert!(matches!(l.class, Class::Honoured(_)), "{l:?}");
+        assert_eq!(l.label(), "honoured");
+    }
+
+    let bad = scratch_case(
+        "surf_avg_tau_inverted",
+        "  surf_avg_tau_min = 20\n  surf_avg_tau = 10\n",
+    );
+    let cb = CaseConfig::read(&bad.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&cb, "surf_avg_tau_min"),
+        Class::Refused { .. }
+    ));
+}

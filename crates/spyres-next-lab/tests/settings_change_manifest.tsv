@@ -672,6 +672,8 @@ controls	superad_reduction_gamma_inv_scale	binary_rsp_other	fail_no_change	16M_t
 controls	superad_reduction_gamma_limit	binary_rsp_other	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	superad_reduction_gamma_limit_scale	binary_rsp_other	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	superad_reduction_limit	binary_rsp_other	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
+controls	surf_avg_tau	rotation	skipped	relax_composition_j_entropy	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	surf_avg_tau_min	rotation	skipped	relax_composition_j_entropy	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	surf_omega_div_omega_crit_limit	rotation	fail_rc	accreted_material_j	5	rc 0/1 split: 0.095 hit 12 tries; mdot_redo rejected the try	FAIL_RC
 controls	surf_omega_div_omega_crit_tol	rotation	fail_rc	accreted_material_j	5	rc 1/1: both 0.08/0.001 at 0.095 hit 12 tries; mdot_redo rejected the try	FAIL_RC
 controls	t_function1_weight	binary_rsp_other	fail_base_rc	timing	5	-	FAIL_BASE_RC

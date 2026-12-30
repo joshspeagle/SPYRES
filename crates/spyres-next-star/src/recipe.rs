@@ -345,6 +345,12 @@ pub struct StarConfig {
     /// Implicit wind and critical-rotation `mdot` redo controls
     /// (`evolve.f90:748-1055`, off at `max_mdot_redo_cnt = 0`).
     pub implicit_mdot: crate::winds::ImplicitMdotControls,
+    /// Minimum optical depth for surface averages (`surf_avg_tau_min`,
+    /// MESA default `1.0`, `controls.defaults:4890`).
+    pub surf_avg_tau_min: f64,
+    /// Maximum optical depth for surface averages (`surf_avg_tau`,
+    /// MESA default `100.0`, `controls.defaults:4900`).
+    pub surf_avg_tau: f64,
     /// MESA's `use_accreted_material_j` (`adjust_mass.f90:1175`).
     pub use_accreted_material_j: bool,
     /// MESA's `accreted_material_j` (`cm^2 s^-1`, `adjust_mass.f90:1178`).
@@ -388,6 +394,10 @@ pub struct StarConfig {
     /// MESA's `irradiation_flux` and `column_depth_for_irradiation`
     /// ([`crate::irradiation`]); off by default.
     pub irradiation: crate::irradiation::Irradiation,
+    /// Optional entropy-relaxation extra heating term
+    /// ([`crate::relax_ops::RelaxEntropyHeat`]); `None` outside
+    /// `relax_entropy`.
+    pub relax_extra_heat: Option<crate::relax_ops::RelaxEntropyHeat>,
     /// Values a relax changes between models
     /// ([`crate::irradiation::LiveControls`]); `None` (default) outside a
     /// relax that changes them.
@@ -1131,6 +1141,8 @@ impl StarConfig {
             reimers_eta: 0.0,
             winds: crate::winds::WindControls::default(),
             implicit_mdot: crate::winds::ImplicitMdotControls::default(),
+            surf_avg_tau_min: 1.0,
+            surf_avg_tau: 100.0,
             use_accreted_material_j: false,
             accreted_material_j: 0.0,
             corrector: CorrectorPass::HeldD,
@@ -1143,6 +1155,7 @@ impl StarConfig {
             momentum_outer_bc: false,
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
+            relax_extra_heat: None,
             live: None,
             wind_engine_remap: true,
             external_mass_change: false,
@@ -2069,6 +2082,25 @@ impl StarConfig {
         self.core_edge_superad().err()
     }
 
+    /// Optical-depth window for surface rotation averages (`surf_avg_tau_min`,
+    /// `surf_avg_tau`; MESA defaults `1.0`, `100.0`).
+    #[must_use]
+    pub const fn surf_avg_window(
+        &self,
+    ) -> crate::rotation_surface::SurfAvgWindow {
+        crate::rotation_surface::SurfAvgWindow {
+            tau_min: self.surf_avg_tau_min,
+            tau_max: self.surf_avg_tau,
+        }
+    }
+
+    /// Optical-depth window check helper used by intake/tests.
+    #[must_use]
+    pub fn has_surface_avg_consumer(&self) -> bool {
+        self.rotation.is_some()
+            || self.winds.super_eddington_scaling_factor > 0.0
+    }
+
     /// The components of the recipe.
     ///
     /// # Panics
@@ -2302,6 +2334,7 @@ impl StarConfig {
                     });
                 s.first_model_of_run = self.first_model_of_run;
                 s.irradiation = self.irradiation;
+                s.relax_extra_heat.clone_from(&self.relax_extra_heat);
                 s.live.clone_from(&self.live);
                 s.t_tau_gradr_factor = self.t_tau_gradr_factor;
                 s.steps_before_use_tdc = self.steps_before_use_tdc;
@@ -2719,6 +2752,20 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
+                    if !self.has_surface_avg_consumer() {
+                        rc.wait(
+                            "surf_avg_tau_min",
+                            "rotation surface average runs",
+                            "StarConfig::components",
+                            at,
+                        );
+                        rc.wait(
+                            "surf_avg_tau",
+                            "rotation or super-Eddington surface average runs",
+                            "StarConfig::components",
+                            at,
+                        );
+                    }
                     rc.take(
                         "use_superad_reduction",
                         ReceiptValue::Bool(false),
@@ -3264,8 +3311,11 @@ impl StarConfig {
             special_rates,
             special_weak_rates,
             implicit_mdot,
+            surf_avg_tau_min,
+            surf_avg_tau,
             use_accreted_material_j,
             accreted_material_j,
+            relax_extra_heat,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3490,6 +3540,9 @@ impl StarConfig {
         if let Some(sw) = special_weak_rates {
             v.push(("special_weak_rates", d(sw)));
         }
+        if relax_extra_heat.is_some() {
+            v.push(("relax_extra_heat", "on".to_owned()));
+        }
         if receipts.is_some() {
             v.push(("receipts", "on".to_owned()));
         }
@@ -3507,6 +3560,14 @@ impl StarConfig {
         }
         if *implicit_mdot != crate::winds::ImplicitMdotControls::default() {
             v.push(("implicit_mdot", d(implicit_mdot)));
+        }
+        #[allow(clippy::float_cmp)]
+        if *surf_avg_tau_min != 1.0 {
+            v.push(("surf_avg_tau_min", d(surf_avg_tau_min)));
+        }
+        #[allow(clippy::float_cmp)]
+        if *surf_avg_tau != 100.0 {
+            v.push(("surf_avg_tau", d(surf_avg_tau)));
         }
         if *use_accreted_material_j {
             v.push(("use_accreted_material_j", d(use_accreted_material_j)));
@@ -4118,5 +4179,16 @@ mod tests {
         assert!(!cfg.external_mass_change);
         cfg.external_mass_change = true;
         assert!(cfg.has_active_winds() || cfg.external_mass_change);
+    }
+
+    #[test]
+    fn surf_avg_window_defaults_and_tracks_overrides() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let d = cfg.surf_avg_window();
+        assert_eq!((d.tau_min, d.tau_max), (1.0, 100.0));
+        cfg.surf_avg_tau_min = 0.0;
+        cfg.surf_avg_tau = 10.0;
+        let w = cfg.surf_avg_window();
+        assert_eq!((w.tau_min, w.tau_max), (0.0, 10.0));
     }
 }

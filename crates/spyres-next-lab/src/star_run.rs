@@ -333,6 +333,121 @@ fn frozen_dts(
     Ok(out)
 }
 
+fn run_relax_composition(
+    cfg: &StarConfig,
+    spec: &crate::intake::start::RelaxCompositionSpec,
+    loaded: &mut spyres_next_star::init_mod::LoadedModel,
+    first_model_of_run: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    use spyres_next_star::relax::RelaxOp as _;
+    let sp =
+        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let profiles = spyres_next_star::relax_ops::parse_composition_profile(
+        &spec.path,
+        sp.n(),
+    )?;
+    let mut op = spyres_next_star::relax_ops::RelaxComposition::new(
+        spec.num_steps,
+        spec.timescale_s,
+        profiles,
+    )?;
+    let mut rcfg = crate::intake::start::relax_config(cfg);
+    rcfg.first_model_of_run = first_model_of_run;
+    let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+        &rcfg,
+        loaded.state.clone(),
+        &mut op,
+    )?;
+    eprintln!(
+        "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+        op.name(),
+        ro.steps,
+        ro.wall_s,
+        ro.stop,
+        ro.second_attempts.0,
+        ro.second_attempts.1
+    );
+    loaded.state = ro.final_state;
+    loaded.dt_next = Some(loaded.state.dt);
+    Ok(ro.steps > 0)
+}
+
+fn run_relax_angular_momentum(
+    cfg: &StarConfig,
+    spec: &crate::intake::start::RelaxAngularMomentumSpec,
+    loaded: &mut spyres_next_star::init_mod::LoadedModel,
+    first_model_of_run: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    use spyres_next_star::relax::RelaxOp as _;
+    let profile =
+        spyres_next_star::relax_ops::parse_scalar_profile(&spec.path)?;
+    let mut op = spyres_next_star::relax_ops::RelaxAngularMomentum::new(
+        profile,
+        spec.timescale_yr,
+        spec.max_dt_yr,
+        spec.num_timescales,
+        spec.max_steps,
+        spec.constant_omega_center,
+    )?;
+    let mut rcfg = crate::intake::start::relax_config(cfg);
+    rcfg.first_model_of_run = first_model_of_run;
+    let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+        &rcfg,
+        loaded.state.clone(),
+        &mut op,
+    )?;
+    eprintln!(
+        "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+        op.name(),
+        ro.steps,
+        ro.wall_s,
+        ro.stop,
+        ro.second_attempts.0,
+        ro.second_attempts.1
+    );
+    loaded.state = ro.final_state;
+    loaded.dt_next = Some(loaded.state.dt);
+    Ok(ro.steps > 0)
+}
+
+fn run_relax_entropy(
+    cfg: &StarConfig,
+    spec: &crate::intake::start::RelaxEntropySpec,
+    loaded: &mut spyres_next_star::init_mod::LoadedModel,
+    first_model_of_run: bool,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    use spyres_next_star::relax::RelaxOp as _;
+    let profile =
+        spyres_next_star::relax_ops::parse_scalar_profile(&spec.path)?;
+    let mut op = spyres_next_star::relax_ops::RelaxEntropy::new(
+        profile,
+        spec.timescale_yr,
+        spec.max_dt_yr,
+        spec.num_timescales,
+        spec.max_steps,
+    )?;
+    let mut rcfg = crate::intake::start::relax_config(cfg);
+    rcfg.first_model_of_run = first_model_of_run;
+    let (ro, _) = spyres_next_star::relax::relax::<Exact>(
+        &rcfg,
+        loaded.state.clone(),
+        &mut op,
+    )?;
+    eprintln!(
+        "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+        op.name(),
+        ro.steps,
+        ro.wall_s,
+        ro.stop,
+        ro.second_attempts.0,
+        ro.second_attempts.1
+    );
+    loaded.state = ro.final_state;
+    loaded.dt_next = Some(loaded.state.dt);
+    Ok(ro.steps > 0)
+}
+
 /// The relaxes of `tau_factor` and the irradiation of a start from a saved
 /// model, in MESA's order (`star/job/run_star_support.f90:2542-2566`).
 /// `cfg` holds the run's controls, already at the relaxes' targets
@@ -2530,6 +2645,14 @@ pub fn run_with(
                     at,
                 );
             }
+            if let Some(rc_spec) = &spec.profile_relaxes.composition {
+                relaxed_start |= run_relax_composition(
+                    &cfg,
+                    rc_spec,
+                    &mut loaded,
+                    !relaxed_start,
+                )?;
+            }
             if let Some(rx) = &spec.relax_to_xaccrete {
                 use spyres_next_star::relax::RelaxOp as _;
                 let sp = Species::of_net_in_dir(
@@ -2563,6 +2686,18 @@ pub fn run_with(
                 );
                 loaded.state = ro.final_state;
                 loaded.dt_next = Some(loaded.state.dt);
+            }
+            if let Some(rj) = &spec.profile_relaxes.angular_momentum {
+                relaxed_start |= run_relax_angular_momentum(
+                    &cfg,
+                    rj,
+                    &mut loaded,
+                    !relaxed_start,
+                )?;
+            }
+            if let Some(re) = &spec.profile_relaxes.entropy {
+                relaxed_start |=
+                    run_relax_entropy(&cfg, re, &mut loaded, !relaxed_start)?;
             }
             if let Some(rm) = &spec.relax_mass {
                 use spyres_next_star::relax::RelaxOp as _;
@@ -2671,6 +2806,26 @@ pub fn run_with(
                 &spec.spec.overrides,
                 cfg.receipts.as_ref(),
             );
+            let mut zams_relaxed = false;
+            if let Some(rc_spec) = &spec.profile_relaxes.composition {
+                zams_relaxed |= run_relax_composition(
+                    &cfg,
+                    rc_spec,
+                    &mut lm,
+                    !zams_relaxed,
+                )?;
+            }
+            if let Some(rj) = &spec.profile_relaxes.angular_momentum {
+                zams_relaxed |= run_relax_angular_momentum(
+                    &cfg,
+                    rj,
+                    &mut lm,
+                    !zams_relaxed,
+                )?;
+            }
+            if let Some(re) = &spec.profile_relaxes.entropy {
+                let _ = run_relax_entropy(&cfg, re, &mut lm, !zams_relaxed)?;
+            }
             Some(lm)
         }
         Some(crate::intake::start::StartSource::Capture { .. })
@@ -5815,6 +5970,8 @@ mod tests {
         let saved = StartSource::SavedMod {
             spec: SavedModSpec {
                 relax_to_xaccrete: None,
+                profile_relaxes:
+                    crate::intake::start::InitialProfileRelaxes::default(),
                 path: "m.mod".into(),
                 overrides: StartOverrides::default(),
                 relax_mass: None,
@@ -5833,6 +5990,8 @@ mod tests {
                     initial_y: 0.28,
                     overrides: StartOverrides::default(),
                 },
+                profile_relaxes:
+                    crate::intake::start::InitialProfileRelaxes::default(),
             },
             note: String::new(),
         };

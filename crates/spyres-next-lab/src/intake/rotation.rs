@@ -1497,10 +1497,7 @@ pub fn check_start_model_evolved(
                     | "surf_omega_div_omega_crit_tol"
             ) && cfg.implicit_mdot.max_mdot_redo_cnt > 0
             {
-                Class::Honoured(
-                    "critical-rotation mdot redo loop control (evolve.f90:753, 824, 942)"
-                        .to_owned(),
-                )
+                classify_omega_crit_redo(&l.name, &l.value, cfg)
             } else if let Some((_, why)) =
                 DEFAULT_OFF.iter().find(|(n, _)| *n == l.name)
             {
@@ -1524,6 +1521,14 @@ pub fn check_start_model_evolved(
             continue;
         }
         let base = l.name.split('(').next().unwrap_or(&l.name).to_owned();
+        if matches!(
+            base.as_str(),
+            "surf_omega_div_omega_crit_limit" | "surf_omega_div_omega_crit_tol"
+        ) && cfg.implicit_mdot.max_mdot_redo_cnt > 0
+        {
+            l.class = classify_omega_crit_redo(&base, &l.value, cfg);
+            continue;
+        }
         l.class = match evolved_at(l.group, &base) {
             Some(at) => Class::Honoured(format!(
                 "rotation evolved from the start ({what}; j_rot from the \
@@ -1537,5 +1542,87 @@ pub fn check_start_model_evolved(
                 ),
             },
         };
+    }
+}
+
+fn classify_omega_crit_redo(
+    name: &str,
+    raw: &str,
+    cfg: &mut StarConfig,
+) -> Class {
+    let parsed = spyres_next_star::receipts::ReceiptValue::parse_fortran(raw);
+    let val = match parsed {
+        spyres_next_star::receipts::ReceiptValue::Float(x) => Some(x),
+        #[allow(clippy::cast_precision_loss)]
+        spyres_next_star::receipts::ReceiptValue::Int(i) => Some(i as f64),
+        _ => None,
+    };
+    if name == "surf_omega_div_omega_crit_limit" {
+        match val {
+            Some(x) if x.is_finite() && x > 0.0 => {
+                cfg.implicit_mdot.surf_omega_div_omega_crit_limit = x;
+                Class::Honoured(format!(
+                    "critical-rotation mdot redo target {x:e} \
+                     (evolve.f90:753, 824)"
+                ))
+            }
+            _ => Class::Refused {
+                key: name.to_owned(),
+                why: "must be finite and > 0".to_owned(),
+            },
+        }
+    } else {
+        match val {
+            Some(x) if x.is_finite() && x >= 0.0 => {
+                cfg.implicit_mdot.surf_omega_div_omega_crit_tol = x;
+                Class::Honoured(format!(
+                    "critical-rotation mdot redo bracket tolerance {x:e} \
+                     (evolve.f90:942, 1002)"
+                ))
+            }
+            _ => Class::Refused {
+                key: name.to_owned(),
+                why: "must be finite and >= 0".to_owned(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_omega_crit_redo_parses_fortran_and_validates_bounds() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let c_tol = classify_omega_crit_redo(
+            "surf_omega_div_omega_crit_tol",
+            "0.06d0",
+            &mut cfg,
+        );
+        assert!(matches!(c_tol, Class::Honoured(_)), "{c_tol:?}");
+        assert_eq!(cfg.implicit_mdot.surf_omega_div_omega_crit_tol, 0.06);
+
+        let c_lim = classify_omega_crit_redo(
+            "surf_omega_div_omega_crit_limit",
+            "0.985d0",
+            &mut cfg,
+        );
+        assert!(matches!(c_lim, Class::Honoured(_)), "{c_lim:?}");
+        assert_eq!(cfg.implicit_mdot.surf_omega_div_omega_crit_limit, 0.985);
+
+        let bad_tol = classify_omega_crit_redo(
+            "surf_omega_div_omega_crit_tol",
+            "-0.1d0",
+            &mut cfg,
+        );
+        assert!(matches!(bad_tol, Class::Refused { .. }), "{bad_tol:?}");
+
+        let bad_lim = classify_omega_crit_redo(
+            "surf_omega_div_omega_crit_limit",
+            "0.0d0",
+            &mut cfg,
+        );
+        assert!(matches!(bad_lim, Class::Refused { .. }), "{bad_lim:?}");
     }
 }

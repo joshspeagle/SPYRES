@@ -863,6 +863,9 @@ struct ZoneConst {
     /// Irradiation heat of the zone at the iterate's surface radius
     /// (erg g^-1 s^-1; [`crate::irradiation`]), 0 without.
     irradiation_heat: f64,
+    /// Extra heating from `relax_entropy` (erg g^-1 s^-1;
+    /// [`crate::relax_ops::RelaxEntropyHeat`]), 0 without.
+    relax_extra_heat: f64,
     /// The outer cell's opacity at the start of the step (cm^2 g^-1), the
     /// irradiated atmosphere's `'fixed'` opacity (read at zone 0).
     kap_start_surface: f64,
@@ -1247,6 +1250,13 @@ fn zone_rows<R: Real, E: Extras>(
         extra
     } else {
         extra + c(z.irradiation_heat)
+    };
+    // MESA's `relax_entropy` sets `extra_heat` as a plain real (zero
+    // partials; `star/private/relax.f90:941-945`).
+    let extra = if z.relax_extra_heat == 0.0 {
+        extra
+    } else {
+        extra + c(z.relax_extra_heat)
     };
     // MESA adds `FdotV_drag_energy` to `sources_ad`
     // (`star/private/hydro_energy.f90:281-304`).
@@ -2148,6 +2158,10 @@ pub struct StarStructure {
     eps_diffusion: Vec<f64>,
     /// MESA's irradiation ([`crate::irradiation`]); off by default.
     pub irradiation: crate::irradiation::Irradiation,
+    /// Extra heating from `relax_entropy`
+    /// ([`crate::relax_ops::RelaxEntropyHeat`]); `None` outside
+    /// `relax_entropy`.
+    pub relax_extra_heat: Option<crate::relax_ops::RelaxEntropyHeat>,
     /// Values a relax changes between models
     /// ([`crate::irradiation::LiveControls`]): when set, they replace
     /// [`Self::irradiation`] and the `T_tau` boundary's `tau_factor` at
@@ -2614,6 +2628,7 @@ impl StarStructure {
             diffusion_heat: 0.0,
             eps_diffusion: Vec::new(),
             irradiation: crate::irradiation::Irradiation::default(),
+            relax_extra_heat: None,
             live: None,
             m_above: Vec::new(),
             e_held: Vec::new(),
@@ -2839,6 +2854,15 @@ impl StarStructure {
                 z.gradr_factor *= g;
             }
         }
+        if let Some(eh) = &self.relax_extra_heat {
+            z.relax_extra_heat = eh.eval_cell(
+                self.m_face[0],
+                self.m_face[k],
+                trial.dm[k],
+                derived.eos.s.val[k],
+                derived.eos.e.val[k],
+            );
+        }
         z
     }
 
@@ -2998,6 +3022,7 @@ impl StarStructure {
             eps_diffusion: self.eps_diffusion.get(k).copied().unwrap_or(0.0),
             cgrav: crate::cgrav::at(&self.cgrav, k),
             irradiation_heat: self.irradiation_heat(trial, k),
+            relax_extra_heat: 0.0,
             kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
             momentum_outer_bc: self.momentum_outer_bc,

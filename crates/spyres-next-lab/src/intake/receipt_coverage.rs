@@ -589,6 +589,16 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "surf_avg_tau",
+        receipted_at: "crates/spyres-next-star/src/run.rs:2938",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "surf_avg_tau_min",
+        receipted_at: "crates/spyres-next-star/src/run.rs:2932",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "use_compression_outer_bc",
         receipted_at: "crates/spyres-next-star/src/recipe.rs:2216",
     },
@@ -4679,6 +4689,8 @@ const USED_RECEIPT_CONTROLS: &[(&str, &str)] = &[
     ("controls", "rgb_to_agb_wind_switch"),
     ("controls", "super_eddington_scaling_factor"),
     ("controls", "super_eddington_wind_ledd_factor"),
+    ("controls", "surf_avg_tau"),
+    ("controls", "surf_avg_tau_min"),
     ("controls", "use_other_timestep_limit"),
     ("controls", "use_other_torque"),
     ("controls", "van_loon_scaling_factor"),
