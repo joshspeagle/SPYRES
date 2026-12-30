@@ -974,24 +974,38 @@ pub fn do_merge<E: AmrEos>(
 /// using one common gradient factor `alpha in [0, 1]` across all species so both
 /// halves remain in `[0, 1]` and sum to `1` without per-species clamping or
 /// renormalization (issue #2446; departs from MESA `adjust_mesh_split_merge.f90`).
-#[must_use]
+///
+/// # Errors
+/// Returns an error if `grad_xa.len() != xa.len()` or if `dr`, `dm_l`, `dm_r`,
+/// or `dm_l + dm_r` is non-finite or non-positive.
 pub fn split_xa_mass_conservative(
     xa: &[f64],
     grad_xa: &[f64],
     dr: f64,
     dm_l: f64,
     dm_r: f64,
-) -> (Vec<f64>, Vec<f64>, f64) {
+) -> Result<(Vec<f64>, Vec<f64>, f64), String> {
     let ns = xa.len();
+    if grad_xa.len() != ns {
+        return Err(format!(
+            "amr: split_xa_mass_conservative species mismatch ({} vs {})",
+            grad_xa.len(),
+            ns
+        ));
+    }
+    if ns == 0 {
+        return Ok((Vec::new(), Vec::new(), 0.0));
+    }
     let dm = dm_l + dm_r;
-    if ns == 0
-        || grad_xa.len() != ns
-        || !(dr.is_finite() && dr > 0.0)
+    if !(dr.is_finite() && dr > 0.0)
         || !(dm_l.is_finite() && dm_l > 0.0)
         || !(dm_r.is_finite() && dm_r > 0.0)
         || !(dm.is_finite() && dm > 0.0)
     {
-        return (xa.to_vec(), xa.to_vec(), 0.0);
+        return Err(format!(
+            "amr: split_xa_mass_conservative invalid geometry/mass \
+             (dr={dr:e}, dm_l={dm_l:e}, dm_r={dm_r:e}, dm={dm:e})"
+        ));
     }
 
     let mut g = grad_xa.to_vec();
@@ -1045,7 +1059,7 @@ pub fn split_xa_mass_conservative(
 
     let xa_l: Vec<f64> = (0..ns).map(|q| xa[q] + alpha * delta_l[q]).collect();
     let xa_r: Vec<f64> = (0..ns).map(|q| xa[q] + alpha * delta_r[q]).collect();
-    (xa_l, xa_r, alpha)
+    Ok((xa_l, xa_r, alpha))
 }
 
 /// Splits cell `i_split` at its midpoint radius (`do_split`,
@@ -1301,7 +1315,7 @@ pub fn do_split<E: AmrEos>(
     let dm_r = dm - d_ml;
     if i > 0 && ns > 0 {
         let (xa_l, xa_r, _) =
-            split_xa_mass_conservative(&state.xa[i], &grad_xa, dr, d_ml, dm_r);
+            split_xa_mass_conservative(&state.xa[i], &grad_xa, dr, d_ml, dm_r)?;
         state.xa[i] = xa_r;
         state.xa[ip] = xa_l;
     }
@@ -1774,11 +1788,40 @@ mod tests {
             dr,
             dm_l,
             dm_r,
-        );
+        )
+        .expect("steep mass-conservative split ok");
         assert!(
             alpha > 0.0 && alpha < 1.0,
             "expected common limiter 0 < alpha < 1, got {alpha}"
         );
+        assert!(
+            split_xa_mass_conservative(&[0.5, 0.5], &[0.0], 1.0, 1.0, 1.0)
+                .is_err()
+        );
+        assert!(split_xa_mass_conservative(
+            &[0.5, 0.5],
+            &[0.0, 0.0],
+            0.0,
+            1.0,
+            1.0
+        )
+        .is_err());
+        assert!(split_xa_mass_conservative(
+            &[0.5, 0.5],
+            &[0.0, 0.0],
+            1.0,
+            -1.0,
+            2.0
+        )
+        .is_err());
+        assert!(split_xa_mass_conservative(
+            &[0.5, 0.5],
+            &[0.0, 0.0],
+            1.0,
+            1.0,
+            f64::NAN
+        )
+        .is_err());
 
         let m0: f64 = st.dm.iter().sum();
         let x0: Vec<f64> =
