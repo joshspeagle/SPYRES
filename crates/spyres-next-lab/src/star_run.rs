@@ -4959,8 +4959,17 @@ fn apply_run_start_config(
     cfg: &mut StarConfig,
 ) -> Result<(Option<String>, Option<String>), Box<dyn std::error::Error>> {
     cfg.core_edge_use = spyres_next_star::recipe::CoreEdgeUse::WhereItApplies;
+    let explicit_bdf2_off =
+        env.vars.contains_key("STAR_BDF2") && !env.flag("STAR_BDF2", true)?;
     apply_env(env, cfg)?;
     let core_edge_use = cfg.resolve_core_edge();
+    if explicit_bdf2_off && (cfg.core_edge || cfg.core_edge_guard.is_some()) {
+        return Err(
+            "STAR_BDF2=0 conflicts with core_edge (enabled by default or \
+             via STAR_CORE_EDGE); unset STAR_BDF2 or pass STAR_CORE_EDGE=0"
+                .into(),
+        );
+    }
     let replaced = cfg.predictive_sets_replaced();
     let core_edge_note = match case {
         Some(c) => c.report.core_edge_replaces(&replaced),
@@ -5552,5 +5561,59 @@ mod tests {
         assert_eq!(max_steps_for_model_limit(21, 20), 1);
         assert_eq!(max_steps_for_model_limit(22, 20), 1);
         assert_eq!(max_steps_for_model_limit(0, 20), 20);
+    }
+
+    #[test]
+    fn explicit_star_bdf2_off_with_core_edge_errors_loudly() {
+        use super::{apply_run_start_config, Env};
+        use spyres_next_star::recipe::StarConfig;
+
+        // Default core edge (WhereItApplies) + explicit STAR_BDF2=0 -> Err.
+        let env_off = Env::from_pairs(&[("STAR_BDF2", "0")]).expect("env");
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let err = apply_run_start_config(None, &env_off, &mut cfg)
+            .expect_err("STAR_BDF2=0 must conflict with default core_edge")
+            .to_string();
+        assert!(
+            err.contains("STAR_BDF2=0")
+                && err.contains("core_edge")
+                && err.contains("STAR_CORE_EDGE"),
+            "{err}"
+        );
+
+        // Explicit STAR_CORE_EDGE=1 + STAR_BDF2=0 -> Err.
+        let env_named =
+            Env::from_pairs(&[("STAR_BDF2", "0"), ("STAR_CORE_EDGE", "1")])
+                .expect("env");
+        let mut cfg_named = StarConfig::new("basic.net", 0.02, 2.0);
+        let err_named =
+            apply_run_start_config(None, &env_named, &mut cfg_named)
+                .expect_err("STAR_BDF2=0 must conflict with STAR_CORE_EDGE=1")
+                .to_string();
+        assert!(
+            err_named.contains("STAR_BDF2=0")
+                && err_named.contains("core_edge"),
+            "{err_named}"
+        );
+
+        // Explicit STAR_CORE_EDGE=0 + STAR_BDF2=0 -> Ok, both off.
+        let env_both_off =
+            Env::from_pairs(&[("STAR_BDF2", "0"), ("STAR_CORE_EDGE", "0")])
+                .expect("env");
+        let mut cfg_off = StarConfig::new("basic.net", 0.02, 2.0);
+        apply_run_start_config(None, &env_both_off, &mut cfg_off)
+            .expect("both off allowed");
+        assert!(!cfg_off.core_edge && !cfg_off.bdf2_burn);
+
+        // Unset STAR_BDF2 + default core edge -> Ok, bdf2_burn switched on.
+        let env_empty = Env::from_pairs(&[]).expect("env");
+        let mut cfg_on = StarConfig::new("basic.net", 0.02, 2.0);
+        let (line, _) = apply_run_start_config(None, &env_empty, &mut cfg_on)
+            .expect("default core_edge enables bdf2_burn");
+        assert!(cfg_on.core_edge && cfg_on.bdf2_burn);
+        assert!(
+            line.as_deref().is_some_and(|l| l.contains("BDF2 burning")),
+            "{line:?}"
+        );
     }
 }
