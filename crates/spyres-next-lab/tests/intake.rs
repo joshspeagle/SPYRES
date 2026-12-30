@@ -4805,6 +4805,7 @@ fn implicit_mdot_redo_controls_honoured_when_enabled_and_validated() {
 
 #[test]
 fn surf_avg_tau_and_window_validation_are_honoured() {
+    use spyres_next_lab::intake::Class;
     let s = scratch_case(
         "surf_avg_tau_custom",
         "  surf_avg_tau_min = 0\n  surf_avg_tau = 10\n",
@@ -4830,8 +4831,11 @@ fn surf_avg_tau_and_window_validation_are_honoured() {
         "  surf_avg_tau_min = 20\n  surf_avg_tau = 10\n",
     );
     let cb = CaseConfig::read(&bad.path("head"), &inputs()).unwrap();
-    assert!(matches!(
-        class(&cb, "surf_avg_tau_min"),
-        Class::Refused { .. }
-    ));
+    let l = cb
+        .report
+        .lines
+        .iter()
+        .find(|l| l.group == "controls" && l.name == "surf_avg_tau_min")
+        .expect("surf_avg_tau_min line");
+    assert!(matches!(l.class, Class::Refused { .. }), "{l:?}");
 }
