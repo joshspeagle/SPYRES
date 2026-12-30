@@ -47,6 +47,78 @@ const fn max_steps_for_model_limit(
     }
 }
 
+/// Formats the single canonical summary line emitted for every run:
+/// `own_check <case> <good|bad|none> <values> <limits>`.
+#[must_use]
+pub fn format_own_check_line(
+    case_name: &str,
+    stop_kind: spyres_next_star::run::StopKind,
+    ending: Option<&spyres_next_star::hooks::Ending>,
+    err_msg: Option<&str>,
+) -> String {
+    let case = sanitize_own_check_token(case_name);
+    if stop_kind == spyres_next_star::run::StopKind::External {
+        return format!("own_check {case} none - stopped_from_outside");
+    }
+    if let Some(e) = ending {
+        let values = if e.values.is_empty() {
+            "-".to_owned()
+        } else {
+            e.values
+                .iter()
+                .map(|(k, x)| format!("{k}={x:e}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let limits = if e.lines.is_empty() {
+            "-".to_owned()
+        } else {
+            e.lines
+                .iter()
+                .map(|l| l.replace(['\r', '\n'], " "))
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let bad = err_msg.is_some()
+            || e.lines.iter().any(|l| {
+                let low = l.to_ascii_lowercase();
+                l.trim().is_empty()
+                    || l.contains("BAD")
+                    || low.contains("bad value")
+                    || low.contains("test failed")
+                    || low.contains("0 checked")
+            });
+        let verdict = if bad { "bad" } else { "good" };
+        let limits = if let Some(err) = err_msg {
+            let err_clean = err.replace(['\r', '\n'], " ");
+            if limits == "-" {
+                err_clean
+            } else {
+                format!("{limits}; {err_clean}")
+            }
+        } else {
+            limits
+        };
+        return format!("own_check {case} {verdict} {values} {limits}");
+    }
+    if let Some(err) = err_msg {
+        let err_clean = err.replace(['\r', '\n'], " ");
+        return format!("own_check {case} bad - {err_clean}");
+    }
+    format!("own_check {case} none - -")
+}
+
+fn sanitize_own_check_token(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "unknown".to_owned();
+    }
+    trimmed
+        .chars()
+        .map(|c| if c.is_whitespace() { '_' } else { c })
+        .collect()
+}
+
 /// Whether `source` begins a fresh run (`.mod` or default ZAMS model,
 /// `star/private/evolve.f90:1883`) rather than resuming from a capture.
 fn is_first_model_of_run(
@@ -1683,6 +1755,26 @@ fn run_rsp(
     if let Some(ref v) = verdict {
         let _ = writeln!(run_txt, "verdict: {v}");
     }
+    let rsp_case = std::env::var("STAR_CASE_NAME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "rsp".to_owned());
+    let rsp_ending =
+        verdict.as_ref().map(|v| spyres_next_star::hooks::Ending {
+            values: vec![
+                ("period_d", period_d),
+                ("rel_run_e_err", rel_run_e_err),
+            ],
+            lines: vec![v.clone()],
+        });
+    let rsp_own_line = format_own_check_line(
+        &rsp_case,
+        spyres_next_star::run::StopKind::CaseHook,
+        rsp_ending.as_ref(),
+        None,
+    );
+    let _ = writeln!(run_txt, "{rsp_own_line}");
+    println!("{rsp_own_line}");
     for line in rsp_rc.summary_lines() {
         let _ = writeln!(run_txt, "{line}");
     }
@@ -1761,6 +1853,18 @@ pub fn run_with(
         })
         .unwrap_or_default();
     let inlists = env.raw("STAR_INLISTS");
+    let case_label = inlists.as_deref().map_or_else(
+        || {
+            env.raw("STAR_CASE_NAME")
+                .unwrap_or_else(|| "unknown".to_owned())
+        },
+        |h| {
+            crate::intake::start::case_name(
+                Path::new(h),
+                env.raw("STAR_CASE_NAME").as_deref(),
+            )
+        },
+    );
     let mut case = match &inlists {
         None => {
             if !allow.is_empty() {
@@ -3403,7 +3507,7 @@ pub fn run_with(
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
         };
-    let mut res = evolve_hooked_stoppable::<Exact>(
+    let mut res = match evolve_hooked_stoppable::<Exact>(
         first_cfg.as_ref().unwrap_or(&cfg),
         start,
         xc_stop,
@@ -3412,7 +3516,22 @@ pub fn run_with(
         &mut on_step,
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
         Some(stop_flag.as_ref()),
-    )?;
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            if matches!(e, spyres_next_star::StarError::Hook(_)) {
+                let msg = e.to_string();
+                let own = format_own_check_line(
+                    &case_label,
+                    spyres_next_star::run::StopKind::CaseHook,
+                    None,
+                    Some(&msg),
+                );
+                println!("{own}");
+            }
+            return Err(e.into());
+        }
+    };
     if let (Some(nz), spyres_next_star::run::StopKind::NearZamsRotation) =
         (near_zams, res.stop_kind)
     {
@@ -3918,6 +4037,14 @@ pub fn run_with(
         }
     }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
+    let own_line = format_own_check_line(
+        &case_label,
+        res.stop_kind,
+        res.ending.as_ref(),
+        None,
+    );
+    let _ = writeln!(txt, "{own_line}");
+    println!("{own_line}");
     // What the case's `extras_after_evolve` reports: its values, and its
     // own lines about them (such as upstream's check against expected
     // values), as upstream prints them; not a judgement of the run.
@@ -5552,5 +5679,70 @@ mod tests {
         assert_eq!(max_steps_for_model_limit(21, 20), 1);
         assert_eq!(max_steps_for_model_limit(22, 20), 1);
         assert_eq!(max_steps_for_model_limit(0, 20), 20);
+    }
+
+    #[test]
+    fn format_own_check_line_emits_good_bad_and_none() {
+        use super::format_own_check_line;
+        use spyres_next_star::hooks::Ending;
+        use spyres_next_star::run::StopKind;
+
+        let good_end = Ending {
+            values: vec![("pocket_mass_c13", 4.5e-5), ("max_c13", 5.1e-2)],
+            lines: vec!["GOOD: all values are within tolerance".to_owned()],
+        };
+        assert_eq!(
+            format_own_check_line(
+                "c13_pocket",
+                StopKind::CaseHook,
+                Some(&good_end),
+                None,
+            ),
+            "own_check c13_pocket good \
+             pocket_mass_c13=4.5e-5,max_c13=5.1e-2 \
+             GOOD: all values are within tolerance"
+        );
+
+        let bad_end = Ending {
+            values: vec![("pocket_mass_c13", 5.9e-5)],
+            lines: vec![
+                "BAD: bad value for pocket_mass_c13\nlimit 1e-5".to_owned()
+            ],
+        };
+        assert_eq!(
+            format_own_check_line(
+                "c13_pocket",
+                StopKind::CaseHook,
+                Some(&bad_end),
+                None,
+            ),
+            "own_check c13_pocket bad pocket_mass_c13=5.9e-5 \
+             BAD: bad value for pocket_mass_c13 limit 1e-5"
+        );
+
+        assert_eq!(
+            format_own_check_line(
+                "c13_pocket",
+                StopKind::CaseHook,
+                None,
+                Some("hook error: BAD"),
+            ),
+            "own_check c13_pocket bad - hook error: BAD"
+        );
+
+        assert_eq!(
+            format_own_check_line("timing", StopKind::StepLimit, None, None),
+            "own_check timing none - -"
+        );
+
+        assert_eq!(
+            format_own_check_line(
+                "c13_pocket",
+                StopKind::External,
+                Some(&good_end),
+                None,
+            ),
+            "own_check c13_pocket none - stopped_from_outside"
+        );
     }
 }
