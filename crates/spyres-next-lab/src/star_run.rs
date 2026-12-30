@@ -2286,6 +2286,13 @@ pub fn run_with(
                     e.group == "star_job"
                         && e.name == "required_termination_code_string"
                 });
+                let has_save_on_term = exps.iter().any(|e| {
+                    e.group == "star_job"
+                        && e.name == "save_model_when_terminate"
+                });
+                let has_save_filename = exps.iter().any(|e| {
+                    e.group == "star_job" && e.name == "save_model_filename"
+                });
                 let rc = spyres_next_star::receipts::ReceiptHandle::new(exps);
                 if has_req_term {
                     rc.wait(
@@ -2293,6 +2300,22 @@ pub fn run_with(
                         "after_evolve",
                         "run_with",
                         "crates/spyres-next-lab/src/star_run.rs:4126",
+                    );
+                }
+                if has_save_on_term {
+                    rc.wait(
+                        "save_model_when_terminate",
+                        "end of evolution (save_model_when_terminate)",
+                        "star_run",
+                        "crates/spyres-next-lab/src/star_run.rs:3820",
+                    );
+                }
+                if has_save_filename {
+                    rc.wait(
+                        "save_model_filename",
+                        "end of evolution (save_model_when_terminate)",
+                        "star_run",
+                        "crates/spyres-next-lab/src/star_run.rs:3826",
                     );
                 }
                 cfg.receipts = Some(rc);

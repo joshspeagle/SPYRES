@@ -2670,6 +2670,19 @@ impl StarConfig {
                             "StarConfig::components",
                             at,
                         );
+                    } else {
+                        for name in [
+                            "predictive_mix",
+                            "predictive_zone_type",
+                            "predictive_superad_thresh",
+                        ] {
+                            rc.wait(
+                                name,
+                                "predictive_mix = .true.",
+                                "StarConfig::components",
+                                at,
+                            );
+                        }
                     }
                     rc.take(
                         "do_conv_premix",
@@ -3627,6 +3640,16 @@ pub(crate) fn record_overshoot_receipts(
             ("overshoot_zone_type", ReceiptValue::Present),
             ("overshoot_f", ReceiptValue::Present),
         ]
+    } else if rc.expectation_value("overshoot_scheme").is_none() {
+        for key in ["overshoot_zone_type", "overshoot_f"] {
+            rc.wait(
+                key,
+                "overshoot_scheme is non-empty",
+                "StarConfig::components (overshoot disabled)",
+                at,
+            );
+        }
+        return;
     } else {
         return;
     };
@@ -4068,6 +4091,28 @@ mod tests {
             waiting_on: None,
         })
         .collect();
+        let rc = ReceiptHandle::new(exps);
+        super::record_overshoot_receipts(
+            &rc,
+            false,
+            concat!(file!(), ":", line!()),
+        );
+        assert!(rc.verify_after_step1().is_ok());
+    }
+
+    #[test]
+    fn overshoot_receipts_wait_when_sets_are_empty_and_scheme_is_omitted() {
+        use crate::receipts::{Expectation, ReceiptHandle, ReceiptValue};
+        let exps = ["overshoot_zone_type", "overshoot_f"]
+            .into_iter()
+            .map(|name| Expectation {
+                group: "controls",
+                name: name.to_owned(),
+                value: ReceiptValue::Present,
+                source: "inlist:1".to_owned(),
+                waiting_on: None,
+            })
+            .collect();
         let rc = ReceiptHandle::new(exps);
         super::record_overshoot_receipts(
             &rc,
