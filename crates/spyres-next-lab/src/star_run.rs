@@ -113,19 +113,35 @@ pub fn format_own_check_line_with_required(
         }
     }
     if err_msg.is_none() && !required_codes.is_empty() {
+        let non_empty_req: Vec<&str> = required_codes
+            .iter()
+            .map(|r| r.trim())
+            .filter(|r| !r.is_empty())
+            .collect();
+        if non_empty_req.is_empty() {
+            if let Some(e) = ending {
+                let (values, limits) = format_ending(e);
+                let limits = if limits == "-" {
+                    "no required code".to_owned()
+                } else {
+                    format!("{limits}; no required code")
+                };
+                return format!("own_check {case} none {values} {limits}");
+            }
+            return format!("own_check {case} none - no required code");
+        }
         let actual_code =
             normalize_actual_termination_code(stop_kind, actual_stop);
-        let matched = required_codes.iter().any(|req| {
-            let r = req.trim();
+        let matched = non_empty_req.iter().any(|r| {
             actual_code.eq_ignore_ascii_case(r)
                 || (stop_kind == spyres_next_star::run::StopKind::CaseHook
                     && (r.eq_ignore_ascii_case("extras_finish_step")
                         || r.eq_ignore_ascii_case("extras_check_model")))
         });
         let verdict = if matched { "stop_ok" } else { "stop_wrong" };
-        let req_tok = required_codes
+        let req_tok = non_empty_req
             .iter()
-            .map(|r| sanitize_own_check_token(r.trim_end()))
+            .map(|r| sanitize_own_check_token(r))
             .collect::<Vec<_>>()
             .join(",");
         let actual_tok = sanitize_own_check_token(actual_code);
@@ -1493,6 +1509,9 @@ fn run_rsp(
                     | "required_termination_code_string"
             )
         });
+    let rsp_has_req_setting = followed.iter().any(|e| {
+        e.group == "star_job" && e.name == "required_termination_code_string"
+    });
     let rsp_rc = spyres_next_star::receipts::ReceiptHandle::new(followed);
     let is_create_rsp = matches!(rsp.start_mode, RspStartMode::Create);
     let (mut runner, net_name) = match &rsp.start_mode {
@@ -1859,7 +1878,10 @@ fn run_rsp(
             },
         }
     });
-    let req_codes = case.required_termination_codes();
+    let mut req_codes = case.required_termination_codes();
+    if req_codes.is_empty() && rsp_has_req_setting {
+        req_codes.push(String::new());
+    }
     rsp_rc.take(
         "required_termination_code_string",
         spyres_next_star::receipts::ReceiptValue::Present,
@@ -2260,8 +2282,12 @@ pub fn run_with(
             let mut cfg = c.config.clone();
             let exps = c.receipt_expectations();
             if !exps.is_empty() {
+                let has_req_term = exps.iter().any(|e| {
+                    e.group == "star_job"
+                        && e.name == "required_termination_code_string"
+                });
                 let rc = spyres_next_star::receipts::ReceiptHandle::new(exps);
-                if !c.required_termination_codes().is_empty() {
+                if has_req_term {
                     rc.wait(
                         "required_termination_code_string",
                         "after_evolve",
@@ -4146,10 +4172,19 @@ pub fn run_with(
         }
     }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
-    let req_codes = case
+    let mut req_codes = case
         .as_ref()
         .map(crate::intake::CaseConfig::required_termination_codes)
         .unwrap_or_default();
+    let has_req_setting = case.as_ref().is_some_and(|c| {
+        c.receipt_expectations().iter().any(|e| {
+            e.group == "star_job"
+                && e.name == "required_termination_code_string"
+        })
+    });
+    if req_codes.is_empty() && has_req_setting {
+        req_codes.push(String::new());
+    }
     if let Some(rc) = &cfg.receipts {
         rc.take(
             "required_termination_code_string",
@@ -6082,6 +6117,45 @@ mod tests {
         assert_eq!(
             format_own_check_line("omega_case", StopKind::CaseHook, None, None),
             "own_check omega_case none - -"
+        );
+        // Explicitly empty required_termination_code_string ('') means
+        // nothing is required — never stop_wrong.
+        let empty_req = vec![String::new()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "theta_case",
+                StopKind::CaseStop,
+                None,
+                None,
+                "max_age: the age is reached",
+                &empty_req,
+            ),
+            "own_check theta_case none - no required code"
+        );
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "theta_case",
+                StopKind::CaseHook,
+                Some(&info_end),
+                None,
+                "case hook: done",
+                &empty_req,
+            ),
+            "own_check theta_case none set_nzhi=4.2e1 \
+             wrote inlist_nzhi with set_nzhi = 42; ; no required code"
+        );
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "theta_case",
+                StopKind::CaseHook,
+                Some(&good_end),
+                None,
+                "case hook: done",
+                &empty_req,
+            ),
+            "own_check theta_case good \
+             metric_a=4.5e-5,metric_b=5.1e-2 \
+             GOOD: BAD 0 checked ignored when verdict is Passed; "
         );
     }
 }
