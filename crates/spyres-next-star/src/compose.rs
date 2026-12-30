@@ -932,7 +932,7 @@ impl Composer {
     /// Intermediate Newton iterate cleaning: clamps transient negative mass
     /// fractions to `0.0` so the network sees physical `xc >= 0` without
     /// rejecting the try on a transient intermediate overshoot (`#2228`).
-    /// `sum_xa_hard_limit` stays enforced, and the returned bool reports
+    /// `sum_xa_hard_limit` stays enforced on the sum before the clamp, and the returned bool reports
     /// whether any raw `X < min_limit` was seen (allowing up to 80 iterations
     /// to reach a positive converged state). The converged solution at the end
     /// of the solve is still strictly checked by [`Self::clean`].
@@ -957,9 +957,20 @@ impl Composer {
                     break;
                 }
             }
+            let mut had_negative = false;
             for xi in &mut x_phys {
                 if *xi < 0.0 {
                     *xi = 0.0;
+                    had_negative = true;
+                }
+            }
+            // `sum_xa_hard_limit` is for the sum the solve produced, not for
+            // the amount the clamp adds: scale back to that sum.
+            let raw: f64 = x.iter().sum();
+            let kept: f64 = x_phys.iter().sum();
+            if had_negative && raw > 0.0 {
+                for xi in &mut x_phys {
+                    *xi *= raw / kept;
                 }
             }
             self.xa_limits
@@ -4956,6 +4967,29 @@ mod tests {
             "unexpected error: {err}"
         );
         assert_eq!(c.safeguards.tally().compose_rejected[0], 1);
+    }
+
+    #[test]
+    fn compose_intermediate_sum_check_ignores_what_the_clamp_adds() {
+        let c = composer();
+        let a = [1.0, 4.0];
+        // X = (-0.0025, 1.0025) sums to 1; clamped alone it would be off by
+        // more than the limit 1e-3.
+        let y = [[-2.5e-3, 1.0025 / 4.0]];
+        let (xc, _, below_min) = c
+            .clean_iterate(&y, &a, -3.0e-5, 1.0e-3, 4)
+            .expect("a transient overshoot must not reject the try");
+        assert!(below_min);
+        assert_eq!(xc[0][0], 0.0);
+        assert!((xc[0][1] - 1.0).abs() <= 1.0e-12);
+        // A sum the solve itself gets wrong still rejects.
+        let y = [[-2.5e-3, 0.9995 / 4.0]];
+        c.clean_iterate(&y, &a, -3.0e-5, 1.0e-3, 4)
+            .expect_err("a raw sum of 0.997 is outside the limit");
+        // As does the same negative value in a converged state.
+        let y = [[-2.5e-3, 1.0025 / 4.0]];
+        c.clean(&y, &a, -3.0e-5, 1.0e-3, 4)
+            .expect_err("a converged state must not hold X = -0.0025");
     }
 
     #[test]
