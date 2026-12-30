@@ -147,6 +147,52 @@ const WD_COOL_0_6M: Declaration = Declaration {
          (src/run_star_extras.f90:118-160)"],
 };
 
+const TWIN_STUDIES: Declaration = Declaration {
+    extras_sha256:
+        "403583c49876c3843a97cca37d7602a196bb7c133200a826a40cdafcfcf06639",
+    controls: &[
+        unread("x_ctrl(21)"),
+        unread("x_ctrl(22)"),
+        unread("x_ctrl(23)"),
+        unread("x_ctrl(24)"),
+        unread("x_logical_ctrl(37)"),
+        ControlDecl {
+            name: "x_integer_ctrl(1)",
+            usage: ControlUse::Hook("finish_step"),
+            reads: "src/run_star_extras.f90:166, 167",
+        },
+        unread("x_integer_ctrl(2)"),
+        unread("x_integer_ctrl(3)"),
+        unread("x_integer_ctrl(4)"),
+        unread("x_logical_ctrl(1)"),
+        unread("x_logical_ctrl(2)"),
+        ControlDecl {
+            name: "x_ctrl(1)",
+            usage: ControlUse::Hook("finish_step"),
+            reads: "src/run_star_extras.f90:171",
+        },
+        unread("x_ctrl(2)"),
+    ],
+    redo_or_retry: &[],
+    redo: &[],
+    // `inlist_common:85` sets `use_other_alpha_mlt = .true.`, but
+    // `src/run_star_extras.f90` never points `other_alpha_mlt`.
+    other_hooks: &[OtherDecl {
+        name: "use_other_alpha_mlt",
+        usage: OtherUse::NotPointed(
+            "the case's extras never point other_alpha_mlt, so MESA's \
+             default_other_alpha_mlt runs (star/private/init.f90:617), which \
+             sets alpha_mlt to mixing_length_alpha, as without the switch \
+             (star/other/other_alpha_mlt.f90:30-39)",
+        ),
+        reads: "star/other/other_alpha_mlt.f90:30-39",
+    }],
+    not_written: &[
+        "RSP period check in extras_finish_step (src/run_star_extras.f90:166-187), \
+         which returns immediately when rsp_num_periods < x_integer_ctrl(1)",
+    ],
+};
+
 /// The declared cases, by test-suite directory name.
 pub const DECLARED: &[(&str, &Declaration)] = &[
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
@@ -154,5 +200,6 @@ pub const DECLARED: &[(&str, &Declaration)] = &[
     ("carbon_kh", &CARBON_KH),
     ("high_rot_darkening", &HIGH_ROT_DARKENING),
     ("low_z", &LOW_Z),
+    ("twin_studies", &TWIN_STUDIES),
     ("wd_cool_0.6M", &WD_COOL_0_6M),
 ];
