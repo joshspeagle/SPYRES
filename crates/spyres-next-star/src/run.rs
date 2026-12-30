@@ -149,15 +149,6 @@ impl Micro {
         let net = StarNetwork::for_config(cfg).map_err(|e| {
             StarError::Model(format!("network {}: {e}", cfg.net_name))
         })?;
-        let n = net.species.n();
-        if !crate::compose::SIZES.contains(&n) {
-            return Err(StarError::Model(format!(
-                "network {} has {n} species; the composition solve is \
-                 compiled for {:?} species",
-                cfg.net_name,
-                crate::compose::SIZES
-            )));
-        }
         // A network file in the case's folder is read first, as MESA's
         // `<work dir>/<net file>` (`net/private/net_initialize.f90:286-302`).
         let sp = species_of_net_in_dir(
@@ -4613,6 +4604,53 @@ fn hook_atm_micro(
 ///
 /// The new network cannot be built, or `set_new_abundances` or `clean1`
 /// refuse a cell.
+/// MESA's `change_net` for `check_adjust_net` (`adjust_net.f90:218-235`):
+/// remaps abundances with `adjust_abundances_for_new_isos = .false.` (`:55`)
+/// and leaves `dt_next` unchanged (unlike `extend_net`, which cuts by 5).
+fn adjust_net_state(
+    cfg: &StarConfig,
+    micro: &Micro,
+    new_cfg: &StarConfig,
+    state: &State,
+    derived: &spyres_next_engine::state::Derived,
+) -> Result<(Micro, State, crate::extend_net::NetChange), StarError> {
+    let new_micro = Micro::new(new_cfg)?;
+    let mlt_d = crate::init_mod::net_change_mlt_d(state, derived, cfg.conv);
+    let (source, target) = (&micro.net.species, &new_micro.net.species);
+    let ax = crate::extend_net::AutoExtend {
+        nets: crate::extend_net::ExtendNet {
+            h_he_net: String::new(),
+            co_net: String::new(),
+            adv_net: String::new(),
+        },
+        initial_z: cfg.zbase,
+        adjust_abundances_for_new_isos: Some(false),
+        lgt_lo_hi: (None, None),
+    };
+    let x = crate::extend_net::change_net_abundances(
+        state,
+        source,
+        &cfg.net_name,
+        target,
+        &mlt_d,
+        &ax,
+    )?;
+    let max_group_change =
+        crate::extend_net::max_group_change(&state.x, source, &x, target);
+    let mut st = state.clone();
+    st.x = x;
+    let dt_next = state.dt;
+    let change = crate::extend_net::NetChange {
+        after_model: state.model_number,
+        from: cfg.net_name.clone(),
+        to: new_cfg.net_name.clone(),
+        max_group_change,
+        dt_next: (dt_next, dt_next),
+        wall_s: 0.0,
+    };
+    Ok((new_micro, st, change))
+}
+
 fn extend_net_state(
     cfg: &StarConfig,
     micro: &Micro,
@@ -4818,7 +4856,9 @@ pub(crate) fn evolve_core_stoppable(
     // engines, as MESA keeps `mixing_type` (`adjust_xyz.f90:73-243` leaves
     // it).
     let with_faces;
-    let cfg = if cfg.extend_net.is_some() && cfg.mesa_faces.is_none() {
+    let cfg = if (cfg.extend_net.is_some() || cfg.adjust_net.is_some())
+        && cfg.mesa_faces.is_none()
+    {
         let mut c = cfg.clone();
         c.mesa_faces = Some(crate::remesh::MesaFaces::default());
         with_faces = c;
@@ -6191,6 +6231,55 @@ pub(crate) fn evolve_core_stoppable(
         if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
             ledd_next =
                 Some(prev_ledd(cfg, engine.state(), &cur_eval.0.kap.kap.val)?);
+        }
+        // MESA's `star_adjust_net`, called by `before_step_loop` right before
+        // `extend_net` (`run_star_support.f90:567-577`).
+        if let Some(ctl) = cfg.adjust_net.as_ref() {
+            if let Some(adj) = crate::adjust_net::plan_adjust_net(
+                engine.state(),
+                &micro.net.species,
+                ctl,
+            )? {
+                crate::adjust_net::write_adjusted_net(&ctl.case_dir, &adj)?;
+                let t_change = Instant::now();
+                let mut new_cfg = cfg.clone();
+                new_cfg.set_network(&adj.net_name);
+                new_cfg.special_rates.dir = Some(ctl.case_dir.clone());
+                let (new_micro, new_state, mut change) = adjust_net_state(
+                    cfg,
+                    &micro,
+                    &new_cfg,
+                    engine.state(),
+                    &cur_eval.0,
+                )?;
+                retired.add(&engine, mesh.op_split.as_ref());
+                let snap = engine.snapshot();
+                let (new_engine, new_mesh, new_budgeted) = star_engine(
+                    &new_cfg,
+                    &new_micro,
+                    new_state,
+                    &hook_rules,
+                    relax,
+                    mesh.end_classes.is_some(),
+                )?;
+                engine = new_engine;
+                carry_components(&mut engine, &snap)?;
+                mesh = new_mesh;
+                budgeted = new_budgeted;
+                stop_table = if relax {
+                    crate::stops::Stops::default()
+                } else {
+                    run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
+                };
+                micro = new_micro;
+                atm_micro = hook_atm_micro(cfg, &micro);
+                kept = None;
+                change.wall_s = t_change.elapsed().as_secs_f64();
+                net_changes.push(change);
+                first_on_new_net = true;
+                extended = Some(new_cfg);
+                continue;
+            }
         }
         // MESA's `extend_net`, called by `before_step_loop` before the next
         // step (`run_star_support.f90:579-582`).

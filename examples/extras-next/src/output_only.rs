@@ -72,23 +72,6 @@ const HIGH_ROTATION_20M: Declaration = Declaration {
     ],
 };
 
-const ADJUST_NET: Declaration = Declaration {
-    extras_sha256:
-        "dc2f5da57abb3bdac33cfdb13978cface3eaa7686a929e3eb7171eb5bd55bd83",
-    controls: &[out(
-        "x_integer_ctrl(1)",
-        "end-of-run species count and testhub value",
-        "src/run_star_extras.f90:79",
-    )],
-    redo_or_retry: &[],
-    redo: &[],
-    other_hooks: &[],
-    not_written: &[
-        "end-of-run species-count message and testhub value num_isos \
-         (src/run_star_extras.f90:79-88)",
-    ],
-};
-
 const CONV_CORE_CPM: Declaration = Declaration {
     extras_sha256:
         "eaca8e274a87bf3e9a15b0d26a415c2544482c33f8a2b40548381facd7f14c66",
@@ -220,7 +203,6 @@ const WD_COOL_0_6M: Declaration = Declaration {
 /// The declared cases, by test-suite directory name.
 pub const DECLARED: &[(&str, &Declaration)] = &[
     ("20M_z2m2_high_rotation", &HIGH_ROTATION_20M),
-    ("adjust_net", &ADJUST_NET),
     ("carbon_kh", &CARBON_KH),
     ("conv_core_cpm", &CONV_CORE_CPM),
     ("hb_2M", &HB_2M),

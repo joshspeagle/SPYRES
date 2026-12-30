@@ -1520,11 +1520,939 @@ impl Composer {
             26 => self.solve::<P, 26, 676, 78>(state, a, dt, work),
             29 => self.solve::<P, 29, 841, 87>(state, a, dt, work),
             80 => self.solve::<P, 80, 6400, 240>(state, a, dt, work),
-            _ => Err(err(format!(
-                "the composition solve is compiled for {SIZES:?} species, \
-                 not {n}"
-            ))),
+            _ => self.solve_dyn::<P>(state, a, dt, work),
         }
+    }
+
+    /// Dynamic species-count composition solve for any network whose count is
+    /// not in [`SIZES`] (for example `adjust_net`'s adaptive networks up to
+    /// 62+ species), using [`block_solve::Dyn`]. All 16 fixed counts in
+    /// [`SIZES`] continue to run their monomorphized kernels untouched.
+    #[allow(clippy::too_many_lines)]
+    fn solve_dyn<P: MathPolicy>(
+        &self,
+        state: &mut State,
+        a: &[f64],
+        dt: f64,
+        work: &mut CostCounters,
+    ) -> Result<f64, EngineError> {
+        let _timer = spyres_next_micro::timers::guard(
+            spyres_next_micro::timers::Slot::Compose,
+        );
+        if self.bdf2 {
+            return Err(err(format!(
+                "compose::solve_dyn ({} species): BDF2 is only supported for \
+                 fixed compose::SIZES {SIZES:?}",
+                self.net.species.n()
+            )));
+        }
+        if self.audit {
+            return Err(err(format!(
+                "compose::solve_dyn ({} species): audit mode is only supported \
+                 for fixed compose::SIZES {SIZES:?}",
+                self.net.species.n()
+            )));
+        }
+        let sp = &self.net.species;
+        let n = sp.n();
+        let nn = n * n;
+        let n3 = 3 * n;
+        let mass_number: Vec<f64> = sp.a().to_vec();
+        let (h1, he4) = (sp.h1, sp.he4);
+        let nz = state.n_zones();
+        let mut guard = self
+            .ws
+            .lock()
+            .map_err(|_| err("poisoned workspace".into()))?;
+        let n_chunks = nz.div_ceil(CHUNK);
+        while guard.len() < n_chunks {
+            guard.push(Arc::new(Mutex::new((
+                self.net.workspace(),
+                ZoneNet::default(),
+            ))));
+        }
+        let wss: Arc<Vec<ChunkWs>> = Arc::new(guard[..n_chunks].to_vec());
+        drop(guard);
+        let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
+        for k in 0..nz {
+            let f = dt / state.dm[k];
+            lo[k] = a[k] * f;
+            up[k] = a[k + 1] * f;
+        }
+        let (lo, up) = (Arc::new(lo), Arc::new(up));
+        #[allow(clippy::float_cmp)]
+        let second = self.corrector
+            && self.passes.lock().ok().and_then(|p| {
+                p.as_ref().map(|(age, h, _, _, cnt)| {
+                    *age == state.age && *h == dt && *cnt >= 1
+                })
+            }) == Some(true);
+        let (ln_rho, ln_t, extrapolated) = if second {
+            if let Ok(p) = self.passes.lock() {
+                if let Some((_, _, x0, _, _)) = p.as_ref() {
+                    for s in 0..n {
+                        state
+                            .x
+                            .species_mut(s)
+                            .copy_from_slice(&x0[s * nz..(s + 1) * nz]);
+                    }
+                }
+            }
+            let _ = self.predict(state, dt)?;
+            (state.ln_rho.clone(), state.ln_t.clone(), true)
+        } else {
+            if self.corrector {
+                if let Ok(mut p) = self.passes.lock() {
+                    let x0: Vec<f64> = (0..n)
+                        .flat_map(|s| state.x.species(s).to_vec())
+                        .collect();
+                    *p = Some((state.age, dt, x0, Vec::new(), 0));
+                }
+            }
+            self.predict(state, dt)?
+        };
+        let mut y0 = vec![0.0_f64; nz * n];
+        for k in 0..nz {
+            for i in 0..n {
+                y0[k * n + i] = state.x.get(i, k) / mass_number[i];
+            }
+        }
+        let mut y = y0.clone();
+        let dt_r = vec![dt; nz];
+        let dt_cells = Arc::new(dt_r.clone());
+        let y0a = Arc::new(y0.clone());
+        let (ln_rho_a, ln_t_a) =
+            (Arc::new(ln_rho.clone()), Arc::new(ln_t.clone()));
+        let eta_a = Arc::new(self.eta_at(state, &ln_rho, &ln_t)?);
+        let keep_jac = self.response.is_some();
+        let burn_row = self.burn_row_compose;
+        let split: Option<Arc<Vec<bool>>> = match &self.op_split {
+            Some(os) => {
+                let rec = os.record()?;
+                if rec.cells.len() != nz {
+                    return Err(err(format!(
+                        "op_split_burn: the try burned {} cells, the solve \
+                         has {nz}",
+                        rec.cells.len()
+                    )));
+                }
+                Some(Arc::new(rec.cells))
+            }
+            None => None,
+        };
+        struct MemoDyn {
+            y: Arc<Vec<f64>>,
+            dydt: Vec<f64>,
+            blk: Arc<BlockSystem>,
+            jac: Vec<f64>,
+            eps: Vec<[f64; 4]>,
+            pp: Vec<f64>,
+            eps_gross: Vec<f64>,
+            d_eps_neu_dy: Vec<f64>,
+        }
+        let mut r = vec![0.0_f64; nz * n];
+        let mut f_burn = vec![0.0_f64; nz * n];
+        let mut memo: Option<Arc<MemoDyn>> = None;
+        let log_tc = ln_t[nz - 1] / crate::consts::LN10;
+        let min_limit = self.xa_limits.min_xa_hard_limit_at(log_tc);
+        let sum_limit = self.xa_limits.sum_xa_hard_limit_at(log_tc);
+        let mut it: u32 = 0;
+        let mut had_transient_neg = false;
+        let mut x_phys = vec![0.0_f64; n];
+        let mut x_clean = vec![0.0_f64; n];
+        let mut xc = vec![0.0_f64; nz * n];
+        let mut yc = vec![0.0_f64; nz * n];
+        let mut x_all = vec![0.0_f64; nz * n];
+        let mut dx_all = vec![0.0_f64; nz * n];
+        let mut step = vec![0.0_f64; nz * n];
+        loop {
+            it += 1;
+            let max_it = if had_transient_neg { 80 } else { 40 };
+            if it > max_it {
+                break;
+            }
+            had_transient_neg = false;
+            yc.copy_from_slice(&y);
+            for k in 0..nz {
+                let off = k * n;
+                for i in 0..n {
+                    let xi = mass_number[i] * y[off + i];
+                    if xi < min_limit {
+                        had_transient_neg = true;
+                    }
+                    x_phys[i] = if xi < 0.0 { 0.0 } else { xi };
+                }
+                self.xa_limits
+                    .clean(k, &x_phys, min_limit, sum_limit, &mut x_clean)
+                    .map_err(|rej| {
+                        let cause =
+                            usize::from(matches!(rej, Rejection::Sum { .. }));
+                        self.safeguards
+                            .record(|t| t.compose_rejected[cause] += 1);
+                        let detail = match rej {
+                            Rejection::Negative { cell, species, x } => {
+                                format!(
+                                "some xa < min_xa_hard_limit: cell {cell}, \
+                                 species {species}, X {x:e} < {min_limit:e}"
+                            )
+                            }
+                            Rejection::Sum { cell, sum } => format!(
+                                "mass fractions > sum_xa_hard_limit: cell \
+                                 {cell}, sum {sum:e}"
+                            ),
+                        };
+                        recoverable(
+                            SolveError::Diverged {
+                                iteration: it,
+                                detail: None,
+                            },
+                            detail,
+                        )
+                    })?;
+                xc[off..off + n].copy_from_slice(&x_clean);
+                let mut diff = false;
+                for i in 0..n {
+                    let raw = mass_number[i] * y[off + i];
+                    if x_clean[i].to_bits() != raw.to_bits() {
+                        diff = true;
+                        break;
+                    }
+                }
+                if diff {
+                    for i in 0..n {
+                        yc[off + i] = x_clean[i] / mass_number[i];
+                    }
+                }
+            }
+            let loop_timer = spyres_next_micro::timers::guard(
+                spyres_next_micro::timers::Slot::ComposeNetLoop,
+            );
+            spyres_next_micro::timers::add(
+                spyres_next_micro::timers::Slot::ComposeCalls,
+                nz as u64,
+            );
+            let (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all) = {
+                let yraw = Arc::new(y.clone());
+                let yy = Arc::new(yc.clone());
+                let xca = Arc::new(xc.clone());
+                let y_used = Arc::clone(&yy);
+                let memo_prev = memo.take();
+                let (y0a, lo2, up2) =
+                    (Arc::clone(&y0a), Arc::clone(&lo), Arc::clone(&up));
+                let (lr, lt) = (Arc::clone(&ln_rho_a), Arc::clone(&ln_t_a));
+                let eta = Arc::clone(&eta_a);
+                let (net, wss2) = (Arc::clone(&self.net), Arc::clone(&wss));
+                let at_start = !extrapolated && it == 1;
+                let sg = self.safeguards.clone();
+                let dtc = Arc::clone(&dt_cells);
+                let split = split.clone();
+                let burn = self.burn_composition;
+                let chunks = spyres_next_micro::pool::map_chunks(
+                    spyres_next_micro::pool::global(),
+                    n_chunks,
+                    move |c| {
+                        let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
+                        let (yr, xc) = (&*yraw, &*xca);
+                        let memo = memo_prev.as_deref();
+                        let mut g = wss2[c]
+                            .lock()
+                            .map_err(|_| err("poisoned workspace".into()))?;
+                        let (ws, zn) = &mut *g;
+                        let lo_k = c * CHUNK;
+                        let hi = ((c + 1) * CHUNK).min(nz);
+                        let len = hi - lo_k;
+                        let mut fb = Vec::with_capacity(len * n);
+                        let mut rr = Vec::with_capacity(len * n);
+                        let mut dd = Vec::with_capacity(len * nn);
+                        let mut jj = Vec::with_capacity(if keep_jac {
+                            len * nn
+                        } else {
+                            0
+                        });
+                        let mut eb = Vec::with_capacity(len);
+                        let mut pq = Vec::with_capacity(len * n3);
+                        let mut eg =
+                            Vec::with_capacity(if burn_row { len } else { 0 });
+                        let mut dn = Vec::with_capacity(if burn_row {
+                            len * n
+                        } else {
+                            0
+                        });
+                        let mut xs = SpeciesMajor::zeros(n, 1);
+                        let mut dydt = vec![0.0_f64; n];
+                        let mut ppk = vec![0.0_f64; n3];
+                        let mut dnk = vec![0.0_f64; n];
+                        for k in lo_k..hi {
+                            let off = k * n;
+                            let reuse = memo.filter(|m| {
+                                m.y[off..off + n]
+                                    .iter()
+                                    .zip(&y[off..off + n])
+                                    .all(|(u, v)| u.to_bits() == v.to_bits())
+                            });
+                            let alone =
+                                !burn || split.as_ref().is_some_and(|s| s[k]);
+                            let (epsk, egk) = if alone {
+                                for j in 0..n {
+                                    for i in 0..n {
+                                        dd.push(if i == j { 1.0 } else { 0.0 });
+                                    }
+                                }
+                                if keep_jac {
+                                    jj.extend(std::iter::repeat_n(0.0, nn));
+                                }
+                                dydt.fill(0.0);
+                                ppk.fill(0.0);
+                                dnk.fill(0.0);
+                                ([0.0; 4], 0.0)
+                            } else if let Some(m) = reuse {
+                                dd.extend_from_slice(
+                                    &m.blk.b[k * nn..(k + 1) * nn],
+                                );
+                                if keep_jac {
+                                    jj.extend_from_slice(
+                                        &m.jac[k * nn..(k + 1) * nn],
+                                    );
+                                }
+                                dydt.copy_from_slice(&m.dydt[off..off + n]);
+                                ppk.copy_from_slice(
+                                    &m.pp[k * n3..(k + 1) * n3],
+                                );
+                                let egk =
+                                    if burn_row { m.eps_gross[k] } else { 0.0 };
+                                if burn_row {
+                                    dnk.copy_from_slice(
+                                        &m.d_eps_neu_dy[off..off + n],
+                                    );
+                                } else {
+                                    dnk.fill(0.0);
+                                }
+                                (m.eps[k], egk)
+                            } else {
+                                let x = &xc[off..off + n];
+                                for (i, &xi) in x.iter().enumerate() {
+                                    xs.set(i, 0, xi);
+                                }
+                                let (abar, zbar) =
+                                    abar_zbar(&net.species, &xs, 0);
+                                if keep_jac {
+                                    net.eval_zone::<P>(
+                                        ws, x, lr[k], lt[k], abar, zbar,
+                                        eta[k], zn,
+                                    )
+                                } else {
+                                    net.eval_zone_compose::<P>(
+                                        ws, x, lr[k], lt[k], abar, zbar,
+                                        eta[k], zn,
+                                    )
+                                }
+                                .map_err(
+                                    |e| {
+                                        let detail = format!(
+                                            "network at zone {k}: {}",
+                                            e.0
+                                        );
+                                        if at_start {
+                                            return err(detail);
+                                        }
+                                        sg.record(|t| {
+                                            t.compose_rejected[2] += 1;
+                                        });
+                                        recoverable(
+                                            SolveError::Micro(
+                                                MicroError::OutOfDomain {
+                                                    provider:
+                                                        "composition network",
+                                                    zone: k,
+                                                },
+                                            ),
+                                            detail,
+                                        )
+                                    },
+                                )?;
+                                dydt.copy_from_slice(&zn.dydt[..n]);
+                                let jac = &zn.jac[..nn];
+                                for j in 0..n {
+                                    for i in 0..n {
+                                        let mut v = -dtc[k] * jac[j * n + i];
+                                        if i == j {
+                                            v += 1.0;
+                                        }
+                                        dd.push(v);
+                                    }
+                                }
+                                if keep_jac {
+                                    jj.extend_from_slice(jac);
+                                }
+                                ppk.fill(0.0);
+                                let mut epsk =
+                                    [zn.eps_nuc, 0.0, 0.0, zn.eps_neu_total];
+                                if keep_jac {
+                                    ppk[..n].copy_from_slice(
+                                        &zn.d_dydt_d_ln_rho[..n],
+                                    );
+                                    ppk[n..2 * n].copy_from_slice(
+                                        &zn.d_dydt_d_ln_t[..n],
+                                    );
+                                    ppk[2 * n..]
+                                        .copy_from_slice(&zn.d_eps_dy[..n]);
+                                    epsk[1] = zn.d_eps_d_ln_rho;
+                                    epsk[2] = zn.d_eps_d_ln_t;
+                                }
+                                let egk = if burn_row {
+                                    net.gross_eps(ws, lt[k])
+                                } else {
+                                    0.0
+                                };
+                                dnk.fill(0.0);
+                                if burn_row && zn.d_eps_neu_dy.len() >= n {
+                                    dnk.copy_from_slice(&zn.d_eps_neu_dy[..n]);
+                                }
+                                (epsk, egk)
+                            };
+                            fb.extend_from_slice(&dydt);
+                            for i in 0..n {
+                                let mix_lo = if k > 0 {
+                                    lo[k] * (y[(k - 1) * n + i] - y[off + i])
+                                } else {
+                                    0.0
+                                };
+                                let mix_up = if k + 1 < nz {
+                                    up[k] * (y[(k + 1) * n + i] - y[off + i])
+                                } else {
+                                    0.0
+                                };
+                                rr.push(
+                                    -(yr[off + i]
+                                        - y0[off + i]
+                                        - dtc[k] * dydt[i]
+                                        - mix_lo
+                                        - mix_up),
+                                );
+                            }
+                            eb.push(epsk);
+                            pq.extend_from_slice(&ppk);
+                            if burn_row {
+                                eg.push(egk);
+                                dn.extend_from_slice(&dnk);
+                            }
+                        }
+                        Ok::<_, EngineError>((fb, rr, dd, jj, eb, pq, eg, dn))
+                    },
+                );
+                let mut parts = Vec::with_capacity(chunks.len());
+                let mut jac_all =
+                    Vec::with_capacity(if keep_jac { nz * nn } else { 0 });
+                let mut eps_all = vec![[0.0; 4]; nz];
+                let mut pp_all = vec![0.0_f64; nz * n3];
+                let mut eg_all =
+                    if burn_row { vec![0.0; nz] } else { Vec::new() };
+                let mut dn_all = if burn_row {
+                    vec![0.0_f64; nz * n]
+                } else {
+                    Vec::new()
+                };
+                for (c, res) in chunks.into_iter().enumerate() {
+                    let (fb, rr, dd, jj, eb, pq, eg, dn) = res?;
+                    let lo_k = c * CHUNK;
+                    let len = eb.len();
+                    eps_all[lo_k..lo_k + len].copy_from_slice(&eb);
+                    pp_all[lo_k * n3..(lo_k + len) * n3].copy_from_slice(&pq);
+                    if burn_row {
+                        eg_all[lo_k..lo_k + len].copy_from_slice(&eg);
+                        dn_all[lo_k * n..(lo_k + len) * n].copy_from_slice(&dn);
+                    }
+                    jac_all.extend_from_slice(&jj);
+                    f_burn[lo_k * n..(lo_k + len) * n].copy_from_slice(&fb);
+                    r[lo_k * n..(lo_k + len) * n].copy_from_slice(&rr);
+                    parts.push(dd);
+                }
+                let blk = Blocks::from_parts(parts, nn);
+                (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all)
+            };
+            work.record(WorkEvent::ProviderZones, nz as u64);
+            work.record(WorkEvent::BurnSubsteps, nz as u64);
+            spyres_next_micro::timers::count(
+                spyres_next_micro::timers::Count::NetCompose,
+                nz as u64,
+            );
+            drop(loop_timer);
+            let lin_timer = spyres_next_micro::timers::guard(
+                spyres_next_micro::timers::Slot::ComposeLinear,
+            );
+            let (mut lo_s, mut up_s) = (lo.to_vec(), up.to_vec());
+            lo_s[0] = 0.0;
+            up_s[nz - 1] = 0.0;
+            let sys = Arc::new(BlockSystem {
+                n,
+                b: blk,
+                lo: lo_s,
+                up: up_s,
+                r: r.clone(),
+            });
+            let sol = block_solve::solve_with(
+                &sys,
+                &self.block,
+                Some(spyres_next_micro::pool::global()),
+            )
+            .map_err(|f| {
+                let (what, k) = match f {
+                    BlockFailure::Singular(k) => ("singular block", k),
+                    BlockFailure::NonFinite(k) => ("non-finite block solve", k),
+                };
+                recoverable(
+                    SolveError::Linear(LinearError::Singular { zone: k }),
+                    format!("{what} at zone {k}"),
+                )
+            })?;
+            if sol.quiet_zones > 0 {
+                self.safeguards
+                    .record(|t| t.quiet_zones += sol.quiet_zones as u64);
+            }
+            let d = sol.d;
+            let sblk = Arc::clone(&sys);
+            memo = Some(Arc::new(MemoDyn {
+                y: y_used,
+                dydt: f_burn.clone(),
+                blk: sys,
+                jac: jac_all,
+                eps: eps_all,
+                pp: pp_all,
+                eps_gross: eg_all,
+                d_eps_neu_dy: dn_all,
+            }));
+            work.record(WorkEvent::Factorization, 1);
+            drop(lin_timer);
+            for k in 0..nz {
+                let off = k * n;
+                for i in 0..n {
+                    x_all[off + i] = mass_number[i] * y[off + i];
+                    dx_all[off + i] = mass_number[i] * d[off + i];
+                }
+            }
+            let (lambda, limit) =
+                self.xa_limits.damping(&x_all, &dx_all, n, min_limit);
+            if !lambda.is_finite() {
+                return Err(recoverable(
+                    SolveError::Diverged {
+                        iteration: it,
+                        detail: None,
+                    },
+                    format!("non-finite damping factor at {limit:?}"),
+                ));
+            }
+            let mut change: f64 = 0.0;
+            for k in 0..nz {
+                let off = k * n;
+                for i in 0..n {
+                    let s = lambda * d[off + i];
+                    step[off + i] = s;
+                    y[off + i] += s;
+                    change = change.max((mass_number[i] * s).abs());
+                }
+            }
+            if !change.is_finite() {
+                let zone = (0..nz)
+                    .find(|&k| {
+                        d[k * n..(k + 1) * n].iter().any(|v| !v.is_finite())
+                    })
+                    .unwrap_or(0);
+                return Err(recoverable(
+                    SolveError::NonFinite { zone },
+                    "non-finite Newton correction".into(),
+                ));
+            }
+            let quiet_err = match self.block.quiet {
+                Some(delta) => {
+                    let (mut worst, mut q, mut c) = (0.0_f64, 0.0_f64, 0.0_f64);
+                    for k in 0..nz {
+                        if k > 0 && lo[k] == 0.0 && up[k - 1] == 0.0 {
+                            worst = worst.max(q * c);
+                            (q, c) = (0.0, 0.0);
+                        }
+                        let bk = &sblk.b[k * nn..(k + 1) * nn];
+                        let mut rho: f64 = 0.0;
+                        for i in 0..n {
+                            let mut row = 0.0;
+                            for j in 0..n {
+                                let id = if i == j { 1.0 } else { 0.0 };
+                                row += (bk[j * n + i] - id).abs();
+                            }
+                            rho = rho.max(row);
+                        }
+                        if rho <= delta {
+                            q = q.max(rho / (1.0 - rho));
+                        }
+                        for i in 0..n {
+                            c = c.max((mass_number[i] * step[k * n + i]).abs());
+                        }
+                    }
+                    worst.max(q * c)
+                }
+                _ => 0.0,
+            };
+            #[allow(clippy::float_cmp)]
+            let stopped = change <= self.stop
+                && lambda == 1.0
+                && (!self.quiet_rule || quiet_err <= self.stop * self.stop);
+            if stopped {
+                let centre = nz - 1;
+                let mut burn: f64 = 0.0;
+                let mut at = (0, h1);
+                for k in 0..nz {
+                    let floor = if k == centre { self.x_floor } else { 1.0 };
+                    for s in [h1, he4] {
+                        let x = mass_number[s] * y[k * n + s];
+                        let v = (dt * mass_number[s] * f_burn[k * n + s]).abs()
+                            / x.max(floor);
+                        if v > burn {
+                            burn = v;
+                            at = (k, s);
+                        }
+                    }
+                }
+                let mut moved = vec![0.0_f64; n];
+                let mut moved_abs = vec![0.0_f64; n];
+                let mut added = vec![0.0_f64; n];
+                let mut mass = 0.0_f64;
+                for k in 0..nz {
+                    mass += state.dm[k];
+                    let off = k * n;
+                    for i in 0..n {
+                        x_phys[i] = mass_number[i] * y[off + i];
+                    }
+                    self.xa_limits
+                        .clean(k, &x_phys, min_limit, sum_limit, &mut x_clean)
+                        .map_err(|rej| {
+                            let cause = usize::from(matches!(
+                                rej,
+                                Rejection::Sum { .. }
+                            ));
+                            self.safeguards
+                                .record(|t| t.compose_rejected[cause] += 1);
+                            if matches!(rej, Rejection::Negative { .. }) {
+                                if let Some(flag) = &self.neg_xa_retry {
+                                    flag.store(
+                                        true,
+                                        std::sync::atomic::Ordering::Relaxed,
+                                    );
+                                }
+                            }
+                            let detail = match rej {
+                                Rejection::Negative { cell, species, x } => {
+                                    format!(
+                                        "some xa < min_xa_hard_limit: cell \
+                                         {cell}, species {species}, X {x:e} < \
+                                         {min_limit:e}"
+                                    )
+                                }
+                                Rejection::Sum { cell, sum } => format!(
+                                    "mass fractions > sum_xa_hard_limit: cell \
+                                     {cell}, sum {sum:e}"
+                                ),
+                            };
+                            recoverable(
+                                SolveError::Diverged {
+                                    iteration: it,
+                                    detail: None,
+                                },
+                                detail,
+                            )
+                        })?;
+                    for i in 0..n {
+                        let dx = x_clean[i] - x_phys[i];
+                        added[i] = added[i].max(dx);
+                        moved[i] += state.dm[k] * dx;
+                        moved_abs[i] += state.dm[k] * dx.abs();
+                        state.x.set(i, k, x_clean[i]);
+                    }
+                }
+                self.safeguards.record(|t| {
+                    t.xa_clean_solves += 1;
+                    for v in [
+                        &mut t.xa_clean_moved,
+                        &mut t.xa_clean_moved_abs,
+                        &mut t.xa_clean_max_rel,
+                        &mut t.xa_clean_max_added,
+                    ] {
+                        if v.len() < n {
+                            v.resize(n, 0.0);
+                        }
+                    }
+                    for i in 0..n {
+                        t.xa_clean_moved[i] += moved[i];
+                        t.xa_clean_moved_abs[i] += moved_abs[i];
+                        t.xa_clean_max_rel[i] =
+                            t.xa_clean_max_rel[i].max(moved_abs[i] / mass);
+                        t.xa_clean_max_added[i] =
+                            t.xa_clean_max_added[i].max(added[i]);
+                    }
+                });
+                if let Some(m) = memo.as_ref() {
+                    let e: f64 = dt
+                        * (0..nz)
+                            .map(|k| state.dm[k] * m.eps[k][0])
+                            .sum::<f64>();
+                    let nu: f64 = dt
+                        * (0..nz)
+                            .map(|k| state.dm[k] * m.eps[k][3])
+                            .sum::<f64>();
+                    let (split_e, split_nu) = self
+                        .op_split
+                        .as_ref()
+                        .and_then(|os| os.record().ok())
+                        .filter(|r| {
+                            r.key.is_some_and(|(age, d)| {
+                                ends_at(age, state.age)
+                                    && d.to_bits() == dt.to_bits()
+                            })
+                        })
+                        .map_or((0.0, 0.0), |r| r.energies(&state.dm, dt));
+                    self.safeguards.record(|t| {
+                        t.burn_energy_last = e + split_e;
+                        t.burn_neu_last = nu + split_nu;
+                    });
+                }
+                let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
+                crate::diag::set_core_edge(edge);
+                if let (Some(_), Some(m)) = (self.pass_trigger, memo.as_ref()) {
+                    let mut g = self
+                        .trigger_track
+                        .lock()
+                        .map_err(|_| err("poisoned trigger memory".into()))?;
+                    if !second {
+                        g.0 = (0..nz)
+                            .map(|k| state.dm[k] * m.eps[k][0].abs())
+                            .collect();
+                        g.1.clear();
+                    }
+                    let wm = weighted_mean(&g.0, &ln_t);
+                    g.1.push(wm);
+                }
+                if let (Some(resp), Some(m)) = (self.response, memo.as_ref()) {
+                    let cut = resp.fast_rate_above;
+                    let (use_bind, bind_diff, bind_cells, eps_bind, eps_neu) =
+                        if self.burn_row_compose {
+                            if self.q_per_mol.len() != n {
+                                return Err(err(
+                                    "STAR_BURN_ROW=compose: nuclide binding Q \
+                                     missing for network species"
+                                        .into(),
+                                ));
+                            }
+                            let eps_inst: Vec<f64> =
+                                (0..nz).map(|k| m.eps[k][0]).collect();
+                            let eps_neu: Vec<f64> =
+                                (0..nz).map(|k| m.eps[k][3]).collect();
+                            let eps_bind: Vec<f64> = (0..nz)
+                                .map(|k| {
+                                    let b_rate: f64 = (0..n)
+                                        .map(|i| {
+                                            self.q_per_mol[i]
+                                                * m.dydt[k * n + i]
+                                        })
+                                        .sum();
+                                    b_rate - eps_neu[k]
+                                })
+                                .collect();
+                            let (u, d, c) = response::bind_heat_decision(
+                                &eps_inst,
+                                &eps_bind,
+                                &m.eps_gross,
+                                &state.dm,
+                                &ln_t,
+                            );
+                            (u, d, c, eps_bind, eps_neu)
+                        } else {
+                            (Vec::new(), 0.0, 0, Vec::new(), Vec::new())
+                        };
+                    let mut d_bind_dy = vec![0.0_f64; n];
+                    let eps: Vec<[f64; 5]> = (0..nz)
+                        .map(|k| {
+                            let jac = &m.jac[k * nn..(k + 1) * nn];
+                            let pp = &m.pp[k * n3..(k + 1) * n3];
+                            let e = &m.eps[k];
+                            if self.burn_row_compose && use_bind[k] {
+                                let inv_dt = if dt_r[k] > 0.0 {
+                                    1.0 / dt_r[k]
+                                } else {
+                                    0.0
+                                };
+                                for i in 0..n {
+                                    d_bind_dy[i] = self.q_per_mol[i] * inv_dt
+                                        - m.d_eps_neu_dy[k * n + i];
+                                }
+                                let along_b = |df: &[f64]| {
+                                    response::along_solution(
+                                        dt_r[k], cut, jac, df, &d_bind_dy, 0.0,
+                                    )
+                                };
+                                [
+                                    eps_bind[k],
+                                    along_b(&pp[..n]),
+                                    along_b(&pp[n..2 * n]),
+                                    ln_rho[k],
+                                    ln_t[k],
+                                ]
+                            } else {
+                                let along = |df: &[f64], fixed: f64| {
+                                    response::along_solution(
+                                        dt_r[k],
+                                        cut,
+                                        jac,
+                                        df,
+                                        &pp[2 * n..],
+                                        fixed,
+                                    )
+                                };
+                                [
+                                    e[0],
+                                    along(&pp[..n], e[1]),
+                                    along(&pp[n..2 * n], e[2]),
+                                    ln_rho[k],
+                                    ln_t[k],
+                                ]
+                            }
+                        })
+                        .collect();
+                    let eps_c: Vec<f64> = if self.burn_row_compose {
+                        eps.iter().map(|e| e[0]).collect()
+                    } else {
+                        Vec::new()
+                    };
+                    let region = response::region_response(
+                        (n, sp.h1, sp.he4),
+                        &m.jac,
+                        &m.pp,
+                        &state.dm,
+                        a,
+                        &dt_r,
+                    );
+                    if let Some(cell) = &self.burn_record {
+                        let mut rec = cell
+                            .lock()
+                            .map_err(|_| err("poisoned burn record".into()))?;
+                        rec.eps = eps;
+                        rec.region = region;
+                    }
+                    let mut t = self
+                        .response_try
+                        .lock()
+                        .map_err(|_| err("poisoned response memory".into()))?;
+                    t.jac = m.jac.clone();
+                    t.pp = m.pp.clone();
+                    t.dt = dt_r.clone();
+                    t.ln_rho = ln_rho.clone();
+                    t.ln_t = ln_t.clone();
+                    if self.burn_row_compose {
+                        t.burn_row_dt = dt;
+                        t.burn_row_eps_c = eps_c;
+                        t.burn_row_eps_gross = m.eps_gross.clone();
+                        t.burn_row_eps_neu = eps_neu;
+                        t.burn_row_bind_diff = bind_diff;
+                        t.burn_row_bind_cells = bind_cells;
+                    }
+                    t.pending = true;
+                }
+                if self.corrector {
+                    let xs: Vec<[f64; 2]> = (0..nz)
+                        .map(|k| {
+                            [
+                                mass_number[h1] * y[k * n + h1],
+                                mass_number[he4] * y[k * n + he4],
+                            ]
+                        })
+                        .collect();
+                    if let Ok(mut p) = self.passes.lock() {
+                        if let Some((_, _, _, x1, cnt)) = p.as_mut() {
+                            if second {
+                                let mut e: f64 = 0.0;
+                                for k in 0..nz {
+                                    let floor = if k == nz - 1 {
+                                        self.x_floor
+                                    } else {
+                                        1.0
+                                    };
+                                    for s in 0..2 {
+                                        e = e.max(
+                                            (xs[k][s] - x1[k][s]).abs()
+                                                / xs[k][s].max(floor),
+                                        );
+                                    }
+                                }
+                                if let Ok(mut se) = self.split_error.lock() {
+                                    *se = e;
+                                }
+                                crate::diag::set(
+                                    "split",
+                                    format!("corrector change {e:.3e}"),
+                                );
+                                *x1 = xs;
+                                *cnt = cnt.saturating_add(1);
+                            } else {
+                                *x1 = xs;
+                                *cnt = 1;
+                            }
+                        }
+                    }
+                }
+                if self.lte {
+                    let dx: Vec<[f64; 2]> = (0..nz)
+                        .map(|k| {
+                            [
+                                mass_number[h1]
+                                    * (y[k * n + h1] - y0[k * n + h1]),
+                                mass_number[he4]
+                                    * (y[k * n + he4] - y0[k * n + he4]),
+                            ]
+                        })
+                        .collect();
+                    let x: Vec<[f64; 2]> = (0..nz)
+                        .map(|k| {
+                            [
+                                mass_number[h1] * y[k * n + h1],
+                                mass_number[he4] * y[k * n + he4],
+                            ]
+                        })
+                        .collect();
+                    let le = self.local_error(state.age, dt, dx, &x);
+                    if le.is_none() {
+                        crate::diag::set(
+                            "burn",
+                            "first step: no estimate".into(),
+                        );
+                        return Ok(0.0);
+                    }
+                    if let Some((e, k)) = le {
+                        crate::diag::set(
+                            "burn",
+                            format!(
+                                "lte cell {k} (change measure {burn:.3e} at \
+                                 cell {}) core_edge_face {edge}",
+                                at.0
+                            ),
+                        );
+                        return Ok(e);
+                    }
+                }
+                crate::diag::set(
+                    "burn",
+                    format!(
+                        "cell {} {} core_edge_face {edge}",
+                        at.0,
+                        if at.1 == h1 { "h1" } else { "he4" }
+                    ),
+                );
+                return Ok(burn);
+            }
+        }
+        Err(recoverable(
+            SolveError::NotConverged {
+                iterations: 40,
+                detail: None,
+            },
+            "no convergence in 40 iterations".into(),
+        ))
     }
 
     /// See [`Composer::advance`]: `N` species, `NN = N * N`, `N3 = 3 N`.
@@ -4725,5 +5653,81 @@ mod tests {
                 "limit={bad_limit}"
             );
         }
+    }
+
+    #[test]
+    fn solve_dyn_matches_solve_n_at_n8() {
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let sp = &net.species;
+        assert_eq!(sp.n(), 8);
+        let nz = 4;
+        let mut x = SpeciesMajor::zeros(8, nz);
+        for k in 0..nz {
+            let h = 0.65 - 0.05 * k as f64;
+            let he = 0.33 + 0.05 * k as f64;
+            x.set(sp.h1, k, h);
+            x.set(sp.he4, k, he);
+            if let Some(i) = sp.index("c12") {
+                x.set(i, k, 0.005);
+            }
+            if let Some(i) = sp.index("n14") {
+                x.set(i, k, 0.01);
+            }
+            if let Some(i) = sp.index("o16") {
+                x.set(i, k, 0.005);
+            }
+        }
+        let mk_state = || State {
+            dm: vec![1.0e32, 1.2e32, 0.9e32, 1.1e32],
+            ln_rho: vec![3.0, 3.2, 3.5, 3.7],
+            ln_t: vec![17.0, 17.2, 17.4, 17.5],
+            x: x.clone(),
+            ..State::default()
+        };
+        let a = [0.0, 1.0e22, 5.0e21, 0.0, 0.0];
+        let dt = 1.0e11;
+        let c_fix = Composer::new(Arc::clone(&net), 1.0e-5);
+        let c_dyn = Composer::new(Arc::clone(&net), 1.0e-5);
+        let mut s_fix = mk_state();
+        let mut s_dyn = mk_state();
+        let mut w_fix = CostCounters::default();
+        let mut w_dyn = CostCounters::default();
+        let b_fix = c_fix
+            .solve::<Exact, 8, 64, 24>(&mut s_fix, &a, dt, &mut w_fix)
+            .expect("solve_n");
+        let b_dyn = c_dyn
+            .solve_dyn::<Exact>(&mut s_dyn, &a, dt, &mut w_dyn)
+            .expect("solve_dyn");
+        assert!(
+            (b_fix - b_dyn).abs() <= 1.0e-13 * b_fix.abs().max(1.0),
+            "burn measure mismatch: fix={b_fix:e} dyn={b_dyn:e}"
+        );
+        for k in 0..nz {
+            for i in 0..8 {
+                let vf = s_fix.x.get(i, k);
+                let vd = s_dyn.x.get(i, k);
+                assert!(
+                    (vf - vd).abs() <= 1.0e-13,
+                    "zone={k} species={i}: fix={vf:.17e} dyn={vd:.17e}"
+                );
+            }
+        }
+        let tf = c_fix.safeguards.tally();
+        let td = c_dyn.safeguards.tally();
+        assert!(
+            (tf.burn_energy_last - td.burn_energy_last).abs()
+                <= 1.0e-13 * tf.burn_energy_last.abs().max(1.0),
+            "energy mismatch: fix={:e} dyn={:e}",
+            tf.burn_energy_last,
+            td.burn_energy_last
+        );
+        assert!(
+            (tf.burn_neu_last - td.burn_neu_last).abs()
+                <= 1.0e-13 * tf.burn_neu_last.abs().max(1.0),
+            "neu mismatch: fix={:e} dyn={:e}",
+            tf.burn_neu_last,
+            td.burn_neu_last
+        );
     }
 }

@@ -3929,6 +3929,30 @@ pub fn classify(
                         .to_owned()
                 }))
             }
+            "enable_adaptive_network" => {
+                let on = flag(v.get("star_job", "enable_adaptive_network", 1))
+                    == Some(true);
+                Some(Class::Honoured(if on {
+                    "on: rebuilds the network before each step from active abundances and neighbor rules (adjust_net.f90:31-247, run_star_support.f90:567-577)".to_owned()
+                } else {
+                    "off: adaptive network disabled (adjust_net.f90)".to_owned()
+                }))
+            }
+            "min_x_for_keep" | "min_x_for_n" | "min_x_for_add"
+            | "max_z_for_add" | "max_n_for_add" | "max_a_for_add" => {
+                let on = flag(v.get("star_job", "enable_adaptive_network", 1))
+                    == Some(true);
+                if on {
+                    Some(Class::Honoured(
+                        "read by enable_adaptive_network (adjust_net.f90:81-120)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(Class::InertByCase(
+                        "enable_adaptive_network is .false.".to_owned(),
+                    ))
+                }
+            }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
             )),

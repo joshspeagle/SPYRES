@@ -830,6 +830,7 @@ star_job	dlg_core_mass_per_step	start_relax	fail_no_change	timing	5	-	FAIL_NO_CH
 star_job	dlogtau_factor	eos_kap_atm	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	dump_missing_metals_into_heaviest	binary_rsp_other	pass_weak	1M_prems	3	-	PASS_WEAK
 star_job	electron_coulomb_corrections	eos_kap_atm	pass_weak	wd_aic	5	-	PASS_WEAK
+star_job	enable_adaptive_network	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	initial_age	start_relax	pass_label	timing	5	-	PASS_LABEL
 star_job	initial_h1	start_relax	passed	1M_prems	3	-	PASS
 star_job	initial_h2	start_relax	passed	1M_prems	3	-	PASS
@@ -844,6 +845,12 @@ star_job	limit_initial_dt	start_relax	refused_by_name	timing	5	-	REFUSED_BY_NAME
 star_job	load_model_filename	start_relax	fail_rc	timing	5	-	FAIL_RC
 star_job	load_saved_model	start_misc	passed	timing_unset_start	5	-	PASS
 star_job	mass_in_gm_for_create_initial_model	start_relax	refused_by_name	timing	5	-	REFUSED_BY_NAME
+star_job	max_a_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	max_n_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	max_z_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	min_x_for_add	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	min_x_for_keep	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+star_job	min_x_for_n	net_burn	skipped	adjust_net	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	near_zams_relax_initial_surface_rotation_v	rotation	passed	1M_thermohaline	5	-	PASS
 star_job	near_zams_relax_omega	rotation	passed	1M_thermohaline	5	-	PASS
 star_job	near_zams_relax_omega_div_omega_crit	rotation	passed	1M_thermohaline	5	-	PASS

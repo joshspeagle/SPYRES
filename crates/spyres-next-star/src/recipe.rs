@@ -636,6 +636,10 @@ pub struct StarConfig {
     /// ([`crate::extend_net`]). `None` (default): the network is never
     /// changed during the run.
     pub extend_net: Option<crate::extend_net::AutoExtend>,
+    /// MESA's Heger-style adaptive nuclear network
+    /// (`&star_job enable_adaptive_network`, [`crate::adjust_net`]). `None`
+    /// (default): disabled.
+    pub adjust_net: Option<crate::adjust_net::AdaptiveNetControls>,
     /// The case's `other_cgrav` (`use_other_cgrav`, [`crate::cgrav`]):
     /// the gravitational constant of each face, formed on each try's
     /// start state and read wherever MESA reads `cgrav(k)`. `None`
@@ -1202,6 +1206,7 @@ impl StarConfig {
             face_log: None,
             mesa_faces: None,
             extend_net: None,
+            adjust_net: None,
             cgrav: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
@@ -3202,6 +3207,7 @@ impl StarConfig {
             implicit_mdot,
             use_accreted_material_j,
             accreted_material_j,
+            adjust_net,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3425,6 +3431,9 @@ impl StarConfig {
         }
         if let Some(sw) = special_weak_rates {
             v.push(("special_weak_rates", d(sw)));
+        }
+        if let Some(an) = adjust_net {
+            v.push(("adjust_net", d(an)));
         }
         if receipts.is_some() {
             v.push(("receipts", "on".to_owned()));
