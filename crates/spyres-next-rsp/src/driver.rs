@@ -131,8 +131,9 @@ impl RspRunner {
                 })?;
             state.period = period_lin;
             state.period_lin = period_lin;
-            state.dt =
-                (period_lin / steps_per_cycle) * params.initial_dt_factor;
+            // MESA rsp.f90:471-472 sets s% dt = s% rsp_dt without
+            // RSP_initial_dt_factor (applied only in rsp_setup_part2 :326).
+            state.dt = period_lin / steps_per_cycle;
             if params.max_dt > 0.0 && state.dt > params.max_dt {
                 state.dt = params.max_dt;
             }
@@ -189,7 +190,9 @@ impl RspRunner {
         state.just_set_velocities = true;
         state.period = period_lin;
         state.period_lin = period_lin;
-        state.dt = (period_lin / steps_per_cycle) * params.initial_dt_factor;
+        // MESA rsp.f90:471-472 sets s% dt = s% rsp_dt without
+        // RSP_initial_dt_factor (applied only in rsp_setup_part2 :326).
+        state.dt = period_lin / steps_per_cycle;
         if params.max_dt > 0.0 && state.dt > params.max_dt {
             state.dt = params.max_dt;
         }
