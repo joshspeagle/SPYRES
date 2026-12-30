@@ -149,9 +149,22 @@ impl Micro {
     /// by name ([`Species::new`]), or has a number of species the
     /// composition solve is not compiled for ([`crate::compose::SIZES`]).
     pub fn new(cfg: &StarConfig) -> Result<Self, StarError> {
-        let net = StarNetwork::for_config(cfg).map_err(|e| {
-            StarError::Model(format!("network {}: {e}", cfg.net_name))
-        })?;
+        Self::new_with_screening(cfg, false)
+    }
+
+    /// Builds the microphysics for `cfg`, optionally disabling plasma
+    /// screening (`other_screening` returning `screen = 1`).
+    ///
+    /// # Errors
+    /// As [`Self::new`].
+    pub fn new_with_screening(
+        cfg: &StarConfig,
+        no_screening: bool,
+    ) -> Result<Self, StarError> {
+        let net = StarNetwork::for_config_with_screening(cfg, no_screening)
+            .map_err(|e| {
+                StarError::Model(format!("network {}: {e}", cfg.net_name))
+            })?;
         let n = net.species.n();
         if !crate::compose::SIZES.contains(&n) {
             return Err(StarError::Model(format!(
@@ -4916,7 +4929,10 @@ pub(crate) fn evolve_core_stoppable(
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     cfg.validate_core_edge()?;
-    let mut micro = Micro::new(cfg)?;
+    let no_screening = hooks
+        .as_deref()
+        .is_some_and(crate::hooks::StarHooks::disable_screening);
+    let mut micro = Micro::new_with_screening(cfg, no_screening)?;
     let mut atm_micro = hook_atm_micro(cfg, &micro);
     if cfg.op_mono.as_ref().is_some_and(|c| c.is_mombarg())
         && start.n_zones() > 0

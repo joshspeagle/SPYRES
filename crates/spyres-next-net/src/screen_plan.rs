@@ -87,6 +87,9 @@ pub struct ScreenPlan {
     pair_users: Vec<Vec<usize>>,
     /// Pairs read only by zero rates are left unevaluated (#2228).
     skip_zero_pairs: bool,
+    /// When `true`, skips plasma screening (`F_sc = 1`, zero derivatives;
+    /// matches `other_screening` returning `screen = 1`).
+    no_screening: bool,
 }
 
 /// Buffers of the screening stage.
@@ -111,10 +114,15 @@ fn err<T>(s: impl Into<String>) -> Result<T, CompileError> {
 
 impl ScreenPlan {
     /// Screening prescription actually compiled and evaluated by this plan
-    /// (`screen_plan.rs` calls `chugunov_h0` / `chugunov_pair` exclusively).
+    /// (`screen_plan.rs` calls `chugunov_h0` / `chugunov_pair` unless
+    /// `set_no_screening(true)`).
     #[must_use]
     pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
-        spyres_rates::ScreeningMode::Chugunov
+        if self.no_screening {
+            spyres_rates::ScreeningMode::NoScreening
+        } else {
+            spyres_rates::ScreeningMode::Chugunov
+        }
     }
 
     /// Compiles the screening of the first `g.num_reactions` reactions.
@@ -363,6 +371,7 @@ impl ScreenPlan {
             n_screened,
             pair_users,
             skip_zero_pairs: true,
+            no_screening: false,
         })
     }
 
@@ -436,6 +445,11 @@ impl ScreenPlan {
         self.skip_zero_pairs = on;
     }
 
+    /// Disables plasma screening (`F_sc = 1`, zero partials) when `on`.
+    pub fn set_no_screening(&mut self, on: bool) {
+        self.no_screening = on;
+    }
+
     /// The screened rates `b.rs` of [`ScreenPlan::apply`] alone, the same
     /// bits, for a right-hand side that reads no `T` or `rho` partial:
     /// `b.rs_t`, `b.rs_r` and `b.pp_dy` are left as they were, and `raw`
@@ -460,30 +474,41 @@ impl ScreenPlan {
         zbar: f64,
     ) -> Result<(), CompileError> {
         let below_lo = log_t < self.log_tcut_lo;
-        if !below_lo {
-            let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
-            for (k, pc) in self.pairs.iter().enumerate() {
-                if self.skip_zero_pairs
-                    && self.pair_users[k].iter().all(|i| raw[*i].to_bits() == 0)
-                    && zp.pair_is_finite(pc)
-                {
-                    b.pexp[k] = 1.0;
-                    continue;
-                }
-                b.pexp[k] = P::exp(chugunov_h0::<P>(&zp, pc));
+        if self.no_screening {
+            for i in 0..self.nr {
+                b.rs[i] = match self.spec[i] {
+                    Spec::Pairs { cut: true, .. } if below_lo => 0.0,
+                    _ => raw[i],
+                };
             }
-        }
-        for i in 0..self.nr {
-            let r = raw[i];
-            match self.spec[i] {
-                Spec::Pairs { cut: true, .. } if below_lo => b.rs[i] = 0.0,
-                Spec::Copy | Spec::Pairs { n: 0, .. } => b.rs[i] = r,
-                Spec::Pairs { p, n, .. } => {
-                    let mut sc = b.pexp[p[0]];
-                    if n == 2 {
-                        sc *= b.pexp[p[1]];
+        } else {
+            if !below_lo {
+                let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
+                for (k, pc) in self.pairs.iter().enumerate() {
+                    if self.skip_zero_pairs
+                        && self.pair_users[k]
+                            .iter()
+                            .all(|i| raw[*i].to_bits() == 0)
+                        && zp.pair_is_finite(pc)
+                    {
+                        b.pexp[k] = 1.0;
+                        continue;
                     }
-                    b.rs[i] = r * sc;
+                    b.pexp[k] = P::exp(chugunov_h0::<P>(&zp, pc));
+                }
+            }
+            for i in 0..self.nr {
+                let r = raw[i];
+                match self.spec[i] {
+                    Spec::Pairs { cut: true, .. } if below_lo => b.rs[i] = 0.0,
+                    Spec::Copy | Spec::Pairs { n: 0, .. } => b.rs[i] = r,
+                    Spec::Pairs { p, n, .. } => {
+                        let mut sc = b.pexp[p[0]];
+                        if n == 2 {
+                            sc *= b.pexp[p[1]];
+                        }
+                        b.rs[i] = r * sc;
+                    }
                 }
             }
         }
@@ -560,57 +585,74 @@ impl ScreenPlan {
     ) -> Result<(), CompileError> {
         let (raw, raw_t, raw_r) = raw;
         let below_lo = log_t < self.log_tcut_lo;
-        if !below_lo {
-            let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
-            for (k, pc) in self.pairs.iter().enumerate() {
-                // A pair read only by rates that are `+0.0` with `+0.0`
-                // partials leaves them `+0.0` whatever its finite factor
-                // (`+0 * sc`, `+0 * sc + (+-0)`), so it is not evaluated
-                // where it is sure to be finite (#2228).
-                let zero = |i: &usize| {
-                    raw[*i].to_bits() == 0
-                        && raw_t[*i].to_bits() == 0
-                        && raw_r[*i].to_bits() == 0
-                };
-                if self.skip_zero_pairs
-                    && self.pair_users[k].iter().all(zero)
-                    && zp.pair_is_finite(pc)
-                {
-                    b.ps[k] = PairScreen::default();
-                    b.pexp[k] = 1.0;
-                    continue;
-                }
-                let s = chugunov_pair::<P>(&zp, pc);
-                b.ps[k] = s;
-                b.pexp[k] = P::exp(s.h0);
-            }
-        }
-        let (inv_t, inv_rho) = (1.0 / t, 1.0 / rho);
-        for i in 0..self.nr {
-            let (r, rt, rr) = (raw[i], raw_t[i], raw_r[i]);
-            match self.spec[i] {
-                Spec::Pairs { cut: true, .. } if below_lo => {
-                    b.rs[i] = 0.0;
-                    b.rs_t[i] = 0.0;
-                    b.rs_r[i] = 0.0;
-                }
-                Spec::Copy | Spec::Pairs { n: 0, .. } => {
-                    b.rs[i] = r;
-                    b.rs_t[i] = rt;
-                    b.rs_r[i] = rr;
-                }
-                Spec::Pairs { p, n, .. } => {
-                    let (mut sc, mut dl_t, mut dl_r) =
-                        (b.pexp[p[0]], b.ps[p[0]].dlnt, b.ps[p[0]].dlnrho);
-                    if n == 2 {
-                        sc *= b.pexp[p[1]];
-                        dl_t += b.ps[p[1]].dlnt;
-                        dl_r += b.ps[p[1]].dlnrho;
+        if self.no_screening {
+            for i in 0..self.nr {
+                match self.spec[i] {
+                    Spec::Pairs { cut: true, .. } if below_lo => {
+                        b.rs[i] = 0.0;
+                        b.rs_t[i] = 0.0;
+                        b.rs_r[i] = 0.0;
                     }
-                    let rsc = r * sc;
-                    b.rs[i] = rsc;
-                    b.rs_t[i] = rt * sc + rsc * dl_t * inv_t;
-                    b.rs_r[i] = rr * sc + rsc * dl_r * inv_rho;
+                    _ => {
+                        b.rs[i] = raw[i];
+                        b.rs_t[i] = raw_t[i];
+                        b.rs_r[i] = raw_r[i];
+                    }
+                }
+            }
+        } else {
+            if !below_lo {
+                let zp = ZonePlasma::new::<P>(t, rho, abar, zbar);
+                for (k, pc) in self.pairs.iter().enumerate() {
+                    // A pair read only by rates that are `+0.0` with `+0.0`
+                    // partials leaves them `+0.0` whatever its finite factor
+                    // (`+0 * sc`, `+0 * sc + (+-0)`), so it is not evaluated
+                    // where it is sure to be finite (#2228).
+                    let zero = |i: &usize| {
+                        raw[*i].to_bits() == 0
+                            && raw_t[*i].to_bits() == 0
+                            && raw_r[*i].to_bits() == 0
+                    };
+                    if self.skip_zero_pairs
+                        && self.pair_users[k].iter().all(zero)
+                        && zp.pair_is_finite(pc)
+                    {
+                        b.ps[k] = PairScreen::default();
+                        b.pexp[k] = 1.0;
+                        continue;
+                    }
+                    let s = chugunov_pair::<P>(&zp, pc);
+                    b.ps[k] = s;
+                    b.pexp[k] = P::exp(s.h0);
+                }
+            }
+            let (inv_t, inv_rho) = (1.0 / t, 1.0 / rho);
+            for i in 0..self.nr {
+                let (r, rt, rr) = (raw[i], raw_t[i], raw_r[i]);
+                match self.spec[i] {
+                    Spec::Pairs { cut: true, .. } if below_lo => {
+                        b.rs[i] = 0.0;
+                        b.rs_t[i] = 0.0;
+                        b.rs_r[i] = 0.0;
+                    }
+                    Spec::Copy | Spec::Pairs { n: 0, .. } => {
+                        b.rs[i] = r;
+                        b.rs_t[i] = rt;
+                        b.rs_r[i] = rr;
+                    }
+                    Spec::Pairs { p, n, .. } => {
+                        let (mut sc, mut dl_t, mut dl_r) =
+                            (b.pexp[p[0]], b.ps[p[0]].dlnt, b.ps[p[0]].dlnrho);
+                        if n == 2 {
+                            sc *= b.pexp[p[1]];
+                            dl_t += b.ps[p[1]].dlnt;
+                            dl_r += b.ps[p[1]].dlnrho;
+                        }
+                        let rsc = r * sc;
+                        b.rs[i] = rsc;
+                        b.rs_t[i] = rt * sc + rsc * dl_t * inv_t;
+                        b.rs_r[i] = rr * sc + rsc * dl_r * inv_rho;
+                    }
                 }
             }
         }
@@ -787,3 +829,76 @@ const ALPHA_GP: [(&str, &str, &str, &str); 10] = [
         "rfe52gp_to_cr48",
     ),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{ScreenPlan, Semantics, Spec};
+    use spyres_next_num::Exact;
+
+    #[test]
+    fn no_screening_passes_raw_rates_and_reports_mode() {
+        let mut plan = ScreenPlan {
+            nr: 2,
+            pairs: Vec::new(),
+            spec: vec![
+                Spec::Copy,
+                Spec::Pairs {
+                    p: [0, 0],
+                    n: 1,
+                    cut: false,
+                },
+            ],
+            pp: None,
+            branches: Vec::new(),
+            tcut_active: false,
+            nonweak: vec![false, true],
+            log_tcut_lo: 5.0,
+            log_tcut_lim: 5.1,
+            max_safe_logt: 10.0,
+            semantics: Semantics::Consistent,
+            n_screened: 1,
+            pair_users: Vec::new(),
+            skip_zero_pairs: true,
+            no_screening: false,
+        };
+        assert_eq!(
+            plan.screening_mode(),
+            spyres_rates::ScreeningMode::Chugunov
+        );
+        plan.set_no_screening(true);
+        assert_eq!(
+            plan.screening_mode(),
+            spyres_rates::ScreeningMode::NoScreening
+        );
+        let mut buf = plan.buf();
+        let raw = [1.5, 2.5];
+        let raw_t = [0.1, 0.2];
+        let raw_r = [0.3, 0.4];
+        plan.apply_values::<Exact>(
+            &mut buf,
+            &raw,
+            &[],
+            1.0e7,
+            7.0,
+            10.0,
+            1.0,
+            1.0,
+        )
+        .expect("apply_values");
+        assert_eq!(buf.rs, raw);
+        plan.apply::<Exact>(
+            &mut buf,
+            (&raw, &raw_t, &raw_r),
+            &[],
+            1.0e7,
+            7.0,
+            10.0,
+            1.0,
+            1.0,
+        )
+        .expect("apply");
+        assert_eq!(buf.rs, raw);
+        assert_eq!(buf.rs_t, raw_t);
+        assert_eq!(buf.rs_r, raw_r);
+    }
+}

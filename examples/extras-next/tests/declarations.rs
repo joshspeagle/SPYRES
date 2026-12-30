@@ -204,6 +204,7 @@ fn every_entry_any_inlist_sets_is_declared() {
                         | "ns_c"
                         | "ns_h"
                         | "ns_he"
+                        | "other_physics_hooks"
                         | "semiconvection"
                         | "wd_acc_small_dm"
                         | "wd_cool_0.6M"
@@ -379,7 +380,7 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // (`use_other_cgrav`), `accreted_material_j` (`use_other_adjust_mdot`),
     // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`), plus
     // the `rsp_*` hooks.
-    assert_eq!(hooked, 15);
+    assert_eq!(hooked, 16);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

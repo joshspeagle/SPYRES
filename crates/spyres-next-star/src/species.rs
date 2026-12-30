@@ -352,9 +352,24 @@ impl StarNetwork {
     /// ([`crate::recipe::SpecialRates`], `#2225`).
     ///
     /// # Errors
+    /// Builds a network for `cfg` (`for_config_with_screening(cfg, false)`).
+    ///
+    /// # Errors
     /// As [`StarNetwork::from_name_with`], when a table file cannot be
     /// read, or when a reaction with a factor is not in the network.
     pub fn for_config(cfg: &crate::recipe::StarConfig) -> Result<Self, String> {
+        Self::for_config_with_screening(cfg, false)
+    }
+
+    /// As [`Self::for_config`], optionally disabling plasma screening
+    /// (`other_screening` returning `screen = 1`).
+    ///
+    /// # Errors
+    /// As [`Self::for_config`].
+    pub fn for_config_with_screening(
+        cfg: &crate::recipe::StarConfig,
+        no_screening: bool,
+    ) -> Result<Self, String> {
         let sr = &cfg.special_rates;
         // The network file is looked for in the case's work directory
         // first, as MESA does (`net/private/net_initialize.f90:286-302`).
@@ -392,6 +407,9 @@ impl StarNetwork {
         net.set_output_factors(cfg.eps_nuc_factor, cfg.dxdt_nuc_factor);
         net.set_max_abar_for_burning(cfg.max_abar_for_burning);
         net.set_use_3a_fl87(cfg.use_3a_fl87).map_err(|e| e.0)?;
+        if no_screening {
+            net.set_no_screening(true);
+        }
         if let Some(rc) = &cfg.receipts {
             rc.take(
                 "use_3a_fl87",

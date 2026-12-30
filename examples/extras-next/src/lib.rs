@@ -28,6 +28,7 @@ mod make_env;
 mod make_sdb;
 mod ns_cgrav;
 mod op_mono_check;
+mod other_physics_hooks;
 mod output_only;
 mod own_check;
 mod pulses;
@@ -78,6 +79,10 @@ pub use make_env::MakeEnv;
 pub use make_sdb::MakeSdb;
 pub use ns_cgrav::TovGravity;
 pub use op_mono_check::OpMonoCheck;
+pub use other_physics_hooks::{
+    eval_other_wind, eval_overshoot_dbl_exp, eval_xtrans_mesh_factor,
+    OtherPhysicsHooks, OTHER_PHYSICS_HOOKS_DECL,
+};
 pub use output_only::{Declared, DECLARED};
 pub use own_check::{evaluate_checks, RangeCheck};
 pub use pulses::{C13Pocket, ONE_PULSE, THIRD_PULSE};
@@ -217,6 +222,9 @@ pub fn hooks_for(
     if case == "1.4M_ms_op_mono" {
         return Ok(Some(Box::new(OpMonoCheck)));
     }
+    if case == "other_physics_hooks" {
+        return Ok(Some(Box::new(OtherPhysicsHooks::from_values(values)?)));
+    }
     if matches!(
         case,
         "gyre_in_mesa_bcep"
@@ -236,7 +244,8 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 56] = [
+pub const HOOKED: [&str; 57] = [
+    "other_physics_hooks",
     "accreted_material_j",
     "conv_core_cpm",
     "hb_2M",

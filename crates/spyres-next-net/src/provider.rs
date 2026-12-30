@@ -562,6 +562,15 @@ impl CompiledNetwork {
         }
     }
 
+    /// Disables plasma screening (`F_sc = 1`, zero partials) when `on`
+    /// (`other_screening` returning unscreened rates).
+    pub fn set_no_screening(&mut self, on: bool) {
+        match &mut self.net {
+            Kind::General(n) => n.set_no_screening(on),
+            Kind::Approx21(n) => n.set_no_screening(on),
+        }
+    }
+
     /// Sets MESA's `max_abar_for_burning` (default
     /// [`MAX_ABAR_DEFAULT`]): a cell whose `abar` is above it is not
     /// evaluated, and every output is `0`, the reaction neutrino loss

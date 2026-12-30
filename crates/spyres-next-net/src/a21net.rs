@@ -349,6 +349,11 @@ impl<'g> A21Net<'g> {
         self.plan.screening_mode()
     }
 
+    /// Disables plasma screening (`F_sc = 1`, zero partials) when `on`.
+    pub fn set_no_screening(&mut self, on: bool) {
+        self.plan.set_no_screening(on);
+    }
+
     /// Takes (`true`, the default) or leaves out the bit-identical
     /// shortcuts of #2228; `false` only for the oracle tests that show
     /// they change no output bit.

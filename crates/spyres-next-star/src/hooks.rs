@@ -980,6 +980,12 @@ pub trait StarHooks {
         None
     }
 
+    /// Whether the case's `other_screening` disables plasma screening
+    /// (`screen = 1`, zero derivatives).
+    fn disable_screening(&self) -> bool {
+        false
+    }
+
     /// The rule for MESA's `other_mesh_functions`; `None` when the case's
     /// extras do not point it.
     fn other_mesh_functions(&self) -> Option<OtherMeshRule> {

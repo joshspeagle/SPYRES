@@ -1033,6 +1033,11 @@ impl<'g> CompiledNet<'g> {
     pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
         self.plan.screening_mode()
     }
+
+    /// Disables plasma screening (`F_sc = 1`, zero partials) when `on`.
+    pub fn set_no_screening(&mut self, on: bool) {
+        self.plan.set_no_screening(on);
+    }
 }
 
 /// `y^c / c!` of species `a` and its derivative, as the paired kernels form
