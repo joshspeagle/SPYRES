@@ -652,6 +652,13 @@ impl Micro {
         } else {
             None
         };
+        // With cell velocities (`u_flag`), the same from the row's
+        // [`crate::riemann::kinetic_rate`].
+        let cell_vels = if self.kinetic_in_balance && total_form {
+            cell_velocity_pair(prev, cur)?
+        } else {
+            None
+        };
         let (mut sources, mut sources_c, mut lsrc, mut mdot_src) =
             (0.0, 0.0, 0.0, 0.0);
         // The irradiation heat the step's rows took, at `cur`'s surface
@@ -717,6 +724,16 @@ impl Micro {
                 eps_grav -= ke;
                 eps_grav_c -= ke;
             }
+            if let Some((u0, u)) = cell_vels {
+                let ke = crate::riemann::kinetic_rate(
+                    spyres_next_num::Plain::<Exact>::new(u[k]),
+                    u0[k],
+                    dt,
+                )
+                .val();
+                eps_grav -= ke;
+                eps_grav_c -= ke;
+            }
             sources += cur.dm[k] * (eps + eps_grav + em_k);
             sources_c += cur.dm[k] * (eps + eps_grav_c + em_k);
             lsrc += cur.dm[k] * eps;
@@ -729,7 +746,7 @@ impl Micro {
                 (&e_c, r0),
                 (dt, lsrc + mdot_src),
                 bdf,
-                vels.map(|(v0, _)| v0),
+                (vels.map(|(v0, _)| v0), cell_vels.map(|(u0, _)| u0)),
                 &cgrav,
                 (
                     self.total_work,
@@ -1971,15 +1988,16 @@ pub struct StepRecord {
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
 /// EOS `d`, the kept material's start energy `e_c` (erg g^-1) and start
 /// radii `r0` (cm), the step `dt` (s) and the nuclear and neutrino
-/// sources `lsrc` (erg s^-1); with face velocities, the start ones `v0`
-/// (cm s^-1), whose kinetic energy the kept material held, and `cur`'s.
+/// sources `lsrc` (erg s^-1); with face or cell velocities, the start ones
+/// `v0` or `u0` (cm s^-1), whose kinetic energy the kept material held, and
+/// `cur`'s.
 fn step_ledger(
     cur: &State,
     d: &Derived,
     (e_c, r0): (&[f64], &[f64]),
     (dt, lsrc): (f64, f64),
     bdf: Option<&crate::physics::Bdf2Terms>,
-    v0: Option<&[f64]>,
+    (v0, u0): (Option<&[f64]>, Option<&[f64]>),
     cgrav: &[f64],
     (work, p0_start): (crate::physics::TotalWork, f64),
 ) -> Ledger {
@@ -2030,6 +2048,10 @@ fn step_ledger(
     if let (Some(v0), Some(v)) = (v0, cur.vel.as_deref()) {
         e_end += crate::velocity::kinetic_energy(&cur.dm, v);
         e_kept += crate::velocity::kinetic_energy(&cur.dm, v0);
+    }
+    if let (Some(u0), Some(u)) = (u0, cur.u.as_deref()) {
+        e_end += cell_kinetic_energy(&cur.dm, u);
+        e_kept += cell_kinetic_energy(&cur.dm, u0);
     }
     Ledger {
         pred: (flux_dt + b * held) / a,
@@ -3101,6 +3123,31 @@ fn kinetic_pair<'a>(
     }
 }
 
+/// The start and end cell velocities (`u_flag`, cm s^-1) of a step, when
+/// the end state has them; an error when only one side has them or their
+/// sizes differ.
+fn cell_velocity_pair<'a>(
+    prev: &'a State,
+    cur: &'a State,
+) -> Result<Option<VelocityPair<'a>>, StarError> {
+    match (prev.u.as_deref(), cur.u.as_deref()) {
+        (None, None) => Ok(None),
+        (Some(u0), Some(u)) if u0.len() == u.len() => Ok(Some((u0, u))),
+        _ => Err(StarError::Model(
+            "the energy check needs cell velocities on both sides of the \
+             step, on one mesh"
+                .into(),
+        )),
+    }
+}
+
+/// Kinetic energy (erg) of cells of mass `dm` (g) at the cell velocities
+/// `u` (cm s^-1), `sum dm u^2 / 2` (`cell_specific_KE`,
+/// `star_utils.f90:2184-2200`).
+fn cell_kinetic_energy(dm: &[f64], u: &[f64]) -> f64 {
+    dm.iter().zip(u).map(|(m, u)| 0.5 * m * u * u).sum()
+}
+
 /// The change of cell `k`'s specific kinetic energy over `dt` (erg g^-1
 /// s^-1) from the start and end face velocities, as the energy row forms
 /// it ([`crate::velocity::kinetic_rate`]; the inner face of the last
@@ -3199,6 +3246,9 @@ fn measure(
         );
     if let Some(v) = cur.vel.as_deref() {
         rec.total_energy += crate::velocity::kinetic_energy(&cur.dm, v);
+    }
+    if let Some(u) = cur.u.as_deref() {
+        rec.total_energy += cell_kinetic_energy(&cur.dm, u);
     }
     let bdf = scheme.and_then(|r| r.terms.as_ref());
     let mut ledger = None;
@@ -6834,6 +6884,52 @@ mod accreted_x_tests {
             .expect("a rate");
         assert_eq!(rate.accreted_x, vec![0.0, 1.0, 0.0]);
         assert_eq!(rate.mdot, 1e-9 * (M_SUN / YEAR));
+    }
+
+    #[test]
+    fn the_ledger_of_a_u_flag_step_holds_the_cells_kinetic_energy() {
+        // Two cells speed up inward and nothing else changes: the total
+        // energy grows by `sum dm (u^2 - u0^2) / 2`.
+        let state = |u: Vec<f64>| State {
+            dm: vec![2.0e30, 5.0e30],
+            ln_rho: vec![0.0; 2],
+            ln_t: vec![16.0; 2],
+            ln_r: vec![25.0, 24.0],
+            lum: vec![0.0; 2],
+            u: Some(u),
+            ..State::default()
+        };
+        let (s0, s1) =
+            (state(vec![-1.0e8, -3.0e7]), state(vec![-4.0e8, 2.0e7]));
+        let mut d = Derived::default();
+        d.eos.e.val = vec![0.0; 2];
+        d.eos.ln_p.val = vec![0.0; 2];
+        let r0: Vec<f64> = s1.ln_r.iter().map(|r| Exact::exp(*r)).collect();
+        let (u0, _) = cell_velocity_pair(&s0, &s1).unwrap().expect("u");
+        let got = step_ledger(
+            &s1,
+            &d,
+            (&[0.0; 2], &r0),
+            (1.0, 0.0),
+            None,
+            (None, Some(u0)),
+            &[0.0; 2],
+            (crate::physics::TotalWork::EndPressure, f64::NAN),
+        );
+        let want = 0.5 * (2.0e30 * (1.6e17 - 1.0e16) + 5.0e30 * (4e14 - 9e14));
+        assert!((got.actual - want).abs() <= 1e-14 * want, "{}", got.actual);
+    }
+
+    #[test]
+    fn the_energy_check_refuses_cell_velocities_on_one_side_only() {
+        let still = State::default();
+        let moving = State {
+            u: Some(vec![1.0]),
+            ..State::default()
+        };
+        assert!(cell_velocity_pair(&still, &still).unwrap().is_none());
+        assert!(cell_velocity_pair(&still, &moving).is_err());
+        assert!(cell_velocity_pair(&moving, &still).is_err());
     }
 
     #[test]

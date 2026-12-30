@@ -13,7 +13,6 @@ controls	accretion_zfracs	mass_loss_winds	passed	timing	5	-	PASS
 controls	adjust_j_fraction	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	adjust_j_q_hard_limit	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	adjust_j_q_limit	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
-star_job	adjust_tau_factor_to_surf_density	eos_kap_atm	fail_base_rc	timing	5	crates/spyres-next-lab/src/intake/table.rs:1560 tested under &star_job	FAIL_BASE_RC
 controls	alpha_semiconvection	mixing_overshoot	passed	semiconv	5	-	PASS
 controls	alt_scale_height_flag	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:4450 intake refuses .false.; MLT caps H_P	CANNOT_MATTER_BY_CODE
 controls	am_d_mix_factor	rotation	passed	conserve_J	10	-	PASS
@@ -48,7 +47,6 @@ controls	atm_t_tau_max_steps	eos_kap_atm	fail_no_change	timing_10	10	-	FAIL_NO_C
 controls	atm_t_tau_opacity	atm_surface	passed	timing	5	-	PASS
 controls	atm_t_tau_relation	atm_surface	passed	timing	5	-	PASS
 controls	atm_table	atm_surface	passed	timing	5	-	PASS
-star_job	base_for_adjust_tau_factor_to_surf_density	eos_kap_atm	fail_base_rc	timing	5	crates/spyres-next-lab/src/intake/table.rs:1561 tested under &star_job	FAIL_BASE_RC
 controls	bjorklund_scaling_factor	mass_loss_winds	passed	hot_cool_wind	5	-	PASS
 controls	blocker_scaling_factor	mass_loss_winds	passed	c13_pocket	5	-	PASS
 controls	burn_steps_hard_limit	net_burn	passed	12m_s5	5	-	PASS
@@ -57,6 +55,7 @@ controls	calculate_brunt_b	mixing_overshoot	fail_no_change	1.3M_ms	10	-	FAIL_NO_
 controls	calculate_brunt_n2	mixing_overshoot	fail_no_change	1.3M_ms	10	-	FAIL_NO_CHANGE
 controls	cgs_thermal_diffusion_eta_full_off	diffusion	passed	wd_diff	10	-	PASS
 controls	cgs_thermal_diffusion_eta_full_on	diffusion	passed	wd_diff	10	-	PASS
+controls	check_remnant_only_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	clip_d_limit	binary_rsp_other	pass_weak	timing	5	-	PASS_WEAK
 controls	co_core_boundary_he4_fraction	binary_rsp_other	fail_no_change	c13_pocket	5	-	FAIL_NO_CHANGE
 controls	column_depth_for_irradiation	binary_rsp_other	passed	timing	5	-	PASS
@@ -331,6 +330,7 @@ controls	include_mlt_corr_to_tdc	mixing_overshoot	pass_weak	timing_10	10	-	PASS_
 controls	include_mlt_in_velocity_time_centering	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	include_mlt_pturb_in_thermodynamic_gradients	mixing_overshoot	refused_by_name	16M_tams_10	10	-	REFUSED_BY_NAME
 controls	include_p_in_velocity_time_centering	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
+controls	include_u_in_correction_limits	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	include_v_in_correction_limits	timestep_solver	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	initial_he3	start_relax	pass_weak	1M_prems	3	-	PASS_WEAK
 controls	initial_mass	start_relax	passed	1M_prems	3	-	PASS
@@ -402,6 +402,7 @@ controls	max_num_merge_surface_cells	binary_rsp_other	fail_base_rc	timing_10	10	
 controls	max_number_retries	stops_limits	passed	timing_10	10	-	PASS
 controls	max_q_for_convection_with_hydro_on	mixing_overshoot	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	max_q_for_d_omega_zero_in_convection_region	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
+controls	max_q_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	max_rel_delta_ie_for_mesh_total_energy_balance	mesh_remesh	passed	12m_s5	5	-	PASS
 controls	max_rotational_mdot_boost	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	max_safe_logt_for_rates	net_burn	passed	12m_s5	5	-	PASS
@@ -455,6 +456,8 @@ controls	mesh_logx_min_for_extra	mesh_remesh	fail_no_change	16M_tams_15	5	-	FAIL
 controls	mesh_logx_species	mesh_remesh	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	mesh_max_allowed_ratio	mesh_remesh	refused_by_name	1.3M_ms	10	-	REFUSED_BY_NAME
 controls	mesh_ok_to_merge	mesh_remesh	passed	1.3M_ms	10	-	PASS
+controls	min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	min_allowed_varcontrol_target	timestep_solver	refused_by_name	timing_10	10	-	REFUSED_BY_NAME
 controls	min_center_ye_for_min_d_mix	mixing_overshoot	pass_weak	12m_s5	5	-	PASS_WEAK
 controls	min_convective_gap	mixing_overshoot	passed	16M_tams_10	10	-	PASS
@@ -463,6 +466,8 @@ controls	min_dq	mesh_remesh	passed	timing	5	-	PASS
 controls	min_dq_for_xa	mesh_remesh	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	min_dq_for_xa_convective	mixing_overshoot	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	min_j_div_delta_j	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
+controls	min_k_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	min_kap_for_dprad_dm_eqn	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	min_lgt_for_lgl_power_photo_limit	binary_rsp_other	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	min_logt_for_hydro_mtx_max_allowed	timestep_solver	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
 controls	min_logt_for_make_gradr_sticky_in_solver_iters	timestep_solver	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
@@ -470,6 +475,7 @@ controls	min_logt_for_max_timestep_factor_at_high_t	timestep_solver	pass_weak	12
 controls	min_overshoot_q	mixing_overshoot	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	min_q_for_adjust_j_lost	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	min_q_for_drag	binary_rsp_other	passed	12m_s5	5	-	PASS
+controls	min_q_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	min_semiconvection_gap	mixing_overshoot	fail_no_change	semiconv	5	-	FAIL_NO_CHANGE
 controls	min_t_for_fe56ec_fake_factor	net_burn	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	min_thermohaline_dropout	mixing_overshoot	fail_no_change	thermo	5	-	FAIL_NO_CHANGE
@@ -633,8 +639,6 @@ controls	screening_mode	net_burn	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	semiconvection_option	mixing_mlt	passed	semiconvection_20	5	-	PASS
 controls	set_min_d_mix	mixing_mlt	passed	timing	5	-	PASS
 controls	set_rho_to_dm_div_dv	shortcut	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:5102 Class::Shortcut warns at intake/run	CANNOT_MATTER_BY_CODE
-star_job	set_tau_factor_after_core_c_burn	eos_kap_atm	refused_by_name	12m_s15	15	crates/spyres-next-lab/src/intake/table.rs:1557 tested under &star_job	REFUSED_BY_NAME
-star_job	set_tau_factor_after_core_he_burn	eos_kap_atm	refused_by_name	12m_s15	15	crates/spyres-next-lab/src/intake/table.rs:1556 tested under &star_job	REFUSED_BY_NAME
 controls	sig_min_factor_for_high_tcenter	binary_rsp_other	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	sig_term_limit	timestep_solver	passed	12m_s5	5	-	PASS
 controls	simple_i_rot_flag	rotation	passed	conserve_angular_momentum	10	-	PASS
@@ -648,6 +652,11 @@ controls	smooth_d_ssi	rotation	pass_weak	16M_tams_10	10	-	PASS_WEAK
 controls	smooth_d_st	rotation	passed	conserve_J	10	-	PASS
 controls	smooth_nu_st	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	solver_iters_timestep_limit	timestep_solver	fail_no_change	timing_10	10	-	FAIL_NO_CHANGE
+controls	split_merge_amr_log_zoning	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_max_iters	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_maxlong	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_maxshort	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_nz_baseline	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	st_angsml	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	st_angsmt	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	star_mass_max_limit	stops_limits	passed	timing_stop	5	-	PASS
@@ -706,6 +715,7 @@ controls	use_drag_energy	mixing_mlt	pass_weak	12m_s5	5	-	PASS_WEAK
 controls	use_dt_low_pass_controller	solver_timestep	passed	timing	5	-	PASS
 controls	use_fixed_psurf_outer_bc	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:1255 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
 controls	use_fixed_vsurf_outer_bc	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
+controls	use_flux_limiting_with_dprad_dm_form	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	use_gold2_tolerances	shortcut	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:4972 Class::Shortcut warns at intake/run	CANNOT_MATTER_BY_CODE
 controls	use_gold_tolerances	shortcut	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:4971 Class::Shortcut warns at intake/run	CANNOT_MATTER_BY_CODE
 controls	use_gradt_actual_vs_gradt_mlt_for_t_gradient_eqn	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:4469 intake refuses .true.	CANNOT_MATTER_BY_CODE
@@ -729,6 +739,7 @@ controls	use_other_wind	winds	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	use_pvsc_art_visc	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:4436 intake refuses .true.	CANNOT_MATTER_BY_CODE
 controls	use_rsp_l_eqn_outer_bc	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:1257 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
 controls	use_simple_es_for_kap	eos_kap	passed	timing	5	-	PASS
+controls	use_split_merge_amr	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	use_starting_composition_for_kap	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:1245 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
 controls	use_superad_reduction	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	use_t_tau_gradr_factor	start_misc	passed	timing	5	-	PASS
@@ -813,15 +824,19 @@ kap	use_type2_opacities	eos_kap	passed	wd_cool_0.6M	5	-	PASS
 kap	use_zbase_for_type1	eos_kap	passed	timing	5	-	PASS
 kap	zbase	eos_kap_atm	passed	timing	5	-	PASS
 star_job	adjust_abundances_for_new_isos	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
+star_job	adjust_tau_factor_to_surf_density	eos_kap_atm	fail_base_rc	timing	5	crates/spyres-next-lab/src/intake/table.rs:1560 tested under &star_job	FAIL_BASE_RC
 star_job	auto_extend_net	net_burn	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
+star_job	base_for_adjust_tau_factor_to_surf_density	eos_kap_atm	fail_base_rc	timing	5	crates/spyres-next-lab/src/intake/table.rs:1561 tested under &star_job	FAIL_BASE_RC
 star_job	change_d_omega_flag	rotation	pass_weak	conserve_angular_momentum	10	-	PASS_WEAK
 star_job	change_initial_d_omega_flag	rotation	passed	conserve_J_10	5	-	PASS
 star_job	change_initial_net	net_burn	passed	timing	5	-	PASS
 star_job	change_initial_rotation_flag	rotation	fail_no_change	conserve_angular_momentum	10	-	FAIL_NO_CHANGE
+star_job	change_initial_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_initial_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
 star_job	change_initial_z	net_burn	passed	timing	5	-	PASS
 star_job	change_net	net_burn	passed	timing	5	-	PASS
 star_job	change_rotation_flag	rotation	passed	conserve_angular_momentum	10	-	PASS
+star_job	change_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	change_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
 star_job	change_z	net_burn	passed	timing	5	-	PASS
 star_job	core_avg_eps	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
@@ -857,6 +872,7 @@ star_job	new_omega	rotation	passed	conserve_J_10	5	-	PASS
 star_job	new_omega_div_omega_crit	rotation	passed	1M_thermohaline	5	-	PASS
 star_job	new_rotation_flag	rotation	passed	conserve_angular_momentum	10	-	PASS
 star_job	new_surface_rotation_v	rotation	passed	conserve_angular_momentum	10	-	PASS
+star_job	new_u_flag	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 star_job	new_v_flag	solver_timestep	passed	12m_s5	5	-	PASS
 star_job	new_z	net_burn	passed	timing	5	-	PASS
 star_job	num_special_rate_factors	net_burn	passed	timing	5	-	PASS
@@ -899,6 +915,8 @@ star_job	set_omega	rotation	passed	conserve_J_10	5	-	PASS
 star_job	set_omega_div_omega_crit	rotation	passed	conserve_J_10	5	-	PASS
 star_job	set_surface_rotation_v	rotation	passed	conserve_J_10	5	-	PASS
 star_job	set_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
+star_job	set_tau_factor_after_core_c_burn	eos_kap_atm	refused_by_name	12m_s15	15	crates/spyres-next-lab/src/intake/table.rs:1557 tested under &star_job	REFUSED_BY_NAME
+star_job	set_tau_factor_after_core_he_burn	eos_kap_atm	refused_by_name	12m_s15	15	crates/spyres-next-lab/src/intake/table.rs:1556 tested under &star_job	REFUSED_BY_NAME
 star_job	set_to_this_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	set_uniform_initial_composition	start_misc	refused_by_name	timing	5	-	REFUSED_BY_NAME
 star_job	special_rate_factor	net_burn	passed	timing	5	-	PASS

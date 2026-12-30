@@ -82,6 +82,13 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
         assert!(r.dt > 0.0 && text.contains(&dt), "{dt}");
         text = text.replacen(&dt, ", num_zones: ", 1);
     }
+    // Cell velocities (`u_flag`), added later and `None` on this plain run:
+    // taken out once from `final_state` so the old hash still covers every
+    // older field.
+    assert!(out.final_state.u.is_none());
+    let u_none = ", u: None";
+    assert_eq!(text.matches(u_none).count(), 1);
+    let text = text.replacen(u_none, "", 1);
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),
