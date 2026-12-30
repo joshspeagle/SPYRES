@@ -11125,7 +11125,8 @@ status = "inert_unless_enabled"
 transform = "indexed_array:predictive_sets[].superad_thresh"
 read_when = "predictive_mix(j) (star/private/predictive_mix.f90:84)"
 evidence = "case:star/1.5M_with_diffusion case:star/5M_cepheid_blue_loop case:star/hb_2M"
-issues = []
+issues = ["#2438"]
+notes = "When core edge replaces predictive mixing at a hydrogen core, StarConfig::core_edge_superad() reads the first matching predictive set's threshold (predictive_mix.f90:173) and stops outward core growth there without retreating (EdgeMem::apply). Sets that act on a hydrogen core for part of the run only (by predictive_zone_type or predictive_bdy_q_min/max) are refused loudly by name. Non-replaced boundaries continue to evaluate predictive_superad_thresh inside do_predictive_mixing. Both paths emit runtime receipts."
 
 [[rows]]
 kind = "control"

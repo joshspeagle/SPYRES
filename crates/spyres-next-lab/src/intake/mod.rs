@@ -261,10 +261,17 @@ impl Report {
             .into_iter()
             .filter_map(|(j, on)| on.then(|| j.to_string()))
             .collect();
+        // The edge reads the threshold of the first set, the one that acts
+        // there (`StarConfig::core_edge_superad`).
+        let kept = replaced
+            .first()
+            .and_then(|i| slots.get(*i))
+            .map(|j| format!("predictive_superad_thresh({j})"));
         let names: Vec<String> = replaced
             .iter()
             .filter_map(|i| slots.get(*i))
             .flat_map(|j| PREDICTIVE_SET.map(|n| format!("{n}({j})")))
+            .filter(|n| kept.as_ref() != Some(n))
             .collect();
         if names.is_empty() {
             return None;
@@ -276,6 +283,10 @@ impl Report {
         for l in &mut self.lines {
             if names.contains(&l.name) {
                 l.class = Class::Replaced(reason.clone());
+            } else if kept.as_ref() == Some(&l.name) {
+                l.class = Class::Honoured(format!(
+                    "the core edge stops growing there {WHERE}"
+                ));
             }
         }
         Some(format!(
@@ -1463,6 +1474,7 @@ impl CaseConfig {
                     | "overshoot_f"
                     | "predictive_mix"
                     | "predictive_zone_type"
+                    | "predictive_superad_thresh"
                     | "change_net"
                     | "change_initial_net"
                     | "change_v_flag"

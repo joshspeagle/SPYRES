@@ -130,6 +130,15 @@ pub struct EdgeMem {
     last_fallback_faces: usize,
     /// Opposite-sign fallback faces summed across all calls since start.
     fallback_faces_total: usize,
+    /// `gradr / grad_ad - 1` at which the core stops growing (a setting, not
+    /// part of the snapshot): MESA's `predictive_superad_thresh`, which ends
+    /// the search that extends the core
+    /// (`star/private/predictive_mix.f90:465-480`).
+    superad: f64,
+    /// Optional receipt handle for `predictive_superad_thresh` when a
+    /// predictive-mixing set targets the hydrogen core (not part of the
+    /// snapshot).
+    receipts: Option<crate::receipts::ReceiptHandle>,
 }
 
 /// What the edge law reads: per face the radiative gradient, per cell the
@@ -439,6 +448,27 @@ impl EdgeInputs<'_> {
 }
 
 impl EdgeMem {
+    /// No edge yet, with growth stopping where `gradr / grad_ad - 1` falls to
+    /// `superad` (negative values act as 0, `predictive_mix.f90:252`).
+    #[must_use]
+    pub fn new(superad: f64) -> Self {
+        Self {
+            superad: superad.max(0.0),
+            ..Self::default()
+        }
+    }
+
+    /// Attaches a receipt handle so [`Self::apply`] records the clamped
+    /// `predictive_superad_thresh` actually used at the hydrogen core edge.
+    #[must_use]
+    pub fn with_receipts(
+        mut self,
+        receipts: Option<crate::receipts::ReceiptHandle>,
+    ) -> Self {
+        self.receipts = receipts;
+        self
+    }
+
     /// The accepted step's edge becomes the start of the next; a step
     /// accepted without the edge leaves none.
     pub fn accept(&mut self) {
@@ -616,8 +646,24 @@ impl EdgeMem {
         let x_max = x.iter().fold(0.0_f64, |u, v| u.max(*v));
         let flat = flat_from(x);
         let excess = inputs.excess(&state.dm, flat);
-        let law = edge_law(&m, &excess);
+        // The neutral point, and where a growing core stops.
+        let neutral = edge_law(&m, &excess);
+        let stop = if self.superad > 0.0 {
+            let raised: Vec<f64> = inputs
+                .grad_ad
+                .iter()
+                .map(|g| g * (1.0 + self.superad))
+                .collect();
+            let raised = EdgeInputs {
+                grad_ad: &raised,
+                ..inputs
+            };
+            edge_law(&m, &raised.excess(&state.dm, flat))
+        } else {
+            neutral
+        };
         if crate::diag::edge_probe() {
+            let law = neutral;
             let k_edge = (1..nz).rev().find(|&k| m[k] >= law).unwrap_or(nz - 1);
             let k_lo = k_edge.saturating_sub(10).max(1);
             let k_hi = (k_edge + 10).min(nz - 1);
@@ -678,7 +724,7 @@ impl EdgeMem {
                 }
                 _ => {
                     self.past = None;
-                    law
+                    stop
                 }
             };
             self.now = Some(Try {
@@ -697,6 +743,16 @@ impl EdgeMem {
         let Some(t) = self.now.as_mut() else {
             return Ok(None);
         };
+        // The threshold stops growth; it never moves the edge inward.
+        if let Some(rc) = &self.receipts {
+            rc.take(
+                "predictive_superad_thresh",
+                crate::receipts::ReceiptValue::Float(self.superad),
+                "EdgeMem::apply",
+                "crates/spyres-next-star/src/edge.rs:748",
+            );
+        }
+        let law = neutral.min(stop.max(t.m0));
         t.passes += 1;
         let rad_now = inputs.radiative(&state.dm);
         let own_ex_now = inputs.own_excess(&state.dm);
@@ -1040,6 +1096,107 @@ mod tests {
         let grad_rad: Vec<f64> =
             (0..nz).map(|k| 0.4 + (m_zero - m[k]) / m[0]).collect();
         (grad_rad, kap, grad_ad, ln_t)
+    }
+
+    /// `gradr / grad_ad = 1.03 - 0.01 m`: neutral at `m = 3`, at a threshold
+    /// of 0.005 at `m = 2.5` (closed form), both inside cells. The threshold
+    /// stops a growing core, holds one that is past it and leaves the
+    /// retreat to the neutral point; a negative one acts as none.
+    #[test]
+    fn the_threshold_stops_growth_and_never_shrinks_the_core() {
+        let dm = vec![0.7; 8];
+        let nz = dm.len();
+        let (kap, grad_ad) = (vec![1.0; nz], vec![0.4; nz]);
+        let ln_t: Vec<f64> = (0..nz).map(|k| 15.0 + 0.1 * k as f64).collect();
+        let grad_rad: Vec<f64> = (0..nz)
+            .map(|k| 0.4 * (1.03 - 0.01 * 0.7 * (nz - k) as f64))
+            .collect();
+        let inputs = EdgeInputs {
+            grad_rad: &grad_rad,
+            kap: &kap,
+            grad_ad: &grad_ad,
+            ln_t: &ln_t,
+            over: None,
+        };
+        let x = vec![0.5; nz];
+        let s = state_of(&dm, &x, 2.0, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        for (thresh, m0, exact) in [
+            (0.005, 2.0, 2.5),
+            (0.005, 2.8, 2.8),
+            (0.005, 3.4, 3.0),
+            (0.0, 2.0, 3.0),
+            (0.0, 3.4, 3.0),
+            (-0.1, 2.0, 3.0),
+        ] {
+            let mut edge = EdgeMem::new(thresh);
+            edge.past = Some(Past {
+                age: 2.0,
+                dt: 1.0,
+                m: m0,
+                m_prev: m0,
+                dxc: 0.0,
+            });
+            // The second pass reads the edge from the structure.
+            let mut m1 = None;
+            for _ in 0..2 {
+                let mut a = vec![1.0e2; nz + 1];
+                m1 = edge
+                    .apply(&s, &x, &classes, inputs, 1.0, &mut a)
+                    .expect("edge apply");
+            }
+            let m1 = m1.expect("an edge");
+            assert!(
+                (m1 - exact).abs() <= 1e-10,
+                "threshold {thresh} from {m0}: {m1} vs {exact}"
+            );
+        }
+    }
+
+    #[test]
+    fn core_edge_records_superad_thresh_receipt_clamped_at_zero() {
+        use crate::receipts::{
+            Claim, Expectation, ReceiptHandle, ReceiptValue,
+        };
+        let dm = vec![0.7; 8];
+        let nz = dm.len();
+        let (kap, grad_ad) = (vec![1.0; nz], vec![0.4; nz]);
+        let ln_t: Vec<f64> = (0..nz).map(|k| 15.0 + 0.1 * k as f64).collect();
+        let grad_rad: Vec<f64> = (0..nz)
+            .map(|k| 0.4 * (1.03 - 0.01 * 0.7 * (nz - k) as f64))
+            .collect();
+        let inputs = EdgeInputs {
+            grad_rad: &grad_rad,
+            kap: &kap,
+            grad_ad: &grad_ad,
+            ln_t: &ln_t,
+            over: None,
+        };
+        let x = vec![0.5; nz];
+        let s = state_of(&dm, &x, 2.0, 1.0);
+        let classes = vec![MixClass::Convective; nz];
+        for (raw, want) in [(0.005, 0.005), (-0.1, 0.0)] {
+            let rc = ReceiptHandle::new(vec![Expectation {
+                group: "controls",
+                name: "predictive_superad_thresh".to_owned(),
+                value: ReceiptValue::Float(want),
+                source: "test:1".to_owned(),
+                waiting_on: None,
+            }]);
+            let mut edge = EdgeMem::new(raw).with_receipts(Some(rc.clone()));
+            let mut a = vec![1.0e2; nz + 1];
+            edge.apply(&s, &x, &classes, inputs, 1.0, &mut a)
+                .expect("edge apply");
+            assert!(matches!(
+                rc.claim("predictive_superad_thresh"),
+                Some(Claim::Taken {
+                    routine: "EdgeMem::apply",
+                    value: ReceiptValue::Float(v),
+                    ..
+                }) if (v - want).abs() <= 1e-15
+            ));
+            assert!(rc.verify_after_step1().expect("verified").is_some());
+        }
     }
 
     /// Cells of `1e-5` in `ln T` at the edge, the core's outermost cell with

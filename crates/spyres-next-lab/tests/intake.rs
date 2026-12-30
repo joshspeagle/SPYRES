@@ -4249,19 +4249,30 @@ fn the_run_record_names_the_predictive_controls_the_core_edge_replaces() {
     assert_eq!(replaced, [0]);
     let note = c.report.core_edge_replaces(&replaced).expect("a line");
     assert!(!note.contains('\n'));
-    for n in ["predictive_mix(1)", "predictive_superad_thresh(1)"] {
+    for n in ["predictive_mix(1)", "predictive_bdy_loc(1)"] {
         assert!(note.contains(n), "{note}");
         let l = c.report.lines.iter().find(|l| l.name == n).unwrap();
         assert!(matches!(l.class, Class::Replaced(_)), "{l:?}");
         assert_eq!(l.label(), "replaced");
     }
     assert!(!note.contains("(2)"), "{note}");
+    // The edge reads the threshold: honoured, not replaced.
+    assert!(!note.contains("superad_thresh"), "{note}");
+    assert_eq!(c.config.core_edge_superad(), Ok(0.005));
+    let l = c
+        .report
+        .lines
+        .iter()
+        .find(|l| l.name == "predictive_superad_thresh(1)");
+    assert!(matches!(l.unwrap().class, Class::Honoured(_)));
+    assert_eq!(l.unwrap().label(), "honoured");
     let l = c
         .report
         .lines
         .iter()
         .find(|l| l.name == "predictive_mix(2)");
     assert!(matches!(l.unwrap().class, Class::Honoured(_)));
+    assert_eq!(l.unwrap().label(), "honoured");
 }
 
 #[test]

@@ -551,7 +551,24 @@ pub fn add_predictive_mixing(
     cells: &PredictiveCells,
     trial: &mut dyn TrialMix,
 ) -> Result<Vec<Outcome>, String> {
-    add_from(t, b, p, cells, trial, 0)
+    add_from(t, b, p, cells, trial, 0, None)
+}
+
+/// [`add_predictive_mixing`], recording runtime receipts for
+/// `predictive_superad_thresh` inside [`do_predictive_mixing`].
+///
+/// # Errors
+///
+/// As [`add_predictive_mixing`].
+pub fn add_predictive_mixing_with_receipts(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    p: &Predictive,
+    cells: &PredictiveCells,
+    trial: &mut dyn TrialMix,
+    receipts: Option<&crate::receipts::ReceiptHandle>,
+) -> Result<Vec<Outcome>, String> {
+    add_from(t, b, p, cells, trial, 0, receipts)
 }
 
 /// [`add_predictive_mixing`] at every boundary but the top of the central
@@ -569,7 +586,26 @@ pub fn add_predictive_mixing_outside_core(
 ) -> Result<Vec<Outcome>, String> {
     #[allow(clippy::float_cmp)]
     let core = !b.is_empty() && b.top[0] && t.r_center == 0.0;
-    add_from(t, b, p, cells, trial, usize::from(core))
+    add_from(t, b, p, cells, trial, usize::from(core), None)
+}
+
+/// [`add_predictive_mixing_outside_core`], recording runtime receipts for
+/// `predictive_superad_thresh` inside [`do_predictive_mixing`].
+///
+/// # Errors
+///
+/// As [`add_predictive_mixing`].
+pub fn add_predictive_mixing_outside_core_with_receipts(
+    t: &mut MixTable,
+    b: &ConvBoundaries,
+    p: &Predictive,
+    cells: &PredictiveCells,
+    trial: &mut dyn TrialMix,
+    receipts: Option<&crate::receipts::ReceiptHandle>,
+) -> Result<Vec<Outcome>, String> {
+    #[allow(clippy::float_cmp)]
+    let core = !b.is_empty() && b.top[0] && t.r_center == 0.0;
+    add_from(t, b, p, cells, trial, usize::from(core), receipts)
 }
 
 /// [`add_predictive_mixing`] at the boundaries from `first` on.
@@ -580,6 +616,7 @@ fn add_from(
     cells: &PredictiveCells,
     trial: &mut dyn TrialMix,
     first: usize,
+    receipts: Option<&crate::receipts::ReceiptHandle>,
 ) -> Result<Vec<Outcome>, String> {
     p.check()?;
     let nz = t.nz();
@@ -632,6 +669,7 @@ fn add_from(
                 cells,
                 trial,
                 &mut mix_mask,
+                receipts,
             )? {
                 out.push(o);
             }
@@ -730,10 +768,19 @@ fn do_predictive_mixing(
     cells: &PredictiveCells,
     trial: &mut dyn TrialMix,
     mix_mask: &mut [bool],
+    receipts: Option<&crate::receipts::ReceiptHandle>,
 ) -> Result<Option<Outcome>, String> {
     let nz = t.nz();
     let sp = cells.species;
     let superad_thresh = ps.superad_thresh.max(0.0);
+    if let Some(rc) = receipts {
+        rc.take(
+            "predictive_superad_thresh",
+            crate::receipts::ReceiptValue::Float(superad_thresh),
+            "do_predictive_mixing",
+            "crates/spyres-next-star/src/predictive.rs:777",
+        );
+    }
     // Cells spanning the convection zone, with the cells holding its
     // boundaries (`:283-313`).
     let outward = b.top[i];
@@ -1012,4 +1059,151 @@ fn ingest_limit(
         * (crate::consts::AMU * cells.lum[k] / (crate::consts::BOLTZM * t_face))
         * (1.0 - f.grada[k] / f.gradr[k])
         * cells.dt
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::receipts::{Claim, Expectation, ReceiptHandle, ReceiptValue};
+
+    struct StubTrial {
+        gradr: f64,
+        grada: f64,
+    }
+
+    impl TrialMix for StubTrial {
+        fn begin(
+            &mut self,
+            _k_top: usize,
+            _k_bot: usize,
+            _xa: &[f64],
+        ) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn need(
+            &mut self,
+            faces: std::ops::RangeInclusive<usize>,
+            out: &mut TrialFaces,
+        ) -> Result<(), String> {
+            for k in faces {
+                out.gradr[k] = self.gradr;
+                out.grada[k] = self.grada;
+                out.d[k] = 1.0e10;
+                out.vc[k] = 1.0e4;
+            }
+            Ok(())
+        }
+    }
+
+    fn make_table(nz: usize) -> MixTable {
+        MixTable {
+            r_center: 0.0,
+            dq: vec![1.0 / nz as f64; nz],
+            r: (0..nz).map(|k| (nz - k) as f64 * 1.0e9).collect(),
+            rho: vec![1.0; nz],
+            cdc: vec![0.0; nz],
+            d: vec![0.0; nz],
+            conv_vel: vec![0.0; nz],
+            gradr: vec![0.3; nz],
+            grada: vec![0.4; nz],
+            class: vec![MixClass::None; nz],
+            cz_bdy_dq: vec![0.0; nz],
+            ..MixTable::default()
+        }
+    }
+
+    #[test]
+    fn second_non_replaced_set_records_superad_thresh_receipt() {
+        let nz = 10;
+        let mut t = make_table(nz);
+        t.class[4..=6].fill(MixClass::Convective);
+        t.class[8..=9].fill(MixClass::Convective);
+        let b = ConvBoundaries {
+            loc: vec![8, 7, 4],
+            top: vec![true, false, true],
+            q: vec![0.2, 0.3, 0.6],
+            burn_h: vec![true, false, false],
+            burn_he: vec![false, true, true],
+            burn_z: vec![false, false, false],
+        };
+        let mut core_set =
+            PredictiveSet::new(ZoneType::Any, PredZoneLoc::Core, BdyLoc::Top);
+        core_set.superad_thresh = 0.005;
+        let mut shell_set = PredictiveSet::new(
+            ZoneType::BurnHe,
+            PredZoneLoc::Shell,
+            BdyLoc::Top,
+        );
+        shell_set.superad_thresh = 0.025;
+        let p = Predictive {
+            sets: vec![core_set, shell_set],
+            by_name: Vec::new(),
+        };
+        let dm = vec![1.0; nz];
+        let xa = vec![0.5; nz];
+        let dxdt = vec![0.0; nz];
+        let temp = vec![1.0e7; nz];
+        let lum = vec![1.0e34; nz];
+        let cells = PredictiveCells {
+            dm: &dm,
+            xa: &xa,
+            dxdt_nuc: Rates::Given(&dxdt),
+            species: 1,
+            dt: 1.0,
+            t: &temp,
+            lum: &lum,
+            ledoux: false,
+        };
+        let rc = ReceiptHandle::new(vec![Expectation {
+            group: "controls",
+            name: "predictive_superad_thresh".to_owned(),
+            value: ReceiptValue::Present,
+            source: "test:1".to_owned(),
+            waiting_on: None,
+        }]);
+        let mut trial = StubTrial {
+            gradr: 0.3,
+            grada: 0.4,
+        };
+        add_predictive_mixing_outside_core_with_receipts(
+            &mut t,
+            &b,
+            &p,
+            &cells,
+            &mut trial,
+            Some(&rc),
+        )
+        .expect("predictive search");
+        assert!(matches!(
+            rc.claim("predictive_superad_thresh"),
+            Some(Claim::Taken {
+                routine: "do_predictive_mixing",
+                value: ReceiptValue::Float(v),
+                ..
+            }) if (v - 0.025).abs() <= 1e-15
+        ));
+        assert!(rc.verify_after_step1().expect("verified").is_some());
+
+        // No matching non-core boundary: no fake Taken claim is recorded.
+        let rc_none = ReceiptHandle::new(Vec::new());
+        let b_core_only = ConvBoundaries {
+            loc: vec![8],
+            top: vec![true],
+            q: vec![0.2],
+            burn_h: vec![true],
+            burn_he: vec![false],
+            burn_z: vec![false],
+        };
+        add_predictive_mixing_outside_core_with_receipts(
+            &mut t,
+            &b_core_only,
+            &p,
+            &cells,
+            &mut trial,
+            Some(&rc_none),
+        )
+        .expect("core-only skipped");
+        assert!(rc_none.claim("predictive_superad_thresh").is_none());
+    }
 }
