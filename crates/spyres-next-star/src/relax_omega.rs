@@ -23,7 +23,6 @@ use crate::rotation::{enclosed_masses, RotationControls, RotationInfo};
 use crate::rotation_relax::{
     relax_surface_averages, uniform_j_rot, RelaxOmega, RelaxOmegaKind,
 };
-use crate::rotation_surface::SurfAvgWindow;
 use crate::surface::Surface;
 
 /// What the relaxation turns the rotation to (`kind_of_relax`).

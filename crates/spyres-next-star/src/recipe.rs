@@ -2827,12 +2827,6 @@ impl StarConfig {
                         "StarConfig::components",
                         at,
                     );
-                    rc.take(
-                        "use_other_wind",
-                        ReceiptValue::Bool(false),
-                        "StarConfig::components",
-                        at,
-                    );
                     if matches!(
                         self.surface,
                         crate::surface::Surface::Irradiated(_)

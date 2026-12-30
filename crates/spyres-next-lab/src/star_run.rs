@@ -333,6 +333,51 @@ fn frozen_dts(
     Ok(out)
 }
 
+fn init_start_rotation_if_needed(
+    cfg: &StarConfig,
+    state: &mut spyres_next_engine::state::State,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if state.j_rot.is_some() {
+        return Ok(());
+    }
+    let Some(run) = &cfg.rotation_run else {
+        return Ok(());
+    };
+    let Some((rot, _)) = cfg.rotation else {
+        return Ok(());
+    };
+    let sp =
+        Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
+            .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+    let omega_crit = if run.near_zams.is_none()
+        && matches!(
+            run.start,
+            Some(
+                spyres_next_star::rotation_run::UniformOmega::OmegaDivOmegaCrit(
+                    _
+                )
+            )
+        ) {
+        let micro = spyres_next_star::run::Micro::new(cfg)?;
+        Some(spyres_next_star::rotation_run::eval_start_omega_crit(
+            cfg,
+            state,
+            &sp,
+            &micro.kap,
+            &rot.controls,
+        )?)
+    } else {
+        None
+    };
+    run.start_rotation_with_omega_crit(
+        state,
+        &rot.controls,
+        omega_crit,
+        cfg.receipts.as_ref(),
+    )?;
+    Ok(())
+}
+
 fn run_relax_composition(
     cfg: &StarConfig,
     spec: &crate::intake::start::RelaxCompositionSpec,
@@ -2645,6 +2690,12 @@ pub fn run_with(
                     at,
                 );
             }
+            let has_prof_relax = spec.profile_relaxes.composition.is_some()
+                || spec.profile_relaxes.angular_momentum.is_some()
+                || spec.profile_relaxes.entropy.is_some();
+            if has_prof_relax {
+                init_start_rotation_if_needed(&cfg, &mut loaded.state)?;
+            }
             if let Some(rc_spec) = &spec.profile_relaxes.composition {
                 relaxed_start |= run_relax_composition(
                     &cfg,
@@ -2807,6 +2858,12 @@ pub fn run_with(
                 cfg.receipts.as_ref(),
             );
             let mut zams_relaxed = false;
+            let has_prof_relax = spec.profile_relaxes.composition.is_some()
+                || spec.profile_relaxes.angular_momentum.is_some()
+                || spec.profile_relaxes.entropy.is_some();
+            if has_prof_relax {
+                init_start_rotation_if_needed(&cfg, &mut lm.state)?;
+            }
             if let Some(rc_spec) = &spec.profile_relaxes.composition {
                 zams_relaxed |= run_relax_composition(
                     &cfg,
@@ -3015,7 +3072,9 @@ pub fn run_with(
         run.st_follow = env.flag("STAR_ST_FOLLOW", run.st_follow)?;
     }
     if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
-        let omega_crit = if start.j_rot.is_none()
+        let already_started = start.j_rot.is_some() && run.start.is_some();
+        if !already_started {
+            let omega_crit = if start.j_rot.is_none()
             && run.near_zams.is_none()
             && matches!(
                 run.start,
@@ -3036,12 +3095,13 @@ pub fn run_with(
         } else {
             None
         };
-        run.start_rotation_with_omega_crit(
-            &mut start,
-            &rot.controls,
-            omega_crit,
-            cfg.receipts.as_ref(),
-        )?;
+            run.start_rotation_with_omega_crit(
+                &mut start,
+                &rot.controls,
+                omega_crit,
+                cfg.receipts.as_ref(),
+            )?;
+        }
     }
     // Time-dependent convection starts from the captured state's speeds
     // after MESA's first evaluation of the step, not from its

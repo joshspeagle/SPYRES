@@ -14,10 +14,10 @@
 //!   `use_other_eos_component = .false.` (`:67`).
 //! - `my_screening` (`:70-71, 355-372`) returns `screen = 1` with zero
 //!   derivatives, reproduced via [`StarHooks::disable_screening`].
-//! - `other_timestep_limit` (`timestep_limit.inc:43-184`): `OtherTimestepRule`
-//!   returns `Option<f64>` and `OtherTimestepView` carries no `lnT_start`, so
-//!   `check_rotation_steps_limit`'s forced retry and `check_dlgT_change` are
-//!   documented gaps rather than silently approximated.
+//! - `other_timestep_limit` (`timestep_limit.inc:43-184`): not yet implemented
+//!   (`OtherTimestepView` carries no `lnT_start` and lacks forced retry);
+//!   [`StarHooks::startup`] returns an explicit error instead of installing a
+//!   silent `Ok(None)` no-op.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +25,7 @@ use std::sync::Arc;
 use spyres_next_star::consts::{G, L_SUN, M_SUN, R_SUN};
 use spyres_next_star::hooks::{
     Declaration, OtherDecl, OtherMeshDeltaFactorRule, OtherOvershootRule,
-    OtherOvershootView, OtherTimestepRule, OtherUse, OtherWindRule, StarHooks,
+    OtherOvershootView, OtherUse, OtherWindRule, StarHooks, StartView,
 };
 use spyres_next_star::winds::WindStarInputs;
 
@@ -252,11 +252,12 @@ impl StarHooks for OtherPhysicsHooks {
         }))
     }
 
-    fn other_timestep_limit(&self) -> Option<OtherTimestepRule> {
-        // See module doc: `check_rotation_steps_limit` forced retry and
-        // `lnT_start` delta check require engine-side `OtherTimestepView`
-        // extensions. Return `Ok(None)` without installing a fake cap.
-        Some(Arc::new(|_view| Ok(None)))
+    fn startup(&mut self, _view: &StartView<'_>) -> Result<(), String> {
+        Err("other_physics_hooks: extras_controls enables \
+             use_other_timestep_limit (timestep_limit.inc:43-184, 14 step \
+             limits + 2 retries), not yet implemented (needs lnT_start and \
+             forced retry in OtherTimestepView)"
+            .to_owned())
     }
 }
 
@@ -906,5 +907,47 @@ mod tests {
             }
         )
         .is_err());
+    }
+
+    #[test]
+    fn startup_refuses_loudly_until_other_timestep_limit_is_implemented() {
+        let mut hooks = OtherPhysicsHooks::default();
+        let mut x = SpeciesMajor::zeros(1, 1);
+        x.set(0, 0, 1.0);
+        let state = State {
+            dm: vec![1.0e30],
+            ln_rho: vec![0.0],
+            ln_t: vec![15.0],
+            ln_r: vec![1.0e11_f64.ln()],
+            lum: vec![1.0e33],
+            vel: None,
+            j_rot: None,
+            x,
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: InnerBoundary::default(),
+            fields: Vec::new(),
+        };
+        let species = spyres_next_star::species::Species::new(
+            vec!["h1".into()],
+            vec![1.0],
+            vec![1.0],
+        )
+        .expect("species");
+        let report = spyres_next_star::report::Report::new(
+            &state,
+            &species,
+            &[],
+            spyres_next_star::report::ReportControls::default(),
+        );
+        let view = StartView {
+            state: &state,
+            species: &species,
+            report: &report,
+        };
+        let err = hooks.startup(&view).expect_err("must stop loudly");
+        assert!(err.contains("use_other_timestep_limit"), "{err}");
+        assert!(hooks.other_timestep_limit().is_none());
     }
 }

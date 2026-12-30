@@ -1067,9 +1067,14 @@ pub fn eval_mdot_with_hook<P: MathPolicy>(
     // 3. Hot/cool wind prescriptions and T_eff blend (`winds.f90:150-190`).
     let hot_on = ctrl.hot_wind_full_on_t;
     let cool_on = ctrl.cool_wind_full_on_t;
+    let hot_scheme = if other_wind.is_some() {
+        WindScheme::Other
+    } else {
+        ctrl.hot_wind_scheme
+    };
     let hot_w = if star.t_surf >= cool_on {
         eval_scheme_checked::<P>(
-            ctrl.hot_wind_scheme,
+            hot_scheme,
             ctrl.dutch_wind_lowt_scheme,
             ctrl.scheme_eta(ctrl.hot_wind_scheme),
             star,
@@ -1079,7 +1084,9 @@ pub fn eval_mdot_with_hook<P: MathPolicy>(
         0.0
     };
     let cool_w = if star.t_surf <= hot_on {
-        let cool_scheme = if star.center_h1 < 0.01
+        let cool_scheme = if other_wind.is_some() {
+            WindScheme::Other
+        } else if star.center_h1 < 0.01
             && star.center_he4 < ctrl.rgb_to_agb_wind_switch
         {
             ctrl.cool_wind_agb_scheme
@@ -1837,5 +1844,41 @@ mod other_wind_tests {
         assert_eq!(lp.first_try_mdot().to_bits(), mstar_dot_old.to_bits());
         assert_eq!(lp.explicit_mdot().to_bits(), initial_mdot.to_bits());
         assert_eq!(lp.mdot_redo_cnt(), 1);
+    }
+
+    #[test]
+    fn other_wind_hook_positive_rate_works_without_builtin_scheme() {
+        let ctrl = WindControls::default();
+        assert_eq!(ctrl.hot_wind_scheme, WindScheme::None);
+        assert_eq!(ctrl.cool_wind_rgb_scheme, WindScheme::None);
+        let star = WindStarInputs {
+            l_surf: L_SUN,
+            m_surf: M_SUN,
+            r_surf: R_SUN,
+            t_surf: 5800.0,
+            cgrav_surf: crate::consts::G,
+            surface_h1: 0.7,
+            surface_he4: 0.28,
+            z_surf: 0.02,
+            center_h1: 0.5,
+            center_he4: 0.48,
+            prev_ledd: f64::INFINITY,
+            starting_t_center: 1.5e7,
+            dt: 1.0e12,
+            star_mass_msun: 1.0,
+            he_core_mass_msun: 0.0,
+            co_core_mass_msun: 0.0,
+        };
+        let rule: crate::hooks::OtherWindRule =
+            std::sync::Arc::new(|_| Ok(Some(1.0e-12)));
+        let out = eval_mdot_with_hook::<Exact>(&ctrl, &star, Some(&rule))
+            .expect("other_wind succeeds without built-in scheme");
+        let want = 1.0e-12 * M_SUN / YEAR;
+        assert!(out.mstar_dot > 0.0, "mass must fall: {}", out.mstar_dot);
+        assert!(
+            ((out.mstar_dot - want) / want).abs() < 1e-12,
+            "got {} want {want}",
+            out.mstar_dot
+        );
     }
 }

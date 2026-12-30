@@ -5007,6 +5007,21 @@ pub(crate) fn evolve_core_stoppable(
         );
         if relax {
             rc.wait(
+                "use_other_wind",
+                "post-relax evolution with other_wind",
+                "evolve_core",
+                at,
+            );
+        } else {
+            rc.take(
+                "use_other_wind",
+                ReceiptValue::Bool(other_wind_rule.is_some()),
+                "evolve_core",
+                at,
+            );
+        }
+        if relax {
+            rc.wait(
                 "use_other_adjust_mdot",
                 "post-relax evolution with other_adjust_mdot",
                 "evolve_core",
@@ -5052,6 +5067,24 @@ pub(crate) fn evolve_core_stoppable(
             }
         }
         record_alpha_mlt_receipt(rc, relax, hook_rules.alpha.is_some());
+        if relax {
+            if cfg.rotation.is_some() {
+                rc.wait(
+                    "surf_avg_tau_min",
+                    "post-relax evolution with rotation surface averages",
+                    "evolve_core",
+                    at,
+                );
+            }
+            if cfg.has_surface_avg_consumer() {
+                rc.wait(
+                    "surf_avg_tau",
+                    "post-relax evolution with surface averages",
+                    "evolve_core",
+                    at,
+                );
+            }
+        }
     }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
@@ -5190,7 +5223,7 @@ pub(crate) fn evolve_core_stoppable(
         let mut step_rate: Option<MassRate> = None;
         let mut step_ledd: Option<f64> = None;
         let mut mstar_dot_now;
-        if cfg.has_active_winds() && rotating {
+        if (cfg.has_active_winds() || other_wind_rule.is_some()) && rotating {
             // The start state's opacities feed both the super-Eddington
             // wind's prev_Ledd and the boost's v_div_v_crit_avg_surf.
             let d = micro.evaluate(engine.state())?;
@@ -5230,7 +5263,7 @@ pub(crate) fn evolve_core_stoppable(
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
             step_rate = rate.clone();
             apply_mass_rate(&mut engine, mesh.rot_mstar_dot.as_ref(), rate)?;
-        } else if cfg.has_active_winds() {
+        } else if cfg.has_active_winds() || other_wind_rule.is_some() {
             let rate =
                 if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
                     // From the last accepted state's row microphysics, or a

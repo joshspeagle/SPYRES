@@ -131,9 +131,14 @@ impl RspRunner {
                 })?;
             state.period = period_lin;
             state.period_lin = period_lin;
-            // MESA rsp.f90:471-472 sets s% dt = s% rsp_dt without
-            // RSP_initial_dt_factor (applied only in rsp_setup_part2 :326).
-            state.dt = period_lin / steps_per_cycle;
+            // Velocities set at build (rsp_build.f90:246): rsp.f90:419-472 is
+            // skipped and rsp_setup_part2 (:326) applies RSP_initial_dt_factor.
+            state.dt = initial_step_dt(
+                period_lin,
+                steps_per_cycle,
+                params.initial_dt_factor,
+                true,
+            );
             if params.max_dt > 0.0 && state.dt > params.max_dt {
                 state.dt = params.max_dt;
             }
@@ -190,9 +195,14 @@ impl RspRunner {
         state.just_set_velocities = true;
         state.period = period_lin;
         state.period_lin = period_lin;
-        // MESA rsp.f90:471-472 sets s% dt = s% rsp_dt without
-        // RSP_initial_dt_factor (applied only in rsp_setup_part2 :326).
-        state.dt = period_lin / steps_per_cycle;
+        // Velocities set after loading (e.g. other_rsp_linear_analysis):
+        // MESA rsp.f90:471-472 sets s% dt = s% rsp_dt without RSP_initial_dt_factor.
+        state.dt = initial_step_dt(
+            period_lin,
+            steps_per_cycle,
+            params.initial_dt_factor,
+            false,
+        );
         if params.max_dt > 0.0 && state.dt > params.max_dt {
             state.dt = params.max_dt;
         }
@@ -728,5 +738,43 @@ impl RspRunner {
             rel_run_e_err: self.state.rel_run_e_err,
             rel_e_err: self.state.rel_e_err,
         })
+    }
+}
+
+/// First step `dt` (s): when velocities are set during model build
+/// (`rsp_build.f90:246`), MESA skips `rsp.f90:419-472` and keeps
+/// `rsp_setup_part2`'s `RSP_initial_dt_factor` (`rsp.f90:326`). When
+/// velocities are set after loading, `rsp.f90:471-472` sets `dt = rsp_dt`
+/// without `RSP_initial_dt_factor`.
+#[must_use]
+fn initial_step_dt(
+    period_lin: f64,
+    steps_per_cycle: f64,
+    initial_dt_factor: f64,
+    velocities_set_at_build: bool,
+) -> f64 {
+    let rsp_dt = period_lin / steps_per_cycle;
+    if velocities_set_at_build {
+        rsp_dt * initial_dt_factor
+    } else {
+        rsp_dt
+    }
+}
+
+#[cfg(test)]
+mod first_step_tests {
+    use super::initial_step_dt;
+
+    #[test]
+    fn first_step_phase_matches_mesa_row1_for_built_and_loaded_velocities() {
+        let period = 3.923_05 * 86_400.0;
+        let built = initial_step_dt(period, 500.0, 1.0e-2, true);
+        assert!(((built / period) - 2.0e-5).abs() < 1.0e-18);
+
+        let built_t2 = initial_step_dt(period, 1000.0, 1.0e-2, true);
+        assert!(((built_t2 / period) - 1.0e-5).abs() < 1.0e-18);
+
+        let loaded = initial_step_dt(period, 600.0, 1.0e-2, false);
+        assert!(((loaded / period) - (1.0 / 600.0)).abs() < 1.0e-18);
     }
 }
