@@ -545,14 +545,7 @@ impl CompiledNetwork {
     ) -> Result<(), CompileError> {
         match &mut self.net {
             Kind::General(n) => n.set_screening_mode(mode),
-            Kind::Approx21(_)
-                if mode == spyres_rates::ScreeningMode::Chugunov =>
-            {
-                Ok(())
-            }
-            Kind::Approx21(_) => Err(CompileError(format!(
-                "screening_mode {mode:?} is not supported on approx21"
-            ))),
+            Kind::Approx21(n) => n.set_screening_mode(mode),
         }
     }
 

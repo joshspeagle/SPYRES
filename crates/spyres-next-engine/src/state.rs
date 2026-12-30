@@ -389,6 +389,12 @@ impl<T: Clone> DoubleBuffer<T> {
         &self.current
     }
 
+    /// Mutable access to the accepted value (e.g. for component-owned
+    /// post-step zone fields).
+    pub fn current_mut(&mut self) -> &mut T {
+        &mut self.current
+    }
+
     /// Both copies at once: the accepted one and the trial.
     pub fn split(&mut self) -> (&T, &mut T) {
         (&self.current, &mut self.trial)

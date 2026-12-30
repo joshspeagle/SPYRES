@@ -812,6 +812,16 @@ pub(crate) fn parse_start_overrides(
         }
         ov.remove_initial_center_by_temperature = (t > 0.0).then_some(t);
     }
+    if let Some(s) =
+        parse_optional_f64(report, "remove_initial_center_by_entropy")?
+    {
+        if s < 0.0 {
+            return Err(format!(
+                "&star_job remove_initial_center_by_entropy = {s} must be >= 0"
+            ));
+        }
+        ov.remove_initial_center_by_entropy = (s > 0.0).then_some(s);
+    }
     ov.remove_center_adjust_l_center =
         parse_optional_job_bool(report, "remove_center_adjust_l_center")?;
     ov.remove_center_set_zero_v_center =

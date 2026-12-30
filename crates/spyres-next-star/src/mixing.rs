@@ -386,6 +386,11 @@ pub struct ConvectiveMixing {
     /// Optional per-face `adjust_mlt_gradT_fraction` slot shared with
     /// structure rows (`other_adjust_mlt_gradT_fraction`).
     pub gradt_fraction_slot: Option<crate::hooks::OtherGradTFractionSlot>,
+    /// Optional RTI controls published by [`crate::physics::StarStructure`].
+    pub rti_ctl: Option<crate::rti::RtiControls>,
+    /// Shared per-face `eta_RTI` (`cm^2 s^-1`) published by
+    /// [`crate::physics::StarStructure`].
+    pub rti_eta_slot: Option<Arc<Mutex<Vec<f64>>>>,
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
     pub(crate) alpha_face: Vec<f64>,
@@ -1406,6 +1411,8 @@ impl ConvectiveMixing {
             alpha_slot: None,
             other_overshoot: None,
             gradt_fraction_slot: None,
+            rti_ctl: None,
+            rti_eta_slot: None,
             alpha_face: Vec::new(),
             cgrav_rule: None,
             cgrav_face: Vec::new(),
@@ -1469,6 +1476,8 @@ impl ConvectiveMixing {
             alpha_slot: None,
             other_overshoot: None,
             gradt_fraction_slot: None,
+            rti_ctl: None,
+            rti_eta_slot: None,
             alpha_face: Vec::new(),
             cgrav_rule: None,
             cgrav_face: Vec::new(),

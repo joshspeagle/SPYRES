@@ -927,10 +927,10 @@ pub struct MesaLimits {
     neg_xa_rejected: bool,
     /// Shared flag raised on `Rejection::Negative` (`min_xa_hard_limit`).
     neg_xa_pending: Option<Arc<AtomicBool>>,
-    /// `timestep_hold` (a model number).
-    hold: i64,
-    /// `model_number_for_last_retry`.
-    last_retry_model: i64,
+    /// Shared retry hold state (`timestep_hold`, `model_number_for_last_retry`),
+    /// read by both `MesaLimits` and `other_timestep_limit` so both apply the
+    /// exact same `skip_hard_limits` rule (`timestep.f90:107-113`).
+    pub retry_state: Arc<Mutex<RetryHold>>,
     /// A step has been accepted: `doing_first_model_of_run` is false.
     started: bool,
     /// The verdict on the last judged try.
@@ -1041,12 +1041,13 @@ impl Component for MesaLimits {
     fn snapshot(&self) -> Vec<f64> {
         let (d, r) = self.old.unwrap_or((0.0, 0.0));
         let p = self.powers_old.unwrap_or(BurnPowers::UNSET);
+        let rs = *self.retry_state.lock().unwrap_or_else(|e| e.into_inner());
         #[allow(clippy::cast_precision_loss)]
         let v = vec![
             d,
             r,
-            self.hold as f64,
-            self.last_retry_model as f64,
+            rs.hold as f64,
+            rs.last_retry_model as f64,
             f64::from(u8::from(self.started)),
             p.nuc,
             p.h,
@@ -1077,8 +1078,10 @@ impl Component for MesaLimits {
         self.old = (*r > 0.0).then_some((*d, *r));
         #[allow(clippy::cast_possible_truncation)]
         {
-            self.hold = *h as i64;
-            self.last_retry_model = *l as i64;
+            let mut rs =
+                self.retry_state.lock().unwrap_or_else(|e| e.into_inner());
+            rs.hold = *h as i64;
+            rs.last_retry_model = *l as i64;
         }
         self.started = *s != 0.0;
         self.pending = None;
@@ -1113,9 +1116,7 @@ impl MesaLimits {
             rejected: false,
             neg_xa_rejected: false,
             neg_xa_pending: None,
-            // `timestep_hold = -111` at the start of a run (evolve.f90:370).
-            hold: -111,
-            last_retry_model: -1,
+            retry_state: Arc::new(Mutex::new(RetryHold::INITIAL)),
             started: false,
             verdict: None,
             last_why: None,
@@ -2920,7 +2921,12 @@ impl MesaLimits {
             next = max_dt;
             i_limit = tlim::MAX_TIMESTEP;
         }
-        if self.hold > model && next > dt {
+        let hold = self
+            .retry_state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .hold;
+        if hold > model && next > dt {
             next = dt;
             i_limit = tlim::TIMESTEP_HOLD;
         }
@@ -2979,23 +2985,20 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         self.pending_powers = self.powers_now();
         let model = Self::try_model(start);
         let c = &self.controls;
-        if std::mem::take(&mut self.rejected) {
-            // prepare_to_retry, evolve.f90:2266-2275.
-            self.last_retry_model = model;
-            let hold_steps = if std::mem::take(&mut self.neg_xa_rejected) {
-                c.retry_hold.max(c.neg_mass_fraction_hold)
-            } else {
-                c.retry_hold
-            };
-            #[allow(clippy::cast_possible_truncation)]
-            {
-                self.hold = model + hold_steps as i64;
+        let skip_hard = {
+            let mut rs =
+                self.retry_state.lock().unwrap_or_else(|e| e.into_inner());
+            if std::mem::take(&mut self.rejected) {
+                // prepare_to_retry, evolve.f90:2266-2275.
+                let hold_steps = if std::mem::take(&mut self.neg_xa_rejected) {
+                    c.retry_hold.max(c.neg_mass_fraction_hold)
+                } else {
+                    c.retry_hold
+                };
+                rs.record_retry(model, hold_steps);
             }
-        }
-        let skip_hard = !c.never_skip_hard_limits
-            && (self.hold >= model
-                || (c.relax_hard_limits_after_retry
-                    && self.last_retry_model == model));
+            rs.skip_hard_limits(c, model)
+        };
         let factor = c.timestep_factor_for_retries;
         let first = !self.started;
         let ratios = match self.evaluate(start, end, dt, skip_hard, first) {
@@ -3048,6 +3051,44 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
 
     fn verdict(&mut self) -> LimitVerdict {
         self.verdict.take().unwrap_or(LimitVerdict::Keep)
+    }
+}
+
+/// Shared retry-hold state (`timestep_hold` and `model_number_for_last_retry`,
+/// `evolve.f90:370, 2266-2275`, `timestep.f90:63, 107-113`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetryHold {
+    /// `timestep_hold` (a model number).
+    pub hold: i64,
+    /// `model_number_for_last_retry`.
+    pub last_retry_model: i64,
+}
+
+impl RetryHold {
+    /// Initial state at the start of a run (`evolve.f90:370`).
+    pub const INITIAL: Self = Self {
+        hold: -111,
+        last_retry_model: -1,
+    };
+
+    /// Records a retry of `model` with hold length `hold_steps`
+    /// (`prepare_to_retry`, `evolve.f90:2266-2275`).
+    pub fn record_retry(&mut self, model: i64, hold_steps: f64) {
+        self.last_retry_model = model;
+        #[allow(clippy::cast_possible_truncation)]
+        {
+            self.hold = model + hold_steps as i64;
+        }
+    }
+
+    /// MESA's `skip_hard_limit` condition (`timestep.f90:107-113`), shared by
+    /// built-in limits and `other_timestep_limit`.
+    #[must_use]
+    pub fn skip_hard_limits(self, c: &MesaLimitControls, model: i64) -> bool {
+        !c.never_skip_hard_limits
+            && (self.hold >= model
+                || (c.relax_hard_limits_after_retry
+                    && self.last_retry_model == model))
     }
 }
 

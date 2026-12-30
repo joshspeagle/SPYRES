@@ -67,6 +67,7 @@ pub struct A21Net<'g> {
     /// definition's until [`A21Net::set_fe56ec`].
     fe56ec: (f64, f64),
     aion: Vec<f64>,
+    zion: Vec<f64>,
     m: usize,
     nr: usize,
     conv_eps_3a: f64,
@@ -249,6 +250,12 @@ impl<'g> A21Net<'g> {
             .iter()
             .map(|&c| cat.get_by_id(c).map_or(0.0, |n| n.z_plus_n as f64))
             .collect();
+        #[allow(clippy::cast_precision_loss)]
+        let zion = g
+            .chem_id
+            .iter()
+            .map(|&c| cat.get_by_id(c).map_or(0.0, |n| n.z as f64))
+            .collect();
         let nr = if idx.plus_co56 {
             spyres_net::APPROX21_CO56_NUM_REACTIONS
         } else {
@@ -323,6 +330,7 @@ impl<'g> A21Net<'g> {
             rfe56ec,
             fe56ec,
             aion,
+            zion,
             m,
             nr,
             conv_eps_3a,
@@ -347,6 +355,41 @@ impl<'g> A21Net<'g> {
     #[must_use]
     pub const fn screening_mode(&self) -> spyres_rates::ScreeningMode {
         self.plan.screening_mode()
+    }
+
+    /// Rebuilds the compiled screening plan for `mode` (`Chugunov` or
+    /// `Extended`), preserving `log_tcut`, `max_safe_logt`, `skip_zero_pairs`,
+    /// and `no_screening`.
+    ///
+    /// # Errors
+    /// On an unsupported screening mode or plan compilation error.
+    pub fn set_screening_mode(
+        &mut self,
+        mode: spyres_rates::ScreeningMode,
+    ) -> Result<(), CompileError> {
+        if self.plan.screening_mode() == mode {
+            return Ok(());
+        }
+        let mut plan = ScreenPlan::compile_with_mode::<spyres_next_num::Exact>(
+            &self.g, self.sem, mode,
+        )?;
+        let (lo, lim) = self.plan.log_tcut();
+        plan.set_log_tcut(lo, lim);
+        plan.set_max_safe_logt(self.plan.max_safe_logt());
+        plan.set_skip_zero_pairs(self.shortcuts);
+        self.plan = plan;
+        Ok(())
+    }
+
+    fn z2bar(&self, y: &[f64], abar: f64) -> f64 {
+        if self.plan.screening_mode() != spyres_rates::ScreeningMode::Extended {
+            return 0.0;
+        }
+        abar * y
+            .iter()
+            .zip(&self.zion)
+            .map(|(&yk, &zk)| yk * zk * zk)
+            .sum::<f64>()
     }
 
     /// Disables plasma screening (`F_sc = 1`, zero partials) when `on`.
@@ -500,7 +543,8 @@ impl<'g> A21Net<'g> {
     ) -> Result<(), CompileError> {
         let (m, nr) = (self.m, self.nr);
         let e = |e: spyres_net::NetError| CompileError(e.to_string());
-        self.plan.apply_values::<P>(
+        let z2bar = self.z2bar(&ws.y, abar);
+        self.plan.apply_values_with_z2bar::<P>(
             &mut ws.sb,
             &ws.raw[..m],
             &ws.y,
@@ -509,6 +553,7 @@ impl<'g> A21Net<'g> {
             rho,
             abar,
             zbar,
+            z2bar,
         )?;
         std::mem::swap(&mut ws.rs, &mut ws.sb.rs);
         ws.rs[m..nr].copy_from_slice(&ws.raw[m..nr]);
@@ -919,7 +964,8 @@ impl<'g> A21Net<'g> {
         if want == Want::Rates {
             return self.eval_rates_tail::<P>(ws, (t, log_t, rho, abar, zbar));
         }
-        self.plan.apply::<P>(
+        let z2bar = self.z2bar(&ws.y, abar);
+        self.plan.apply_with_z2bar::<P>(
             &mut ws.sb,
             (&ws.raw[..m], &ws.raw_t[..m], &ws.raw_r[..m]),
             &ws.y,
@@ -928,6 +974,7 @@ impl<'g> A21Net<'g> {
             rho,
             abar,
             zbar,
+            z2bar,
         )?;
         // The screened rates become `rs` by a swap (#2228): screening
         // writes every entry below `m` on each call and reads none it has

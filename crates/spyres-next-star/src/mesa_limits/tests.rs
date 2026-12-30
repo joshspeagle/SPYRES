@@ -874,14 +874,18 @@ fn hard_limit_retry_uses_timestep_factor_for_retries() {
 fn snapshot_restores_the_controller_history() {
     let mut lim = mk(MesaLimitControls::default());
     lim.old = Some((3.0, 0.5));
-    lim.hold = 7;
+    lim.retry_state.lock().unwrap().hold = 7;
     lim.started = true;
     let s = Component::snapshot(&lim);
     let mut back = mk(MesaLimitControls::default());
     assert_eq!(back.old, None);
     Component::restore(&mut back, &s).unwrap();
     assert_eq!(
-        (back.old, back.hold, back.started),
+        (
+            back.old,
+            back.retry_state.lock().unwrap().hold,
+            back.started
+        ),
         (Some((3.0, 0.5)), 7, true)
     );
     assert!(Component::restore(&mut back, &[1.0]).is_err());
@@ -2358,7 +2362,7 @@ fn neg_mass_fraction_hold_applies_only_on_negative_xa_rejection() {
     a.model_number = 9; // try_model = 10
     Component::on_reject(&mut lim);
     let _ = judge(&mut lim, &a, &b, DT);
-    assert_eq!(lim.hold, 11);
+    assert_eq!(lim.retry_state.lock().unwrap().hold, 11);
 
     // Negative mass fraction rejection (flag true) holds max(1, 3) = 3 models
     // and consumes the flag.
@@ -2367,13 +2371,13 @@ fn neg_mass_fraction_hold_applies_only_on_negative_xa_rejection() {
     Component::on_reject(&mut lim);
     assert!(!flag.load(Ordering::Relaxed));
     let _ = judge(&mut lim, &a, &b, DT);
-    assert_eq!(lim.hold, 23);
+    assert_eq!(lim.retry_state.lock().unwrap().hold, 23);
 
     // Following generic rejection holds retry_hold = 1 model (no stale leak).
     a.model_number = 29; // try_model = 30
     Component::on_reject(&mut lim);
     let _ = judge(&mut lim, &a, &b, DT);
-    assert_eq!(lim.hold, 31);
+    assert_eq!(lim.retry_state.lock().unwrap().hold, 31);
 
     // Redo clears a pending negative-X flag without triggering a retry hold.
     a.model_number = 39; // try_model = 40
@@ -2381,7 +2385,39 @@ fn neg_mass_fraction_hold_applies_only_on_negative_xa_rejection() {
     Component::on_redo(&mut lim);
     assert!(!flag.load(Ordering::Relaxed));
     let _ = judge(&mut lim, &a, &b, DT);
-    assert_eq!(lim.hold, 31);
+    assert_eq!(lim.retry_state.lock().unwrap().hold, 31);
+}
+
+#[test]
+fn retry_hold_skip_hard_limits_matches_mesa_rule() {
+    use super::RetryHold;
+    let mut c = MesaLimitControls {
+        never_skip_hard_limits: false,
+        relax_hard_limits_after_retry: false,
+        retry_hold: 1.0,
+        ..MesaLimitControls::default()
+    };
+    let mut rs = RetryHold::INITIAL;
+    assert!(!rs.skip_hard_limits(&c, 42));
+    rs.record_retry(42, c.retry_hold);
+    assert_eq!(rs.hold, 43);
+    assert_eq!(rs.last_retry_model, 42);
+    // Skips hard limits on retry of model 42 and next model 43 even when
+    // relax_hard_limits_after_retry is false (`timestep.f90:107-113`).
+    assert!(rs.skip_hard_limits(&c, 42));
+    assert!(rs.skip_hard_limits(&c, 43));
+    assert!(!rs.skip_hard_limits(&c, 44));
+    // never_skip_hard_limits always disables skipping.
+    c.never_skip_hard_limits = true;
+    assert!(!rs.skip_hard_limits(&c, 42));
+    // Verify next_step holds dt when hold > model (`timestep.f90:63`).
+    let (a, b) = pair();
+    let lim = mk(MesaLimitControls::default());
+    lim.retry_state.lock().unwrap().hold = 43;
+    let r = vec![0.0; ratios(&lim, &a, &b).len()];
+    let (next, why, _) = lim.next_step(&r, 1.0e5, &b, 42);
+    assert_eq!(next, 1.0e5);
+    assert_eq!(why, tlim::TIMESTEP_HOLD);
 }
 
 #[test]

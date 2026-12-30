@@ -3017,6 +3017,34 @@ fn run_inner(
             // Record `years_for_initial_dt` for EVERY SavedMod path —
             // including built starts from `hooks.start_model()` — before any
             // relax `post_dt` rescaling can change `loaded.state.dt`.
+            if let Some(entropy) =
+                spec.overrides.remove_initial_center_by_entropy
+            {
+                let sp = Species::of_net_in_dir(
+                    &cfg.net_name,
+                    cfg.special_rates.dir.as_deref(),
+                )
+                .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
+                let adjust_l = spec
+                    .overrides
+                    .remove_center_adjust_l_center
+                    .unwrap_or(true);
+                let zero_v = spec
+                    .overrides
+                    .remove_center_set_zero_v_center
+                    .unwrap_or(false);
+                spyres_next_star::init_mod::remove_initial_center_by_entropy(
+                    &mut loaded,
+                    &sp,
+                    entropy,
+                    adjust_l,
+                    zero_v,
+                    cfg.eos_config(),
+                )?;
+            }
+            if cfg.set_v_center.is_none() && loaded.header.v_center != 0.0 {
+                cfg.set_v_center = Some(loaded.header.v_center);
+            }
             spyres_next_star::init_mod::apply_start_overrides_with_receipts(
                 &mut loaded,
                 &spec.overrides,
@@ -3087,7 +3115,7 @@ fn run_inner(
                     Some(&relax_stop_flag),
                 )?;
                 relax_log.extend(ro.progress_lines);
-                relaxed_start = true;
+                relaxed_start |= ro.steps > 0;
                 eprintln!(
                     "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
                     op.name(),
@@ -3167,7 +3195,7 @@ fn run_inner(
                     Some(&relax_stop_flag),
                 )?;
                 relax_log.extend(ro.progress_lines);
-                relaxed_start = true;
+                relaxed_start |= ro.steps > 0;
                 eprintln!(
                     "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
                     op.name(),
@@ -4462,6 +4490,7 @@ fn run_inner(
                     );
                     meta.teff = Exact::exp10(row.log_teff);
                     meta.tau_factor = run_tau_factor(&cfg);
+                    meta.v_center = cfg.set_v_center.unwrap_or(0.0);
                     meta.total_energy = rec.total_energy;
                     meta.cumulative_energy_error = cum_energy_err.get();
                     meta.num_retries =
@@ -4540,6 +4569,7 @@ fn run_inner(
                     );
                     meta.teff = Exact::exp10(row.log_teff);
                     meta.tau_factor = run_tau_factor(&cfg);
+                    meta.v_center = cfg.set_v_center.unwrap_or(0.0);
                     meta.total_energy = rec.total_energy;
                     meta.cumulative_energy_error = cum_energy_err.get();
                     meta.num_retries =
@@ -4724,6 +4754,7 @@ fn run_inner(
                 saved_initial_z,
             );
             meta.tau_factor = run_tau_factor(&cfg);
+            meta.v_center = cfg.set_v_center.unwrap_or(0.0);
             if let Some(row) = res.history.last() {
                 meta.teff = Exact::exp10(row.log_teff);
                 meta.num_retries =

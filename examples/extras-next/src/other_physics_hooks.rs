@@ -357,9 +357,7 @@ impl StarHooks for OtherPhysicsHooks {
     fn other_timestep_limit_full(&self) -> Option<OtherTimestepFullRule> {
         let ctl = self.timestep_limit;
         Some(Arc::new(move |view| {
-            Ok(crate::other_timestep_limit::eval_other_timestep_limit(
-                &ctl, view,
-            ))
+            crate::other_timestep_limit::eval_other_timestep_limit(&ctl, view)
         }))
     }
 

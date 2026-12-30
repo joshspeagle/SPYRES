@@ -524,6 +524,7 @@ struct CaseValues<'a> {
     defaults: &'a Defaults,
     dir: Option<&'a Path>,
     declared_other_torque: bool,
+    start_has_u: bool,
 }
 
 impl<'a> CaseValues<'a> {
@@ -539,7 +540,13 @@ impl<'a> CaseValues<'a> {
             defaults,
             dir: header.parent(),
             declared_other_torque,
+            start_has_u: false,
         }
+    }
+
+    fn with_start_u(mut self, start_has_u: bool) -> Self {
+        self.start_has_u = start_has_u;
+        self
     }
 }
 
@@ -583,6 +590,10 @@ impl table::Values for CaseValues<'_> {
 
     fn declared_other_torque(&self) -> bool {
         self.declared_other_torque
+    }
+
+    fn start_has_u(&self) -> bool {
+        self.start_has_u
     }
 }
 
@@ -856,6 +867,30 @@ impl CaseConfig {
         let eff = Effective::new(&entries);
         let values =
             CaseValues::new(&eff, defaults, header, declared_other_torque);
+        let start_has_u =
+            if table::Values::get(&values, "star_job", "load_saved_model", 1)
+                == Some(ControlValue::Logical(true))
+            {
+                table::Values::get(
+                    &values,
+                    "star_job",
+                    "load_model_filename",
+                    1,
+                )
+                .and_then(|v| match v {
+                    ControlValue::String(s) => header
+                        .parent()
+                        .and_then(|d| start::resolve_mod_file(d, s.trim())),
+                    _ => None,
+                })
+                .and_then(|p| {
+                    spyres_next_star::init_mod::read_mod_has_u_flag(&p).ok()
+                })
+                .unwrap_or(false)
+            } else {
+                false
+            };
+        let values = values.with_start_u(start_has_u);
         // The MESA limits read their `&controls` entries in order.
         let mut limits = MesaLimitControls::default();
         for e in entries.iter().filter(|e| e.group == "controls") {

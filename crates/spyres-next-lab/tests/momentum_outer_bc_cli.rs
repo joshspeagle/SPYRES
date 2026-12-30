@@ -64,33 +64,52 @@ fn star_run_honours_momentum_outer_bc_with_t_tau_and_refuses_u_flag() {
         "expected honoured/read, got: {mom_line}"
     );
 
-    // Adding u_flag must fail loudly naming use_momentum_outer_bc.
+    // Adding u_flag with use_dprad_dm_form_of_t_gradient_eqn = .true. is now
+    // honoured with T_tau (direct surface P/T residual, hydro_eqns.f90:782).
     // Reuse the two blank lines after first_model_for_timing to keep line numbers exact.
-    let u_inlist = mom_inlist.replacen(
-        "      first_model_for_timing = 2\n\n",
-        "      first_model_for_timing = 2\n      change_initial_u_flag = .true.\n      new_u_flag = .true.\n",
-        1,
-    );
+    let u_inlist = mom_inlist
+        .replacen(
+            "      first_model_for_timing = 2\n\n\n",
+            "      first_model_for_timing = 2\n      change_initial_u_flag = .true.\n      new_u_flag = .true.\n",
+            1,
+        )
+        .replacen(
+            "/ ! end of controls namelist",
+            "      use_dprad_dm_form_of_t_gradient_eqn = .true.\n      eps_mdot_factor = 0d0\n/ ! end of controls namelist",
+            1,
+        );
     std::fs::write(tmp.join("inlist_timing"), u_inlist)
         .expect("write u_flag inlist");
-    let bad_out = tmp.join("bad_out");
-    let bad = Command::new(bin)
+    let u_out = tmp.join("u_out");
+    let u_run = Command::new(bin)
         .env("STAR_INLISTS", tmp.join("inlist_timing_header"))
         .env("MESA_DIR", &mesa)
         .env("STAR_REPLACEMENTS_FILE", &repl_file)
         .env_remove("STAR_START")
         .env_remove("STAR_START_LATE")
-        .args(["-", bad_out.to_str().expect("bad_out"), "control", "1"])
+        .args(["-", u_out.to_str().expect("u_out"), "control", "1"])
         .output()
         .expect("run star_run with u_flag");
     assert!(
-        !bad.status.success(),
-        "u_flag + momentum_outer_bc must fail"
+        u_run.status.success(),
+        "u_flag + momentum_outer_bc T_tau run failed:\n{}",
+        String::from_utf8_lossy(&u_run.stderr)
     );
-    let stderr = String::from_utf8_lossy(&bad.stderr);
+    let u_intake = std::fs::read_to_string(u_out.join("intake.txt"))
+        .expect("read u_out/intake.txt");
+    let u_mom_line = u_intake
+        .lines()
+        .find(|l| l.contains("use_momentum_outer_bc"))
+        .expect("use_momentum_outer_bc line in u_out/intake.txt");
     assert!(
-        stderr.contains("use_momentum_outer_bc"),
-        "expected refusal naming use_momentum_outer_bc, got:\n{stderr}"
+        u_mom_line.starts_with("honoured\t") || u_mom_line.starts_with("read\t"),
+        "expected honoured/read for u_flag + momentum_outer_bc, got: {u_mom_line}"
+    );
+    let u_hist = std::fs::read_to_string(u_out.join("LOGS/history.data"))
+        .expect("read u_out/LOGS/history.data");
+    assert!(
+        u_hist.lines().count() >= 8,
+        "expected at least start + 1 step in u_out/LOGS/history.data"
     );
 
     let _ = std::fs::remove_dir_all(&tmp);

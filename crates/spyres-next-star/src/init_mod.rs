@@ -24,7 +24,7 @@
 use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
 use spyres_next_num::{Exact, MathPolicy};
 
-use crate::consts::{LN10, M_SUN, YEAR};
+use crate::consts::{AVO, BOLTZM, LN10, M_SUN, YEAR};
 use crate::conv_speed;
 use crate::error::ToyError as StarError;
 use crate::species::Species;
@@ -53,7 +53,6 @@ const KNOWN_MASK: u32 = 0x0001_FFFF;
 const REFUSED_BITS: &[(u32, &str)] = &[
     (BIT_FOR_LNPGAS, "lnPgas"),
     (BIT_FOR_RSP2, "RSP2 (w, Hp)"),
-    (BIT_FOR_RTI, "RTI (alpha_rti)"),
     (BIT_FOR_RESERVED_8, "reserved_bit_8"),
     (BIT_FOR_D_OMEGA, "D_omega"),
     (BIT_FOR_AM_NU_ROT, "am_nu_rot"),
@@ -103,6 +102,12 @@ impl ModFileFlags {
     #[must_use]
     pub const fn has_mlt_vc(self) -> bool {
         (self.0 & (1_u32 << BIT_FOR_MLT_VC)) != 0
+    }
+
+    /// Bit `7`: file carries Rayleigh-Taylor turbulence `alpha_RTI`.
+    #[must_use]
+    pub const fn has_rti(self) -> bool {
+        (self.0 & (1_u32 << BIT_FOR_RTI)) != 0
     }
 }
 
@@ -234,6 +239,9 @@ pub struct StartOverrides {
     /// `&star_job remove_initial_center_by_temperature` (`K`; `None` or
     /// `<= 0` disables removal).
     pub remove_initial_center_by_temperature: Option<f64>,
+    /// `&star_job remove_initial_center_by_entropy` (`k_B / baryon`; `None` or
+    /// `<= 0` disables removal).
+    pub remove_initial_center_by_entropy: Option<f64>,
     /// `&star_job remove_center_adjust_L_center` (`None` uses MESA default
     /// `true`).
     pub remove_center_adjust_l_center: Option<bool>,
@@ -681,6 +689,7 @@ pub(crate) fn remap_species_major_for_net(
         dq: 0,
         v: None,
         u: None,
+        rti: None,
         rot: None,
         vc: None,
         vc_name: None,
@@ -890,6 +899,7 @@ struct ZoneCols {
     dq: usize,
     v: Option<usize>,
     u: Option<usize>,
+    rti: Option<usize>,
     /// `(omega, j_rot)` column indices.
     rot: Option<(usize, usize)>,
     vc: Option<usize>,
@@ -966,6 +976,7 @@ fn build_zone_cols(
     );
     let mut v = None;
     let mut u = None;
+    let mut rti = None;
     let mut omega = None;
     let mut j_rot = None;
     let mut vc = None;
@@ -975,6 +986,7 @@ fn build_zone_cols(
             "lnd" | "lnT" | "lnR" | "L" | "dq" => {}
             "v" => v = Some(idx),
             "u" => u = Some(idx),
+            "alpha_RTI" | "alpha_rti" => rti = Some(idx),
             "omega" => omega = Some(idx),
             "j_rot" => j_rot = Some(idx),
             "mlt_vc" | "conv_vel" => {
@@ -1007,6 +1019,13 @@ fn build_zone_cols(
             if u.is_some() { "present" } else { "missing" }
         )));
     }
+    if flags.has_rti() != rti.is_some() {
+        return Err(StarError::Model(format!(
+            "init_mod: file_type RTI bit 7 is {}, but column 'alpha_RTI' is {}",
+            if flags.has_rti() { "set" } else { "clear" },
+            if rti.is_some() { "present" } else { "missing" }
+        )));
+    }
     let rot = rotation_cols(flags, omega, j_rot)?;
     if flags.has_mlt_vc() && vc.is_none() {
         return Err(StarError::Model(
@@ -1034,6 +1053,7 @@ fn build_zone_cols(
         dq,
         v,
         u,
+        rti,
         rot,
         vc,
         vc_name,
@@ -1103,6 +1123,7 @@ fn read_zone_table<'a>(
     let mut dq = vec![0.0_f64; nz];
     let mut vel = cols.v.map(|_| vec![0.0_f64; nz]);
     let mut u = cols.u.map(|_| vec![0.0_f64; nz]);
+    let mut alpha_rti = cols.rti.map(|_| vec![0.0_f64; nz]);
     let mut j_rot = cols.rot.map(|_| vec![0.0_f64; nz]);
     let mut mlt_vc = cols.vc.map(|_| vec![0.0_f64; nz]);
     let mut x = SpeciesMajor::zeros(ns, nz);
@@ -1158,6 +1179,9 @@ fn read_zone_table<'a>(
         if let (Some(ui), Some(dst)) = (cols.u, u.as_mut()) {
             dst[k] = parse_zone_f64(toks[1 + ui], zone, "u")?;
         }
+        if let (Some(ri), Some(dst)) = (cols.rti, alpha_rti.as_mut()) {
+            dst[k] = parse_zone_f64(toks[1 + ri], zone, "alpha_RTI")?;
+        }
         if let (Some(c), Some(dst)) = (cols.rot, j_rot.as_mut()) {
             dst[k] = row_j_rot(&toks, c, zone)?;
         }
@@ -1203,6 +1227,9 @@ fn read_zone_table<'a>(
         assemble_zone_state(hdr, dq, ln_rho, ln_t, ln_r, lum, vel, mlt_vc, x);
     state.j_rot = j_rot;
     state.u = u;
+    if let Some(a) = alpha_rti {
+        crate::rti::store_alpha(&mut state, a);
+    }
     Ok((state, mlt_vc))
 }
 
@@ -1331,60 +1358,16 @@ fn neumaier_sum_rev(values: &[f64]) -> f64 {
     sum + comp
 }
 
-/// Removes inner core zones starting at the first zone from the surface where
-/// `T(k) >= temperature`, setting `State::inner` (`m`, `r`, `l`) and
-/// `ModHeader` (`n_shells`, `xmstar`, `r_center`, `l_center`, `v_center`) to
-/// match MESA `do_remove_center_by_temperature` / `do_remove_center`
-/// (`star/private/remove_shells.f90:75-93, 609-700`).
-///
-/// `State` stores canonical cell masses `dm` directly (no separate `dq`
-/// array), so truncating `dm` to `0..k` preserves the kept cell masses without
-/// MESA's `normalize_dqs` divide-and-multiply roundoff.
-///
-/// Returns the number of removed zones (`0` when `temperature == 0.0` or when
-/// zone `0` already satisfies `T(0) >= temperature`, matching MESA's
-/// `k <= 1` no-op guard).
-///
-/// # Errors
-/// Returns [`StarError::Model`] if `temperature` is negative or non-finite, if
-/// no zone reaches `temperature` (`ierr = -1`), or if a non-zeroed `vel[k]` is
-/// non-finite.
-pub fn remove_initial_center_by_temperature(
+pub(crate) fn remove_center_at(
     loaded: &mut LoadedModel,
-    temperature: f64,
+    k: usize,
     adjust_l_center: bool,
     set_zero_v_center: bool,
 ) -> Result<usize, StarError> {
-    if !temperature.is_finite() || temperature < 0.0 {
-        return Err(StarError::Model(format!(
-            "init_mod: remove_initial_center_by_temperature = {temperature} \
-             must be finite and >= 0"
-        )));
-    }
-    if loaded.state.u.is_some() {
-        // MESA takes `v_center` from `u` here (`remove_shells.f90`); not
-        // transcribed, and never dropped (`#2225`).
-        return Err(StarError::Model(
-            "init_mod: remove_initial_center_by_temperature with the cell \
-             velocity u (u_flag) is not supported"
-                .to_owned(),
-        ));
-    }
-    if temperature == 0.0 {
-        return Ok(0);
-    }
-    let nz = loaded.state.n_zones();
-    let Some(k) =
-        (0..nz).find(|&i| Exact::exp(loaded.state.ln_t[i]) >= temperature)
-    else {
-        return Err(StarError::Model(format!(
-            "init_mod: remove_initial_center_by_temperature found no zone \
-             with T >= {temperature:e} K"
-        )));
-    };
     if k == 0 {
         return Ok(0);
     }
+    let nz = loaded.state.n_zones();
     let new_m_center =
         loaded.state.inner.m + neumaier_sum_rev(&loaded.state.dm[k..]);
     let new_xmstar = neumaier_sum_rev(&loaded.state.dm[..k]);
@@ -1396,6 +1379,14 @@ pub fn remove_initial_center_by_temperature(
     };
     let new_v_center = if set_zero_v_center {
         0.0
+    } else if let Some(u) = &loaded.state.u {
+        if !u[k].is_finite() {
+            return Err(StarError::Model(format!(
+                "init_mod: non-finite center u({k}) = {} in remove_center",
+                u[k]
+            )));
+        }
+        u[k]
     } else if let Some(vel) = &loaded.state.vel {
         if !vel[k].is_finite() {
             return Err(StarError::Model(format!(
@@ -1421,6 +1412,9 @@ pub fn remove_initial_center_by_temperature(
     if let Some(vel) = &mut loaded.state.vel {
         vel.truncate(k);
     }
+    if let Some(u) = &mut loaded.state.u {
+        u.truncate(k);
+    }
     if let Some(j_rot) = &mut loaded.state.j_rot {
         j_rot.truncate(k);
     }
@@ -1442,6 +1436,118 @@ pub fn remove_initial_center_by_temperature(
     loaded.header.l_center = new_l_center;
     loaded.header.v_center = new_v_center;
     Ok(nz - k)
+}
+
+/// Removes inner core zones starting at the first zone from the surface where
+/// `T(k) >= temperature`, setting `State::inner` (`m`, `r`, `l`) and
+/// `ModHeader` (`n_shells`, `xmstar`, `r_center`, `l_center`, `v_center`) to
+/// match MESA `do_remove_center_by_temperature` / `do_remove_center`
+/// (`star/private/remove_shells.f90:75-93, 609-700`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if `temperature` is negative or non-finite, if
+/// no zone reaches `temperature` (`ierr = -1`), or if a non-zeroed `u[k]` or
+/// `vel[k]` is non-finite.
+pub fn remove_initial_center_by_temperature(
+    loaded: &mut LoadedModel,
+    temperature: f64,
+    adjust_l_center: bool,
+    set_zero_v_center: bool,
+) -> Result<usize, StarError> {
+    if !temperature.is_finite() || temperature < 0.0 {
+        return Err(StarError::Model(format!(
+            "init_mod: remove_initial_center_by_temperature = {temperature} \
+             must be finite and >= 0"
+        )));
+    }
+    if temperature == 0.0 {
+        return Ok(0);
+    }
+    let nz = loaded.state.n_zones();
+    let Some(k) =
+        (0..nz).find(|&i| Exact::exp(loaded.state.ln_t[i]) >= temperature)
+    else {
+        return Err(StarError::Model(format!(
+            "init_mod: remove_initial_center_by_temperature found no zone \
+             with T >= {temperature:e} K"
+        )));
+    };
+    remove_center_at(loaded, k, adjust_l_center, set_zero_v_center)
+}
+
+/// Removes inner core zones starting at the first zone from the surface where
+/// dimensionless specific entropy `s(k) = exp(lnS(k)) / (N_A k_B) <= entropy`
+/// (`star/private/remove_shells.f90:452-470`, `report.f90:278`).
+///
+/// # Errors
+/// Returns [`StarError::Model`] if `entropy` is negative or non-finite, if the
+/// EOS fails, if no zone satisfies `s(k) <= entropy`, or if a non-zeroed
+/// `u[k]` or `vel[k]` is non-finite.
+pub fn remove_initial_center_by_entropy(
+    loaded: &mut LoadedModel,
+    target: &Species,
+    entropy: f64,
+    adjust_l_center: bool,
+    set_zero_v_center: bool,
+    eos_cfg: spyres_eos::EosConfig,
+) -> Result<usize, StarError> {
+    if !entropy.is_finite() || entropy < 0.0 {
+        return Err(StarError::Model(format!(
+            "init_mod: remove_initial_center_by_entropy = {entropy} \
+             must be finite and >= 0"
+        )));
+    }
+    if entropy == 0.0 {
+        return Ok(0);
+    }
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let chem_id: Vec<usize> = target
+        .names()
+        .iter()
+        .map(|name| {
+            catalog.get_by_name(name).map(|e| e.chem_id).ok_or_else(|| {
+                StarError::Model(format!("init_mod: unknown isotope {name}"))
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    let eos = spyres_next_eos::FastEos::with_config(chem_id, eos_cfg)
+        .map_err(|e| StarError::Model(format!("FastEos::with_config: {e}")))?;
+    let nz = loaded.state.n_zones();
+    let ns = loaded.state.x.n_species();
+    let inv_scale = 1.0 / (AVO * BOLTZM);
+    let mut xa = vec![0.0_f64; ns];
+    let mut cut = None;
+    for k in 0..nz {
+        for (i, slot) in xa.iter_mut().enumerate() {
+            *slot = loaded.state.x.get(i, k);
+        }
+        let z = eos
+            .eval_zone(loaded.state.ln_rho[k], loaded.state.ln_t[k], &xa, k)
+            .map_err(|e| {
+                StarError::Model(format!(
+                    "init_mod: EOS failed in remove_initial_center_by_entropy \
+                     at zone {k}: {e}"
+                ))
+            })?;
+        let s_dim = Exact::exp(z.res[spyres_eos::I_LN_S]) * inv_scale;
+        if !s_dim.is_finite() {
+            return Err(StarError::Model(format!(
+                "init_mod: non-finite entropy at zone {k} in \
+                 remove_initial_center_by_entropy"
+            )));
+        }
+        if s_dim <= entropy {
+            cut = Some(k);
+            break;
+        }
+    }
+    let Some(k) = cut else {
+        return Err(StarError::Model(format!(
+            "init_mod: remove_initial_center_by_entropy found no zone with \
+             entropy <= {entropy:e}"
+        )));
+    };
+    remove_center_at(loaded, k, adjust_l_center, set_zero_v_center)
 }
 
 /// Sets every zone of `state` to the uniform composition requested by
@@ -1806,6 +1912,14 @@ pub fn apply_start_overrides_with_receipts(
                 "crates/spyres-next-star/src/init_mod.rs:1692",
             );
         }
+        if let Some(ent) = ov.remove_initial_center_by_entropy {
+            rc.take(
+                "remove_initial_center_by_entropy",
+                crate::receipts::ReceiptValue::Float(ent),
+                "apply_start_overrides_with_receipts",
+                "crates/spyres-next-star/src/init_mod.rs:1765",
+            );
+        }
         if ov.set_initial_dt_yr.is_some() || ov.set_initial_dt_sec.is_some() {
             rc.take(
                 "set_initial_dt",
@@ -1846,7 +1960,9 @@ pub fn apply_start_overrides_with_receipts(
                 "crates/spyres-next-star/src/init_mod.rs:1680",
             );
         }
-        if ov.remove_initial_center_by_temperature.is_some() {
+        if ov.remove_initial_center_by_temperature.is_some()
+            || ov.remove_initial_center_by_entropy.is_some()
+        {
             let zero_v = ov.remove_center_set_zero_v_center.unwrap_or(false);
             rc.take(
                 "remove_center_set_zero_v_center",
@@ -1856,6 +1972,19 @@ pub fn apply_start_overrides_with_receipts(
             );
         }
     }
+}
+
+/// Reads whether a MESA ASCII `.mod` header sets `bit_for_u` (bit `9`) in
+/// `file_type`, without parsing the zone table.
+///
+/// # Errors
+/// Returns [`StarError::Io`] if the file cannot be read, or [`StarError::Model`]
+/// on a malformed header.
+pub fn read_mod_has_u_flag(path: &std::path::Path) -> Result<bool, StarError> {
+    let text = std::fs::read_to_string(path).map_err(StarError::Io)?;
+    let mut lines = text.lines();
+    let (_, flags, _) = parse_header(&mut lines)?;
+    Ok(flags.has_u())
 }
 
 /// Parses a MESA `26.4.1` ASCII `.mod` string into a [`LoadedModel`] aligned

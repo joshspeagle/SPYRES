@@ -321,13 +321,6 @@ fn unsupported_flags_and_j_rot_are_refused_by_name() {
         ),
         (
             UnsupportedModFlags {
-                rti: true,
-                ..UnsupportedModFlags::default()
-            },
-            "RTI",
-        ),
-        (
-            UnsupportedModFlags {
                 d_omega: true,
                 ..UnsupportedModFlags::default()
             },

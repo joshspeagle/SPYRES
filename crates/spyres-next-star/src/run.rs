@@ -68,6 +68,9 @@ pub struct Micro {
     /// Optional entropy-relaxation extra heating term for the energy balance
     /// ([`StarConfig::relax_extra_heat`]).
     pub relax_extra_heat: Option<crate::relax_ops::RelaxEntropyHeat>,
+    /// Shared per-cell injected heating (`erg g^-1 s^-1`) for the
+    /// energy balance when [`StarConfig::extra_heat`] is active.
+    pub injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     /// The run's values a relax changes ([`StarConfig::live`]), which
     /// replace [`Self::irradiation`] when set.
     pub live: Option<crate::irradiation::LiveControls>,
@@ -375,6 +378,7 @@ impl Micro {
             kinetic_in_balance: !cfg.kinetic_balance_fault,
             irradiation: cfg.irradiation,
             relax_extra_heat: cfg.relax_extra_heat.clone(),
+            injected_extra_heat: None,
             live: cfg.live.clone(),
             cgrav: cfg.cgrav.clone(),
         })
@@ -637,7 +641,7 @@ impl Micro {
             ))
         };
         let cgrav = self.cgrav_held();
-        let total = r0.as_ref().map(|r0| {
+        let mut total = r0.as_ref().map(|r0| {
             crate::physics::total_energy_rates_cgrav(
                 &cur.dm,
                 &cur.ln_r,
@@ -656,6 +660,25 @@ impl Micro {
                 (cur.inner.m, &cgrav),
             )
         });
+        // Moving inner-boundary work (`hydro_energy.f90:643`):
+        // `4 pi r_center^2 Peos_start(nz) v_center`.
+        if total_form && cur.inner.r != prev.inner.r {
+            let nz = cur.n_zones();
+            let v_c = (cur.inner.r - prev.inner.r) / dt;
+            let p_c = d_prev
+                .eos
+                .ln_p
+                .val
+                .get(nz.saturating_sub(1))
+                .copied()
+                .map_or(0.0, Exact::exp);
+            let w = FOUR_PI * cur.inner.r * cur.inner.r * p_c * v_c;
+            if let Some(t) = &mut total {
+                if let Some(last) = t.last_mut() {
+                    *last -= w / cur.dm[nz - 1];
+                }
+            }
+        }
         let (a, b) = bdf.map_or((1.0, 0.0), |t| (t.a, t.b));
         // With face velocities (total form only, `#2225`), the change of
         // the cells' kinetic energy over the step, as the energy row takes
@@ -683,6 +706,12 @@ impl Micro {
         let irr_heat = irradiation
             .is_on()
             .then(|| irradiation.heats(cur.ln_r[0], &cur.dm));
+        let inj_heat = self
+            .injected_extra_heat
+            .as_ref()
+            .and_then(|s| s.lock().ok())
+            .filter(|v| v.len() == cur.n_zones())
+            .map(|v| v.clone());
         let relax_xmstar = self
             .relax_extra_heat
             .is_some()
@@ -714,6 +743,7 @@ impl Micro {
             relax_m_above += cur.dm[k];
             let eps = eps_nuc - d.neu.eps_neu.val[k]
                 + irr_heat.as_ref().map_or(0.0, |h| h[k])
+                + inj_heat.as_ref().map_or(0.0, |h| h[k])
                 + relax_h;
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
             let (mut eps_grav, mut eps_grav_c) = match bdf {
@@ -4269,6 +4299,10 @@ struct MeshHandles {
     burn_record: Option<crate::response::SharedBurn>,
     /// With rotation, the mesh's angular-momentum ledger.
     j_ledger: Option<crate::rotation::JLedger>,
+    /// Shared retry-hold state from [`crate::mesa_limits::MesaLimits`], so
+    /// `other_timestep_limit` applies the same `skip_hard_limits` rule and
+    /// sets the hold on retry (`timestep.f90:63, 107-113`).
+    retry_hold: Arc<std::sync::Mutex<crate::mesa_limits::RetryHold>>,
     /// Shared runtime toggle for element diffusion (`StepEdit::diffusion_enabled`).
     diffusion_enabled: Option<Arc<AtomicBool>>,
     /// End-of-run `mixing_type` snapshot (`None` on non-hooked runs).
@@ -4287,6 +4321,8 @@ struct MeshHandles {
     /// Last accepted step's `e E / (amu g)` at `m = 0.5 Msun` when diffusion
     /// is enabled.
     diffusion_core_field: Option<Arc<std::sync::Mutex<Option<f64>>>>,
+    injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    rti_alpha: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -4328,6 +4364,21 @@ fn star_engine(
     // `timestep.f90`.
     comps.limits.doing_relax = relax;
     comps.physics.doing_relax = relax;
+    comps.physics.v_center = cfg.set_v_center.unwrap_or(0.0);
+    cfg.rti.validate()?;
+    if cfg.rti_flag == Some(true) {
+        let eta_slot = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let alpha_slot = Arc::new(std::sync::Mutex::new(Vec::new()));
+        comps.physics.rti = Some(cfg.rti);
+        comps.physics.rti_eta_slot = Some(Arc::clone(&eta_slot));
+        comps.physics.rti_alpha_slot = Some(alpha_slot);
+        comps.physics.rti_h1_idx = micro.net.species.index("h1");
+        comps.physics.rti_mix_factor =
+            if cfg.mix_composition { 1.0 } else { 0.0 };
+        comps.physics.rti_sig_term_limit = cfg.sig_term_limit;
+        comps.transport.rti_ctl = Some(cfg.rti);
+        comps.transport.rti_eta_slot = Some(eta_slot);
+    }
     if let Some(d) = comps.transport.diffusion.as_mut() {
         if d.setup.radaccel.is_some() {
             let rt = micro.kap.op_mono_runtime().ok_or_else(|| {
@@ -4655,6 +4706,8 @@ fn star_engine(
         .diffusion
         .as_ref()
         .map(|d| Arc::clone(&d.last_core_e_over_amu_g));
+    let injected_extra_heat = comps.physics.last_injected_extra_heat.clone();
+    let rti_alpha = comps.physics.rti_alpha_slot.clone();
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
@@ -4673,6 +4726,7 @@ fn star_engine(
             .then(|| comps.physics.burn_record.clone())
             .flatten(),
         j_ledger,
+        retry_hold: Arc::clone(&comps.limits.retry_state),
         diffusion_enabled: comps
             .transport
             .diffusion
@@ -4683,6 +4737,8 @@ fn star_engine(
         rot_products,
         rot_mstar_dot,
         diffusion_core_field,
+        injected_extra_heat,
+        rti_alpha,
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -4694,6 +4750,7 @@ fn star_engine(
     let mut engine = Engine::new(comps, NoExtras, start, settings)?;
     engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     engine.set_remesh_refresh(cfg.remesh_refresh);
+    engine.set_v_center(cfg.set_v_center.unwrap_or(0.0))?;
     Ok((engine, handles, budgeted))
 }
 
@@ -4983,29 +5040,30 @@ pub fn evolve_hooked_stoppable<P: MathPolicy>(
 
 /// Checks the inner boundary before entering the evolution or relaxation
 /// loop (`#2225` G18). `M_center`, `R_center` and `L_center` are carried
-/// as MESA carries them (`star_data`'s fields, constant over a step with
-/// `v_center = 0`); a moving inner boundary (`v_center != 0`) is not built
-/// and is refused.
+/// as MESA carries them (`star_data`'s fields, constant over a step).
+/// `M_center` and `R_center` must be finite and non-negative; `L_center`
+/// (may be negative) and `v_center` (may be non-zero) must be finite.
 ///
 /// # Errors
-/// Returns [`StarError::Model`] when any of `inner.m`, `inner.r`, `inner.l`
-/// is negative or non-finite, or `v_center` is non-zero or non-finite.
+/// Returns [`StarError::Model`] when `inner.m` or `inner.r` is negative or
+/// non-finite, or `inner.l` or `v_center` is non-finite.
 pub fn guard_inner_boundary(
     inner: &spyres_next_engine::state::InnerBoundary,
     v_center: f64,
 ) -> Result<(), StarError> {
-    let ok = |v: f64| v.is_finite() && v >= 0.0;
-    if !(ok(inner.m) && ok(inner.r) && ok(inner.l)) {
+    let ok_nn = |v: f64| v.is_finite() && v >= 0.0;
+    if !(ok_nn(inner.m) && ok_nn(inner.r) && inner.l.is_finite()) {
         return Err(StarError::Model(format!(
             "invalid inner boundary (M_center={} g, R_center={} cm, \
-             L_center={} erg/s): each must be finite and non-negative",
+             L_center={} erg/s): M_center and R_center must be finite and \
+             non-negative; L_center must be finite",
             inner.m, inner.r, inner.l
         )));
     }
-    if v_center != 0.0 {
+    if !v_center.is_finite() {
         return Err(StarError::Model(format!(
-            "a moving inner boundary is not yet supported in evolution \
-             (v_center={v_center} cm/s; v_center support is missing)"
+            "invalid inner boundary velocity (v_center={v_center} cm/s): must \
+             be finite"
         )));
     }
     Ok(())
@@ -5064,7 +5122,11 @@ pub(crate) fn evolve_core_stoppable(
     relax: bool,
     stop_flag: Option<&AtomicBool>,
 ) -> Result<RunOutput, StarError> {
-    guard_inner_boundary(&start.inner, 0.0)?;
+    let mut start = start;
+    if let Some(l) = cfg.set_l_center {
+        start.inner.l = l;
+    }
+    guard_inner_boundary(&start.inner, cfg.set_v_center.unwrap_or(0.0))?;
     // A hook that changes live values needs the run to hold them, from
     // the run's own values.
     let with_live;
@@ -5085,10 +5147,15 @@ pub(crate) fn evolve_core_stoppable(
     // it).
     let with_faces;
     let cfg = if (cfg.extend_net.is_some() || cfg.adjust_net.is_some())
-        && cfg.mesa_faces.is_none()
+        && (cfg.mesa_faces.is_none() || cfg.mixed_faces.is_none())
     {
         let mut c = cfg.clone();
-        c.mesa_faces = Some(crate::remesh::MesaFaces::default());
+        if c.mesa_faces.is_none() {
+            c.mesa_faces = Some(crate::remesh::MesaFaces::default());
+        }
+        if c.mixed_faces.is_none() {
+            c.mixed_faces = Some(crate::remesh::MixedFaces::default());
+        }
         with_faces = c;
         &with_faces
     } else {
@@ -5383,6 +5450,9 @@ pub(crate) fn evolve_core_stoppable(
         relax,
         hooks.is_some(),
     )?;
+    micro
+        .injected_extra_heat
+        .clone_from(&mesh.injected_extra_heat);
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -5924,6 +5994,21 @@ pub(crate) fn evolve_core_stoppable(
             } else {
                 mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take())
             };
+        if let Some(slot) = &mesh.rti_alpha {
+            let next_alpha = slot
+                .lock()
+                .ok()
+                .filter(|v| v.len() == engine.state().n_zones())
+                .map(|v| v.clone());
+            if let Some(values) = next_alpha {
+                engine.set_accepted_field(
+                    crate::rti::ALPHA_FIELD,
+                    "star-rti",
+                    spyres_next_engine::state::RemapPolicy::Conserved,
+                    values,
+                )?;
+            }
+        }
         let start = if mesh.generation.load(Ordering::Acquire) == generation {
             Start::Same(&prev)
         } else {
@@ -6116,6 +6201,48 @@ pub(crate) fn evolve_core_stoppable(
                         crate::receipts::format_violations(&violations)
                     )));
                 }
+            }
+        }
+        if cfg.remove_fallback_at_each_step {
+            let st = engine.state();
+            let d = engine.derived();
+            let nz = st.n_zones();
+            let csound: Vec<f64> = (0..nz)
+                .map(|k| {
+                    let rho = Exact::exp(st.ln_rho[k]);
+                    let p = Exact::exp(d.eos.ln_p.val[k]);
+                    (d.eos.gamma1.val[k] * p / rho).sqrt()
+                })
+                .collect();
+            let cgrav = micro.cgrav_held();
+            if let Some(k0) = crate::rti::fallback_cut_zone(
+                st,
+                &d.eos.e.val,
+                &csound,
+                &cgrav,
+                cfg.fallback_check_total_energy,
+                cfg.remove_fallback_speed_limit,
+            ) {
+                let mut lm = crate::init_mod::LoadedModel {
+                    state: st.clone(),
+                    header: crate::init_mod::ModHeader::default(),
+                    has_mlt_vc: false,
+                    cumulative_energy_error: 0.0,
+                    num_retries: 0,
+                    dt_next: None,
+                    prev_dt: None,
+                    prev_mass_g: None,
+                    prev_n_shells: None,
+                };
+                crate::init_mod::remove_center_at(
+                    &mut lm,
+                    k0,
+                    true,
+                    cfg.remove_center_set_zero_v_center,
+                )?;
+                engine.set_v_center(lm.header.v_center)?;
+                engine.replace_accepted_state(lm.state)?;
+                kept = None;
             }
         }
         let eps_step = step_eps_nuc_with(
@@ -6351,9 +6478,13 @@ pub(crate) fn evolve_core_stoppable(
             } else {
                 0
             };
-            let skip_hard_limit = !cfg.mesa_controls.never_skip_hard_limits
-                && cfg.mesa_controls.relax_hard_limits_after_retry
-                && cur_hook_retries > 0;
+            let model =
+                i64::try_from(engine.state().model_number).unwrap_or(i64::MAX);
+            let skip_hard_limit = mesh
+                .retry_hold
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .skip_hard_limits(&cfg.mesa_controls, model);
             let view_dt = crate::hooks::OtherTimestepView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -6379,10 +6510,22 @@ pub(crate) fn evolve_core_stoppable(
                             "other_timestep_limit gave invalid cap {cap:e} s"
                         )));
                     }
+                    // Apply the engine's own `min_timestep_factor` floor
+                    // (`timestep.f90:354-355`; engine default 0.5, MESA 0.8).
+                    let cap = if cfg.mesa_controls.min_timestep_factor > 0.0 {
+                        cap.max(cfg.mesa_controls.min_timestep_factor * rec.dt)
+                    } else {
+                        cap
+                    };
                     other_dt_cap = Some(cap);
                 }
                 crate::hooks::OtherTimestepDecision::Retry(why) => {
                     if let Some(mut snap) = energy_snap {
+                        eprintln!(
+                            "other_timestep_limit retry model={model} dt={:.3e} s (run_retries={}): {why}",
+                            rec.dt,
+                            run_retries + 1
+                        );
                         hook_retries_model = prev.model_number;
                         hook_retries = cur_hook_retries + 1;
                         let factor =
@@ -6390,6 +6533,10 @@ pub(crate) fn evolve_core_stoppable(
                         let next = (rec.dt * factor).max(f64::MIN_POSITIVE);
                         snap.state.dt = snap.state.dt.min(next);
                         engine.restore(&snap)?;
+                        mesh.retry_hold
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .record_retry(model, cfg.mesa_controls.retry_hold);
                         kept = None;
                         mstar_dot_old = mstar_dot_old_before;
                         was_in_implicit_wind_limit = was_in_limit_before;
@@ -7210,7 +7357,7 @@ mod inner_boundary_tests {
     use spyres_next_engine::state::InnerBoundary;
 
     #[test]
-    fn a_hollow_centre_is_allowed_and_a_moving_or_invalid_one_is_rejected() {
+    fn hollow_negative_l_center_and_moving_v_center_are_allowed_if_finite() {
         assert!(guard_inner_boundary(&InnerBoundary::default(), 0.0).is_ok());
         // `removed.mod` of `gyre_in_mesa_envelope` (MESA 26.4.1).
         let hollow = InnerBoundary {
@@ -7220,9 +7367,19 @@ mod inner_boundary_tests {
         };
         assert!(guard_inner_boundary(&hollow, 0.0).is_ok());
         assert!(guard_inner_boundary(&hollow, -0.0).is_ok());
+        let neg_l = InnerBoundary {
+            l: -4.5e39,
+            ..hollow
+        };
+        assert!(guard_inner_boundary(&neg_l, -5.08e7).is_ok());
         for (label, inner, v_center, tok) in [
-            ("v_center", InnerBoundary::default(), 1.5e5, "v_center"),
             ("v_nan", InnerBoundary::default(), f64::NAN, "v_center"),
+            (
+                "v_inf",
+                InnerBoundary::default(),
+                f64::NEG_INFINITY,
+                "v_center",
+            ),
             (
                 "m_nan",
                 InnerBoundary {

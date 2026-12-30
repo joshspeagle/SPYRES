@@ -45,6 +45,11 @@ pub trait Values {
     fn declared_other_torque(&self) -> bool {
         false
     }
+    /// Whether the case's start `.mod` file carries `u_flag` (`bit_for_u`,
+    /// `read_model.f90:345`). `false` when unset or unknown.
+    fn start_has_u(&self) -> bool {
+        false
+    }
 }
 
 fn real(v: Option<ControlValue>) -> Option<f64> {
@@ -1391,7 +1396,6 @@ const OFF_SWITCHES: &[(&str, &str)] = &[
     ("use_compression_outer_bc", "hydro_eqns.f90"),
     ("use_zero_pgas_outer_bc", "hydro_eqns.f90"),
     ("use_fixed_psurf_outer_bc", "hydro_eqns.f90"),
-    ("use_fixed_vsurf_outer_bc", "hydro_eqns.f90"),
     ("use_rsp_l_eqn_outer_bc", "hydro_temperature.f90:255"),
 ];
 
@@ -2588,6 +2592,12 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "max_model_number"),
     ("controls", "log_l_upper_limit"),
     ("controls", "min_timestep_limit"),
+    ("controls", "inject_until_reach_model_with_total_energy"),
+    ("controls", "base_of_inject_extra_ergs_sec"),
+    ("controls", "total_mass_for_inject_extra_ergs_sec"),
+    ("controls", "start_time_for_inject_extra_ergs_sec"),
+    ("controls", "duration_for_inject_extra_ergs_sec"),
+    ("controls", "inject_extra_ergs_sec"),
     ("controls", "xa_central_lower_limit_species"),
     ("controls", "xa_central_lower_limit"),
     ("controls", "xa_central_upper_limit_species"),
@@ -2690,6 +2700,39 @@ pub const NAMED: &[(&str, &str)] = &[
     ("star_job", "initial_model_relax_num_steps"),
     ("star_job", "radius_in_cm_for_create_initial_model"),
     ("star_job", "remove_initial_center_by_temperature"),
+    ("star_job", "remove_initial_center_by_entropy"),
+    ("star_job", "change_rti_flag"),
+    ("star_job", "change_initial_rti_flag"),
+    ("star_job", "new_rti_flag"),
+    ("star_job", "remove_fallback_at_each_step"),
+    ("star_job", "fallback_check_total_energy"),
+    ("star_job", "remove_fallback_speed_limit"),
+    ("controls", "rti_a"),
+    ("controls", "rti_b"),
+    ("controls", "rti_c"),
+    ("controls", "rti_d"),
+    ("controls", "rti_c_x0_frac"),
+    ("controls", "rti_c_x_factor"),
+    ("controls", "rti_max_alpha"),
+    ("controls", "rti_min_dm_behind_shock_for_full_on"),
+    ("controls", "rti_dm_for_center_eta_nondecreasing"),
+    ("controls", "rti_energy_floor"),
+    ("controls", "rti_d_mix_floor"),
+    ("controls", "rti_min_m_for_d_mix_floor"),
+    ("controls", "rti_log_max_boost"),
+    ("controls", "rti_m_full_boost"),
+    ("controls", "rti_m_no_boost"),
+    ("controls", "rti_smooth_mass"),
+    ("controls", "rti_smooth_iterations"),
+    ("controls", "rti_smooth_fraction"),
+    ("controls", "alpha_rti_diffusion_factor"),
+    ("controls", "dudt_rti_diffusion_factor"),
+    ("controls", "dedt_rti_diffusion_factor"),
+    ("controls", "dlnddt_rti_diffusion_factor"),
+    ("controls", "composition_rti_diffusion_factor"),
+    ("controls", "alpha_rti_src_max_q"),
+    ("controls", "alpha_rti_src_min_q"),
+    ("controls", "alpha_rti_src_min_v_div_cs"),
     ("star_job", "remove_center_adjust_l_center"),
     ("star_job", "remove_center_set_zero_v_center"),
     ("star_job", "replace_initial_element"),
@@ -4150,6 +4193,71 @@ pub fn classify(
                     ))
                 }
             }
+            "set_v_center" | "set_initial_v_center" => {
+                if flag(get(name)) == Some(true) {
+                    let vc = match real(v.get("star_job", "new_v_center", 1)) {
+                        Some(x) if x.is_finite() => x,
+                        _ => {
+                            return Some(refused(
+                                "new_v_center",
+                                "must be a finite real",
+                            ));
+                        }
+                    };
+                    cfg.set_v_center = Some(vc);
+                    Some(Class::Honoured(format!(
+                        "sets v_center = {vc:e} cm/s (run_star_support.f90:2370-2374)"
+                    )))
+                } else {
+                    Some(Class::AtDefault("set_v_center is off"))
+                }
+            }
+            "new_v_center" => {
+                if flag(v.get("star_job", "set_v_center", 1)) == Some(true)
+                    || flag(v.get("star_job", "set_initial_v_center", 1))
+                        == Some(true)
+                {
+                    Some(Class::Honoured(
+                        "read with set_v_center / set_initial_v_center (run_star_support.f90:2370-2374)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(Class::AtDefault("set_v_center is off"))
+                }
+            }
+            "set_l_center" | "set_initial_l_center" => {
+                if flag(get(name)) == Some(true) {
+                    let lc = match real(v.get("star_job", "new_l_center", 1)) {
+                        Some(x) if x.is_finite() => x,
+                        _ => {
+                            return Some(refused(
+                                "new_l_center",
+                                "must be a finite real",
+                            ));
+                        }
+                    };
+                    cfg.set_l_center =
+                        Some(lc * spyres_next_star::consts::L_SUN);
+                    Some(Class::Honoured(format!(
+                        "sets L_center = {lc:e} Lsun (run_star_support.f90:2376-2380)"
+                    )))
+                } else {
+                    Some(Class::AtDefault("set_L_center is off"))
+                }
+            }
+            "new_l_center" => {
+                if flag(v.get("star_job", "set_l_center", 1)) == Some(true)
+                    || flag(v.get("star_job", "set_initial_l_center", 1))
+                        == Some(true)
+                {
+                    Some(Class::Honoured(
+                        "read with set_L_center / set_initial_L_center (run_star_support.f90:2376-2380)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(Class::AtDefault("set_L_center is off"))
+                }
+            }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
             )),
@@ -4390,15 +4498,36 @@ pub fn classify(
                      and >= 0",
                 )),
             },
+            "remove_initial_center_by_entropy" => match real(get(name)) {
+                Some(s) if s.is_finite() && s > 0.0 => {
+                    Some(Class::Honoured(format!(
+                        "removes inner zones with entropy <= {s:e} k_B/baryon \
+                         into State::inner (remove_shells.f90:452-470, 638-700)"
+                    )))
+                }
+                Some(s) if s.is_finite() && s >= 0.0 => Some(Class::Inert(
+                    "remove_initial_center_by_entropy = 0 disables \
+                     center removal (star_job.defaults:2059)",
+                )),
+                _ => Some(refused(
+                    name,
+                    "remove_initial_center_by_entropy must be finite and >= 0",
+                )),
+            },
             "remove_center_adjust_l_center"
             | "remove_center_set_zero_v_center"
                 if flag(get(name)).is_some()
                     && real(get("remove_initial_center_by_temperature"))
-                        == Some(0.0) =>
+                        .unwrap_or(0.0)
+                        <= 0.0
+                    && real(get("remove_initial_center_by_entropy"))
+                        .unwrap_or(0.0)
+                        <= 0.0 =>
             {
                 Some(Class::Inert(
-                    "read only when remove_initial_center_by_temperature \
-                     > 0 removes a centre (remove_shells.f90:665-681)",
+                    "read only when remove_initial_center_by_temperature or \
+                     remove_initial_center_by_entropy > 0 removes a centre \
+                     (remove_shells.f90:665-681)",
                 ))
             }
             "remove_center_adjust_l_center" => match flag(get(name)) {
@@ -4412,13 +4541,73 @@ pub fn classify(
                 )),
             },
             "remove_center_set_zero_v_center" => match flag(get(name)) {
-                Some(b) => Some(Class::Honoured(format!(
-                    "remove_center zeroes v_center when true: {b} \
-                     (remove_shells.f90:681)"
-                ))),
+                Some(b) => {
+                    cfg.remove_center_set_zero_v_center = b;
+                    Some(Class::Honoured(format!(
+                        "remove_center zeroes v_center when true: {b} \
+                         (remove_shells.f90:681)"
+                    )))
+                }
                 None => Some(refused(
                     name,
                     "remove_center_set_zero_v_center must be logical",
+                )),
+            },
+            "change_rti_flag" | "change_initial_rti_flag" | "new_rti_flag" => {
+                let asked = flag(v.get("star_job", "change_rti_flag", 1))
+                    == Some(true)
+                    || flag(v.get("star_job", "change_initial_rti_flag", 1))
+                        == Some(true);
+                if !asked {
+                    return Some(if name == "new_rti_flag" {
+                        Class::Inert(
+                            "read only with change_RTI_flag or change_initial_RTI_flag",
+                        )
+                    } else {
+                        Class::Honoured("no change of RTI_flag".to_owned())
+                    });
+                }
+                let want = flag(v.get("star_job", "new_rti_flag", 1))
+                    .unwrap_or(false);
+                cfg.rti_flag = Some(want);
+                Some(Class::Honoured(format!(
+                    "RTI_flag = {want} (hydro_alpha_rti_eqns.f90, mix_info.f90:1958-2130)"
+                )))
+            }
+            "remove_fallback_at_each_step" => match flag(get(name)) {
+                Some(b) => {
+                    cfg.remove_fallback_at_each_step = b;
+                    Some(Class::Honoured(format!(
+                        "remove_fallback_at_each_step = {b} (remove_shells.f90:268-365)"
+                    )))
+                }
+                None => Some(refused(
+                    name,
+                    "remove_fallback_at_each_step must be logical",
+                )),
+            },
+            "fallback_check_total_energy" => match flag(get(name)) {
+                Some(b) => {
+                    cfg.fallback_check_total_energy = b;
+                    Some(Class::Honoured(format!(
+                        "fallback_check_total_energy = {b} (remove_shells.f90:297)"
+                    )))
+                }
+                None => Some(refused(
+                    name,
+                    "fallback_check_total_energy must be logical",
+                )),
+            },
+            "remove_fallback_speed_limit" => match real(get(name)) {
+                Some(x) if x.is_finite() && x >= 0.0 => {
+                    cfg.remove_fallback_speed_limit = x;
+                    Some(Class::Honoured(format!(
+                        "remove_fallback_speed_limit = {x:e} (remove_shells.f90:348)"
+                    )))
+                }
+                _ => Some(refused(
+                    name,
+                    "remove_fallback_speed_limit must be finite and >= 0",
                 )),
             },
             n if TAU_FACTOR_CONTROLS.contains(&n) && !at_default(n) => Some(match tau_factor(v) {
@@ -5294,19 +5483,21 @@ pub fn classify(
         }
         "use_momentum_outer_bc" => {
             let on = flag(get(name))?;
-            let u_on = (flag(v.get("star_job", "change_u_flag", 1))
+            let u_asked = flag(v.get("star_job", "change_u_flag", 1))
                 == Some(true)
                 || flag(v.get("star_job", "change_initial_u_flag", 1))
-                    == Some(true))
-                && flag(v.get("star_job", "new_u_flag", 1)) == Some(true);
+                    == Some(true);
+            let u_on = (u_asked
+                && flag(v.get("star_job", "new_u_flag", 1)) == Some(true))
+                || (!u_asked && v.start_has_u());
             let t_tau = text(v.get("controls", "atm_option", 1)) == "T_tau";
             if !on {
                 cfg.momentum_outer_bc = false;
                 Class::Honoured("off, MESA's default (hydro_eqns.f90:782)".to_owned())
             } else if u_on {
-                refused(
-                    name,
-                    "use_momentum_outer_BC with u_flag = .true. needs do_surf_Riemann_dudt_eqn (hydro_eqns.f90:1076)",
+                cfg.momentum_outer_bc = true;
+                Class::Honoured(
+                    "do_surf_Riemann_dudt_eqn at surface face with u_flag (hydro_eqns.f90:1076, hydro_riemann.f90:52-58)".to_owned(),
                 )
             } else if !t_tau {
                 refused(
@@ -5555,6 +5746,86 @@ pub fn classify(
         {
             high_t_mesh(v, cfg)?
         }
+        "mesh_delta_coeff_for_hight" | "logt_max_for_standard_mesh_delta_coeff"
+        | "logt_min_for_hight_mesh_delta_coeff" => {
+            Class::Inert("okay_to_remesh = .false.: no remeshing reads it")
+        }
+        "rti_a"
+        | "rti_b"
+        | "rti_c"
+        | "rti_d"
+        | "rti_c_x0_frac"
+        | "rti_c_x_factor"
+        | "rti_max_alpha"
+        | "rti_min_dm_behind_shock_for_full_on"
+        | "rti_dm_for_center_eta_nondecreasing"
+        | "rti_energy_floor"
+        | "rti_d_mix_floor"
+        | "rti_min_m_for_d_mix_floor"
+        | "rti_log_max_boost"
+        | "rti_m_full_boost"
+        | "rti_m_no_boost"
+        | "rti_smooth_mass"
+        | "rti_smooth_fraction"
+        | "alpha_rti_diffusion_factor"
+        | "dudt_rti_diffusion_factor"
+        | "dedt_rti_diffusion_factor"
+        | "dlnddt_rti_diffusion_factor"
+        | "composition_rti_diffusion_factor"
+        | "alpha_rti_src_max_q"
+        | "alpha_rti_src_min_q"
+        | "alpha_rti_src_min_v_div_cs" => {
+            let x = real(get(name))?;
+            let r = &mut cfg.rti;
+            match name {
+                "rti_a" => r.a = x,
+                "rti_b" => r.b = x,
+                "rti_c" => r.c = x,
+                "rti_d" => r.d = x,
+                "rti_c_x0_frac" => r.c_x0_frac = x,
+                "rti_c_x_factor" => r.c_x_factor = x,
+                "rti_max_alpha" => r.max_alpha = x,
+                "rti_min_dm_behind_shock_for_full_on" => {
+                    r.min_dm_behind_shock_for_full_on = x;
+                }
+                "rti_dm_for_center_eta_nondecreasing" => {
+                    r.dm_for_center_eta_nondecreasing = x;
+                }
+                "rti_energy_floor" => r.energy_floor = x,
+                "rti_d_mix_floor" => r.d_mix_floor = x,
+                "rti_min_m_for_d_mix_floor" => r.min_m_for_d_mix_floor = x,
+                "rti_log_max_boost" => r.log_max_boost = x,
+                "rti_m_full_boost" => r.m_full_boost = x,
+                "rti_m_no_boost" => r.m_no_boost = x,
+                "rti_smooth_mass" => r.smooth_mass = x,
+                "rti_smooth_fraction" => r.smooth_fraction = x,
+                "alpha_rti_diffusion_factor" => r.alpha_diffusion_factor = x,
+                "dudt_rti_diffusion_factor" => r.dudt_diffusion_factor = x,
+                "dedt_rti_diffusion_factor" => r.dedt_diffusion_factor = x,
+                "dlnddt_rti_diffusion_factor" => r.dlnddt_diffusion_factor = x,
+                "composition_rti_diffusion_factor" => {
+                    r.composition_diffusion_factor = x;
+                }
+                "alpha_rti_src_max_q" => r.alpha_src_max_q = x,
+                "alpha_rti_src_min_q" => r.alpha_src_min_q = x,
+                _ => r.alpha_src_min_v_div_cs = x,
+            }
+            Class::Honoured(format!(
+                "{name} = {x:e} (hydro_alpha_rti_eqns.f90, mix_info.f90:1958-2305)"
+            ))
+        }
+        "rti_smooth_iterations" => match get(name) {
+            Some(ControlValue::Integer(i)) if i >= 0 => {
+                #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+                {
+                    cfg.rti.smooth_iterations = i as usize;
+                }
+                Class::Honoured(format!(
+                    "RTI_smooth_iterations = {i} (mix_info.f90:2182)"
+                ))
+            }
+            _ => refused(name, "RTI_smooth_iterations must be integer >= 0"),
+        },
         n if remesh
             && (BURN_FACTORS.contains(&n) || BURN_SHARED.contains(&n)) =>
         {
@@ -5886,6 +6157,38 @@ pub fn classify(
                 refused(n, &format!("not implemented ({at})"))
             }
         }
+        "use_fixed_vsurf_outer_bc" => {
+            if flag(get(name)) == Some(true) {
+                let vf = match real(v.get("controls", "fixed_vsurf", 1)) {
+                    Some(x) if x.is_finite() => x,
+                    _ => {
+                        return Some(refused(
+                            "fixed_vsurf",
+                            "must be a finite real",
+                        ));
+                    }
+                };
+                cfg.riemann.fixed_vsurf = Some(vf);
+                Class::Honoured(format!(
+                    "fixed_vsurf outer BC = {vf:e} cm/s (hydro_eqns.f90:1103-1122)"
+                ))
+            } else {
+                cfg.riemann.fixed_vsurf = None;
+                Class::AtDefault("use_fixed_vsurf_outer_bc is off")
+            }
+        }
+        "fixed_vsurf" => {
+            if flag(v.get("controls", "use_fixed_vsurf_outer_bc", 1))
+                == Some(true)
+            {
+                Class::Honoured(
+                    "read with use_fixed_vsurf_outer_bc (hydro_eqns.f90:1103-1122)"
+                        .to_owned(),
+                )
+            } else {
+                Class::AtDefault("use_fixed_vsurf_outer_bc is off")
+            }
+        }
         "screening_mode" => {
             let mode = text(get(name));
             if mode.eq_ignore_ascii_case("chugunov") {
@@ -5985,6 +6288,40 @@ pub fn classify(
         "initial_mass" | "initial_z" | "initial_y" | "initial_he3" => Class::Borrowed(
             "start state: the case's start (its saved model, or the frozen engine's capture)".to_owned(),
         ),
+        "inject_until_reach_model_with_total_energy"
+        | "base_of_inject_extra_ergs_sec"
+        | "total_mass_for_inject_extra_ergs_sec"
+        | "start_time_for_inject_extra_ergs_sec"
+        | "duration_for_inject_extra_ergs_sec"
+        | "inject_extra_ergs_sec" => {
+            let x = real(get(name))?;
+            if !x.is_finite() {
+                return Some(refused(name, "must be finite"));
+            }
+            match name {
+                "inject_until_reach_model_with_total_energy" => {
+                    cfg.extra_heat.target_total_energy = x;
+                }
+                "base_of_inject_extra_ergs_sec" => {
+                    cfg.extra_heat.base_msun = x;
+                }
+                "total_mass_for_inject_extra_ergs_sec" => {
+                    cfg.extra_heat.total_mass_msun = x;
+                }
+                "start_time_for_inject_extra_ergs_sec" => {
+                    cfg.extra_heat.start_time_s = x;
+                }
+                "duration_for_inject_extra_ergs_sec" => {
+                    cfg.extra_heat.duration_s = x;
+                }
+                _ => {
+                    cfg.extra_heat.ergs_per_sec = x;
+                }
+            }
+            Class::Honoured(format!(
+                "{name} = {x:e} (check_for_extra_heat, evolve.f90:1692-1740)"
+            ))
+        }
         n if XA_LIMITS.contains(&n) => {
             if at_default(n) {
                 Class::Honoured("MESA's mass-fraction limits (xa_limits)".to_owned())
@@ -6152,7 +6489,9 @@ mod tests {
         assert!(matches!(cls, Class::Honoured(_)), "{cls:?}");
         assert!(cfg.momentum_outer_bc);
 
-        // u_flag = .true. must be refused explicitly (needs Riemann outer BC).
+        // u_flag = .true. is now honoured with T_tau (direct surface P/T
+        // residual from t_tau_surf_p_and_t_res, hydro_eqns.f90:782, 1076).
+        let mut cfg_u = StarConfig::new("basic.net", 0.02, 2.0);
         let mut u_map = map.clone();
         u_map.insert(
             ("star_job", "change_initial_u_flag"),
@@ -6164,12 +6503,13 @@ mod tests {
             "controls",
             "use_momentum_outer_bc",
             &u_vals,
-            &mut cfg,
+            &mut cfg_u,
             &mut stops,
             false,
         )
         .expect("classified");
-        assert!(matches!(cls_u, Class::Refused { .. }), "{cls_u:?}");
+        assert!(matches!(cls_u, Class::Honoured(_)), "{cls_u:?}");
+        assert!(cfg_u.momentum_outer_bc);
 
         // Non-T_tau atm_option must be refused explicitly.
         let mut g_map = map;

@@ -127,7 +127,6 @@ fn bitmask_refusals_conv_vel_alias_overrides_and_species_rules() {
         (1, "lnPgas"),
         (4, "rotation"),
         (6, "RSP2"),
-        (7, "RTI"),
         (8, "reserved_bit_8"),
         (10, "D_omega"),
         (11, "am_nu_rot"),
@@ -145,6 +144,8 @@ fn bitmask_refusals_conv_vel_alias_overrides_and_species_rules() {
             "bit {bit}: expected '{needle}' in '{err}'"
         );
     }
+    let rti = decode_file_type(1_u32 << 7).expect("bit 7 (RTI) accepted");
+    assert!(rti.has_rti(), "expected has_rti() for bit 7");
     let unk = decode_file_type(1_u32 << 20)
         .expect_err("unknown bit must fail")
         .to_string();

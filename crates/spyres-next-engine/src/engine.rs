@@ -898,6 +898,10 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     rails: Rails,
     dials: Dials,
     species: Vec<Nuclide>,
+    /// Inner-boundary velocity (`cm s^-1`, `v_center`). Non-zero moves
+    /// `trial.inner.r = start.inner.r + dt * v_center` on each try
+    /// (`evolve.f90:571-579`).
+    v_center: f64,
     max_tries: u32,
     /// Composition sensitivity `S` of the cached microphysics (`#2225`);
     /// `0` keeps no zone across a composition change.
@@ -1043,6 +1047,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             rails: settings.rails,
             dials: settings.dials,
             species: settings.species,
+            v_center: 0.0,
             max_tries: settings.max_tries,
             comp_sensitivity: 0.0,
             remesh_refresh: RemeshRefresh::default(),
@@ -1409,6 +1414,81 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         self.remesh_refresh = r;
     }
 
+    /// Sets the moving inner boundary velocity `v_center` (`cm s^-1`,
+    /// `evolve.f90:571-579`). When non-zero, each try advances
+    /// `trial.inner.r = start.inner.r + dt * v_center` and retries if
+    /// `R_center < 0`.
+    ///
+    /// # Errors
+    /// Returns [`EngineError::Component`] if `v_center` is not finite.
+    pub fn set_v_center(&mut self, v_center: f64) -> Result<(), EngineError> {
+        if !v_center.is_finite() {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: format!(
+                    "invalid inner boundary velocity v_center={v_center}: \
+                     must be finite"
+                ),
+            });
+        }
+        self.v_center = v_center;
+        Ok(())
+    }
+
+    /// Writes or updates a component-owned [`crate::state::ZoneField`] on the
+    /// accepted state without disturbing predictor history.
+    ///
+    /// # Errors
+    /// Returns [`EngineError::Component`] if `values.len()` does not match the
+    /// accepted state's zone count.
+    pub fn set_accepted_field(
+        &mut self,
+        name: &'static str,
+        owner: &'static str,
+        policy: crate::state::RemapPolicy,
+        values: Vec<f64>,
+    ) -> Result<(), EngineError> {
+        let cur = self.state.current_mut();
+        if values.len() != cur.n_zones() {
+            return Err(EngineError::Component {
+                component: "engine",
+                message: format!(
+                    "set_accepted_field({name}): length {} != nz {}",
+                    values.len(),
+                    cur.n_zones()
+                ),
+            });
+        }
+        if let Some(f) = cur.fields.iter_mut().find(|f| f.name == name) {
+            f.values = values;
+            f.owner = owner;
+            f.policy = policy;
+        } else {
+            cur.fields.push(crate::state::ZoneField {
+                name,
+                owner,
+                policy,
+                values,
+            });
+        }
+        Ok(())
+    }
+
+    /// Replaces the accepted state (e.g. after a post-step inner core cut),
+    /// clearing predictor history and refreshing shared microphysics.
+    ///
+    /// # Errors
+    /// Returns [`EngineError`] if refreshing derived data fails.
+    pub fn replace_accepted_state(
+        &mut self,
+        state: State,
+    ) -> Result<(), EngineError> {
+        self.state = DoubleBuffer::new(state);
+        self.past.clear();
+        self.refresh_current()?;
+        Ok(())
+    }
+
     /// Sets the external mass-change rate (a binary driver's transfer
     /// rate), used by the recipe's mass-change stage in place of the mesh's
     /// own rate; `None` returns to the mesh's.
@@ -1709,6 +1789,27 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         plan.mark = self.work;
         self.work.record(WorkEvent::Try, 1);
         self.state.reset_trial();
+        if self.v_center != 0.0 {
+            let (start, trial) = self.state.split();
+            let r_new = start.inner.r + plan.dt * self.v_center;
+            if !r_new.is_finite() || r_new < 0.0 {
+                let cause = SolveError::Micro(MicroError::OutOfDomain {
+                    provider: "moving inner boundary (R_center < 0)",
+                    zone: start.n_zones().saturating_sub(1),
+                });
+                self.count_out_of_domain(&cause);
+                let dt = self.components.controller.on_failure(
+                    plan.dt,
+                    &cause,
+                    &self.rails,
+                );
+                return Ok(TryResult::Retry {
+                    dt,
+                    cause: RetryCause::Solve(cause),
+                });
+            }
+            trial.inner.r = r_new;
+        }
         // Any earlier try of this step, whatever its cause, left derived
         // data and predictor trust that belong to its abandoned state.
         self.retrying = plan.retried > 0;

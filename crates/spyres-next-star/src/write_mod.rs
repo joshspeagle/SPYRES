@@ -45,6 +45,7 @@ const BIT_FOR_2MODELS: u32 = 2;
 const BIT_FOR_VELOCITY: u32 = 3;
 const BIT_FOR_ROTATION: u32 = 4;
 const BIT_FOR_MLT_VC: u32 = 5;
+const BIT_FOR_RTI: u32 = 7;
 const BIT_FOR_U: u32 = 9;
 const BIT_FOR_J_ROT: u32 = 12;
 
@@ -71,8 +72,6 @@ pub struct UnsupportedModFlags {
     pub lnpgas: bool,
     /// `bit_for_RSP2` (`w`, `Hp`).
     pub rsp2: bool,
-    /// `bit_for_RTI` (`alpha_RTI`).
-    pub rti: bool,
     /// `bit_for_D_omega` (`D_omega`).
     pub d_omega: bool,
     /// `bit_for_am_nu_rot` (`am_nu_rot`).
@@ -88,7 +87,6 @@ impl UnsupportedModFlags {
         let checks = [
             (self.lnpgas, "lnPgas (bit_for_lnPgas)"),
             (self.rsp2, "RSP2 (w, Hp; bit_for_RSP2)"),
-            (self.rti, "RTI (alpha_RTI; bit_for_RTI)"),
             (self.d_omega, "D_omega (bit_for_D_omega)"),
             (self.am_nu_rot, "am_nu_rot (bit_for_am_nu_rot)"),
             (self.rsp, "RSP (et_RSP, erad_RSP, Fr_RSP; bit_for_RSP)"),
@@ -185,7 +183,6 @@ impl<'a> ModMeta<'a> {
             unsupported: UnsupportedModFlags {
                 lnpgas: false,
                 rsp2: false,
-                rti: false,
                 d_omega: false,
                 am_nu_rot: false,
                 rsp: false,
@@ -430,6 +427,19 @@ pub fn format_mod(
         state.dm.iter().map(|&dm| dm / xmstar).collect()
     };
 
+    let alpha_rti = state
+        .fields
+        .iter()
+        .find(|f| f.name == crate::rti::ALPHA_FIELD)
+        .map(|f| f.values.as_slice());
+    if let Some(a) = alpha_rti {
+        if a.len() != nz {
+            return Err(StarError::Model(format!(
+                "write_mod: column alpha_RTI holds {} values, nz = {nz}",
+                a.len()
+            )));
+        }
+    }
     let mut file_type = 0_u32;
     if meta.prev.is_some() {
         file_type += 1_u32 << BIT_FOR_2MODELS;
@@ -443,6 +453,9 @@ pub fn format_mod(
     }
     if u.is_some() {
         file_type += 1_u32 << BIT_FOR_U;
+    }
+    if alpha_rti.is_some() {
+        file_type += 1_u32 << BIT_FOR_RTI;
     }
     if mlt_vc.is_some() {
         file_type += 1_u32 << BIT_FOR_MLT_VC;
@@ -461,6 +474,9 @@ pub fn format_mod(
     }
     if u.is_some() {
         out.push_str(", cell center Riemann velocities (u)");
+    }
+    if alpha_rti.is_some() {
+        out.push_str(", Rayleigh-Taylor instabilities (alpha_RTI)");
     }
     if mlt_vc.is_some() {
         out.push_str(", mlt convection velocity (mlt_vc)");
@@ -607,6 +623,10 @@ pub fn format_mod(
         out.push_str(&a_field("u", 26));
         out.push(' ');
     }
+    if alpha_rti.is_some() {
+        out.push_str(&a_field("alpha_RTI", 26));
+        out.push(' ');
+    }
     if mlt_vc.is_some() {
         out.push_str(&a_field("mlt_vc", 26));
         out.push(' ');
@@ -634,6 +654,9 @@ pub fn format_mod(
         }
         if let Some(u) = u {
             write1(&mut out, u[k]);
+        }
+        if let Some(a) = alpha_rti {
+            write1(&mut out, a[k]);
         }
         if let Some(vc) = mlt_vc {
             write1(&mut out, vc[k]);

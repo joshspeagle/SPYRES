@@ -101,6 +101,8 @@ pub enum Quantity {
     SpeciesMass(Option<usize>),
     /// `abs(cumulative_energy_error / total_energy)`.
     RelRunEErr,
+    /// `R_center` (cm, `do_one_utils.f90:1097`).
+    CenterR,
     /// `fe_core_infall` (cm s^-1, [`Report::fe_core_infall`]).
     FeCoreInfall,
     /// `abs(error_in_energy_conservation / total_energy_end)` of the step
@@ -281,6 +283,7 @@ pub const KINDS: &[Kind] = &[
     k("power_nuc_burn_lower_limit", 1077, Below, Compare),
     k("power_h_burn_lower_limit", 1081, Below, Compare),
     k("power_he_burn_lower_limit", 1085, Below, Compare),
+    k("center_r_lower_limit", 1097, Below, Compare),
     k("fe_core_infall_limit", 1101, Above, StopIfEnergy),
     // `stop_near_zams`, with `Lnuc_div_L_zams_limit` as its limit.
     k("stop_near_zams", 1166, AtLeast, Stop),
@@ -336,6 +339,7 @@ pub fn mesa_termination_code(control: &str) -> Option<&'static str> {
         "power_nuc_burn_lower_limit" => "power_nuc_burn_lower_limit",
         "power_h_burn_lower_limit" => "power_h_burn_lower_limit",
         "power_he_burn_lower_limit" => "power_he_burn_lower_limit",
+        "center_r_lower_limit" => "center_R_lower_limit",
         "fe_core_infall_limit" => "fe_core_infall_limit",
         "stop_near_zams" => "Lnuc_div_L_zams_limit",
         "stop_at_phase_tp_agb" => "phase_TP_AGB",
@@ -389,6 +393,7 @@ impl Kind {
             "co_core_mass_limit" => Q::CoCoreMass,
             "he_layer_mass_lower_limit" => Q::HeLayerMass,
             "remnant_mass_min_limit" => Q::RemnantMass,
+            "center_r_lower_limit" => Q::CenterR,
             "fe_core_infall_limit" => Q::FeCoreInfall,
             "gamma_center_limit" => Q::CenterGamma,
             _ if c.starts_with("xa_central") => Q::CenterAvgX(sp),
@@ -1086,6 +1091,7 @@ impl Measure for StateMeasure<'_> {
                 Some(Ok(v)) => *v,
                 Some(Err(e)) => return Err(Unmeasured::Failed(e.clone())),
             },
+            Quantity::CenterR => s.inner.r,
             Quantity::FeCoreInfall => {
                 self.report.fe_core_infall().map_err(failed)?
             }
@@ -1738,6 +1744,7 @@ mod tests {
             ("power_nuc_burn_lower_limit", "power_nuc_burn_lower_limit"),
             ("power_h_burn_lower_limit", "power_h_burn_lower_limit"),
             ("power_he_burn_lower_limit", "power_he_burn_lower_limit"),
+            ("center_r_lower_limit", "center_R_lower_limit"),
             ("fe_core_infall_limit", "fe_core_infall_limit"),
             ("stop_near_zams", "Lnuc_div_L_zams_limit"),
             ("stop_at_phase_tp_agb", "phase_TP_AGB"),

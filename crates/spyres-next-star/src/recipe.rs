@@ -401,6 +401,9 @@ pub struct StarConfig {
     /// ([`crate::relax_ops::RelaxEntropyHeat`]); `None` outside
     /// `relax_entropy`.
     pub relax_extra_heat: Option<crate::relax_ops::RelaxEntropyHeat>,
+    /// MESA's targeted energy injection (`check_for_extra_heat`,
+    /// `evolve.f90:1692-1740`; [`crate::extra_heat`]); off by default.
+    pub extra_heat: crate::extra_heat::ExtraHeatInjection,
     /// Values a relax changes between models
     /// ([`crate::irradiation::LiveControls`]); `None` (default) outside a
     /// relax that changes them.
@@ -669,6 +672,10 @@ pub struct StarConfig {
     /// which its first plan refuses unless the run skips that plan
     /// ([`StarConfig::first_model_of_run`]).
     pub mesa_faces: Option<crate::remesh::MesaFaces>,
+    /// Shared mixed-face buffer carried across mid-run engine rebuilds
+    /// alongside [`Self::mesa_faces`] (`adjust_xyz.f90:73-243`). `None`
+    /// (default): the run starts with a fresh empty buffer.
+    pub mixed_faces: Option<crate::remesh::MixedFaces>,
     /// MESA's automatic network extension (`&star_job auto_extend_net`,
     /// `run_star_support.f90:579-582, 1804-1886`): before each step the
     /// run changes its network as MESA's `extend_net` does
@@ -841,6 +848,13 @@ pub struct StarConfig {
     /// (`star/private/net.f90:685`,
     /// [`spyres_next_net::provider::CompiledNetwork::set_use_3a_fl87`]).
     pub use_3a_fl87: bool,
+    /// MESA's `set_v_center` / `set_initial_v_center` paired with
+    /// `new_v_center` (`cm s^-1`, `run_star_support.f90:2370-2374`).
+    pub set_v_center: Option<f64>,
+    /// MESA's `set_L_center` / `set_initial_L_center` paired with
+    /// `new_L_center` (`erg s^-1`, converted from `Lsun` at intake per
+    /// `run_star_support.f90:2376-2380`).
+    pub set_l_center: Option<f64>,
     /// MESA's `screening_mode` (`controls`, default `Chugunov`): plasma
     /// screening prescription (`Chugunov` or `Extended`) passed to
     /// [`spyres_next_net::provider::CompiledNetwork::set_screening_mode`].
@@ -985,6 +999,19 @@ pub struct StarConfig {
     /// [`crate::physics::Riemann`]), read when [`Self::u_flag`] is
     /// `Some(true)`.
     pub riemann: crate::physics::Riemann,
+    /// `change_RTI_flag` / `change_initial_RTI_flag` paired with `new_RTI_flag`
+    /// (`None`: unchanged / follow start state).
+    pub rti_flag: Option<bool>,
+    /// Rayleigh-Taylor instability controls ([`crate::rti::RtiControls`]).
+    pub rti: crate::rti::RtiControls,
+    /// `&star_job remove_fallback_at_each_step`.
+    pub remove_fallback_at_each_step: bool,
+    /// `&star_job fallback_check_total_energy`.
+    pub fallback_check_total_energy: bool,
+    /// `&star_job remove_fallback_speed_limit`.
+    pub remove_fallback_speed_limit: f64,
+    /// `&star_job remove_center_set_zero_v_center`.
+    pub remove_center_set_zero_v_center: bool,
     /// Temperature/timestep bounds where face velocity is forced to zero
     /// (`velocity_logT_lower_bound`,
     /// `max_dt_yrs_for_velocity_logT_lower_bound`).
@@ -1220,6 +1247,7 @@ impl StarConfig {
             surface: crate::surface::Surface::Grey,
             irradiation: crate::irradiation::Irradiation::default(),
             relax_extra_heat: None,
+            extra_heat: crate::extra_heat::ExtraHeatInjection::default(),
             live: None,
             entropy_relax_heat: None,
             star_cut: None,
@@ -1288,6 +1316,7 @@ impl StarConfig {
             sig_limit: crate::sig_limit::SigLimit::default(),
             face_log: None,
             mesa_faces: None,
+            mixed_faces: None,
             extend_net: None,
             adjust_net: None,
             cgrav: None,
@@ -1343,6 +1372,12 @@ impl StarConfig {
             use_drag_energy: true,
             u_flag: None,
             riemann: crate::physics::Riemann::MESA_DEFAULTS,
+            rti_flag: None,
+            rti: crate::rti::RtiControls::default(),
+            remove_fallback_at_each_step: false,
+            fallback_check_total_energy: false,
+            remove_fallback_speed_limit: 0.1,
+            remove_center_set_zero_v_center: false,
             velocity_bounds: crate::velocity::VelocityBounds::default(),
             rotation: None,
             rotation_run: None,
@@ -1356,6 +1391,8 @@ impl StarConfig {
             non_nuc_neu_factor: 1.0,
             max_abar_for_burning: spyres_next_net::provider::MAX_ABAR_DEFAULT,
             use_3a_fl87: false,
+            set_v_center: None,
+            set_l_center: None,
             screening_mode: spyres_next_net::ScreeningMode::Chugunov,
             max_number_retries: None,
             mesh_merge_if_dlnr_too_small: false,
@@ -2285,8 +2322,14 @@ impl StarConfig {
         // the remesher, and `check_dX` in the MESA limits.
         let faces = ((self.remesh && self.mesh_boundary_dq > 0.0)
             || self.mesa_limits)
-            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+            .then(|| {
+                self.mixed_faces.as_ref().map_or_else(
+                    || Arc::new(std::sync::Mutex::new(Vec::new())),
+                    |f| Arc::clone(&f.0),
+                )
+            });
         mesh.mixed_faces.clone_from(&faces);
+        mesh.init_accepted_mixed_faces();
         mesh.mesa_merge = self.remesh && self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
         mesh.amr = self.amr.clone();
@@ -2317,6 +2360,7 @@ impl StarConfig {
                 )
             });
         mesh.mesa_faces.clone_from(&mesa_faces);
+        mesh.init_accepted_mesa_faces();
         net.attach_eos(&eos);
         let mut composer = self.composer(&net, &mesh.generation);
         let sticky = crate::sticky::GradrSticky::new(
@@ -2449,6 +2493,25 @@ impl StarConfig {
                 s.first_model_of_run = self.first_model_of_run;
                 s.irradiation = self.irradiation;
                 s.relax_extra_heat.clone_from(&self.relax_extra_heat);
+                s.extra_heat_cfg = self.extra_heat;
+                s.extra_heat_end_time = if self.extra_heat.is_active() {
+                    let lim = |ctrl: &str, unit: f64| {
+                        self.stops
+                            .conditions()
+                            .iter()
+                            .find(|c| c.control() == ctrl)
+                            .map(|c| c.limit * unit)
+                    };
+                    lim("max_age_in_seconds", 1.0)
+                        .or_else(|| lim("max_age_in_days", 86_400.0))
+                        .or_else(|| lim("max_age", crate::consts::YEAR))
+                } else {
+                    None
+                };
+                if self.extra_heat.is_active() {
+                    s.last_injected_extra_heat =
+                        Some(Arc::new(std::sync::Mutex::new(Vec::new())));
+                }
                 s.live.clone_from(&self.live);
                 s.entropy_relax_heat.clone_from(&self.entropy_relax_heat);
                 s.t_tau_gradr_factor = self.t_tau_gradr_factor;
@@ -2947,7 +3010,7 @@ impl StarConfig {
                     );
                     rc.take(
                         "use_fixed_vsurf_outer_bc",
-                        ReceiptValue::Bool(false),
+                        ReceiptValue::Bool(self.riemann.fixed_vsurf.is_some()),
                         "StarConfig::components",
                         at,
                     );
@@ -3361,6 +3424,7 @@ impl StarConfig {
             sig_limit,
             face_log,
             mesa_faces,
+            mixed_faces,
             extend_net,
             cgrav,
             core_definition,
@@ -3407,6 +3471,14 @@ impl StarConfig {
             non_nuc_neu_factor,
             max_abar_for_burning,
             use_3a_fl87,
+            set_v_center,
+            set_l_center,
+            rti_flag,
+            rti,
+            remove_fallback_at_each_step,
+            fallback_check_total_energy,
+            remove_fallback_speed_limit,
+            remove_center_set_zero_v_center,
             screening_mode,
             max_number_retries,
             mesh_merge_if_dlnr_too_small,
@@ -3456,6 +3528,7 @@ impl StarConfig {
             use_accreted_material_j,
             accreted_material_j,
             relax_extra_heat,
+            extra_heat,
             amr,
             adjust_net,
             receipts,
@@ -3603,6 +3676,7 @@ impl StarConfig {
             ("sig_limit", d(sig_limit)),
             ("face_log", d(&face_log.is_some())),
             ("mesa_faces", d(&mesa_faces.is_some())),
+            ("mixed_faces", d(&mixed_faces.is_some())),
             ("extend_net", d(extend_net)),
             (
                 "cgrav",
@@ -3710,6 +3784,35 @@ impl StarConfig {
         }
         if relax_extra_heat.is_some() {
             v.push(("relax_extra_heat", "on".to_owned()));
+        }
+        if extra_heat.is_active() {
+            v.push(("extra_heat", format!("{extra_heat:?}")));
+        }
+        if let Some(vc) = set_v_center {
+            v.push(("set_v_center", d(vc)));
+        }
+        if let Some(lc) = set_l_center {
+            v.push(("set_l_center", d(lc)));
+        }
+        if let Some(rf) = rti_flag {
+            v.push(("rti_flag", d(rf)));
+        }
+        if *rti_flag == Some(true) {
+            v.push(("rti", format!("{rti:?}")));
+        }
+        if *remove_fallback_at_each_step {
+            v.push(("remove_fallback_at_each_step", "true".to_owned()));
+            v.push((
+                "fallback_check_total_energy",
+                d(fallback_check_total_energy),
+            ));
+            v.push((
+                "remove_fallback_speed_limit",
+                d(remove_fallback_speed_limit),
+            ));
+        }
+        if *remove_center_set_zero_v_center {
+            v.push(("remove_center_set_zero_v_center", "true".to_owned()));
         }
         if let Some(an) = adjust_net {
             v.push(("adjust_net", d(an)));

@@ -52,36 +52,39 @@ impl Default for OtherTimestepLimitControls {
 
 /// Evaluates `set_other_timestep_limit` (`timestep_limit.inc:43-184`).
 /// Active for `model_number` in `29..=42`.
-#[must_use]
+///
+/// # Errors
+/// Returns an error when `view.ln_t_start` and `view.state.ln_t` differ in
+/// length.
 pub fn eval_other_timestep_limit(
     ctl: &OtherTimestepLimitControls,
     view: &OtherTimestepView<'_>,
-) -> OtherTimestepDecision {
+) -> Result<OtherTimestepDecision, String> {
     let m = view.state.model_number;
     if !(29..=42).contains(&m) {
-        return OtherTimestepDecision::KeepGoing;
+        return Ok(OtherTimestepDecision::KeepGoing);
     }
     // 1. check_rotation_steps_limit (timestep_limit.inc:134-152)
     if view.num_retries == 0 {
-        return OtherTimestepDecision::Retry(format!(
+        return Ok(OtherTimestepDecision::Retry(format!(
             "check_rotation_steps_limit forced retry at model {m}"
-        ));
+        )));
     }
     if view.state.j_rot.is_some() {
         if !view.skip_hard_limit
             && view.num_rotation_solver_steps > ctl.rotation_steps_hard_limit
         {
-            return OtherTimestepDecision::Retry(format!(
+            return Ok(OtherTimestepDecision::Retry(format!(
                 "num_rotation_solver_steps {} > hard limit {}",
                 view.num_rotation_solver_steps, ctl.rotation_steps_hard_limit
-            ));
+            )));
         }
         if ctl.rotation_steps_limit > 0
             && view.num_rotation_solver_steps > ctl.rotation_steps_limit
         {
             let ratio = view.num_rotation_solver_steps as f64
                 / ctl.rotation_steps_limit as f64;
-            return OtherTimestepDecision::Cap(view.dt / ratio);
+            return Ok(OtherTimestepDecision::Cap(view.dt / ratio));
         }
     }
     // 2. check_delta_mdot (timestep_limit.inc:155-183)
@@ -94,56 +97,61 @@ pub fn eval_other_timestep_limit(
                 && !view.skip_hard_limit
                 && delta_mdot > ctl.delta_mdot_hard_limit
             {
-                return OtherTimestepDecision::Retry(format!(
+                return Ok(OtherTimestepDecision::Retry(format!(
                     "delta_mdot_hard_limit {delta_mdot:.3e} > {:.3e}",
                     ctl.delta_mdot_hard_limit
-                ));
+                )));
             }
             if ctl.delta_mdot_limit > 0.0 && delta_mdot > ctl.delta_mdot_limit {
                 let ratio = delta_mdot / ctl.delta_mdot_limit;
-                return OtherTimestepDecision::Cap(view.dt / ratio);
+                return Ok(OtherTimestepDecision::Cap(view.dt / ratio));
             }
         }
     }
     // 3. check_dlgT_change (timestep_limit.inc:96-131)
-    if view.ln_t_start.len() == view.state.ln_t.len() {
-        let lim = LN10 * ctl.delta_lgt_limit_min_lgt;
-        let mut max_dlnt = 0.0_f64;
-        let mut worst_k: Option<usize> = None;
-        for (k, (&lt, &lt0)) in view
-            .state
-            .ln_t
-            .iter()
-            .zip(view.ln_t_start.iter())
-            .enumerate()
-        {
-            if lt < lim {
-                continue;
-            }
-            let d = (lt - lt0).abs();
-            if d > max_dlnt {
-                max_dlnt = d;
-                worst_k = Some(k);
-            }
+    if view.ln_t_start.len() != view.state.ln_t.len() {
+        return Err(format!(
+            "check_dlgT_change: ln_t_start len {} != state.ln_t len {}",
+            view.ln_t_start.len(),
+            view.state.ln_t.len()
+        ));
+    }
+    let lim = LN10 * ctl.delta_lgt_limit_min_lgt;
+    let mut max_dlnt = 0.0_f64;
+    let mut worst_k: Option<usize> = None;
+    for (k, (&lt, &lt0)) in view
+        .state
+        .ln_t
+        .iter()
+        .zip(view.ln_t_start.iter())
+        .enumerate()
+    {
+        if lt < lim {
+            continue;
         }
-        if let Some(k) = worst_k {
-            let dlgt = max_dlnt / LN10;
-            if ctl.delta_lgt_hard_limit > 0.0
-                && !view.skip_hard_limit
-                && dlgt > ctl.delta_lgt_hard_limit
-            {
-                return OtherTimestepDecision::Retry(format!(
-                    "check_dlgT_change hard limit cell {k}: {dlgt:.3e} > {:.3e}",
-                    ctl.delta_lgt_hard_limit
-                ));
-            }
-            if ctl.delta_lgt_limit > 0.0 && dlgt > ctl.delta_lgt_limit {
-                let ratio = dlgt / ctl.delta_lgt_limit;
-                return OtherTimestepDecision::Cap(view.dt / ratio);
-            }
+        let d = (lt - lt0).abs();
+        if d > max_dlnt {
+            max_dlnt = d;
+            worst_k = Some(k);
         }
     }
-    OtherTimestepDecision::KeepGoing
+    if let Some(k) = worst_k {
+        let dlgt = max_dlnt / LN10;
+        if ctl.delta_lgt_hard_limit > 0.0
+            && !view.skip_hard_limit
+            && dlgt > ctl.delta_lgt_hard_limit
+        {
+            return Ok(OtherTimestepDecision::Retry(format!(
+                "check_dlgT_change hard limit cell {k}: {dlgt:.3e} > {:.3e}",
+                ctl.delta_lgt_hard_limit
+            )));
+        }
+        if ctl.delta_lgt_limit > 0.0 && dlgt > ctl.delta_lgt_limit {
+            let ratio = dlgt / ctl.delta_lgt_limit;
+            return Ok(OtherTimestepDecision::Cap(view.dt / ratio));
+        }
+    }
+    Ok(OtherTimestepDecision::KeepGoing)
 }
 
 #[cfg(test)]
@@ -204,16 +212,19 @@ mod tests {
         let lt0 = [10.0];
         let s28 = test_state(28, vec![10.0]);
         assert_eq!(
-            eval_other_timestep_limit(&ctl, &base_view(&s28, &sp, &lt0, 0)),
+            eval_other_timestep_limit(&ctl, &base_view(&s28, &sp, &lt0, 0))
+                .expect("m28"),
             OtherTimestepDecision::KeepGoing
         );
         let s29 = test_state(29, vec![10.0]);
         assert!(matches!(
-            eval_other_timestep_limit(&ctl, &base_view(&s29, &sp, &lt0, 0)),
+            eval_other_timestep_limit(&ctl, &base_view(&s29, &sp, &lt0, 0))
+                .expect("m29"),
             OtherTimestepDecision::Retry(msg) if msg.contains("forced retry")
         ));
         assert_eq!(
-            eval_other_timestep_limit(&ctl, &base_view(&s29, &sp, &lt0, 1)),
+            eval_other_timestep_limit(&ctl, &base_view(&s29, &sp, &lt0, 1))
+                .expect("m29 retry"),
             OtherTimestepDecision::KeepGoing
         );
     }
@@ -230,6 +241,7 @@ mod tests {
         let lt0 = [4.0 * LN10];
         let s_cap = test_state(30, vec![(4.0 + 2.0e-5) * LN10]);
         match eval_other_timestep_limit(&ctl, &base_view(&s_cap, &sp, &lt0, 1))
+            .expect("cap")
         {
             OtherTimestepDecision::Cap(cap) => {
                 assert!((cap - 5.0e4).abs() <= 1.0e-6, "cap={cap}");
@@ -238,9 +250,17 @@ mod tests {
         }
         let s_hard = test_state(30, vec![(4.0 + 2.0e-4) * LN10]);
         assert!(matches!(
-            eval_other_timestep_limit(&ctl, &base_view(&s_hard, &sp, &lt0, 1)),
+            eval_other_timestep_limit(&ctl, &base_view(&s_hard, &sp, &lt0, 1))
+                .expect("hard"),
             OtherTimestepDecision::Retry(msg) if msg.contains("check_dlgT_change")
         ));
+        // Mismatched ln_t_start length must error loudly instead of skipping.
+        let lt0_short = [4.0 * LN10, 4.0 * LN10];
+        assert!(eval_other_timestep_limit(
+            &ctl,
+            &base_view(&s_hard, &sp, &lt0_short, 1)
+        )
+        .is_err());
     }
 
     #[test]
@@ -258,12 +278,12 @@ mod tests {
         v.mdot_old = 0.0;
         // delta_mdot = 2e-3 / (1e-3 + 0.5 * 2e-3) = 1.0 -> KeepGoing
         assert_eq!(
-            eval_other_timestep_limit(&ctl, &v),
+            eval_other_timestep_limit(&ctl, &v).expect("keep"),
             OtherTimestepDecision::KeepGoing
         );
         v.mdot = 1.0e-2 * (M_SUN / YEAR);
         // delta_mdot = 1e-2 / (1e-3 + 0.5 * 1e-2) = 1.6667 -> Cap(6.0e4)
-        match eval_other_timestep_limit(&ctl, &v) {
+        match eval_other_timestep_limit(&ctl, &v).expect("cap") {
             OtherTimestepDecision::Cap(cap) => {
                 assert!((cap - 6.0e4).abs() <= 1.0, "cap={cap}");
             }
@@ -272,7 +292,7 @@ mod tests {
         let mut ctl_hard = ctl;
         ctl_hard.delta_mdot_hard_limit = 1.2;
         assert!(matches!(
-            eval_other_timestep_limit(&ctl_hard, &v),
+            eval_other_timestep_limit(&ctl_hard, &v).expect("hard"),
             OtherTimestepDecision::Retry(msg) if msg.contains("delta_mdot_hard_limit")
         ));
     }

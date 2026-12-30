@@ -16,6 +16,7 @@
 mod accreted_material_j;
 mod adjust_net;
 mod alpha;
+mod ccsn_iip;
 mod check_pulse_atm;
 mod conductive_flame;
 mod conv_core_cpm;
@@ -62,6 +63,9 @@ pub use accreted_material_j::{
 };
 pub use adjust_net::{AdjustNet, ADJUST_NET_DECL};
 pub use alpha::HydrogenAlpha;
+pub use ccsn_iip::{
+    boxcar_smooth_xa, place_ni56_shell, CcsnIipHooks, CCSN_IIP_DECL,
+};
 pub use check_pulse_atm::CheckPulseAtm;
 pub use conductive_flame::{
     build_isothermal_ball_state, flame_properties, ConductiveFlame,
@@ -253,6 +257,9 @@ pub fn hooks_for(
     if case == "other_physics_hooks" {
         return Ok(Some(Box::new(OtherPhysicsHooks::from_values(values)?)));
     }
+    if case == "ccsn_IIp" {
+        return Ok(Some(Box::new(CcsnIipHooks::from_values(values)?)));
+    }
     if case == "conductive_flame" {
         return Ok(Some(Box::new(ConductiveFlame::from_values(values)?)));
     }
@@ -278,10 +285,11 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 62] = [
+pub const HOOKED: [&str; 63] = [
     "other_physics_hooks",
     "accreted_material_j",
     "adjust_net",
+    "ccsn_IIp",
     "conductive_flame",
     "radiative_levitation",
     "conv_core_cpm",

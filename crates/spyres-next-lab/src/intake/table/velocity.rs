@@ -36,7 +36,8 @@ pub(super) fn classify(
     // MESA's cell velocities (`u_flag`), asked by the part.
     let u_asked = on("star_job", "change_u_flag")
         || on("star_job", "change_initial_u_flag");
-    let u_on = u_asked && on("star_job", "new_u_flag");
+    let u_on = (u_asked && on("star_job", "new_u_flag"))
+        || (!u_asked && v.start_has_u());
     match (group, name) {
         (
             "star_job",
@@ -62,15 +63,22 @@ pub(super) fn classify(
         ("controls", "use_compression_outer_bc") if u_on => {
             let want = on(group, name);
             cfg.riemann.compression_bc = want;
+            let alt_bc = on("controls", "use_fixed_vsurf_outer_bc")
+                || on("controls", "use_momentum_outer_bc");
             Some(if want {
                 Class::Honoured(
                     "the momentum row of cell 1 is the compression boundary (hydro_eqns.f90:1084-1100)"
                         .to_owned(),
                 )
+            } else if alt_bc {
+                Class::Honoured(
+                    "off; replaced by use_fixed_vsurf_outer_BC or use_momentum_outer_BC"
+                        .to_owned(),
+                )
             } else {
                 refused(
                     name,
-                    "with u_flag only the compression outer boundary is provided (#2225)",
+                    "with u_flag only the compression, fixed_vsurf, or momentum outer boundary is provided (#2225)",
                 )
             })
         }

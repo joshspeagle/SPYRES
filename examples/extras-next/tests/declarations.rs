@@ -80,8 +80,46 @@ fn x_entries(text: &str) -> BTreeSet<String> {
 /// Whether `line` reads entry `name` (`x_ctrl(9)`), spaces ignored. Also
 /// matches `s%x_ctrl(j)` when an upstream subroutine indexes by overshoot set
 /// `j` (`extended_convective_penetration`, `src/run_star_extras.f90:269`).
+fn fortran_int_params(
+    text: &str,
+) -> std::collections::BTreeMap<String, String> {
+    let mut map = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        let code = line.split('!').next().unwrap_or("").to_lowercase();
+        let Some(rest) = code.split_once("::").map(|(_, r)| r) else {
+            continue;
+        };
+        if !code.contains("parameter") || !code.contains("integer") {
+            continue;
+        }
+        for item in rest.split(',') {
+            let Some((k, v)) = item.split_once('=') else {
+                continue;
+            };
+            let key = k.trim();
+            let val = v.trim();
+            if !key.is_empty()
+                && val.chars().all(|c| c.is_ascii_digit())
+                && !val.is_empty()
+            {
+                map.insert(key.to_owned(), val.to_owned());
+            }
+        }
+    }
+    map
+}
+
 fn reads(line: &str, name: &str) -> bool {
-    let code: String = line
+    let empty = std::collections::BTreeMap::new();
+    reads_with_params(line, name, &empty)
+}
+
+fn reads_with_params(
+    line: &str,
+    name: &str,
+    params: &std::collections::BTreeMap<String, String>,
+) -> bool {
+    let mut code: String = line
         .split('!')
         .next()
         .unwrap_or("")
@@ -92,8 +130,22 @@ fn reads(line: &str, name: &str) -> bool {
     if code.contains(&format!("%{name}")) {
         return true;
     }
-    name.split_once('(')
-        .is_some_and(|(prefix, _)| code.contains(&format!("%{prefix}(j)")))
+    if let Some((prefix, idx)) = name.split_once('(') {
+        if code.contains(&format!("%{prefix}(j)")) {
+            return true;
+        }
+        for (p, v) in params {
+            let pat = format!("%{prefix}({p})");
+            if code.contains(&pat) {
+                code = code.replace(&pat, &format!("%{prefix}({v})"));
+            }
+        }
+        let target = format!("%{prefix}({idx}");
+        if code.contains(&target) {
+            return true;
+        }
+    }
+    false
 }
 
 #[test]
@@ -236,11 +288,12 @@ fn every_cited_read_line_reads_its_entry() {
                 inputs().join(path)
             };
             let text = std::fs::read_to_string(&file).unwrap();
+            let params = fortran_int_params(&text);
             let all_lines: Vec<&str> = text.lines().collect();
             for n in lines.split(',') {
                 let n: usize = n.trim().parse().unwrap();
                 assert!(
-                    reads(all_lines[n - 1], c.name),
+                    reads_with_params(all_lines[n - 1], c.name, &params),
                     "{case} {}: {path}:{n} is {:?}",
                     c.name,
                     all_lines[n - 1]
@@ -481,9 +534,9 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // (`use_other_cgrav`), `accreted_material_j` (`use_other_adjust_mdot`),
     // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`),
     // `other_physics_hooks` (8 src/inc-enabled switches),
-    // `simplex_solar_calibration` (`use_other_mesh_functions`), plus
-    // the `rsp_*` hooks.
-    assert_eq!(hooked, 27);
+    // `simplex_solar_calibration` (`use_other_mesh_functions`),
+    // `ccsn_IIp`, plus the `rsp_*` hooks.
+    assert_eq!(hooked, 28);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

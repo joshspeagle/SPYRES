@@ -2453,28 +2453,40 @@ impl Composer {
                             || split.as_ref().is_some_and(|c| c[k])
                     })
                     .collect();
+                let eps_fac = self.net.network().output_factors()[0];
                 let eps_bind: Option<Vec<f64>> = if self.burn_row_compose {
-                    if self.q_per_mol.len() != n {
-                        return Err(err(
-                            "STAR_BURN_ROW=compose: nuclide binding Q \
+                    if eps_fac == 0.0 {
+                        Some(vec![0.0; nz])
+                    } else {
+                        if self.q_per_mol.len() != n {
+                            return Err(err(
+                                "STAR_BURN_ROW=compose: nuclide binding Q \
                                  missing for network species"
-                                .into(),
-                        ));
+                                    .into(),
+                            ));
+                        }
+                        let m = memo.as_ref().ok_or_else(|| {
+                            err("STAR_BURN_ROW=compose: missing network memo"
+                                .into())
+                        })?;
+                        let mut eb = rate_eps_bind(
+                            n,
+                            &self.q_per_mol,
+                            &m.dydt,
+                            &m.jac,
+                            &m.eps,
+                            &m.d_eps_neu_dy,
+                            &step,
+                            &alone,
+                        )?;
+                        #[allow(clippy::float_cmp)]
+                        if eps_fac != 1.0 {
+                            for v in &mut eb {
+                                *v *= eps_fac;
+                            }
+                        }
+                        Some(eb)
                     }
-                    let m = memo.as_ref().ok_or_else(|| {
-                        err("STAR_BURN_ROW=compose: missing network memo"
-                            .into())
-                    })?;
-                    Some(rate_eps_bind(
-                        n,
-                        &self.q_per_mol,
-                        &m.dydt,
-                        &m.jac,
-                        &m.eps,
-                        &m.d_eps_neu_dy,
-                        &step,
-                        &alone,
-                    )?)
                 } else {
                     None
                 };
@@ -3015,32 +3027,43 @@ impl Composer {
         let n3 = dim.n3();
         let nz = state.n_zones();
         let cut = r.fast_rate_above;
+        let eps_fac = self.net.network().output_factors()[0];
         let (bind_diff, bind_cells, eps_bind, eps_neu) = if self
             .burn_row_compose
         {
-            if self.q_per_mol.len() != n {
-                return Err(err(
-                    "STAR_BURN_ROW=compose: nuclide binding Q missing for \
+            if eps_fac == 0.0 {
+                (
+                    0.0,
+                    0,
+                    vec![0.0; nz],
+                    (0..nz).map(|k| m.eps[k][3]).collect(),
+                )
+            } else {
+                if self.q_per_mol.len() != n {
+                    return Err(err(
+                        "STAR_BURN_ROW=compose: nuclide binding Q missing for \
                          network species"
-                        .into(),
-                ));
-            }
-            let eb = eps_bind_in.ok_or_else(|| {
-                err("STAR_BURN_ROW=compose: missing finite-step binding \
-                         heat"
-                    .into())
-            })?;
-            let eps_neu: Vec<f64> = (0..nz).map(|k| m.eps[k][3]).collect();
-            let mut diff = 0.0_f64;
-            let mut cells = 0_usize;
-            for k in 0..nz {
-                if !alone[k] {
-                    cells += 1;
-                    let denom = m.eps_gross[k].abs().max(eb[k].abs()).max(1.0);
-                    diff = diff.max((eb[k] - m.eps[k][0]).abs() / denom);
+                            .into(),
+                    ));
                 }
+                let eb = eps_bind_in.ok_or_else(|| {
+                    err("STAR_BURN_ROW=compose: missing finite-step binding \
+                         heat"
+                        .into())
+                })?;
+                let eps_neu: Vec<f64> = (0..nz).map(|k| m.eps[k][3]).collect();
+                let mut diff = 0.0_f64;
+                let mut cells = 0_usize;
+                for k in 0..nz {
+                    if !alone[k] {
+                        cells += 1;
+                        let denom =
+                            m.eps_gross[k].abs().max(eb[k].abs()).max(1.0);
+                        diff = diff.max((eb[k] - m.eps[k][0]).abs() / denom);
+                    }
+                }
+                (diff, cells, eb.to_vec(), eps_neu)
             }
-            (diff, cells, eb.to_vec(), eps_neu)
         } else {
             (0.0, 0, Vec::new(), Vec::new())
         };
@@ -3055,31 +3078,33 @@ impl Composer {
                     &m.d_eps_neu_dy[k * n..(k + 1) * n]
                 };
                 if self.burn_row_compose {
-                    if alone[k] {
+                    if alone[k] || eps_fac == 0.0 {
                         [0.0, 0.0, 0.0, ln_rho[k], ln_t[k]]
                     } else {
                         [
                             eps_bind[k],
-                            response::along_bind_solution(
-                                dt[k],
-                                cut,
-                                jac,
-                                &pp[..n],
-                                &self.q_per_mol,
-                                dn,
-                                e[3],
-                                e[1],
-                            ),
-                            response::along_bind_solution(
-                                dt[k],
-                                cut,
-                                jac,
-                                &pp[n..2 * n],
-                                &self.q_per_mol,
-                                dn,
-                                e[3],
-                                e[2],
-                            ),
+                            eps_fac
+                                * response::along_bind_solution(
+                                    dt[k],
+                                    cut,
+                                    jac,
+                                    &pp[..n],
+                                    &self.q_per_mol,
+                                    dn,
+                                    e[3],
+                                    e[1],
+                                ),
+                            eps_fac
+                                * response::along_bind_solution(
+                                    dt[k],
+                                    cut,
+                                    jac,
+                                    &pp[n..2 * n],
+                                    &self.q_per_mol,
+                                    dn,
+                                    e[3],
+                                    e[2],
+                                ),
                             ln_rho[k],
                             ln_t[k],
                         ]

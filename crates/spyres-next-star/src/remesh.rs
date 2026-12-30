@@ -882,6 +882,18 @@ impl PartialEq for MesaFaces {
     }
 }
 
+/// The mixed faces of the last step, held across mid-run engine rebuilds
+/// alongside [`MesaFaces`] (`adjust_xyz.f90:73-243`). Two handles are equal
+/// when they share the same table.
+#[derive(Debug, Clone, Default)]
+pub struct MixedFaces(pub Arc<Mutex<Vec<bool>>>);
+
+impl PartialEq for MixedFaces {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 impl std::fmt::Debug for StarMesh {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StarMesh")
@@ -1021,6 +1033,18 @@ pub struct StarMesh {
     /// plan's `convective_bdy` function. Part of the mesh's snapshot when
     /// that function is on, so a restored run plans the same.
     accepted_bdys: Option<StepBoundaries>,
+    /// The accepted step's [`StarMesh::mesa_faces`], copied in
+    /// [`StarMesh::on_accept`] and restored in place on `on_reject` and
+    /// `snapshot`/`restore` (matching MESA `26.04.1`
+    /// `star/private/evolve.f90`: `prepare_to_redo:2148-2173`,
+    /// `prepare_to_retry:2176-2211`, `do_step_part1:401-414`, which set
+    /// `need_to_setvars = .true.`, call `set_current_to_old`, and never
+    /// carry a refused try's faces forward).
+    accepted_mesa_faces: Option<Vec<[bool; 2]>>,
+    /// The accepted step's [`StarMesh::mixed_faces`], copied in
+    /// [`StarMesh::on_accept`] and restored in place on `on_reject` and
+    /// `snapshot`/`restore` (same MESA `evolve.f90` invariant).
+    accepted_mixed: Option<Vec<bool>>,
     /// Hydrodynamic split-merge AMR controls (`use_split_merge_amr`, off by
     /// default).
     pub amr: crate::amr::AmrControls,
@@ -1236,6 +1260,8 @@ impl StarMesh {
             iterate: Arc::new(Mutex::new(None)),
             held: None,
             accepted_bdys: None,
+            accepted_mesa_faces: None,
+            accepted_mixed: None,
             amr: crate::amr::AmrControls::default(),
             amr_pending: None,
         }
@@ -1439,6 +1465,26 @@ impl StarMesh {
     /// burning rate `eps` (erg g^-1 s^-1). Each mesh function is limited
     /// separately, as MESA picks each cell as the smallest over the
     /// functions (`mesh_plan.f90:pick_next_dq`).
+    /// Initializes [`Self::accepted_mesa_faces`] from a pre-populated shared
+    /// [`Self::mesa_faces`] buffer when an engine is rebuilt mid-run
+    /// (`run.rs:5461, 6759, 6821`).
+    pub fn init_accepted_mesa_faces(&mut self) {
+        if let Some(mf) = &self.mesa_faces {
+            self.accepted_mesa_faces =
+                mf.lock().ok().filter(|g| !g.is_empty()).map(|g| g.clone());
+        }
+    }
+
+    /// Initializes [`Self::accepted_mixed`] from a pre-populated shared
+    /// [`Self::mixed_faces`] buffer when an engine is rebuilt mid-run
+    /// (`run.rs:5461, 6759, 6821`).
+    pub fn init_accepted_mixed_faces(&mut self) {
+        if let Some(mx) = &self.mixed_faces {
+            self.accepted_mixed =
+                mx.lock().ok().filter(|g| !g.is_empty()).map(|g| g.clone());
+        }
+    }
+
     fn targets(
         &self,
         state: &State,
@@ -1446,7 +1492,6 @@ impl StarMesh {
         eps: &[f64],
         cats: &[f64],
     ) -> Result<Vec<f64>, EngineError> {
-        let mixed = self.mixed(state.n_zones());
         let c = &self.controls;
         let nz = state.n_zones();
         let ln10 = crate::consts::LN10;
@@ -1513,7 +1558,7 @@ impl StarMesh {
             })
             .collect();
         if c.boundary_dq > 0.0 {
-            if let Some(f) = &mixed {
+            if let Some(f) = self.mixed(nz)? {
                 let cap = c.boundary_dq * mass;
                 let w = c.boundary_width * cap;
                 // Face k is the top of cell k, at mf[k] from the centre;
@@ -1735,10 +1780,32 @@ impl StarMesh {
     }
 
     /// The last step's mixed faces when they belong to the current mesh
-    /// (`nz + 1` entries).
-    fn mixed(&self, nz: usize) -> Option<Vec<bool>> {
-        let f = self.mixed_faces.as_ref()?.lock().ok()?.clone();
-        (f.len() == nz + 1).then_some(f)
+    /// (`nz + 1` entries). Before any step is accepted an empty buffer
+    /// yields `Ok(None)`; once a step has been accepted, a missing,
+    /// poisoned, or wrong-length buffer returns an error.
+    fn mixed(&self, nz: usize) -> Result<Option<Vec<bool>>, EngineError> {
+        let Some(slot) = &self.mixed_faces else {
+            if self.accepted_mixed.is_some() {
+                return Err(err(
+                    "mixed_faces unset after a step was accepted".to_owned()
+                ));
+            }
+            return Ok(None);
+        };
+        let f = slot
+            .lock()
+            .map_err(|_| err("mixed_faces lock poisoned".to_owned()))?;
+        if f.len() == nz + 1 {
+            Ok(Some(f.clone()))
+        } else if f.is_empty() && self.accepted_mixed.is_none() {
+            Ok(None)
+        } else {
+            Err(err(format!(
+                "mixed_faces has {} entries for {nz} zones (expected {})",
+                f.len(),
+                nz + 1
+            )))
+        }
     }
 
     /// The cell operations of the target plan: splits by `split_above`,
@@ -2061,6 +2128,14 @@ impl Component for StarMesh {
         if let Some(slot) = &self.conv_bdys {
             self.accepted_bdys = slot.lock().ok().and_then(|g| g.clone());
         }
+        if let Some(mf) = &self.mesa_faces {
+            self.accepted_mesa_faces =
+                mf.lock().ok().filter(|g| !g.is_empty()).map(|g| g.clone());
+        }
+        if let Some(mx) = &self.mixed_faces {
+            self.accepted_mixed =
+                mx.lock().ok().filter(|g| !g.is_empty()).map(|g| g.clone());
+        }
         if let Some(r) = &self.rotation {
             r.record.clear();
             r.adjust_j_q.clear();
@@ -2068,11 +2143,30 @@ impl Component for StarMesh {
         }
     }
 
-    /// Drops what the rejected try left behind: the wind's mass change and
+    /// Drops what the rejected try left behind: the wind's mass change,
     /// the mixing's rotation record
-    /// ([`crate::rotation::MixingRotationRecord`]).
+    /// ([`crate::rotation::MixingRotationRecord`]), and any try-level
+    /// overwrites of the shared [`StarMesh::mesa_faces`] and
+    /// [`StarMesh::mixed_faces`] buffers (restored in place from the last
+    /// accepted step).
     fn on_reject(&mut self) {
         self.wind.on_reject();
+        if let Some(mf) = &self.mesa_faces {
+            if let Ok(mut g) = mf.lock() {
+                match &self.accepted_mesa_faces {
+                    Some(v) => g.clone_from(v),
+                    None => g.clear(),
+                }
+            }
+        }
+        if let Some(mx) = &self.mixed_faces {
+            if let Ok(mut g) = mx.lock() {
+                match &self.accepted_mixed {
+                    Some(v) => g.clone_from(v),
+                    None => g.clear(),
+                }
+            }
+        }
         if let Some(r) = &self.rotation {
             r.record.clear();
             r.adjust_j_q.clear();
@@ -2087,6 +2181,16 @@ impl Component for StarMesh {
     /// boundaries follow ([`StarMesh::accepted_bdys`]: none, or `dt`, the
     /// cell count, the boundary count, the faces and the flags as 0 or 1),
     /// then the length of that part.
+    /// With [`StarMesh::mesa_faces`] present, the accepted step's
+    /// convective face flags follow (each `[bool; 2]` encoded as `0..=3`,
+    /// then the length of that part).
+    /// With [`StarMesh::mixed_faces`] present, the accepted step's mixed
+    /// face flags follow (each `bool` encoded as `0` or `1`, then the
+    /// length of that part).
+    /// Both shared buffers are restored in place so `mesa_plan`,
+    /// `check_dlog_eps_nuc_change`, and `StarMesh::mixed` stay aligned
+    /// with the restored mesh (matching MESA `26.04.1` `evolve.f90:401-414,
+    /// 2148-2211`).
     fn snapshot(&self) -> Vec<f64> {
         let mut out = self.held.as_ref().map_or_else(Vec::new, |v| {
             #[allow(clippy::cast_precision_loss)]
@@ -2110,10 +2214,51 @@ impl Component for StarMesh {
             #[allow(clippy::cast_precision_loss)]
             out.push(part.len() as f64);
         }
+        if self.mesa_faces.is_some() {
+            let faces = self.accepted_mesa_faces.as_deref().unwrap_or(&[]);
+            out.reserve(faces.len() + 1);
+            for f in faces {
+                let bits = u8::from(f[0]) | (u8::from(f[1]) << 1);
+                out.push(f64::from(bits));
+            }
+            #[allow(clippy::cast_precision_loss)]
+            out.push(faces.len() as f64);
+        }
+        if self.mixed_faces.is_some() {
+            let mixed = self.accepted_mixed.as_deref().unwrap_or(&[]);
+            out.reserve(mixed.len() + 1);
+            for &m in mixed {
+                out.push(f64::from(u8::from(m)));
+            }
+            #[allow(clippy::cast_precision_loss)]
+            out.push(mixed.len() as f64);
+        }
         out
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        let data = if let Some(mx) = &self.mixed_faces {
+            let (data, mixed) = split_mixed_faces(data)?;
+            let mut g = mx
+                .lock()
+                .map_err(|_| "mixed_faces lock poisoned".to_owned())?;
+            g.clone_from(&mixed);
+            self.accepted_mixed = (!mixed.is_empty()).then_some(mixed);
+            data
+        } else {
+            data
+        };
+        let data = if let Some(mf) = &self.mesa_faces {
+            let (data, faces) = split_mesa_faces(data)?;
+            let mut g = mf
+                .lock()
+                .map_err(|_| "mesa_faces lock poisoned".to_owned())?;
+            g.clone_from(&faces);
+            self.accepted_mesa_faces = (!faces.is_empty()).then_some(faces);
+            data
+        } else {
+            data
+        };
         let data = if self.controls.conv_bdy.is_some() {
             let (data, bdys) = split_boundaries(data)?;
             self.accepted_bdys = bdys;
@@ -2195,6 +2340,66 @@ fn split_boundaries(
             top,
         }),
     ))
+}
+
+/// Splits the encoded [`StarMesh::mesa_faces`] part off the end of a mesh
+/// snapshot: the remaining slice and the decoded `[bool; 2]` flags.
+fn split_mesa_faces(data: &[f64]) -> Result<(&[f64], Vec<[bool; 2]>), String> {
+    let bad = || {
+        format!(
+            "mesh snapshot of {} numbers: bad mesa_faces part",
+            data.len()
+        )
+    };
+    let (&len, rest) = data.split_last().ok_or_else(bad)?;
+    if len.fract() != 0.0 || len < 0.0 {
+        return Err(bad());
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = len as usize;
+    if n > rest.len() {
+        return Err(bad());
+    }
+    let (rest, part) = rest.split_at(rest.len() - n);
+    let mut faces = Vec::with_capacity(n);
+    for &x in part {
+        if x.fract() != 0.0 || !(0.0..=3.0).contains(&x) {
+            return Err(bad());
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let bits = x as u8;
+        faces.push([bits & 1 != 0, bits & 2 != 0]);
+    }
+    Ok((rest, faces))
+}
+
+/// Splits the encoded [`StarMesh::mixed_faces`] part off the end of a mesh
+/// snapshot: the remaining slice and the decoded `bool` flags.
+fn split_mixed_faces(data: &[f64]) -> Result<(&[f64], Vec<bool>), String> {
+    let bad = || {
+        format!(
+            "mesh snapshot of {} numbers: bad mixed_faces part",
+            data.len()
+        )
+    };
+    let (&len, rest) = data.split_last().ok_or_else(bad)?;
+    if len.fract() != 0.0 || len < 0.0 {
+        return Err(bad());
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let n = len as usize;
+    if n > rest.len() {
+        return Err(bad());
+    }
+    let (rest, part) = rest.split_at(rest.len() - n);
+    let mut mixed = Vec::with_capacity(n);
+    for &x in part {
+        if x != 0.0 && x != 1.0 {
+            return Err(bad());
+        }
+        mixed.push(x != 0.0);
+    }
+    Ok((rest, mixed))
 }
 
 /// `j_rot` and cell masses of the state entering a mass change.
@@ -2666,6 +2871,11 @@ impl StarMesh {
             v: state.vel.clone(),
             v_center: 0.0,
             j_rot: state.j_rot.clone(),
+            alpha_rti: state
+                .fields
+                .iter()
+                .find(|f| f.name == crate::rti::ALPHA_FIELD)
+                .map(|f| f.values.clone()),
             cgrav,
             alpha_mlt: vec![0.0; nz],
             d_mix: vec![0.0; nz],
@@ -2783,13 +2993,14 @@ impl StarMesh {
         if self.old_dm != from.dm || amr_state.dm != plan.dm {
             return Err(err("AMR remap without a matching plan".to_owned()));
         }
-        if from
-            .fields
-            .iter()
-            .any(|f| f.policy != RemapPolicy::FacePoint)
-        {
+        if from.fields.iter().any(|f| {
+            !(f.policy == RemapPolicy::FacePoint
+                || (f.name == crate::rti::ALPHA_FIELD
+                    && f.policy == RemapPolicy::Conserved))
+        }) {
             return Err(err(
-                "AMR remap only supports FacePoint ZoneFields".to_owned()
+                "AMR remap only supports FacePoint ZoneFields (and alpha_RTI)"
+                    .to_owned(),
             ));
         }
         let nz = amr_state.nz();
@@ -2810,13 +3021,17 @@ impl StarMesh {
                 new_m += dm_new;
             }
             for f in &from.fields {
-                let values = crate::conv_speed::remap_faces(
-                    &from.dm,
-                    &f.values,
-                    &amr_state.dm,
-                    &same,
-                )
-                .map_err(err)?;
+                let values = if f.name == crate::rti::ALPHA_FIELD {
+                    amr_state.alpha_rti.clone().unwrap_or_else(|| vec![0.0; nz])
+                } else {
+                    crate::conv_speed::remap_faces(
+                        &from.dm,
+                        &f.values,
+                        &amr_state.dm,
+                        &same,
+                    )
+                    .map_err(err)?
+                };
                 fields.push(ZoneField {
                     name: f.name,
                     owner: f.owner,
@@ -4910,8 +5125,9 @@ mod tests {
         MAX_DLNT_STEP, PLAN_CHUNK,
     };
     use crate::wind_mesh::WindMesh;
+    use spyres_next_engine::Component;
     use spyres_next_num::Exact;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     /// Synthetic step-EOS fixture matching the geometry of the old
     /// rounding-kink bracket (`#2225`): energy jumps by `4.6e-13` across
@@ -5952,5 +6168,198 @@ mod tests {
             ((et1 - et0) / et0).abs() <= 1e-10,
             "et0={et0:e} et1={et1:e}"
         );
+    }
+
+    fn minimal_state(nz: usize) -> State {
+        State {
+            dm: vec![1.0e29; nz],
+            ln_rho: vec![0.0; nz],
+            ln_t: vec![15.0; nz],
+            ln_r: vec![10.0; nz],
+            lum: vec![1.0e33; nz],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, nz),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        }
+    }
+
+    fn test_mesh() -> StarMesh {
+        let cfg = crate::StarConfig::new("approx21.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        )
+    }
+
+    #[test]
+    fn on_reject_restores_both_face_buffers_across_double_refusal_then_accept()
+    {
+        let mut mesh = test_mesh();
+        mesh.mesa_planner = true;
+        let mesa = Arc::new(Mutex::new(vec![
+            [false, false],
+            [true, false],
+            [false, true],
+            [true, true],
+        ]));
+        let mixed = Arc::new(Mutex::new(vec![false, true, false, true, false]));
+        mesh.mesa_faces = Some(Arc::clone(&mesa));
+        mesh.mixed_faces = Some(Arc::clone(&mixed));
+        let st = minimal_state(4);
+        // Step 1 accepted.
+        mesh.on_accept(&st);
+        let mesa_ok = mesa.lock().expect("mesa").clone();
+        let mixed_ok = mixed.lock().expect("mixed").clone();
+        // Try 1 mutates both shared buffers (visible to mesa_limits during
+        // assess_try), then is refused.
+        *mesa.lock().expect("mesa") = vec![[true, true]; 6];
+        *mixed.lock().expect("mixed") = vec![true; 7];
+        mesh.on_reject();
+        assert_eq!(*mesa.lock().expect("mesa"), mesa_ok);
+        assert_eq!(*mixed.lock().expect("mixed"), mixed_ok);
+        // Try 2 mutates both again, then is refused a second time.
+        *mesa.lock().expect("mesa") = vec![[false, true]; 2];
+        *mixed.lock().expect("mixed") = vec![false; 3];
+        mesh.on_reject();
+        assert_eq!(*mesa.lock().expect("mesa"), mesa_ok);
+        assert_eq!(*mixed.lock().expect("mixed"), mixed_ok);
+        // Try 3 succeeds and updates the accepted copies.
+        let mesa_3 = vec![[true, false], [false, false], [true, true]];
+        let mixed_3 = vec![false, false, true, false];
+        *mesa.lock().expect("mesa") = mesa_3.clone();
+        *mixed.lock().expect("mixed") = mixed_3.clone();
+        mesh.on_accept(&st);
+        // A later refusal rolls back to try 3, not step 1.
+        *mesa.lock().expect("mesa") = vec![[false, false]; 5];
+        *mixed.lock().expect("mixed") = vec![true; 6];
+        mesh.on_reject();
+        assert_eq!(*mesa.lock().expect("mesa"), mesa_3);
+        assert_eq!(*mixed.lock().expect("mixed"), mixed_3);
+    }
+
+    #[test]
+    fn snapshot_and_restore_preserves_both_face_buffers_across_length_change() {
+        let mut mesh = test_mesh();
+        mesh.mesa_planner = true;
+        let mesa = Arc::new(Mutex::new(vec![
+            [false, false],
+            [true, false],
+            [false, true],
+            [true, true],
+        ]));
+        let mixed = Arc::new(Mutex::new(vec![false, true, true, false, true]));
+        mesh.mesa_faces = Some(Arc::clone(&mesa));
+        mesh.mixed_faces = Some(Arc::clone(&mixed));
+        // Pre-accept snapshot round-trips as empty.
+        let pre_snap = mesh.snapshot();
+        *mesa.lock().expect("mesa") = vec![[true, true]; 2];
+        *mixed.lock().expect("mixed") = vec![true; 3];
+        mesh.restore(&pre_snap).expect("restore pre-accept");
+        assert!(mesa.lock().expect("mesa").is_empty());
+        assert!(mixed.lock().expect("mixed").is_empty());
+        assert!(mesh.accepted_mesa_faces.is_none());
+        assert!(mesh.accepted_mixed.is_none());
+        // Post-accept snapshot saves accepted copies (even if live try buffers
+        // differ when snapshot is called) and restores shared Arcs in place.
+        let mesa_ok = vec![[false, true], [true, false], [true, true]];
+        let mixed_ok = vec![false, true, false, true];
+        *mesa.lock().expect("mesa") = mesa_ok.clone();
+        *mixed.lock().expect("mixed") = mixed_ok.clone();
+        mesh.on_accept(&minimal_state(3));
+        let snap = mesh.snapshot();
+        *mesa.lock().expect("mesa") = vec![[false, false]; 7];
+        *mixed.lock().expect("mixed") = vec![true; 8];
+        mesh.restore(&snap).expect("restore post-accept");
+        assert_eq!(*mesa.lock().expect("mesa"), mesa_ok);
+        assert_eq!(*mixed.lock().expect("mixed"), mixed_ok);
+        assert_eq!(mesh.accepted_mesa_faces.as_deref(), Some(&mesa_ok[..]));
+        assert_eq!(mesh.accepted_mixed.as_deref(), Some(&mixed_ok[..]));
+    }
+
+    #[test]
+    fn mixed_errors_after_acceptance_on_length_mismatch_or_clear() {
+        let mut mesh = test_mesh();
+        let mixed = Arc::new(Mutex::new(Vec::new()));
+        mesh.mixed_faces = Some(Arc::clone(&mixed));
+        // Pre-accept empty buffer yields Ok(None).
+        assert_eq!(mesh.mixed(4).expect("pre-accept empty"), None);
+        // Matching length yields Ok(Some(...)).
+        let ok_flags = vec![false, true, false, true, false];
+        *mixed.lock().expect("mixed") = ok_flags.clone();
+        assert_eq!(
+            mesh.mixed(4).expect("matching length"),
+            Some(ok_flags.clone())
+        );
+        // Once accepted, wrong length and cleared buffer both return Err.
+        mesh.on_accept(&minimal_state(4));
+        assert!(mesh.mixed(5).is_err());
+        mixed.lock().expect("mixed").clear();
+        assert!(mesh.mixed(4).is_err());
+        // Losing mixed_faces entirely after acceptance also returns Err.
+        mesh.mixed_faces = None;
+        assert!(mesh.mixed(4).is_err());
+    }
+
+    #[test]
+    fn mesa_planner_errors_when_faces_empty_or_mismatched() {
+        let mut mesh = test_mesh();
+        mesh.mesa_planner = true;
+        let mesa = Arc::new(Mutex::new(Vec::new()));
+        mesh.mesa_faces = Some(Arc::clone(&mesa));
+        let mut x = SpeciesMajor::zeros(mesh.net.species.n(), 4);
+        let i_h1 = mesh.net.species.h1;
+        let i_he4 = mesh.net.species.he4;
+        for k in 0..4 {
+            x.set(i_h1, k, 0.7);
+            x.set(i_he4, k, 0.3);
+        }
+        let st = State {
+            dm: vec![1.0e29; 4],
+            ln_rho: vec![1.0; 4],
+            ln_t: vec![16.0; 4],
+            ln_r: vec![10.8, 10.6, 10.4, 10.2],
+            lum: vec![1.0e33; 4],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x,
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary {
+                m: 1.0e32,
+                r: 1.0e9,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        // Mid-run empty mesa_faces (skip_first_plan == false) errors loudly
+        // as required by prems_relax.rs:89.
+        assert!(mesh.mesa_input(&st, &[10.0; 4], &[0.0; 4], &[]).is_err());
+        assert!(mesh.plan_inner(&st).is_err());
+        // With skip_first_plan == true (first model of run), plan skips once.
+        mesh.skip_first_plan = true;
+        assert!(mesh.plan_inner(&st).expect("first model skip").is_none());
+        // Once a step has been accepted, empty or wrong-length buffers error.
+        *mesa.lock().expect("mesa") = vec![[true, false]; 4];
+        mesh.on_accept(&st);
+        mesa.lock().expect("mesa").clear();
+        assert!(mesh.mesa_input(&st, &[10.0; 4], &[0.0; 4], &[]).is_err());
+        assert!(mesh.plan_inner(&st).is_err());
+        *mesa.lock().expect("mesa") = vec![[true, false]; 3];
+        assert!(mesh.mesa_input(&st, &[10.0; 4], &[0.0; 4], &[]).is_err());
     }
 }

@@ -94,6 +94,9 @@ pub struct Riemann {
     pub velocity_log_t_lower_bound: f64,
     /// `max_dt_yrs_for_velocity_logT_lower_bound` (yr).
     pub max_dt_yrs_for_velocity_log_t_lower_bound: f64,
+    /// `use_fixed_vsurf_outer_BC` paired with `fixed_vsurf` (`cm s^-1`,
+    /// `hydro_eqns.f90:1103-1122`): `(u(1) - fixed_vsurf) / csound_start(1)`.
+    pub fixed_vsurf: Option<f64>,
 }
 
 impl Riemann {
@@ -108,6 +111,7 @@ impl Riemann {
         max_log_t_for_mlt: 99.0,
         velocity_log_t_lower_bound: -1e99,
         max_dt_yrs_for_velocity_log_t_lower_bound: 1e99,
+        fixed_vsurf: None,
     };
 }
 
@@ -229,10 +233,28 @@ struct UZone {
     scal: f64,
     /// Start `ln rho` of cells 0 and 1 (read at zone 0).
     ln_rho_start: (f64, f64),
+    fixed_vsurf: Option<f64>,
     /// The held mixing type of face `k` is convective.
     convective: bool,
     /// `log T` of cell `k` (the iterate's, for MESA's `max_logT_for_mlt`).
     log_t: f64,
+    /// RTI velocity-diffusion flows (`dudt_RTI_diffusion_factor * sig_RTI`,
+    /// `g s^-1`) at outer and inner face (`0.0` when off).
+    rti_sig_out: f64,
+    rti_sig_in: f64,
+    /// RTI energy-diffusion flows (`dedt_RTI_diffusion_factor * boost *
+    /// sig_RTI`, `g s^-1`) at outer and inner face (`0.0` when off).
+    rti_e_sig_out: f64,
+    rti_e_sig_in: f64,
+    /// Whether `use_momentum_outer_BC` replaces the surface momentum row
+    /// with `do_surf_Riemann_dudt_eqn` (`hydro_eqns.f90:1076`,
+    /// `hydro_riemann.f90:52-58`).
+    momentum_outer_bc: bool,
+    /// RTI `u_face` density-diffusion kick coefficient
+    /// (`dlnddt_RTI_diffusion_factor * eta_RTI / dm_bar`, `cm^2 g^-1`) at
+    /// outer and inner face (`0.0` when off).
+    rti_kick_out: f64,
+    rti_kick_in: f64,
 }
 
 impl StarStructure {
@@ -270,7 +292,7 @@ impl StarStructure {
             r_start_in: if inner {
                 self.r_start[k + 1]
             } else {
-                trial.inner.r
+                self.r_center_start
             },
             dln,
             force_zero,
@@ -285,8 +307,90 @@ impl StarStructure {
                 self.ln_rho_start[0],
                 self.ln_rho_start.get(1).copied().unwrap_or(f64::NAN),
             ),
+            fixed_vsurf: self.riemann.and_then(|r| r.fixed_vsurf),
             convective: self.u_conv.get(k).copied().unwrap_or(false),
             log_t: trial.ln_t[k] / LN10,
+            rti_sig_out: self.rti.map_or(0.0, |r| {
+                if k > 0 {
+                    r.dudt_diffusion_factor
+                        * self.rti_sig.get(k).copied().unwrap_or(0.0)
+                } else {
+                    0.0
+                }
+            }),
+            rti_sig_in: self.rti.map_or(0.0, |r| {
+                if inner {
+                    r.dudt_diffusion_factor
+                        * self.rti_sig.get(k + 1).copied().unwrap_or(0.0)
+                } else {
+                    0.0
+                }
+            }),
+            rti_e_sig_out: self.rti.map_or(0.0, |r| {
+                if k > 0 && r.dedt_diffusion_factor > 0.0 {
+                    let mut fac = r.dedt_diffusion_factor;
+                    if inner
+                        && self.rti_alpha.get(k).copied().unwrap_or(0.0)
+                            > 1.0e-10
+                    {
+                        let e_min = self.e_start[k + 1]
+                            .min(self.e_start[k])
+                            .min(self.e_start[k - 1]);
+                        if e_min > 0.0 && e_min < 5.0 * r.energy_floor {
+                            fac *= 1.0 + (5.0 * r.energy_floor - e_min) / e_min;
+                        }
+                    }
+                    fac * self.rti_sig.get(k).copied().unwrap_or(0.0)
+                } else {
+                    0.0
+                }
+            }),
+            rti_e_sig_in: self.rti.map_or(0.0, |r| {
+                if inner && r.dedt_diffusion_factor > 0.0 {
+                    let mut fac = r.dedt_diffusion_factor;
+                    if k > 0
+                        && self.rti_alpha.get(k).copied().unwrap_or(0.0)
+                            > 1.0e-10
+                    {
+                        let e_min = self.e_start[k + 1]
+                            .min(self.e_start[k])
+                            .min(self.e_start[k - 1]);
+                        if e_min > 0.0 && e_min < 5.0 * r.energy_floor {
+                            fac *= 1.0 + (5.0 * r.energy_floor - e_min) / e_min;
+                        }
+                    }
+                    fac * self.rti_sig.get(k + 1).copied().unwrap_or(0.0)
+                } else {
+                    0.0
+                }
+            }),
+            momentum_outer_bc: self.momentum_outer_bc,
+            rti_kick_out: self.rti.map_or(0.0, |r| {
+                if k > 0 && r.dlnddt_diffusion_factor > 0.0 && dt > 0.0 {
+                    let dm_bar = 0.5 * (trial.dm[k - 1] + trial.dm[k]);
+                    let eta = self.rti_eta.get(k).copied().unwrap_or(0.0);
+                    if eta > 0.0 && dm_bar > 0.0 {
+                        r.dlnddt_diffusion_factor * eta / dm_bar
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                }
+            }),
+            rti_kick_in: self.rti.map_or(0.0, |r| {
+                if inner && r.dlnddt_diffusion_factor > 0.0 && dt > 0.0 {
+                    let dm_bar = 0.5 * (trial.dm[k] + trial.dm[k + 1]);
+                    let eta = self.rti_eta.get(k + 1).copied().unwrap_or(0.0);
+                    if eta > 0.0 && dm_bar > 0.0 {
+                        r.dlnddt_diffusion_factor * eta / dm_bar
+                    } else {
+                        0.0
+                    }
+                } else {
+                    0.0
+                }
+            }),
         }
     }
 
@@ -443,6 +547,75 @@ impl StarStructure {
             self.u_conv
                 .extend(faces.iter().map(|f| f.2 == MixClass::Convective));
         }
+        self.rti_sig.clear();
+        self.rti_eta.clear();
+        self.rti_alpha.clear();
+        if let Some(ctl) = self.rti {
+            let nz = start.n_zones();
+            let v_arr = start.u.as_deref().or(start.vel.as_deref());
+            if let (Some(v_arr), Some(derived)) =
+                (v_arr, self.u_derived_start.as_ref())
+            {
+                let peos: Vec<f64> =
+                    derived.eos.ln_p.val.iter().map(|x| x.exp()).collect();
+                let alpha0 = crate::rti::load_alpha(start);
+                let dpdr_drhodr = crate::rti::dpdr_drhodr_info(
+                    start,
+                    &self.cs_start,
+                    &peos,
+                    v_arr,
+                    &alpha0,
+                    &ctl,
+                );
+                let mix = crate::rti::set_rti_mixing_info(
+                    start,
+                    &self.cs_start,
+                    v_arr,
+                    &alpha0,
+                    self.rti_h1_idx,
+                    self.dt_try,
+                    (self.rti_mix_factor, self.rti_sig_term_limit),
+                    &ctl,
+                )
+                .map_err(|e| EngineError::Component {
+                    component: "star-rti",
+                    message: e.to_string(),
+                })?;
+                let alpha_next = if self.dt_try > 0.0 {
+                    crate::rti::solve_alpha_rti(
+                        start,
+                        &self.cs_start,
+                        &dpdr_drhodr,
+                        &mix.sig,
+                        &alpha0,
+                        self.dt_try,
+                        &ctl,
+                    )
+                    .map_err(|e| {
+                        EngineError::Component {
+                            component: "star-rti",
+                            message: e.to_string(),
+                        }
+                    })?
+                } else {
+                    alpha0
+                };
+                if let Some(slot) = &self.rti_eta_slot {
+                    if let Ok(mut g) = slot.lock() {
+                        g.clone_from(&mix.eta);
+                    }
+                }
+                if let Some(slot) = &self.rti_alpha_slot {
+                    if let Ok(mut g) = slot.lock() {
+                        g.clone_from(&alpha_next);
+                    }
+                }
+                debug_assert_eq!(mix.sig.len(), nz);
+                self.rti_sig = mix.sig;
+                self.rti_eta = mix.eta;
+                self.rti_alpha = alpha_next;
+            }
+        }
         Ok(())
     }
 
@@ -456,10 +629,15 @@ impl StarStructure {
             component: "star-structure",
             message,
         };
-        if !s.compression_bc {
-            return Err(bad("u_flag is provided only with \
-                 use_compression_outer_BC (#2225)"
-                .into()));
+        if !s.compression_bc
+            && s.fixed_vsurf.is_none()
+            && !self.momentum_outer_bc
+        {
+            return Err(bad(
+                "u_flag is provided only with use_compression_outer_BC, \
+                 use_fixed_vsurf_outer_BC, or use_momentum_outer_BC (#2225)"
+                    .into(),
+            ));
         }
         if !s.dprad_form {
             return Err(bad("u_flag is provided only with \
@@ -545,19 +723,31 @@ fn u_zone_rows<R: Real, E: Extras>(
     };
     // Face k: the HLLC problem with the cell above, or the surface cell's
     // own `u` and pressure (`hydro_riemann.f90:337-341`).
-    let (u_face, p_face) = match &out {
+    let (mut u_face, p_face) = match &out {
         None => (own.u, p),
         Some(o) => hllc_face(side(&own, z.dm), side(o, z.dm_out), r, uz.g_m)
             .map_err(|_| RowError::Riemann)?,
     };
+    if let Some(o) = &out {
+        if uz.rti_kick_out != 0.0 {
+            let area = c(FOUR_PI) * r * r;
+            u_face =
+                u_face + c(uz.rti_kick_out) * area * (rho - o.c.ln_rho.exp());
+        }
+    }
     // Face k + 1, from this cell and the one below.
     let inner_face = match &inn {
         None => None,
         Some(i) => {
             let r_in = i.c.ln_r.exp();
-            let (uf, pf) =
+            let (mut uf, pf) =
                 hllc_face(side(i, uz.dm_in), side(&own, z.dm), r_in, uz.g_m_in)
                     .map_err(|_| RowError::Riemann)?;
+            if uz.rti_kick_in != 0.0 {
+                let area_in = c(FOUR_PI) * r_in * r_in;
+                uf =
+                    uf + c(uz.rti_kick_in) * area_in * (i.c.ln_rho.exp() - rho);
+            }
             Some((uf, pf, r_in))
         }
     };
@@ -587,6 +777,10 @@ fn u_zone_rows<R: Real, E: Extras>(
         let dr_in = r_in - c(uz.r_start_in);
         dpe = dpe + c(0.5 * G * uz.m_in) * dr_in / (r_in * c(uz.r_start_in));
         w_in = face_work(r_in, uf, pf);
+    } else if z.inner_work != 0.0 {
+        // Inner moving-boundary work (`hydro_energy.f90:643`):
+        // `4 pi r_center^2 Peos_start(nz) v_center`.
+        w_in = c(z.inner_work);
     }
     let eps_grav = de_dt - dke - (dpe / c(z.dt) + (w_out - w_in) / c(z.dm));
     let sample = ZoneSample {
@@ -608,28 +802,85 @@ fn u_zone_rows<R: Real, E: Extras>(
     } else {
         extra + c(z.irradiation_heat)
     };
+    // RTI internal-energy diffusion (`hydro_energy.f90:312-352`).
+    let extra = if uz.rti_e_sig_out != 0.0 || uz.rti_e_sig_in != 0.0 {
+        let e_in = inn.map_or(c(0.0), |i| i.c.e);
+        let e_out = out.map_or(c(0.0), |o| o.c.e);
+        let eps_in = c(uz.rti_e_sig_in) * (e_in - cell.e) / c(z.dm);
+        let eps_out = c(uz.rti_e_sig_out) * (cell.e - e_out) / c(z.dm);
+        extra + (eps_in - eps_out)
+    } else {
+        extra
+    };
     let energy = (cell.lum - l_in - c(z.dm) * (cell.eps + extra + eps_grav))
         / c(z.l_scale);
     // Temperature row and momentum row.
     let (temperature, momentum) = match &out {
         None => {
-            let t_bc = match z.surface {
+            let (p_surf, t_bc) = match z.surface {
                 Surface::Grey => {
                     let r2 = (c(2.0) * cell.ln_r).exp();
                     let half = if z.surface_half_cell { z.dm } else { 0.0 };
                     let tau = c(2.0 / 3.0)
                         + cell.kap * c(half / (2.0 * FOUR_PI)) / r2;
                     let bc = grey(z.mass, cell.ln_r, cell.lum, cell.kap, tau);
-                    cell.ln_t - bc.ln_t
+                    (bc.ln_p.exp(), cell.ln_t - bc.ln_t)
                 }
-                _ => t_tau_rows(z, &cell, rho, p)?.1,
+                _ if uz.momentum_outer_bc => {
+                    super::t_tau_surf_p_and_t_res(z, &cell, rho, p)?
+                }
+                _ => {
+                    let (p_res, t_res) = t_tau_rows(z, &cell, rho, p)?;
+                    let scale = if cell.ln_p.val() > 1.0 {
+                        cell.ln_p
+                    } else {
+                        c(1.0)
+                    };
+                    let r2 = r * r;
+                    let dp0 = c(z.cgrav * z.mass * z.dm / (2.0 * FOUR_PI))
+                        / (r2 * r2);
+                    ((cell.ln_p + p_res * scale).exp() - dp0, t_res)
+                }
             };
-            let (lr0, lr1) = uz.ln_rho_start;
-            let inn_ln_rho = inn.map_or(c(f64::NAN), |i| i.c.ln_rho);
-            (
-                t_bc,
-                compression_bc((cell.ln_rho, lr0), (inn_ln_rho, lr1), z.dt),
-            )
+            let mom_bc = if uz.momentum_outer_bc {
+                // `do_surf_Riemann_dudt_eqn` (`hydro_eqns.f90:1076`,
+                // `hydro_riemann.f90:52-58`).
+                let mut m = dudt_row(
+                    (p_surf, r, uz.g_m),
+                    inner_face.map(|(_, pf, r_in)| InnerFace {
+                        p_face: pf,
+                        r: r_in,
+                        g_m: uz.g_m_in,
+                    }),
+                    p,
+                    z.dm,
+                    (own.u, uz.u_start),
+                    z.dt,
+                    uz.scal,
+                );
+                if uz.rti_sig_in != 0.0 {
+                    let u_p1 = inn.map_or(c(0.0), |i| i.u);
+                    let diff = -c(uz.rti_sig_in) * (own.u - u_p1);
+                    m = m + c(uz.scal) * diff / c(z.dm);
+                }
+                m
+            } else {
+                match uz.fixed_vsurf {
+                    // `set_fixed_vsurf_outer_BC` (`hydro_eqns.f90:1103-1122`).
+                    Some(v_fixed) => (own.u - c(v_fixed)) / c(uz.cs_start),
+                    None => {
+                        let (lr0, lr1) = uz.ln_rho_start;
+                        let inn_ln_rho =
+                            inn.map_or(c(f64::NAN), |i| i.c.ln_rho);
+                        compression_bc(
+                            (cell.ln_rho, lr0),
+                            (inn_ln_rho, lr1),
+                            z.dt,
+                        )
+                    }
+                }
+            };
+            (t_bc, mom_bc)
         }
         Some(o) => {
             let (t_out, t_own) = (o.c.ln_t.exp(), cell.ln_t.exp());
@@ -659,7 +910,7 @@ fn u_zone_rows<R: Real, E: Extras>(
                 z.e_start * z.rho_start,
                 s.min_kap_for_dprad,
             );
-            let momentum = dudt_row(
+            let mut momentum = dudt_row(
                 (p_face, r, uz.g_m),
                 inner_face.map(|(_, pf, r_in)| InnerFace {
                     p_face: pf,
@@ -672,6 +923,13 @@ fn u_zone_rows<R: Real, E: Extras>(
                 z.dt,
                 uz.scal,
             );
+            // RTI velocity diffusion (`hydro_riemann.f90:258-283`).
+            if uz.rti_sig_out != 0.0 || uz.rti_sig_in != 0.0 {
+                let u_p1 = inn.map_or(c(0.0), |i| i.u);
+                let diff = c(uz.rti_sig_out) * (o.u - own.u)
+                    - c(uz.rti_sig_in) * (own.u - u_p1);
+                momentum = momentum + c(uz.scal) * diff / c(z.dm);
+            }
             (temperature, momentum)
         }
     };

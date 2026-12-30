@@ -464,6 +464,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "star_job",
+        name: "remove_initial_center_by_entropy",
+        receipted_at: "crates/spyres-next-star/src/init_mod.rs:1930",
+    },
+    ReceiptedControl {
+        group: "star_job",
         name: "remove_initial_center_by_temperature",
         receipted_at: "crates/spyres-next-star/src/init_mod.rs:1692",
     },
@@ -960,6 +965,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "calculate_brunt_n2",
         used_at: "crates/spyres-next-lab/src/intake/silent.rs:41",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "center_r_lower_limit",
+        used_at: "crates/spyres-next-star/src/stops.rs:286",
     },
     UnreceiptedControl {
         group: "controls",
@@ -4457,6 +4467,221 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         used_at: "crates/spyres-next-lab/src/intake/table/velocity.rs:46",
     },
     UnreceiptedControl {
+        group: "controls",
+        name: "alpha_rti_diffusion_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "alpha_rti_src_max_q",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "alpha_rti_src_min_q",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "alpha_rti_src_min_v_div_cs",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "base_of_inject_extra_ergs_sec",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6249",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "composition_rti_diffusion_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "dedt_rti_diffusion_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "dlnddt_rti_diffusion_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "dudt_rti_diffusion_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "duration_for_inject_extra_ergs_sec",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6249",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "fixed_vsurf",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6138",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "inject_extra_ergs_sec",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6249",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "inject_until_reach_model_with_total_energy",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6249",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_a",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_b",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_c",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_c_x0_frac",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_c_x_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_d",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_d_mix_floor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_dm_for_center_eta_nondecreasing",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_energy_floor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_log_max_boost",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_m_full_boost",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_m_no_boost",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_max_alpha",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_min_dm_behind_shock_for_full_on",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_min_m_for_d_mix_floor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_smooth_fraction",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_smooth_iterations",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "rti_smooth_mass",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5728",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "start_time_for_inject_extra_ergs_sec",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6249",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "total_mass_for_inject_extra_ergs_sec",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:6249",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "change_initial_rti_flag",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4560",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "change_rti_flag",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4560",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "fallback_check_total_energy",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4560",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "new_l_center",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4220",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "new_rti_flag",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4560",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "new_v_center",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4220",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "remove_fallback_at_each_step",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4581",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "remove_fallback_speed_limit",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4581",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "set_initial_l_center",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4220",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "set_initial_v_center",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4200",
+    },
+    UnreceiptedControl {
         group: "star_job",
         name: "change_initial_w_div_wc_flag",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:274",
@@ -5056,6 +5281,7 @@ const START_RECEIPT_CONTROLS: &[(&str, &str)] = &[
     ("star_job", "load_saved_model"),
     ("star_job", "new_z"),
     ("star_job", "remove_center_set_zero_v_center"),
+    ("star_job", "remove_initial_center_by_entropy"),
     ("star_job", "remove_initial_center_by_temperature"),
     ("star_job", "set_initial_dt"),
     ("star_job", "set_tau_factor"),

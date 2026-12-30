@@ -858,6 +858,10 @@ struct ZoneConst {
     /// a true centre and unread elsewhere (`#2225` G18).
     r3_center: f64,
     l_center: f64,
+    /// Moving inner-boundary work `4 pi R_center^2 Peos_start(nz) v_center`
+    /// (`erg s^-1`, `hydro_energy.f90:643`), `0.0` at a fixed centre or
+    /// outside the innermost zone.
+    inner_work: f64,
     e_start: f64,
     rho_start: f64,
     /// Start-of-step pressure (dyn cm^-2) when time-centred
@@ -1215,6 +1219,90 @@ fn t_tau_rows<R: Real>(
         atm,
         z.phot,
     )?)
+}
+
+/// Returns `(P_surf, T_surf_residual)` directly for MESA's
+/// `use_momentum_outer_BC` under `u_flag` (`hydro_eqns.f90:782,1076`,
+/// `hydro_riemann.f90:52-58`), avoiding inverting the scaled `P_bc` residual.
+fn t_tau_surf_p_and_t_res<R: Real>(
+    z: &ZoneConst,
+    own: &Cell<R>,
+    rho: R,
+    p: R,
+) -> Result<(R, R), RowError> {
+    let Some(s) = z.surface.t_tau() else {
+        return Err(SurfaceError::Unavailable.into());
+    };
+    let r = own.ln_r.exp();
+    let face = surface_face_in(z, own, rho, p, r);
+    let tdc = z.tdc.as_ref().filter(|_| !s.surface_no_mixing);
+    let (fc, _) = face_mlt(&face, z, tdc, own.ln_t)?;
+    let grad_t = if s.surface_no_mixing {
+        fc.grad_rad
+    } else {
+        fc.grad_t
+    };
+    let atm = match &z.atm.point {
+        Some(Ok(a)) => Some(a),
+        Some(Err(e)) => return Err((*e).into()),
+        None => None,
+    };
+    let lum_atm = match z.starspots {
+        Some(sp) => {
+            own.lum / R::cst(crate::mlt::starspot_alp(sp.fspot, sp.xspot))
+        }
+        None => own.lum,
+    };
+    let (surf, cgrav) = if let Surface::Irradiated(irr) = &z.surface {
+        let kap = if irr.kap_at_iterate {
+            own.kap
+        } else {
+            R::cst(z.kap_start_surface)
+        };
+        (
+            crate::surface_irradiated::irradiated_surface_kap(
+                irr, kap, lum_atm, r, z.mass,
+            )?,
+            G,
+        )
+    } else {
+        #[allow(clippy::float_cmp)]
+        let surf = if z.phot != 1.0
+            && s.opacity == crate::surface::TTauOpacity::Fixed
+        {
+            let pt = crate::surface::t_tau_fixed_cgrav(
+                s,
+                s.tau_surf(),
+                lum_atm,
+                r,
+                (z.mass, z.cgrav),
+                own.kap,
+                z.phot,
+            )?;
+            (pt.ln_t, pt.ln_p)
+        } else {
+            crate::surface::t_tau_surface(
+                s,
+                s.tau_surf(),
+                own.kap,
+                lum_atm,
+                (own.ln_r, r),
+                (z.mass, z.cgrav),
+                atm,
+            )?
+        };
+        (surf, z.cgrav)
+    };
+    let (_, t_res) = crate::surface::surface_residuals(
+        own.ln_p,
+        own.ln_t,
+        grad_t,
+        surf,
+        r,
+        (z.mass, cgrav),
+        z.dm,
+    )?;
+    Ok((surf.1.exp(), t_res))
 }
 
 /// The mixing-length inputs at the surface face (MESA's `k = 1`): the
@@ -2372,6 +2460,18 @@ pub struct StarStructure {
     /// ([`crate::relax_ops::RelaxEntropyHeat`]); `None` outside
     /// `relax_entropy`.
     pub relax_extra_heat: Option<crate::relax_ops::RelaxEntropyHeat>,
+    /// MESA's targeted energy injection (`check_for_extra_heat`,
+    /// `evolve.f90:1692-1740`; off by default).
+    pub extra_heat_cfg: crate::extra_heat::ExtraHeatInjection,
+    /// Fallback end time (`s`) for [`Self::extra_heat_cfg`] from
+    /// `max_age_in_seconds`, `max_age_in_days`, or `max_age`.
+    pub extra_heat_end_time: Option<f64>,
+    /// Initial model total energy (`erg`) captured on the first step when
+    /// [`Self::extra_heat_cfg`] is active.
+    total_energy_initial: Option<f64>,
+    /// Shared per-cell injected heating (`erg g^-1 s^-1`) for the active
+    /// step, read by `Micro::energy_balance`.
+    pub last_injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     /// Values a relax changes between models
     /// ([`crate::irradiation::LiveControls`]): when set, they replace
     /// [`Self::irradiation`] and the `T_tau` boundary's `tau_factor` at
@@ -2620,6 +2720,31 @@ pub struct StarStructure {
     /// With [`Self::riemann`], the start state's microphysics, for the
     /// start model's convection ([`Self::u_conv`]).
     u_derived_start: Option<Derived>,
+    /// Moving inner boundary velocity `v_center` (`cm s^-1`,
+    /// `evolve.f90:571-579`, `hydro_energy.f90:643`).
+    pub v_center: f64,
+    /// Start-of-step inner boundary radius `R_center_old` (`cm`) and
+    /// innermost cell start pressure `Peos_start(nz)` (`dyn cm^-2`).
+    r_center_start: f64,
+    p_center_start: f64,
+    /// Optional Rayleigh-Taylor instability controls (`RTI_flag`).
+    pub rti: Option<crate::rti::RtiControls>,
+    /// Shared per-face `eta_RTI` (`cm^2 s^-1`) published for composition mixing.
+    pub rti_eta_slot: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    /// Shared per-zone evolved `alpha_RTI` written back to the accepted state.
+    pub rti_alpha_slot: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    /// `mix_factor` (`1.0` when mixing composition) passed to
+    /// `set_rti_mixing_info`.
+    pub rti_mix_factor: f64,
+    /// `sig_term_limit` passed to `set_rti_mixing_info`.
+    pub rti_sig_term_limit: f64,
+    /// Optional `h1` species index for `RTI_C_X0_frac` boost.
+    pub rti_h1_idx: Option<usize>,
+    /// Per-step held RTI mixing flows `sig_RTI` (`g s^-1`), `eta_RTI`, and
+    /// `alpha_RTI` (`empty` when off).
+    rti_sig: Vec<f64>,
+    rti_eta: Vec<f64>,
+    rti_alpha: Vec<f64>,
     /// Temperature/timestep bounds where face velocity is forced to zero
     /// (`velocity_logT_lower_bound`,
     /// `max_dt_yrs_for_velocity_logT_lower_bound`).
@@ -2822,6 +2947,69 @@ pub fn grav_energy_cgrav(
 }
 
 impl StarStructure {
+    /// Evaluates `check_for_extra_heat` after `e_start`, `ln_r_start`, and
+    /// `u_start` / `v_start` are populated on the trial's mesh.
+    fn apply_extra_heat(
+        &mut self,
+        trial: &State,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        if !self.extra_heat_cfg.is_active() {
+            return Ok(());
+        }
+        let nz = trial.n_zones();
+        if self.e_start.len() != nz || self.ln_r_start.len() != nz {
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: format!(
+                    "extra_heat: start arrays ({}/{}) do not match nz={nz}",
+                    self.e_start.len(),
+                    self.ln_r_start.len()
+                ),
+            });
+        }
+        let e_old = crate::extra_heat::compute_total_energy(
+            &trial.dm,
+            &self.e_start,
+            &self.ln_r_start,
+            trial.inner.m,
+            &self.cgrav,
+            (!self.v_start.is_empty()).then_some(self.v_start.as_slice()),
+            (!self.u_start.is_empty()).then_some(self.u_start.as_slice()),
+        );
+        let e_init = *self.total_energy_initial.get_or_insert(e_old);
+        let mut inj = vec![0.0_f64; nz];
+        let _p_inj = crate::extra_heat::eval_inject_extra_heat(
+            &self.extra_heat_cfg,
+            &trial.dm,
+            trial.inner.m,
+            trial.age,
+            dt,
+            self.extra_heat_end_time,
+            e_init,
+            e_old,
+            &mut inj,
+        )
+        .map_err(|message| EngineError::Component {
+            component: "star-structure",
+            message,
+        })?;
+        if let Some(slot) = &self.last_injected_extra_heat {
+            if let Ok(mut g) = slot.lock() {
+                g.clone_from(&inj);
+            }
+        }
+        if inj.iter().any(|&v| v != 0.0) {
+            if self.eps_diffusion.is_empty() {
+                self.eps_diffusion = inj;
+            } else {
+                for (e, v) in self.eps_diffusion.iter_mut().zip(&inj) {
+                    *e += v;
+                }
+            }
+        }
+        Ok(())
+    }
     /// Structure equations with convection settings `conv`, the network
     /// `network` and the EOS `eos` (for the start-of-step energy).
     #[must_use]
@@ -2861,6 +3049,10 @@ impl StarStructure {
             eps_diffusion: Vec::new(),
             irradiation: crate::irradiation::Irradiation::default(),
             relax_extra_heat: None,
+            extra_heat_cfg: crate::extra_heat::ExtraHeatInjection::default(),
+            extra_heat_end_time: None,
+            total_energy_initial: None,
+            last_injected_extra_heat: None,
             live: None,
             entropy_relax_heat: None,
             m_above: Vec::new(),
@@ -2939,6 +3131,18 @@ impl StarStructure {
             u_conv: Vec::new(),
             sound: None,
             u_derived_start: None,
+            v_center: 0.0,
+            r_center_start: 0.0,
+            p_center_start: 0.0,
+            rti: None,
+            rti_eta_slot: None,
+            rti_alpha_slot: None,
+            rti_mix_factor: 1.0,
+            rti_sig_term_limit: 1.0e13,
+            rti_h1_idx: None,
+            rti_sig: Vec::new(),
+            rti_eta: Vec::new(),
+            rti_alpha: Vec::new(),
             velocity_bounds: velocity::VelocityBounds::default(),
         }
     }
@@ -3255,6 +3459,15 @@ impl StarStructure {
             mass: self.m_face[0] + trial.inner.m,
             r3_center: trial.inner.r * trial.inner.r * trial.inner.r,
             l_center: trial.inner.l,
+            inner_work: if k + 1 == trial.n_zones() && self.v_center != 0.0 {
+                FOUR_PI
+                    * trial.inner.r
+                    * trial.inner.r
+                    * self.p_center_start
+                    * self.v_center
+            } else {
+                0.0
+            },
             e_start: self.e_start[k],
             rho_start: self.rho_start[k],
             p_start: (self.energy_form == EnergyForm::LocalWork
@@ -5039,6 +5252,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         }
         (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
+        self.r_center_start = start.inner.r;
         self.sticky.start_solve(&self.ln_t_start, nz);
         self.tdc_hold.start_solve(trial.model_number, dt, nz);
         self.eps_diffusion.clear();
@@ -5220,7 +5434,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         self.budget.rho_index.clone_from(&self.rho_start);
                     }
                     self.set_bdf_try(products, dt)?;
-                    return self.prepare_u::<P>(start);
+                    self.prepare_u::<P>(start)?;
+                    return self.apply_extra_heat(trial, dt);
                 }
             } else if products.mass_map.is_some() {
                 if let Some(cached) = &self.try_eps_mdot {
@@ -5238,7 +5453,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         self.budget.rho_index.clone_from(&self.rho_start);
                     }
                     self.set_bdf_try(products, dt)?;
-                    return self.prepare_u::<P>(start);
+                    self.prepare_u::<P>(start)?;
+                    return self.apply_extra_heat(trial, dt);
                 }
                 self.clear_eps_mdot();
                 return Err(EngineError::Component {
@@ -5271,7 +5487,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             // keep their true held/remapped/post-adjust `e_start` rather than
             // overwriting it with `e(rho0, T0, X_burned)`.
             self.set_bdf_try(products, dt)?;
-            return self.prepare_u::<P>(start);
+            self.prepare_u::<P>(start)?;
+            return self.apply_extra_heat(trial, dt);
         }
         if self.op_split.is_some() {
             return Err(EngineError::Component {
@@ -5316,7 +5533,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         if let Some(map) = &products.mass_map {
             self.remapped_start(map, trial, work)?;
         }
-        self.prepare_u::<P>(start)
+        self.prepare_u::<P>(start)?;
+        self.apply_extra_heat(trial, dt)
     }
 
     /// Evaluates the network once per iterate, for the residual and the
@@ -5683,6 +5901,12 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             derived.kap.kap.val.first().copied().unwrap_or(f64::NAN);
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
         self.ln_r_start.clone_from(&state.ln_r);
+        self.r_center_start = state.inner.r;
+        self.p_center_start = if self.v_center != 0.0 && nz > 0 {
+            P::exp(derived.eos.ln_p.val[nz - 1])
+        } else {
+            0.0
+        };
         self.vel_start.clone_from(&state.vel);
         self.m_face_start = face_masses(&state.dm);
         self.v_start = state.vel.clone().unwrap_or_default();

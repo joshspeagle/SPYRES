@@ -157,6 +157,8 @@ pub struct AmrState {
     pub v_center: f64,
     /// Specific angular momentum (`cm^2 s^-1`) when `rotation_flag` is set.
     pub j_rot: Option<Vec<f64>>,
+    /// Rayleigh-Taylor turbulence parameter `alpha_RTI` when `RTI_flag` is set.
+    pub alpha_rti: Option<Vec<f64>>,
     /// Local gravitational constant (`cm^3 g^-1 s^-2`), length `nz`.
     pub cgrav: Vec<f64>,
     /// Mixing-length alpha, length `nz`.
@@ -252,6 +254,14 @@ impl AmrState {
                 return Err(format!(
                     "amr: j_rot length {} != nz {nz}",
                     j.len()
+                ));
+            }
+        }
+        if let Some(a) = &self.alpha_rti {
+            if a.len() != nz {
+                return Err(format!(
+                    "amr: alpha_rti length {} != nz {nz}",
+                    a.len()
                 ));
             }
         }
@@ -908,6 +918,9 @@ pub fn do_merge<E: AmrEos>(
     for q in 0..ns {
         state.xa[i][q] = (dm_i * state.xa[i][q] + dm_ip * state.xa[ip][q]) / dm;
     }
+    if let Some(a) = state.alpha_rti.as_mut() {
+        a[i] = (dm_i * a[i] + dm_ip * a[ip]) / dm;
+    }
 
     let ke = e_i.ke + e_ip.ke;
     if let Some(u) = state.u.as_mut() {
@@ -959,6 +972,9 @@ pub fn do_merge<E: AmrEos>(
     }
     if let Some(j_rot) = state.j_rot.as_mut() {
         j_rot.remove(ip);
+    }
+    if let Some(a) = state.alpha_rti.as_mut() {
+        a.remove(ip);
     }
     state.has_undergone_remesh[i] = true;
 
@@ -1247,6 +1263,10 @@ pub fn do_split<E: AmrEos>(
     if let Some(j_rot) = state.j_rot.as_mut() {
         let val = j_rot[i];
         j_rot.insert(ip, val);
+    }
+    if let Some(a) = state.alpha_rti.as_mut() {
+        let val = a[i];
+        a.insert(ip, val);
     }
     state.has_undergone_remesh[i] = true;
     state.has_undergone_remesh[ip] = true;
@@ -1561,6 +1581,7 @@ mod tests {
             v: None,
             v_center: 0.0,
             j_rot,
+            alpha_rti: None,
             cgrav: vec![6.6743e-8; nz],
             alpha_mlt: vec![1.9; nz],
             d_mix: vec![0.0; nz],
