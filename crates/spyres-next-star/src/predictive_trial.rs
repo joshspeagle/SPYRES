@@ -36,8 +36,9 @@ use crate::mixstages::mix_error;
 use crate::mlt::Convection;
 use crate::physics::{abar_zbar, face_mixing, Cell, CellData};
 use crate::predictive::{
-    add_predictive_mixing, add_predictive_mixing_outside_core, LazyRates,
-    Outcome, Predictive, PredictiveCells, Rates, TrialFaces, TrialMix,
+    add_predictive_mixing_outside_core_with_receipts,
+    add_predictive_mixing_with_receipts, LazyRates, Outcome, Predictive,
+    PredictiveCells, Rates, TrialFaces, TrialMix,
 };
 use crate::species::StarNetwork;
 use std::ops::RangeInclusive;
@@ -86,6 +87,8 @@ pub struct PredictiveMixing {
     pub refused: Option<String>,
     /// The last search (lab record).
     pub last: Arc<std::sync::Mutex<LastSearch>>,
+    /// Optional receipt handle for `predictive_superad_thresh`.
+    pub receipts: Option<crate::receipts::ReceiptHandle>,
 }
 
 impl PredictiveMixing {
@@ -157,12 +160,19 @@ impl PredictiveMixing {
                 .with_alpha(alpha.to_vec())
                 .with_gradr_factor(gradr.to_vec());
         let search = if outside_core {
-            add_predictive_mixing_outside_core
+            add_predictive_mixing_outside_core_with_receipts
         } else {
-            add_predictive_mixing
+            add_predictive_mixing_with_receipts
         };
-        let out = search(t, b, &self.settings, &cells, &mut trial)
-            .map_err(mix_error)?;
+        let out = search(
+            t,
+            b,
+            &self.settings,
+            &cells,
+            &mut trial,
+            self.receipts.as_ref(),
+        )
+        .map_err(mix_error)?;
         spyres_next_micro::timers::add(
             spyres_next_micro::timers::Slot::PredictiveTrials,
             trial.trials,

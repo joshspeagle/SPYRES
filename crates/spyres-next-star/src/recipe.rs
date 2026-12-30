@@ -1614,6 +1614,7 @@ impl StarConfig {
             net: Arc::clone(net),
             refused,
             last: Arc::default(),
+            receipts: self.receipts.clone(),
         })
     }
 
@@ -1887,10 +1888,58 @@ impl StarConfig {
         }
     }
 
+    /// `gradr / grad_ad - 1` where the core edge stops growing: the
+    /// `predictive_superad_thresh` of the predictive mixing set that acts at
+    /// the top of a hydrogen core, 0 without one.
+    ///
+    /// MESA applies one set to a boundary, the first that matches it
+    /// (`star/private/predictive_mix.f90:173`).
+    ///
+    /// # Errors
+    /// Where a threshold is set and which set acts changes along the run,
+    /// with the core's burning (`predictive_zone_type`) or its mass
+    /// (`predictive_bdy_q_min`, `predictive_bdy_q_max`).
+    pub fn core_edge_superad(&self) -> Result<f64, String> {
+        use crate::overshoot::ZoneType;
+        let sets: Vec<_> = self
+            .predictive
+            .sets
+            .iter()
+            .filter(|s| s.reaches_hydrogen_core())
+            .collect();
+        let Some(first) = sets.first() else {
+            return Ok(0.0);
+        };
+        let thresh = first.superad_thresh.max(0.0);
+        let all_q = |s: &crate::predictive::PredictiveSet| {
+            s.bdy_q_min <= 0.0 && s.bdy_q_max >= 1.0
+        };
+        // It matches every core, so no later set is reached.
+        if first.zone_type == ZoneType::Any && all_q(first) {
+            return Ok(thresh);
+        }
+        #[allow(clippy::float_cmp)]
+        let same = sets.iter().all(|s| s.superad_thresh.max(0.0) == thresh);
+        let burning = |s: &crate::predictive::PredictiveSet| {
+            matches!(s.zone_type, ZoneType::Any | ZoneType::BurnH) && all_q(s)
+        };
+        if same && (thresh <= 0.0 || sets.iter().all(|s| burning(s))) {
+            return Ok(thresh);
+        }
+        Err(
+            "cannot be used with a predictive_superad_thresh whose set acts \
+             on a hydrogen core for part of the run only (by \
+             predictive_zone_type or predictive_bdy_q_min/max)"
+                .into(),
+        )
+    }
+
     /// Indices of the predictive mixing sets that [`Self::core_edge`]
     /// replaces at a hydrogen core: both look for the mass where the radiative
-    /// gradient meets the adiabatic one on the convective side. Such a set
-    /// keeps working at the other zones it names.
+    /// gradient meets the adiabatic one on the convective side, and
+    /// both stop growth at the first set's threshold
+    /// ([`Self::core_edge_superad`]). Such a set keeps working at the other
+    /// zones it names.
     #[must_use]
     pub fn predictive_sets_replaced(&self) -> Vec<usize> {
         let sets = self.predictive.sets.iter().enumerate();
@@ -2017,7 +2066,7 @@ impl StarConfig {
         if self.op_split.is_some() || self.op_split_burn_min_t.is_some() {
             return Some("cannot be used with op_split_burn".into());
         }
-        None
+        self.core_edge_superad().err()
     }
 
     /// The components of the recipe.
@@ -2615,6 +2664,12 @@ impl StarConfig {
                             "StarConfig::components",
                             at,
                         );
+                        rc.wait(
+                            "predictive_superad_thresh",
+                            "hydrogen core edge or predictive boundary search evaluates superad_thresh",
+                            "StarConfig::components",
+                            at,
+                        );
                     }
                     rc.take(
                         "do_conv_premix",
@@ -2780,7 +2835,16 @@ impl StarConfig {
                     }
                 }
                 t.remove_singletons = self.remove_singletons;
-                t.edge = self.core_edge.then(crate::edge::EdgeMem::default);
+                let edge_rc = (!self.predictive_sets_replaced().is_empty())
+                    .then(|| self.receipts.clone())
+                    .flatten();
+                t.edge = self.core_edge.then(|| {
+                    crate::edge::EdgeMem::new(
+                        self.core_edge_superad()
+                            .expect("checked by validate_core_edge"),
+                    )
+                    .with_receipts(edge_rc)
+                });
                 t.edge_guard.clone_from(&self.core_edge_guard);
                 t.overshoot.clone_from(&self.overshoot);
                 t.species = net
@@ -3671,6 +3735,44 @@ mod tests {
         // The same scheme on a helium core, which the edge leaves alone.
         c.overshoot.sets[0].zone_type = crate::overshoot::ZoneType::BurnHe;
         assert!(c.validate_core_edge().is_ok());
+    }
+
+    /// One set acts on a boundary, the first that matches
+    /// (`predictive_mix.f90:173`); a threshold that acts for part of the run
+    /// only is refused.
+    #[test]
+    fn the_core_edge_takes_the_threshold_of_the_first_matching_set() {
+        let set = |zone: &str, loc: &str, thresh: f64| {
+            let mut s =
+                crate::predictive::PredictiveSet::from_words(zone, loc, "any")
+                    .unwrap();
+            s.superad_thresh = thresh;
+            s
+        };
+        let of = |sets: Vec<crate::predictive::PredictiveSet>| {
+            let mut c = StarConfig::new("basic.net", 0.02, 1.89);
+            c.predictive.sets = sets;
+            c.core_edge_superad()
+        };
+        assert_eq!(of(vec![]), Ok(0.0));
+        let (surf, any) = (set("any", "surf", 0.02), set("any", "core", 0.005));
+        assert_eq!(of(vec![surf, any, set("any", "core", 0.001)]), Ok(0.005));
+        assert_eq!(of(vec![set("any", "core", -0.1)]), Ok(0.0));
+        assert_eq!(of(vec![set("burn_H", "core", 0.01)]), Ok(0.01));
+        assert_eq!(of(vec![set("nonburn", "core", 0.0)]), Ok(0.0));
+        assert!(of(vec![set("burn_H", "core", 0.01), any]).is_err());
+        assert!(of(vec![set("nonburn", "core", 0.01)]).is_err());
+        let mut part = any;
+        part.bdy_q_max = 0.1;
+        assert!(of(vec![part]).is_err());
+        let mut c = StarConfig::new("basic.net", 0.02, 1.89);
+        c.predictive.sets = vec![part];
+        c.coupled_composition = true;
+        c.corrector = crate::recipe::CorrectorPass::HeldD;
+        let why = c.core_edge_unsupported().expect("refused");
+        assert!(why.contains("predictive_superad_thresh"), "{why}");
+        c.predictive.sets.clear();
+        assert_eq!(c.core_edge_unsupported(), None);
     }
 
     #[test]

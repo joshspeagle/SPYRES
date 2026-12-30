@@ -219,6 +219,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "predictive_superad_thresh",
+        receipted_at: "crates/spyres-next-star/src/predictive.rs:777",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "reimers_scaling_factor",
         receipted_at: "crates/spyres-next-star/src/run.rs:2325",
     },
@@ -3198,11 +3203,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "predictive_superad_thresh",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:2341",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "predictive_zone_loc",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2337",
     },
@@ -4669,6 +4669,7 @@ const USED_RECEIPT_CONTROLS: &[(&str, &str)] = &[
     ("controls", "nieuwenhuijzen_scaling_factor"),
     ("controls", "op_split_burn"),
     ("controls", "op_split_burn_min_t"),
+    ("controls", "predictive_superad_thresh"),
     ("controls", "reimers_scaling_factor"),
     ("controls", "rgb_to_agb_wind_switch"),
     ("controls", "super_eddington_scaling_factor"),
