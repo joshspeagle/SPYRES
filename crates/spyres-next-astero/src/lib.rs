@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Clean-slate asteroseismic adapter connecting `spyres-next-star`,
-//! `spyres-gyre`, and the pure evaluation / intake / sample-I/O routines of
+//! `spyres-next-gyre`, and the pure evaluation / intake / sample-I/O routines of
 //! `spyres-astero` without editing any frozen crate (`#2205`).
 //!
 //! Library code holds no test-case names (`#148`).

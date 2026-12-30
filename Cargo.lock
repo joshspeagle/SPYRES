@@ -860,10 +860,10 @@ dependencies = [
  "spyres-adipls",
  "spyres-astero",
  "spyres-const",
- "spyres-gyre",
  "spyres-math",
  "spyres-next-engine",
  "spyres-next-eos",
+ "spyres-next-gyre",
  "spyres-next-lab",
  "spyres-next-micro",
  "spyres-next-num",
@@ -943,6 +943,17 @@ dependencies = [
  "spyres-next-lab",
  "spyres-next-num",
  "spyres-next-toy",
+]
+
+[[package]]
+name = "spyres-next-gyre"
+version = "0.1.0"
+dependencies = [
+ "spyres-const",
+ "spyres-gyre",
+ "spyres-math",
+ "spyres-mtx",
+ "spyres-utils",
 ]
 
 [[package]]

@@ -1071,7 +1071,7 @@ pub fn evaluate_search_limits(
 
 /// Pulsation solver backend dispatched by `ctrl.oscillation_code`.
 pub enum OscillationBackend {
-    /// Pure GYRE 8.1 solver (`spyres-gyre`).
+    /// Pure GYRE 8.1 solver (`spyres-next-gyre`).
     Gyre(NextGyre),
     /// Pure ADIPLS solver (`spyres-adipls`).
     Adipls(NextAdipls),

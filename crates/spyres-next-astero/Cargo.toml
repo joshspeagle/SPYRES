@@ -5,14 +5,14 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Clean-slate asteroseismic adapter connecting spyres-next-star, spyres-gyre, and spyres-astero (v0.3.0, #2205)"
+description = "Clean-slate asteroseismic adapter connecting spyres-next-star, spyres-next-gyre, and spyres-astero (v0.3.0, #2205)"
 publish = false
 
 [dependencies]
 spyres-adipls = { path = "../spyres-adipls" }
 spyres-astero = { path = "../spyres-astero" }
 spyres-const = { path = "../spyres-const" }
-spyres-gyre = { path = "../spyres-gyre" }
+spyres-next-gyre = { path = "../spyres-next-gyre" }
 spyres-math = { path = "../spyres-math" }
 spyres-next-engine = { path = "../spyres-next-engine" }
 spyres-next-eos = { path = "../spyres-next-eos" }

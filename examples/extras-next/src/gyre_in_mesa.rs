@@ -7,19 +7,19 @@
 //! Reuses `spyres_next_astero::gyre` (`compute_grad_t_and_brunt_n2` and
 //! `gyre_model_from_state`) to build a schema-120 GYRE model (`[M, R_phot, L]`
 //! + 19 columns in center-to-surface order) from opt-in [`FinishView::gyre_aux`],
-//! calls `spyres_gyre::mesa::GyreMesa`, and prints the MESA mode table so
+//! calls `spyres_next_gyre::mesa::GyreMesa`, and prints the MESA mode table so
 //! periods can be compared directly against the reference `out.txt`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use spyres_const::{CLIGHT, CRAD, LSUN, MSUN, RSUN, STANDARD_CGRAV};
-use spyres_gyre::mesa::GyreMesa;
-use spyres_gyre::mode::Mode;
-use spyres_gyre::GyreError;
 use spyres_next_astero::gyre::{
     compute_grad_t_and_brunt_n2, gyre_model_from_state, GyreModel120,
 };
+use spyres_next_gyre::mesa::GyreMesa;
+use spyres_next_gyre::mode::Mode;
+use spyres_next_gyre::GyreError;
 use spyres_next_star::hooks::{
     CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
     FinishView, StarHooks, StepAction, StepEdit,
@@ -601,9 +601,11 @@ impl StarHooks for GyreInMesa {
             }
             Ok(0)
         };
-        gyre.get_modes(self.mode_l, &mut cb).map_err(|e| {
-            format!("gyre_in_mesa: get_modes failed at model {model}: {e}")
-        })?;
+        let max_opt = (max_modes > 0).then_some(max_modes);
+        gyre.get_modes_limited(self.mode_l, max_opt, &mut cb)
+            .map_err(|e| {
+                format!("gyre_in_mesa: get_modes failed at model {model}: {e}")
+            })?;
         self.models_examined += 1;
         self.modes_found += modes_this_step;
         self.matched_any |= matched_this_step;
@@ -646,7 +648,7 @@ mod tests {
     fn missing_gyre_in_returns_error() {
         assert!(read_gyre_in(None).is_err());
         let dir = std::env::temp_dir()
-            .join(format!("spyres_gyre_missing_{}", std::process::id()));
+            .join(format!("spyres_next_gyre_missing_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("mkdir");
         let err = read_gyre_in(Some(&dir)).expect_err("must fail");
@@ -657,7 +659,7 @@ mod tests {
     #[test]
     fn gyre_in_resolves_from_case_dir_not_cwd() {
         let dir = std::env::temp_dir()
-            .join(format!("spyres_gyre_casedir_{}", std::process::id()));
+            .join(format!("spyres_next_gyre_casedir_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("mkdir");
         let expected = "&mode l = 0 / ! unique-case-dir-marker\n";
