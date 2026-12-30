@@ -51,6 +51,7 @@ members = [
   "crates/spyres-next-rsp",
   "crates/spyres-next-bold",
   "crates/spyres-next-astero",
+  "crates/spyres-next-gyre",
 ]
 
 [workspace.package]

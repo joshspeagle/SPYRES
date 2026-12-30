@@ -1,0 +1,21 @@
+[package]
+name = "spyres-next-gyre"
+description = "Working copy of GYRE 8.1 for the new engine (forked from frozen spyres-gyre at 38eccdb67, #4166)"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-only"
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+spyres-math = { path = "../spyres-math" }
+spyres-mtx = { path = "../spyres-mtx" }
+
+[dev-dependencies]
+spyres-const = { path = "../spyres-const" }
+spyres-gyre = { path = "../spyres-gyre" }
+spyres-utils = { path = "../spyres-utils" }
+
+[lints]
+workspace = true

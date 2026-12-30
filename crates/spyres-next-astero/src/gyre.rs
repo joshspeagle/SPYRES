@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Clean-slate GYRE schema-120 pulsation model export and `spyres-gyre`
+//! Clean-slate GYRE schema-120 pulsation model export and `spyres-next-gyre`
 //! wrapper (`astero/private/gyre_support.f90`,
 //! `star/private/pulse_gyre.f90`).
 
@@ -10,11 +10,11 @@ use spyres_astero::pulse::gyre_support::{
     store_new_oscillation_results, OscResult,
 };
 use spyres_const::{CLIGHT, CRAD, LSUN, MSUN, RSUN, STANDARD_CGRAV};
-use spyres_gyre::mesa::GyreMesa;
-use spyres_gyre::mode::Mode;
-use spyres_gyre::GyreError;
 use spyres_next_engine::micro::NetOut;
 use spyres_next_engine::state::{Derived, State};
+use spyres_next_gyre::mesa::GyreMesa;
+use spyres_next_gyre::mode::Mode;
+use spyres_next_gyre::GyreError;
 use spyres_next_num::Real;
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::consts::G;
@@ -320,7 +320,7 @@ pub fn gyre_model_from_state(
     )
 }
 
-/// Thin wrapper over `spyres_gyre::mesa::GyreMesa` mirroring
+/// Thin wrapper over `spyres_next_gyre::mesa::GyreMesa` mirroring
 /// `spyres_astero::pulse::gyre_support::AsteroGyre` without touching frozen
 /// `spyres-star`.
 #[derive(Debug, Clone)]

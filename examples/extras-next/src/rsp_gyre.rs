@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Case hook for `rsp_gyre` (`star/test_suite/rsp_gyre/src/run_star_extras.f90`
-//! and `src/run_star_extras.inc`, `#2407`): runs `spyres-gyre` via
+//! and `src/run_star_extras.inc`, `#2407`): runs `spyres-next-gyre` via
 //! [`StarHooks::rsp_linear_analysis`], writes `gyre.data` and
 //! `eigfunc.<n_pg>.dat`, and evaluates the period/energy verdict.
 
@@ -9,9 +9,9 @@ use std::fs;
 use std::path::Path;
 
 use spyres_const::{CLIGHT, CRAD, LSUN, MSUN, RSUN, STANDARD_CGRAV};
-use spyres_gyre::mesa::GyreMesa;
-use spyres_gyre::mode::Mode;
-use spyres_gyre::GyreError;
+use spyres_next_gyre::mesa::GyreMesa;
+use spyres_next_gyre::mode::Mode;
+use spyres_next_gyre::GyreError;
 use spyres_next_star::hooks::{
     ControlDecl, ControlUse, Declaration, OtherDecl, OtherUse,
     RspLinearAnalysisRequest, StarHooks,
