@@ -13,11 +13,13 @@
 //! - heats at the constant `burn_avg_epsnuc`, with no partials
 //!   (`hydro_energy.f90:228-232`); the non-nuclear neutrino losses stay
 //!   live;
-//! - takes `energy_start` after the burn (`:302`), so the change of `e`
-//!   with composition at the start density and temperature leaves the
-//!   step's energy equation; MESA books it as
-//!   `non_epsnuc_energy_change_from_split_burn` (`:100-117`,
-//!   `evolve.f90:1320`).
+//! - in MESA, takes `energy_start` after the burn (`:302`), dropping the
+//!   change of `e` with composition at the start density and temperature
+//!   (`non_epsnuc_energy_change_from_split_burn`, `:100-117`,
+//!   `evolve.f90:1320`). **Intentional conservation departure (`#2437`):**
+//!   SPYRES keeps the true held, remapped, or post-adjust `e_start` for
+//!   split-burn cells so total energy is conserved with zero dropped
+//!   `e(X_burned) - e(X_start)`.
 //!
 //! A cell keeps its branch for the whole step (the test is on the start
 //! temperature), and every try burns again from the unburned start, as
