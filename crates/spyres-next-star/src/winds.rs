@@ -1873,10 +1873,10 @@ mod other_wind_tests {
             std::sync::Arc::new(|_| Ok(Some(1.0e-12)));
         let out = eval_mdot_with_hook::<Exact>(&ctrl, &star, Some(&rule))
             .expect("other_wind succeeds without built-in scheme");
-        let want = 1.0e-12 * M_SUN / YEAR;
-        assert!(out.mstar_dot > 0.0, "mass must fall: {}", out.mstar_dot);
+        let want = -1.0e-12 * M_SUN / YEAR;
+        assert!(out.mstar_dot < 0.0, "mass must fall: {}", out.mstar_dot);
         assert!(
-            ((out.mstar_dot - want) / want).abs() < 1e-12,
+            ((out.mstar_dot - want) / want.abs()).abs() < 1e-12,
             "got {} want {want}",
             out.mstar_dot
         );

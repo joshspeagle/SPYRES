@@ -912,8 +912,9 @@ mod tests {
     #[test]
     fn startup_refuses_loudly_until_other_timestep_limit_is_implemented() {
         let mut hooks = OtherPhysicsHooks::default();
-        let mut x = SpeciesMajor::zeros(1, 1);
-        x.set(0, 0, 1.0);
+        let mut x = SpeciesMajor::zeros(2, 1);
+        x.set(0, 0, 0.7);
+        x.set(1, 0, 0.3);
         let state = State {
             dm: vec![1.0e30],
             ln_rho: vec![0.0],
@@ -930,9 +931,9 @@ mod tests {
             fields: Vec::new(),
         };
         let species = spyres_next_star::species::Species::new(
-            vec!["h1".into()],
-            vec![1.0],
-            vec![1.0],
+            vec!["h1".into(), "he4".into()],
+            vec![1.0, 4.0],
+            vec![1.0, 2.0],
         )
         .expect("species");
         let report = spyres_next_star::report::Report::new(
