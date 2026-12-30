@@ -4709,3 +4709,85 @@ fn step_floor_defaults_apply_when_unset_and_inlist_values_override_back_to_mesa(
         "{notes:?}"
     );
 }
+
+#[test]
+fn implicit_mdot_redo_controls_honoured_when_enabled_and_validated() {
+    use spyres_next_lab::intake::Class;
+    let class = |c: &CaseConfig, name: &str| {
+        c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("{name} listed"))
+            .class
+            .clone()
+    };
+    let s = Scratch::new(
+        "mdot_redo_on",
+        &[(
+            "head",
+            "&star_job\n\
+               change_rotation_flag = .true.\n\
+               new_rotation_flag = .true.\n\
+             /\n\
+             &eos\n/\n\
+             &kap\n  Zbase = 0.02\n/\n\
+             &controls\n\
+               max_mdot_redo_cnt = 200\n\
+               min_years_dt_for_redo_mdot = 1d-5\n\
+               surf_omega_div_omega_crit_limit = 0.999d0\n\
+               surf_omega_div_omega_crit_tol = 0.055d0\n\
+               mdot_revise_factor = 1.1d0\n\
+               implicit_mdot_boost = 0.1d0\n\
+               max_tries_for_implicit_wind = 5\n\
+               iwind_tolerance = 1d-3\n\
+               iwind_lambda = 0.5d0\n\
+             /\n",
+        )],
+    );
+    let src_dir = s.path("src");
+    std::fs::create_dir_all(&src_dir).unwrap();
+    let extras_file = src_dir.join("run_star_extras.f90");
+    std::fs::write(&extras_file, "").unwrap();
+    let c = CaseConfig::read(&s.path("head"), &inputs());
+    let _ = std::fs::remove_file(&extras_file);
+    let _ = std::fs::remove_dir(&src_dir);
+    let c = c.unwrap();
+    for name in [
+        "max_mdot_redo_cnt",
+        "min_years_dt_for_redo_mdot",
+        "surf_omega_div_omega_crit_limit",
+        "surf_omega_div_omega_crit_tol",
+        "mdot_revise_factor",
+        "implicit_mdot_boost",
+        "max_tries_for_implicit_wind",
+        "iwind_tolerance",
+        "iwind_lambda",
+    ] {
+        assert!(
+            matches!(class(&c, name), Class::Honoured(_)),
+            "{name}: {:?}",
+            class(&c, name)
+        );
+    }
+    let m = &c.config.implicit_mdot;
+    assert_eq!(m.max_mdot_redo_cnt, 200);
+    assert_eq!(m.min_years_dt_for_redo_mdot, 1.0e-5);
+    assert_eq!(m.surf_omega_div_omega_crit_limit, 0.999);
+    assert_eq!(m.surf_omega_div_omega_crit_tol, 0.055);
+    assert_eq!(m.mdot_revise_factor, 1.1);
+    assert_eq!(m.implicit_mdot_boost, 0.1);
+    assert_eq!(m.max_tries_for_implicit_wind, 5);
+    assert_eq!(m.iwind_tolerance, 1.0e-3);
+    assert_eq!(m.iwind_lambda, 0.5);
+
+    let bad = scratch_case(
+        "mdot_redo_bad_revise",
+        "  max_mdot_redo_cnt = 10\n  mdot_revise_factor = 1.0d0\n",
+    );
+    let cb = CaseConfig::read(&bad.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&cb, "mdot_revise_factor"),
+        Class::Refused { .. }
+    ));
+}

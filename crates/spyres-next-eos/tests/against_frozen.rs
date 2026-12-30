@@ -4,7 +4,7 @@
 //! the default smooth form departs from it there on purpose (#2341).
 
 use spyres_eos::{
-    get_skye_alfa, EosConfig, HelmTable, I_LATENT_DDLNT, I_PHASE,
+    get_skye_alfa, EosConfig, HelmTable, I_FRAC_SKYE, I_LATENT_DDLNT, I_PHASE,
 };
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, EosOut, Field, Provider, ThermoBatch,
@@ -67,6 +67,63 @@ fn grid_batch() -> ThermoBatch {
     }
 }
 
+fn fields_non_e(o: &EosOut) -> [&Field; 8] {
+    [
+        &o.ln_p, &o.s, &o.grad_ad, &o.cp, &o.gamma1, &o.chi_rho, &o.chi_t,
+        &o.delta,
+    ]
+}
+
+fn fields_e_check(
+    ids: &[usize],
+    b: &ThermoBatch,
+    eos: &FastEos,
+    n_out: &EosOut,
+    routes: &[spyres_next_eos::ZoneEos],
+) {
+    let cat = spyres_chem::NuclideCatalog::builtin_ref();
+    let zs: Vec<usize> = ids
+        .iter()
+        .map(|&cid| cat.get_by_id(cid).expect("nuclide").z)
+        .collect();
+    let a_vals: Vec<f64> = ids
+        .iter()
+        .map(|&cid| cat.get_by_id(cid).expect("nuclide").z_plus_n as f64)
+        .collect();
+    let eos_off = eos.with_ion_offsets(false).unwrap();
+    let mut cfg_off = EosConfig::default();
+    cfg_off.skye.skye_use_ion_offsets = false;
+    let off_out = run_batch(&eos_off, b);
+    let f_off = frozen_eos_out(ids, &cfg_off, b);
+    let ns = ids.len();
+    for k in 0..b.len() {
+        let v = f_off.e.val[k].abs();
+        assert!(
+            (off_out.e.val[k] - f_off.e.val[k]).abs() <= 1e-12 * v,
+            "off e val at {k}"
+        );
+        assert!(
+            (off_out.e.d_ln_rho[k] - f_off.e.d_ln_rho[k]).abs()
+                <= 1e-12 * (f_off.e.d_ln_rho[k].abs() + v),
+            "off e d_ln_rho at {k}"
+        );
+        assert!(
+            (off_out.e.d_ln_t[k] - f_off.e.d_ln_t[k]).abs()
+                <= 1e-12 * (f_off.e.d_ln_t[k].abs() + v),
+            "off e d_ln_t at {k}"
+        );
+        let xa: Vec<f64> = (0..ns).map(|s| b.x.get(s, k)).collect();
+        let off =
+            spyres_next_eos::skye::linear_ion_offset_from_za(&xa, &zs, &a_vals);
+        let want_e = f_off.e.val[k] + routes[k].res[I_FRAC_SKYE] * off;
+        assert!(
+            (n_out.e.val[k] - want_e).abs() <= 1e-12 * want_e.abs().max(1.0),
+            "on e val at {k}: {} vs {want_e}",
+            n_out.e.val[k]
+        );
+    }
+}
+
 fn fields(o: &EosOut) -> [&Field; 9] {
     [
         &o.ln_p, &o.e, &o.s, &o.grad_ad, &o.cp, &o.gamma1, &o.chi_rho,
@@ -99,7 +156,7 @@ fn new_eos_matches_frozen_within_1e_12_on_a_state_grid() {
         "table route used on {n_table} of {} zones",
         b.len()
     );
-    for (nf, ff) in fields(&n_out).iter().zip(fields(&f_out)) {
+    for (nf, ff) in fields_non_e(&n_out).iter().zip(fields_non_e(&f_out)) {
         for k in 0..b.len() {
             let v = ff.val[k].abs();
             assert!((nf.val[k] - ff.val[k]).abs() <= 1e-12 * v, "value at {k}");
@@ -115,6 +172,7 @@ fn new_eos_matches_frozen_within_1e_12_on_a_state_grid() {
             );
         }
     }
+    fields_e_check(&ids, &b, &eos, &n_out, &routes);
 }
 
 #[test]
@@ -256,7 +314,7 @@ fn skye_liquid_shortcut_is_taken_only_where_the_frozen_phase_is_exactly_liquid_a
     )
     .unwrap();
     let f_out = frozen_eos_out(&ids, &cfg, &b);
-    for (nf, ff) in fields(&n_out).iter().zip(fields(&f_out)) {
+    for (nf, ff) in fields_non_e(&n_out).iter().zip(fields_non_e(&f_out)) {
         for k in 0..b.len() {
             assert!(
                 within_bounds(nf, ff, k),
@@ -265,6 +323,7 @@ fn skye_liquid_shortcut_is_taken_only_where_the_frozen_phase_is_exactly_liquid_a
             );
         }
     }
+    fields_e_check(&ids, &b, &eos, &n_out, &routes);
 }
 
 #[test]
@@ -272,8 +331,9 @@ fn skye_liquid_shortcut_is_taken_only_where_the_frozen_phase_is_exactly_liquid_a
 fn default_smooth_freezing_equals_frozen_wherever_a_zone_is_wholly_liquid_or_solid(
 ) {
     let (ids, b) = white_dwarf_batch();
-    let cfg = EosConfig::default();
-    let eos = FastEos::new(ids.clone()).unwrap();
+    let mut cfg = EosConfig::default();
+    cfg.skye.skye_use_ion_offsets = false;
+    let eos = FastEos::with_config(ids.clone(), cfg).unwrap();
     let mut n_out = EosOut::default();
     n_out.resize(b.len());
     eos.eval_batch(
@@ -318,6 +378,7 @@ fn non_default_skye_phase_controls_send_every_zone_to_the_frozen_cascade_bit_ide
     let mut bounds = EosConfig::default();
     bounds.skye.skye_min_gamma_for_solid *= 0.8;
     bounds.skye.skye_max_gamma_for_liquid *= 1.2;
+    bounds.skye.skye_use_ion_offsets = false;
     let cfg = bounds;
     let eos = FastEos::with_config(ids.clone(), cfg).unwrap();
     let routes = eos.eval_zones(&b).unwrap();

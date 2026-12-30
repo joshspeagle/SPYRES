@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod accreted_material_j;
 mod alpha;
 mod check_pulse_atm;
 mod diffusion_smoothness;
@@ -45,6 +46,9 @@ use std::fmt::Write as _;
 
 use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 
+pub use accreted_material_j::{
+    accretor_adjust_mdot, check_accreted_j_step, AccretedMaterialJ,
+};
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
 pub use diffusion_smoothness::{
@@ -155,6 +159,9 @@ pub fn hooks_for(
     if case == "check_pulse_atm" {
         return Ok(Some(Box::new(CheckPulseAtm::from_values(values)?)));
     }
+    if case == "accreted_material_j" {
+        return Ok(Some(Box::new(AccretedMaterialJ::from_values(values)?)));
+    }
     if case == "conserve_angular_momentum" {
         return Ok(Some(Box::new(ConserveAngularMomentum::default())));
     }
@@ -207,7 +214,8 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 51] = [
+pub const HOOKED: [&str; 52] = [
+    "accreted_material_j",
     "1.4M_ms_op_mono",
     "15M_dynamo",
     "1M_pre_ms_to_wd",

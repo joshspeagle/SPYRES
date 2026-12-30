@@ -3966,6 +3966,7 @@ pub fn run_with(
         "hook redos {} (the case's extras_check_model = redo, run again with no trace of the abandoned try)",
         res.hook_redos
     );
+    let _ = writeln!(txt, "mdot_redo_steps: {}", res.mdot_redo_steps);
     let _ = writeln!(
         txt,
         "eval_backoffs {} (mode {:?})",

@@ -261,7 +261,7 @@ fn mass_gain_and_mismatched_inputs_are_refused_by_name() {
         m_center: 0.0,
     };
     let e = carry_j_rot(&mut j, &c, &JLostControls::default()).unwrap_err();
-    assert!(e.contains("mass gain"), "{e}");
+    assert!(e.contains("use_accreted_material_j"), "{e}");
     let short = &s.dm[..nz - 1];
     let c = MassChange {
         q: short,
@@ -270,6 +270,120 @@ fn mass_gain_and_mismatched_inputs_are_refused_by_name() {
     };
     let e = carry_j_rot(&mut j, &c, &JLostControls::default()).unwrap_err();
     assert!(e.contains("q for"), "{e}");
+}
+
+#[test]
+fn mass_gain_with_use_accreted_material_j_conserves_total_j_and_checks_bdy() {
+    let dmbar = |dm: &[f64]| -> Vec<f64> {
+        let nz = dm.len();
+        let mut b = vec![0.0_f64; nz];
+        b[0] = dm[0] / 2.0;
+        for k in 1..nz {
+            b[k] = (dm[k - 1] + dm[k]) / 2.0;
+        }
+        b[nz - 1] = dm[nz - 2] / 2.0 + dm[nz - 1];
+        b
+    };
+    let total = |dm: &[f64], j: &[f64]| -> f64 {
+        dmbar(dm).iter().zip(j).map(|(m, j)| m * j).sum()
+    };
+    let mk_q = |dm: &[f64], xmstar: f64| -> Vec<f64> {
+        let mut q = vec![1.0_f64; dm.len()];
+        for k in 1..dm.len() {
+            q[k] = q[k - 1] - dm[k - 1] / xmstar;
+        }
+        q
+    };
+
+    // Case 1: delta_m < new_dm[0] -> k_below_just_added == 2 (1-based).
+    let old_dm = vec![10.0, 20.0, 30.0, 40.0];
+    let delta_m = 5.0;
+    let new_dm = vec![15.0, 20.0, 30.0, 40.0];
+    let old_x: f64 = old_dm.iter().sum();
+    let new_x: f64 = new_dm.iter().sum();
+    let q = mk_q(&new_dm, new_x);
+    let j0 = vec![1.0e17, 1.2e17, 1.4e17, 1.6e17];
+    let j_acc = 3.0e17;
+    let before = total(&old_dm, &j0);
+    let mut j = j0.clone();
+    let ctrl = JLostControls {
+        use_accreted_material_j: true,
+        accreted_material_j: Some(j_acc),
+        ..JLostControls::default()
+    };
+    let c = MassChange {
+        old_dm: &old_dm,
+        new_dm: &new_dm,
+        dm: &new_dm,
+        q: &q,
+        k_const_mass: 1,
+        delta_m,
+        old_mstar: old_x,
+        new_mstar: new_x,
+        m_center: 0.0,
+    };
+    let out = carry_j_rot(&mut j, &c, &ctrl).expect("k=2 gain");
+    let expected = before + delta_m * j_acc;
+    let after = total(&new_dm, &j);
+    assert!((after - expected).abs() / expected <= 1.0e-15);
+    assert_eq!(out.j_lost, -(delta_m * j_acc));
+    assert_eq!(out.adjust_j_q, Some(1.0));
+    assert_eq!(j[0], j[1]);
+
+    // Case 2: interior k_below_just_added > 2 with shifted middle cell.
+    let old_dm = vec![10.0, 10.0, 10.0, 20.0, 50.0];
+    let delta_m = 25.0;
+    let new_dm = vec![10.0, 10.0, 15.0, 40.0, 50.0];
+    let old_x: f64 = old_dm.iter().sum();
+    let new_x: f64 = new_dm.iter().sum();
+    let q = mk_q(&new_dm, new_x);
+    let j0 = vec![1.0e17, 1.1e17, 1.3e17, 1.5e17, 1.8e17];
+    let before = total(&old_dm, &j0);
+    let mut j = j0.clone();
+    let c = MassChange {
+        old_dm: &old_dm,
+        new_dm: &new_dm,
+        dm: &new_dm,
+        q: &q,
+        k_const_mass: 4,
+        delta_m,
+        old_mstar: old_x,
+        new_mstar: new_x,
+        m_center: 0.0,
+    };
+    let out = carry_j_rot(&mut j, &c, &ctrl).expect("interior gain");
+    let expected = before + delta_m * j_acc;
+    let after = total(&new_dm, &j);
+    assert!((after - expected).abs() / expected <= 1.0e-15);
+    assert_eq!(out.j_lost, -(delta_m * j_acc));
+    // First k_below_just_added - 2 cells carry j_acc verbatim.
+    // q = [1.0, 0.92, 0.84, 0.72, 0.40], old/new = 100/125 = 0.80 -> k = 4 (1-based).
+    assert_eq!(j[0], j_acc);
+    assert_eq!(j[1], j_acc);
+    assert_eq!(j[2], j[3]);
+
+    // Case 3: huge negative accreted_material_j forces bdy_j <= 0 -> Err.
+    let mut j = j0;
+    let bad_ctrl = JLostControls {
+        use_accreted_material_j: true,
+        accreted_material_j: Some(-1.0e20),
+        ..JLostControls::default()
+    };
+    let err = carry_j_rot(&mut j, &c, &bad_ctrl).unwrap_err();
+    assert!(err.contains("bdy_j"), "{err}");
+
+    // Case 4: sub-ULP delta_m giving k_below_just_added == 1 returns Err.
+    let tiny_q = vec![1.0, 0.9, 0.8, 0.4, 0.2];
+    let c_tiny = MassChange {
+        q: &tiny_q,
+        delta_m: 1.0e-20,
+        old_mstar: 1.0e33,
+        new_mstar: 1.0e33,
+        ..c
+    };
+    let mut j = vec![1.0e17; 5];
+    let err = carry_j_rot(&mut j, &c_tiny, &ctrl).unwrap_err();
+    assert!(err.contains("k_below_just_added = 1"), "{err}");
 }
 
 /// The engine path: the star mesh carries `j_rot` through its mass change

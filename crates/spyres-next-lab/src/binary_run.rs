@@ -22,7 +22,7 @@ use spyres_math::{exp, log10};
 use spyres_next_binary::driver::{
     advance_orbit_step_with_rates, total_spin_j, BinaryControls, BinaryDriver,
     BinaryOutcome, BinaryState, DetachedOrbitInputs, DetachedOrbitStep,
-    PointMassDriver, TidalOrbitSnapshot,
+    PointMassDriver, TidalOrbitSnapshot, WindEddingtonDiag,
 };
 use spyres_next_binary::jdot::{
     peters_1964_separation_cm, tauris_vanden_heuvel_2003_separation,
@@ -770,8 +770,8 @@ pub fn run_with_options(
         let m2 = drv.state.m[1];
         let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
         max_m_tot_rel = max_m_tot_rel.max(m_tot_rel);
-        let lg_mdot = if rec.mtransfer_rate < 0.0 {
-            log10((-rec.mtransfer_rate) * SECYER / MSUN)
+        let lg_mdot = if rec.step_mtransfer_rate < 0.0 {
+            log10((-rec.step_mtransfer_rate) * SECYER / MSUN)
         } else {
             -99.0
         };
@@ -1624,8 +1624,8 @@ pub fn run_from_inlist_with_hooks(
             let m2 = drv.state.m[1];
             let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
             max_m_tot_rel = max_m_tot_rel.max(m_tot_rel);
-            let lg_mdot = if rec.mtransfer_rate < 0.0 {
-                log10((-rec.mtransfer_rate) * SECYER / MSUN)
+            let lg_mdot = if rec.step_mtransfer_rate < 0.0 {
+                log10((-rec.step_mtransfer_rate) * SECYER / MSUN)
             } else {
                 -99.0
             };
@@ -1861,8 +1861,8 @@ pub fn run_from_inlist_with_hooks(
         let m2 = drv.state.m[1];
         let m_tot_rel = ((m1 + m2) - m_tot_0).abs() / m_tot_0;
         max_m_tot_rel = max_m_tot_rel.max(m_tot_rel);
-        let lg_mdot = if rec.mtransfer_rate < 0.0 {
-            log10((-rec.mtransfer_rate) * SECYER / MSUN)
+        let lg_mdot = if rec.step_mtransfer_rate < 0.0 {
+            log10((-rec.step_mtransfer_rate) * SECYER / MSUN)
         } else {
             -99.0
         };
@@ -1914,69 +1914,13 @@ pub fn run_from_inlist_with_hooks(
         }
         if check_wind_edd {
             if let Some(w) = rec.wind_edd {
-                if w.component_mdot_accretor
-                    > w.mdot_edd * (1.0 - w.mdot_edd_eta) * (1.0 + 1.0e-10)
-                {
-                    return Err("ERROR: BH is accreting above Eddington".into());
-                }
-                let actual_mtransfer =
-                    w.mdot_wind_transfer + rec.mtransfer_rate;
-                let expected_mdot_system = if -actual_mtransfer > w.mdot_edd {
-                    tested_super_edd = true;
-                    actual_mtransfer + w.mdot_edd
-                        - w.accretion_luminosity / (CLIGHT * CLIGHT)
-                } else {
-                    tested_sub_edd = true;
-                    -w.accretion_luminosity / (CLIGHT * CLIGHT)
-                };
-                if rec.model_number > 1 && expected_mdot_system != 0.0 {
-                    let frac_error = ((w.mdot_system_transfer_accretor
-                        - expected_mdot_system)
-                        / expected_mdot_system)
-                        .abs();
-                    if frac_error > 1.0e-15 {
-                        return Err(format!(
-                            "ERROR: mass lost from the vicinity of the BH is \
-                             incorrect: {} vs {} (frac_error={frac_error:e})",
-                            w.mdot_system_transfer_accretor,
-                            expected_mdot_system
-                        )
-                        .into());
-                    }
-                }
-                if w.mdot_wind_transfer != 0.0 {
-                    let expected_wind_xfer =
-                        w.donor_wind_mdot * w.wind_xfer_fraction;
-                    let frac_error = ((w.mdot_wind_transfer
-                        - expected_wind_xfer)
-                        / w.mdot_wind_transfer)
-                        .abs();
-                    if frac_error > 1.0e-10 {
-                        return Err(format!(
-                            "ERROR: unexpected difference in expected wind \
-                             mdot: {} vs {} (frac_error={frac_error:e})",
-                            w.mdot_wind_transfer, expected_wind_xfer
-                        )
-                        .into());
-                    }
-                }
-                let expected_mdot_wind =
-                    w.donor_wind_mdot * (1.0 - w.wind_xfer_fraction);
-                if expected_mdot_wind != 0.0 {
-                    let frac_error = ((w.mdot_system_wind_donor
-                        - expected_mdot_wind)
-                        / expected_mdot_wind)
-                        .abs();
-                    if frac_error > 1.0e-10 {
-                        return Err(format!(
-                            "ERROR: calculation of mass leaving system from \
-                             vicinity of donor failed: {} vs {} \
-                             (frac_error={frac_error:e})",
-                            w.mdot_system_wind_donor, expected_mdot_wind
-                        )
-                        .into());
-                    }
-                }
+                let (sub, sup) = check_wind_edd_step(
+                    &w,
+                    rec.step_mtransfer_rate,
+                    rec.model_number,
+                )?;
+                tested_sub_edd |= sub;
+                tested_super_edd |= sup;
             }
         }
         if let Some(why) = term {
@@ -2194,9 +2138,108 @@ pub fn run_with_hooks(
     Ok(())
 }
 
+/// Verifies one point-mass step's wind-fed accretion and Eddington-cap mass
+/// balance using the step's applied `step_mtransfer_rate` (`mdot_try`,
+/// `g s^-1`). Returns `(tested_sub_edd, tested_super_edd)`.
+fn check_wind_edd_step(
+    w: &WindEddingtonDiag,
+    step_mtransfer_rate: f64,
+    model_number: u64,
+) -> Result<(bool, bool), String> {
+    if w.component_mdot_accretor
+        > w.mdot_edd * (1.0 - w.mdot_edd_eta) * (1.0 + 1.0e-10)
+    {
+        return Err("ERROR: BH is accreting above Eddington".into());
+    }
+    let actual_mtransfer = w.mdot_wind_transfer + step_mtransfer_rate;
+    let (tested_sub_edd, tested_super_edd, expected_mdot_system) =
+        if -actual_mtransfer > w.mdot_edd {
+            (
+                false,
+                true,
+                actual_mtransfer + w.mdot_edd
+                    - w.accretion_luminosity / (CLIGHT * CLIGHT),
+            )
+        } else {
+            (true, false, -w.accretion_luminosity / (CLIGHT * CLIGHT))
+        };
+    if model_number > 1 && expected_mdot_system != 0.0 {
+        let frac_error = ((w.mdot_system_transfer_accretor
+            - expected_mdot_system)
+            / expected_mdot_system)
+            .abs();
+        if frac_error > 1.0e-15 {
+            return Err(format!(
+                "ERROR: mass lost from the vicinity of the BH is incorrect: \
+                 {} vs {} (frac_error={frac_error:e})",
+                w.mdot_system_transfer_accretor, expected_mdot_system
+            ));
+        }
+    }
+    if w.mdot_wind_transfer != 0.0 {
+        let expected_wind_xfer = w.donor_wind_mdot * w.wind_xfer_fraction;
+        let frac_error = ((w.mdot_wind_transfer - expected_wind_xfer)
+            / w.mdot_wind_transfer)
+            .abs();
+        if frac_error > 1.0e-10 {
+            return Err(format!(
+                "ERROR: unexpected difference in expected wind mdot: {} vs {} \
+                 (frac_error={frac_error:e})",
+                w.mdot_wind_transfer, expected_wind_xfer
+            ));
+        }
+    }
+    let expected_mdot_wind = w.donor_wind_mdot * (1.0 - w.wind_xfer_fraction);
+    if expected_mdot_wind != 0.0 {
+        let frac_error = ((w.mdot_system_wind_donor - expected_mdot_wind)
+            / expected_mdot_wind)
+            .abs();
+        if frac_error > 1.0e-10 {
+            return Err(format!(
+                "ERROR: calculation of mass leaving system from vicinity of \
+                 donor failed: {} vs {} (frac_error={frac_error:e})",
+                w.mdot_system_wind_donor, expected_mdot_wind
+            ));
+        }
+    }
+    Ok((tested_sub_edd, tested_super_edd))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wind_edd_check_uses_step_mtransfer_rate_not_accepted_next_rate() {
+        let step_mtransfer_rate = -9.8e8_f64;
+        let mdot_wind_transfer = -1.2e9_f64;
+        let mdot_edd = 1.0e9_f64;
+        let mdot_edd_eta = 0.1_f64;
+        let accretion_luminosity = mdot_edd_eta * mdot_edd * CLIGHT * CLIGHT;
+        let actual_step = mdot_wind_transfer + step_mtransfer_rate;
+        let w = WindEddingtonDiag {
+            component_mdot_accretor: mdot_edd * (1.0 - mdot_edd_eta),
+            mdot_edd,
+            mdot_edd_eta,
+            mdot_system_transfer_accretor: actual_step + mdot_edd
+                - accretion_luminosity / (CLIGHT * CLIGHT),
+            mdot_wind_transfer,
+            mdot_system_wind_donor: 0.0,
+            wind_xfer_fraction: 1.0,
+            donor_wind_mdot: mdot_wind_transfer,
+            accretion_luminosity,
+        };
+        let (sub, sup) = check_wind_edd_step(&w, step_mtransfer_rate, 2)
+            .expect("step_mtransfer_rate must match within 1e-15");
+        assert!(!sub && sup);
+        // Using the accepted next-step mtransfer_rate (0.0) must fail.
+        let err = check_wind_edd_step(&w, 0.0, 2)
+            .expect_err("accepted next-step rate 0.0 must fail 1e-15 check");
+        assert!(
+            err.contains("mass lost from the vicinity of the BH"),
+            "{err}"
+        );
+    }
 
     #[test]
     fn initial_orbit_sync_matches_tides_omega_orb() {

@@ -899,3 +899,58 @@ fn explicit_mdot_smoothing_and_cap_match_mesa_defaults() {
         );
     }
 }
+
+#[test]
+fn point_mass_driver_records_step_mtransfer_rate_separately_from_accepted_next_rate(
+) {
+    use spyres_next_binary::driver::PointMassDriver;
+
+    let dt_yr = 1.0e5;
+    let (s1, sp1, _) = make_rlof_star(1.5, dt_yr);
+    let m1_0 = star_mass(&s1);
+    let m2_0 = 10.0 * MSUN;
+    let q_rl1 = eval_rlobe(m1_0, m2_0, 1.0).expect("rlobe/a");
+    let r1_0 = exp(s1.state().ln_r[0]);
+    // Wide detached orbit so explicit Ritter rate is below min_imp and
+    // `ImplicitAction::Accept(accepted_mdot)` overwrites `mtransfer_rate`
+    // on the first try while `step_mtransfer_rate` keeps `mdot_try`.
+    let a_init = (r1_0 / q_rl1) * 3.0;
+    let ctrl = BinaryControls {
+        do_rlof: true,
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: false,
+        max_dt_s: dt_yr * SECYER,
+        ..BinaryControls::default()
+    };
+    let mut drv = PointMassDriver::new(
+        s1,
+        s_conv(),
+        sp1,
+        m2_0,
+        None,
+        Some(a_init),
+        0.0,
+        ctrl,
+    )
+    .expect("PointMassDriver");
+    let mdot_try = -9.8e8_f64;
+    drv.state.mtransfer_rate = mdot_try;
+    let rec = match drv.step().expect("detached RLOF step") {
+        BinaryOutcome::Accepted(r) => r,
+        BinaryOutcome::Terminated { reason, .. } => {
+            panic!("unexpected termination: {reason}")
+        }
+    };
+    assert_eq!(rec.redos, 0);
+    assert_eq!(rec.step_mtransfer_rate.to_bits(), mdot_try.to_bits());
+    assert_ne!(
+        rec.mtransfer_rate.to_bits(),
+        mdot_try.to_bits(),
+        "ImplicitAction::Accept must overwrite next-step mtransfer_rate"
+    );
+    assert_eq!(
+        drv.state.mtransfer_rate.to_bits(),
+        rec.mtransfer_rate.to_bits()
+    );
+}

@@ -604,6 +604,21 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "accreted_material_j",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4121",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "use_accreted_material_j",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4121",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "use_other_adjust_mdot",
+        receipted_at: "crates/spyres-next-star/src/run.rs:4792",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "use_other_alpha_mlt",
         receipted_at: "crates/spyres-next-star/src/run.rs:3912",
     },
@@ -710,6 +725,51 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "accrete_same_as_surface",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2195",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "implicit_mdot_boost",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:635",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "iwind_lambda",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:667",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "iwind_tolerance",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:658",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "max_mdot_redo_cnt",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:608",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "max_tries_for_implicit_wind",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:646",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "mdot_revise_factor",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:626",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_years_dt_for_redo_mdot",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:616",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "surf_omega_div_omega_crit_limit",
+        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1188",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "surf_omega_div_omega_crit_tol",
+        used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1199",
     },
     UnreceiptedControl {
         group: "controls",

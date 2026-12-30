@@ -18,8 +18,8 @@
 //! read; `w_div_w_crit_roche`, which `set1_irot` keeps local, is not
 //! stored by the mass change in MESA either.
 //!
-//! Not ported, refused by name: mass gain (the accreted material's
-//! `omega` or `accreted_material_j`, `:1173-1206`), and the
+//! Not ported, refused by name: mass gain without `use_accreted_material_j`
+//! (the accreted material's `omega`, `:1199-1205`), and the
 //! `other_j_for_adjust_J_lost` hook (`:1497-1503`).
 
 /// The controls of `adjust_J_lost` (`star/defaults/controls.defaults:4077-4124`).
@@ -33,6 +33,12 @@ pub struct JLostControls {
     pub min_q: f64,
     /// `min_J_div_delta_J` (default `3`).
     pub min_j_div_delta_j: f64,
+    /// `use_accreted_material_j` (default `false`,
+    /// `adjust_mass.f90:1175-1206`).
+    pub use_accreted_material_j: bool,
+    /// `accreted_material_j` (`cm^2 s^-1`; required when
+    /// `use_accreted_material_j` is `true` and `delta_m > 0`).
+    pub accreted_material_j: Option<f64>,
 }
 
 impl Default for JLostControls {
@@ -42,6 +48,8 @@ impl Default for JLostControls {
             fraction: 1.0,
             min_q: 0.995,
             min_j_div_delta_j: 3.0,
+            use_accreted_material_j: false,
+            accreted_material_j: None,
         }
     }
 }
@@ -95,15 +103,16 @@ pub struct JMassChange {
 }
 
 /// `j_rot` (cm^2 s^-1, per cell) through the mass change `c`, as
-/// `do_adjust_mass` sets it for mass loss.
+/// `do_adjust_mass` sets it for mass loss and for mass gain with
+/// `use_accreted_material_j` (`adjust_mass.f90:1175-1198`).
 ///
 /// # Errors
 ///
-/// Mass gain or `other_j_for_adjust_J_lost` (not ported), inputs of
-/// different lengths, fewer than three cells, and every failure MESA
-/// reports there (`set1_omega` and `adjust_J_lost` with `ierr /= 0`; a
-/// `j_rot` that is not finite, where MESA stops on a bad `omega`,
-/// `:1209-1227`).
+/// Mass gain without `use_accreted_material_j` or `other_j_for_adjust_J_lost`
+/// (not ported), inputs of different lengths, fewer than three cells, and
+/// every failure MESA reports there (`set1_omega`, `carry_j_rot_gain_at`, and
+/// `adjust_J_lost` with `ierr /= 0`; a `j_rot` that is not finite, where MESA
+/// stops on a bad `omega`, `:1209-1227`).
 pub fn carry_j_rot(
     j_rot: &mut [f64],
     c: &MassChange<'_>,
@@ -137,11 +146,64 @@ pub fn carry_j_rot(
         });
     }
     if c.delta_m > 0.0 {
-        return Err(
-            "rotation with mass gain: the accreted material's \
-                    angular momentum (adjust_mass.f90:1173-1206) is not ported"
-                .into(),
-        );
+        if !controls.use_accreted_material_j {
+            return Err(
+                "rotation with mass gain without use_accreted_material_j \
+                 (adjust_mass.f90:1199-1205) is not ported"
+                    .into(),
+            );
+        }
+        let j_acc = controls.accreted_material_j.ok_or_else(|| {
+            "use_accreted_material_j = true requires accreted_material_j"
+                .to_owned()
+        })?;
+        if !j_acc.is_finite() {
+            return Err(format!(
+                "accreted_material_j must be finite, got {j_acc}"
+            ));
+        }
+        // `adjust_mass.f90:360-370`: 1-based `k_below_just_added` is the first
+        // zone `k` (1..=nz) where `q(k) <= old_xmstar / new_xmstar`.
+        let old_xmstar = c.old_mstar - c.m_center;
+        let new_xmstar = c.new_mstar - c.m_center;
+        let q_for_just_added = old_xmstar / new_xmstar;
+        let k_below_1based =
+            c.q.iter()
+                .position(|&qk| qk <= q_for_just_added)
+                .map_or(nz, |k0| k0 + 1);
+        if k_below_1based <= 1 {
+            return Err(format!(
+                "rotation with mass gain: k_below_just_added = \
+                 {k_below_1based} (delta_m = {:e} below mass resolution)",
+                c.delta_m
+            ));
+        }
+        let (old_dmbar, new_dmbar) = dmbar_pair(c.old_dm, c.new_dm);
+        let old_j_tot: f64 =
+            j_rot.iter().zip(old_dmbar.iter()).map(|(j, m)| j * m).sum();
+        let overshoots = set_omega_adjust_mass_inner(
+            j_rot,
+            c,
+            k_below_1based,
+            c.delta_m,
+            0.0,
+            (&old_dmbar, &new_dmbar),
+        )?;
+        let j_added = apply_accreted_j_shells(
+            j_rot,
+            &new_dmbar,
+            k_below_1based,
+            c.delta_m,
+            j_acc,
+            old_j_tot,
+        )?;
+        return Ok(JMassChange {
+            j_removed: 0.0,
+            j_lost: -j_added,
+            // `adjust_mass.f90:1491-1495`: `mass_lost <= 0` sets `adjust_J_q = 1`.
+            adjust_j_q: if controls.do_adjust { Some(1.0) } else { None },
+            overshoots,
+        });
     }
     // `:221-224`, `:296`: both from the old `j_rot`.
     let starting_j_rot_surf = j_rot[0];
@@ -212,6 +274,129 @@ pub fn angular_momentum_removed(
     j
 }
 
+/// Point-centred mass intervals `old_dmbar` and `new_dmbar` (`g`, surface
+/// first) matching `adjust_mass.f90`.
+fn dmbar_pair(old_m: &[f64], new_m: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let nz = old_m.len();
+    let mut old_dmbar = vec![0.0_f64; nz];
+    let mut new_dmbar = vec![0.0_f64; nz];
+    old_dmbar[0] = old_m[0] / 2.0;
+    new_dmbar[0] = new_m[0] / 2.0;
+    for k in 1..nz {
+        old_dmbar[k] = (old_m[k - 1] + old_m[k]) / 2.0;
+        new_dmbar[k] = (new_m[k - 1] + new_m[k]) / 2.0;
+    }
+    old_dmbar[nz - 1] = old_m[nz - 2] / 2.0 + old_m[nz - 1];
+    new_dmbar[nz - 1] = new_m[nz - 2] / 2.0 + new_m[nz - 1];
+    (old_dmbar, new_dmbar)
+}
+
+/// Assigns `j_acc` to cells `1..=k_below_just_added-2` and absorbs the exact
+/// residual of `old_j_tot + delta_m * j_acc` into cells
+/// `k_below_just_added-1..=k_below_just_added`
+/// (`star/private/adjust_mass.f90:1175-1198`).
+fn apply_accreted_j_shells(
+    j_rot: &mut [f64],
+    new_dmbar: &[f64],
+    k_below_just_added: usize,
+    delta_m: f64,
+    j_acc: f64,
+    old_j_tot: f64,
+) -> Result<f64, String> {
+    let nz = j_rot.len();
+    if new_dmbar.len() != nz {
+        return Err(format!(
+            "carry_j_rot_gain_at: length mismatch nz={nz} new={}",
+            new_dmbar.len()
+        ));
+    }
+    if !(delta_m.is_finite() && delta_m > 0.0) {
+        return Err(format!(
+            "carry_j_rot_gain_at: delta_m must be finite and > 0, got {delta_m}"
+        ));
+    }
+    if !j_acc.is_finite() {
+        return Err(format!(
+            "carry_j_rot_gain_at: accreted_material_j must be finite, got {j_acc}"
+        ));
+    }
+    if k_below_just_added <= 1 || k_below_just_added > nz {
+        return Err(format!(
+            "carry_j_rot_gain_at: k_below_just_added={k_below_just_added} out of range 2..={nz}"
+        ));
+    }
+    let k = k_below_just_added;
+    for j in &mut j_rot[..k - 2] {
+        *j = j_acc;
+    }
+    let goal_total_added = delta_m * j_acc;
+    let goal_total = old_j_tot + goal_total_added;
+    let inner_total: f64 = j_rot[k..]
+        .iter()
+        .zip(new_dmbar[k..].iter())
+        .map(|(j, m)| j * m)
+        .sum();
+    let outer_total: f64 = j_rot[..k - 2]
+        .iter()
+        .zip(new_dmbar[..k - 2].iter())
+        .map(|(j, m)| j * m)
+        .sum();
+    let bdy_total = goal_total - (inner_total + outer_total);
+    let bdy_mass = new_dmbar[k - 2] + new_dmbar[k - 1];
+    if !(bdy_mass.is_finite() && bdy_mass > 0.0) {
+        return Err(format!(
+            "carry_j_rot_gain_at: non-positive boundary mass {bdy_mass}"
+        ));
+    }
+    let bdy_j = bdy_total / bdy_mass;
+    if !(bdy_j.is_finite() && bdy_j > 0.0) {
+        return Err(format!(
+            "carry_j_rot_gain_at: bdy_j = {bdy_j} <= 0 (adjust_mass.f90:1189)"
+        ));
+    }
+    j_rot[k - 2] = bdy_j;
+    j_rot[k - 1] = bdy_j;
+    Ok(goal_total_added)
+}
+
+/// Applies `use_accreted_material_j` mass gain matching
+/// `star/private/adjust_mass.f90:1175-1198` (`k_below_just_added` is 1-based,
+/// surface-first): assigns `j_acc` to cells `1..=k_below_just_added-2` and
+/// absorbs the exact residual of `old_j_tot + delta_m * j_acc` into cells
+/// `k_below_just_added-1..=k_below_just_added`. Returns the total angular
+/// momentum added (`delta_m * j_acc`, `g cm^2 s^-1`).
+///
+/// # Errors
+/// Returns an error if lengths mismatch, `delta_m <= 0`, `j_acc` is non-finite,
+/// `k_below_just_added` is out of range, or `bdy_j <= 0` (`ierr = -1` at
+/// `adjust_mass.f90:1189-1192`).
+pub fn carry_j_rot_gain_at(
+    j_rot: &mut [f64],
+    old_dmbar: &[f64],
+    new_dmbar: &[f64],
+    k_below_just_added: usize,
+    delta_m: f64,
+    j_acc: f64,
+) -> Result<f64, String> {
+    let nz = j_rot.len();
+    if old_dmbar.len() != nz {
+        return Err(format!(
+            "carry_j_rot_gain_at: length mismatch nz={nz} old={}",
+            old_dmbar.len()
+        ));
+    }
+    let old_j_tot: f64 =
+        j_rot.iter().zip(old_dmbar.iter()).map(|(j, m)| j * m).sum();
+    apply_accreted_j_shells(
+        j_rot,
+        new_dmbar,
+        k_below_just_added,
+        delta_m,
+        j_acc,
+        old_j_tot,
+    )
+}
+
 /// `set_omega_adjust_mass` for mass loss (`:1114-1229`,
 /// `k_below_just_added = 1`): `set1_omega` in cells `1..=k_const_mass`;
 /// returns how many times [`clip_overshoot`] removed an overshoot.
@@ -219,24 +404,37 @@ fn set_omega_adjust_mass(
     j_rot: &mut [f64],
     c: &MassChange<'_>,
 ) -> Result<usize, String> {
+    let (old_dmbar, new_dmbar) = dmbar_pair(c.old_dm, c.new_dm);
+    // `rxm_old(1) = 0`, `rxm_new(1) = -delta_m` (`:405-407`).
+    set_omega_adjust_mass_inner(
+        j_rot,
+        c,
+        0,
+        0.0,
+        -c.delta_m,
+        (&old_dmbar, &new_dmbar),
+    )
+}
+
+/// Runs `set1_omega` on 0-based cells `k0..=c.k_const_mass`
+/// (`adjust_mass.f90:1156-1171`).
+fn set_omega_adjust_mass_inner(
+    j_rot: &mut [f64],
+    c: &MassChange<'_>,
+    k0: usize,
+    old_xout0: f64,
+    new_xout0: f64,
+    (old_dmbar, new_dmbar): (&[f64], &[f64]),
+) -> Result<usize, String> {
     let nz = j_rot.len();
-    let (old_m, new_m) = (c.old_dm, c.new_dm);
     let mut old_xout = vec![0.0_f64; nz];
     let mut new_xout = vec![0.0_f64; nz];
-    let mut old_dmbar = vec![0.0_f64; nz];
-    let mut new_dmbar = vec![0.0_f64; nz];
-    // `rxm_old(1) = 0`, `rxm_new(1) = -delta_m` (`:405-407`).
-    new_xout[0] = -c.delta_m;
-    old_dmbar[0] = old_m[0] / 2.0;
-    new_dmbar[0] = new_m[0] / 2.0;
+    old_xout[0] = old_xout0;
+    new_xout[0] = new_xout0;
     for k in 1..nz {
         old_xout[k] = old_xout[k - 1] + old_dmbar[k - 1];
         new_xout[k] = new_xout[k - 1] + new_dmbar[k - 1];
-        old_dmbar[k] = (old_m[k - 1] + old_m[k]) / 2.0;
-        new_dmbar[k] = (new_m[k - 1] + new_m[k]) / 2.0;
     }
-    old_dmbar[nz - 1] = old_m[nz - 2] / 2.0 + old_m[nz - 1];
-    new_dmbar[nz - 1] = new_m[nz - 2] / 2.0 + new_m[nz - 1];
     let old_j = j_rot.to_vec();
     // `mmax = max(old_mstar, new_mstar)` (`:398`).
     let mmax = if c.old_mstar > c.new_mstar {
@@ -247,14 +445,19 @@ fn set_omega_adjust_mass(
     let i = Intervals {
         old_xout: &old_xout,
         new_xout: &new_xout,
-        old_dmbar: &old_dmbar,
-        new_dmbar: &new_dmbar,
+        old_dmbar,
+        new_dmbar,
         old_j: &old_j,
         mmax,
         m_center: c.m_center,
     };
     let mut hits = 0;
-    for (k, j) in j_rot.iter_mut().enumerate().take(c.k_const_mass + 1) {
+    for (k, j) in j_rot
+        .iter_mut()
+        .enumerate()
+        .take(c.k_const_mass + 1)
+        .skip(k0)
+    {
         let (v, h) = i.set1_omega(k)?;
         *j = v;
         hits += h;

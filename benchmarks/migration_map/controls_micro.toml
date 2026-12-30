@@ -1361,7 +1361,8 @@ status = "inert_unless_enabled"
 transform = "identity"
 read_when = "use_Skye (eos/private/eosdt_eval.f90:471)"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
-issues = []
+issues = ["#192"]
+notes = "Departure from MESA 26.4.1 (spyres-next-eos/src/skye.rs, fast.rs): (1) eos/private/ion_offset.f90:58-81 divides ya = xa/A by norm = sum(xa/A), yielding eV/ion instead of eV/baryon before *ev2erg/amu (Fe56 ~3.340e16 vs ~5.9647e14 erg/g, 56x high); spyres-next-eos uses mass-additive sum((xa/A)*E_ion)*ev2erg/amu added linearly in e = e0 + w*offset (w = I_FRAC_SKYE). (2) eos/private/skye.f90:372-374 applies compute_ion_offset only in Skye (not HELM; commented out in eos/private/ideal.f90:192). For X_heavy = sum(X_i for A >= 28) > 0.5 (#192b), the FreeEOS share below Skye is blended via quintic ramp g(u) = u^3(10 - 15u + 6u^2) over X_heavy = 0.5..0.9 into un-offset HELM; adding offset to HELM worsened the Skye border energy jump (ns_env.mod max 4.307% vs 3.186%, 59/59 vs 6/59 cells > 3%; mesa_0p01.mod max 3.002% vs 1.134%). HELM failure/skip/non-finite in that share raises a loud error with no silent FreeEOS fallback. Residual He/Fe mixtures in the transition remain imperfect: 0.3/0.7 (g=0.50) has 22 negative chi_rho cells (min -0.851 vs MESA -1.204), 0.2/0.8 (g=0.90) has 1 negative Cv cell (min -2.484e5 lnE / -6.051e5 linE vs MESA -2.311e8, 930x smaller), and 0.5/0.5 (g=0) matches MESA's 7 negative chi_rho cells (min -1.492)."
 
 [[rows]]
 kind = "control"
@@ -1417,7 +1418,8 @@ status = "inert_unless_enabled"
 transform = "rename:use_free_eos"
 read_when = "use_FreeEOS (eos/private/eosdt_eval.f90:600)"
 evidence = "case:binary/wind_fed_bhhmxb case:star/carbon_kh"
-issues = []
+issues = ["#192"]
+notes = "Departure from MESA 26.4.1 (spyres-next-eos/src/fast.rs): active only when Skye_use_ion_offsets is on and X_heavy = sum(X_i for A >= 28) > 0.5 (#192b); replaces the FreeEOS share below Skye (eos/private/eosdt_eval.f90:600) with (1 - g)*FreeEOS + g*HELM over X_heavy = 0.5..0.9 using un-offset HELM (loud error on HELM failure/skip/non-finite, no silent FreeEOS fallback). Three call sites still query the frozen cascade directly without seeing the #192b HELM share: split_burn.rs (eta_at), model_build.rs (log_rho_at_pgas_t), and rotation_hook.rs (Cv); the ion offset does not enter any of the three. See Skye_use_ion_offsets note for both upstream faults (eos/private/ion_offset.f90:58-81, skye.f90:372-374, ideal.f90:192) and the residual He/Fe 0.3/0.7 and 0.2/0.8 mixtures."
 
 [[rows]]
 kind = "control"

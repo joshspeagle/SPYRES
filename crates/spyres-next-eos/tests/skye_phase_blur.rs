@@ -9,10 +9,10 @@
 
 use spyres_eos::{
     get_skye_for_eosdt_into, EosEvalOutput, HelmTable, SkyeConfig, I_CHI_RHO,
-    I_CHI_T, I_CP, I_CV, I_GRAD_AD, I_LATENT_DDLNRHO, I_LATENT_DDLNT, I_LN_E,
-    I_LN_PGAS, I_LN_S, I_PHASE, NUM_EOS_BASIC_RESULTS,
+    I_CHI_T, I_CP, I_CV, I_FRAC_SKYE, I_GRAD_AD, I_LATENT_DDLNRHO,
+    I_LATENT_DDLNT, I_LN_E, I_LN_PGAS, I_LN_S, I_PHASE, NUM_EOS_BASIC_RESULTS,
 };
-use spyres_next_eos::skye::skye_phase_eval;
+use spyres_next_eos::skye::{linear_ion_offset_from_za, skye_phase_eval};
 use spyres_next_eos::{FastEos, SkyePhaseMode};
 use spyres_next_num::{Exact, MathPolicy};
 
@@ -39,7 +39,12 @@ fn wd_mixture() -> (Vec<f64>, Vec<usize>, Vec<f64>, f64, f64) {
 fn smooth_blur_is_bit_identical_outside_20_widths_and_matches_fd_across_cliff()
 {
     let ht = HelmTable::builtin().expect("builtin HELM");
-    let cfg = SkyeConfig::default();
+    // Ion offsets are tested in `skye_ion_offsets.rs`; compare blur parity
+    // against frozen Skye with ion offsets off.
+    let cfg = SkyeConfig {
+        skye_use_ion_offsets: false,
+        ..SkyeConfig::default()
+    };
     let (xa, z, a, abar, zbar) = wd_mixture();
     let log_rho = 7.17620_f64;
     let rho = Exact::exp(log_rho * spyres_const::LN10);
@@ -592,8 +597,14 @@ fn blended_skye_seam_matches_standard_within_1e6_at_three_densities() {
             )
             .expect("lower cascade");
             let mut sk_frz = EosEvalOutput::zeros(xa.len());
+            // Evaluate frozen Skye without its buggy abar-multiplied offset,
+            // blend, then apply `#192`'s linear offset matching `eos_std`.
+            let sk_no_off = SkyeConfig {
+                skye_use_ion_offsets: false,
+                ..SkyeConfig::default()
+            };
             get_skye_for_eosdt_into(
-                &SkyeConfig::default(),
+                &sk_no_off,
                 ht,
                 t_val,
                 d_val,
@@ -606,9 +617,26 @@ fn blended_skye_seam_matches_standard_within_1e6_at_three_densities() {
                 &mut sk_frz,
             )
             .expect("frozen skye");
-            let reblended = spyres_eos::blend_eos_results(
+            let mut reblended = spyres_eos::blend_eos_results(
                 alfa_f, da_dt, da_dr, false, &lo, &sk_frz,
             );
+            let w_sk = reblended.res[I_FRAC_SKYE];
+            if w_sk > 0.0 {
+                let offset =
+                    linear_ion_offset_from_za(&xa, &props.z_int, &props.a);
+                if offset != 0.0 {
+                    let e0 = Exact::exp(reblended.res[I_LN_E]);
+                    let e_new = e0 + w_sk * offset;
+                    reblended.res[I_LN_E] = Exact::ln(e_new);
+                    reblended.d_dlnd[I_LN_E] = (e0 * reblended.d_dlnd[I_LN_E]
+                        + reblended.d_dlnd[I_FRAC_SKYE] * offset)
+                        / e_new;
+                    reblended.d_dln_t[I_LN_E] = (e0
+                        * reblended.d_dln_t[I_LN_E]
+                        + reblended.d_dln_t[I_FRAC_SKYE] * offset)
+                        / e_new;
+                }
+            }
             let mut max_rel_lo = 0.0_f64;
             let mut worst_lo = (0_usize, "val", 0.0_f64, 0.0_f64);
             for ch in 0..NUM_EOS_BASIC_RESULTS {

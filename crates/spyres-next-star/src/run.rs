@@ -2103,6 +2103,9 @@ pub struct RunOutput {
     /// Tries the case hooks redid ([`crate::hooks::TryAction::Redo`]),
     /// which leave no trace and are counted nowhere else.
     pub hook_redos: u64,
+    /// Committed steps where the `mdot_redo` / implicit-wind loop acted
+    /// (`mdot_redo_cnt > 0 || iwind_redo_cnt > 0`).
+    pub mdot_redo_steps: u64,
     /// Total recoverable Newton iterate evaluation back-offs over the run.
     pub eval_backoffs: u64,
     /// Newton second attempts with backtracking over the run, and how many
@@ -2202,6 +2205,7 @@ impl RunOutput {
             startup: _,
             redos,
             hook_redos,
+            mdot_redo_steps,
             eval_backoffs,
             second_attempts,
             ending,
@@ -2243,6 +2247,7 @@ impl RunOutput {
         self.moved_cells += moved_cells;
         self.redos += redos;
         self.hook_redos += hook_redos;
+        self.mdot_redo_steps += mdot_redo_steps;
         self.eval_backoffs += eval_backoffs;
         self.second_attempts.0 += second_attempts.0;
         self.second_attempts.1 += second_attempts.1;
@@ -2605,7 +2610,11 @@ pub fn wind_mass_rate_with_hook<P: MathPolicy>(
     Ok(Some(MassRate {
         mdot,
         accreted_x: accreted_x(cfg, s, species, mdot)?,
-        accreted_j: 0.0,
+        accreted_j: if cfg.use_accreted_material_j {
+            cfg.accreted_material_j
+        } else {
+            0.0
+        },
     }))
 }
 
@@ -2650,7 +2659,11 @@ pub(crate) fn mass_rate_from_msun_yr(
     Ok(Some(MassRate {
         mdot,
         accreted_x: accreted_x(cfg, s, species, mdot)?,
-        accreted_j: 0.0,
+        accreted_j: if cfg.use_accreted_material_j {
+            cfg.accreted_material_j
+        } else {
+            0.0
+        },
     }))
 }
 
@@ -2875,6 +2888,14 @@ pub fn start_v_div_v_crit(
     s: &State,
     kap: &[f64],
 ) -> Result<f64, StarError> {
+    Ok(start_surf_avg_rotation(cfg, s, kap)?.v_div_v_crit)
+}
+
+fn start_surf_avg_rotation(
+    cfg: &StarConfig,
+    s: &State,
+    kap: &[f64],
+) -> Result<crate::rotation_surface::SurfAvgRotation, StarError> {
     let crate::surface::Surface::TTau(t) = &cfg.surface else {
         return Err(StarError::Model(format!(
             "v_div_v_crit_avg_surf (rotational wind boost) is formed for \
@@ -2897,7 +2918,7 @@ pub fn start_v_div_v_crit(
         crate::rotation_surface::SurfAvgWindow::default(),
     )
     .map_err(StarError::Model)?;
-    Ok(avg.v_div_v_crit)
+    Ok(avg)
 }
 
 /// MESA's `prev_Ledd` of state `s` with cell opacities `kap`
@@ -3559,6 +3580,152 @@ fn accepted_verdict(
     stops.check(&m, crate::stops::Phase::Accepted)
 }
 
+fn apply_mass_rate_with(
+    rot_mstar_dot: Option<&Arc<AtomicU64>>,
+    rate: Option<MassRate>,
+    set_engine: impl FnOnce(
+        Option<MassRate>,
+    ) -> Result<(), spyres_next_engine::EngineError>,
+) -> Result<(), spyres_next_engine::EngineError> {
+    let mdot = rate.as_ref().map_or(0.0, |r| r.mdot);
+    if let Some(slot) = rot_mstar_dot {
+        slot.store(mdot.to_bits(), Ordering::Release);
+    }
+    set_engine(rate)
+}
+
+fn apply_mass_rate(
+    engine: &mut StarEngine,
+    rot_mstar_dot: Option<&Arc<AtomicU64>>,
+    rate: Option<MassRate>,
+) -> Result<(), spyres_next_engine::EngineError> {
+    apply_mass_rate_with(rot_mstar_dot, rate, |r| engine.set_mass_rate(r))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_implicit_mdot_with_adjust(
+    cfg: &StarConfig,
+    trial: &State,
+    species: &Species,
+    ledd: Option<f64>,
+    rot_in: Option<crate::winds::RotationalWindInputs>,
+    other_wind: Option<&crate::hooks::OtherWindRule>,
+    other_adjust_mdot: Option<&crate::hooks::OtherAdjustMdotRule>,
+    acc_j_in: f64,
+) -> Result<(f64, f64), StarError> {
+    let r = wind_mass_rate_with_hook::<Exact>(
+        cfg, trial, species, ledd, rot_in, other_wind,
+    )?;
+    let wind_mdot = r.map_or(0.0, |m| m.mdot);
+    if let Some(adj_rule) = other_adjust_mdot {
+        let mstar_g: f64 = trial.dm.iter().sum::<f64>() + trial.inner.m;
+        let r_surf_cm = Exact::exp(trial.ln_r[0]);
+        let view = crate::hooks::OtherAdjustMdotView {
+            mstar_g,
+            photosphere_r_rsun: r_surf_cm / R_SUN,
+            cgrav: spyres_next_micro::consts::STANDARD_CGRAV,
+            mstar_dot: wind_mdot,
+            accreted_material_j: acc_j_in,
+            state: trial,
+        };
+        let out = adj_rule(&view).map_err(StarError::Model)?;
+        if !out.mstar_dot.is_finite() || !out.accreted_material_j.is_finite() {
+            return Err(StarError::Model(format!(
+                "other_adjust_mdot returned non-finite value \
+                 (mstar_dot={}, accreted_material_j={})",
+                out.mstar_dot, out.accreted_material_j
+            )));
+        }
+        let acc_j = if cfg.use_accreted_material_j {
+            out.accreted_material_j
+        } else {
+            0.0
+        };
+        return Ok((out.mstar_dot, acc_j));
+    }
+    let acc_j = if cfg.use_accreted_material_j {
+        acc_j_in
+    } else {
+        0.0
+    };
+    Ok((wind_mdot, acc_j))
+}
+
+struct MdotRedoCtx<'a> {
+    cfg: &'a StarConfig,
+    micro: &'a Micro,
+    other_wind: Option<&'a crate::hooks::OtherWindRule>,
+    other_adjust_mdot: Option<&'a crate::hooks::OtherAdjustMdotRule>,
+    rot_mstar_dot: Option<&'a Arc<AtomicU64>>,
+    rotating: bool,
+    mstar_dot_old: f64,
+    initial_rate: Option<MassRate>,
+    cur_mdot: f64,
+    cur_accreted_j: f64,
+    ledd: Option<f64>,
+    loop_state: crate::winds::MdotRedoLoop,
+    was_in_limit_prev: bool,
+    generations: u32,
+}
+
+impl MdotRedoCtx<'_> {
+    fn first_try_rate(
+        &self,
+        state: &State,
+        species: &Species,
+    ) -> Result<Option<MassRate>, spyres_next_engine::EngineError> {
+        if !self.loop_state.ignored_first_step() {
+            return Ok(self.initial_rate.clone());
+        }
+        let first_mdot = self.loop_state.first_try_mdot();
+        if first_mdot == 0.0 {
+            return Ok(None);
+        }
+        let acc_x =
+            accreted_x(self.cfg, state, species, first_mdot).map_err(|e| {
+                spyres_next_engine::EngineError::Component {
+                    component: "mdot_redo",
+                    message: e.to_string(),
+                }
+            })?;
+        let acc_j = self.initial_rate.as_ref().map_or(0.0, |r| r.accreted_j);
+        Ok(Some(MassRate {
+            mdot: first_mdot,
+            accreted_x: acc_x,
+            accreted_j: acc_j,
+        }))
+    }
+
+    fn reset_for_retry(
+        &mut self,
+        state: &State,
+        species: &Species,
+    ) -> Result<Option<MassRate>, spyres_next_engine::EngineError> {
+        let initial_mdot = self.initial_rate.as_ref().map_or(0.0, |r| r.mdot);
+        self.loop_state = crate::winds::MdotRedoLoop::new(
+            self.cfg.implicit_mdot,
+            initial_mdot,
+            self.mstar_dot_old,
+            self.was_in_limit_prev,
+            self.generations,
+        );
+        self.cur_mdot = self.loop_state.first_try_mdot();
+        self.cur_accreted_j =
+            self.initial_rate.as_ref().map_or(0.0, |r| r.accreted_j);
+        self.first_try_rate(state, species)
+    }
+
+    fn max_redos(&self) -> u32 {
+        let n = u32::try_from(self.cfg.implicit_mdot.max_mdot_redo_cnt.max(0))
+            .unwrap_or(0);
+        let iw = u32::try_from(
+            self.cfg.implicit_mdot.max_tries_for_implicit_wind.max(0),
+        )
+        .unwrap_or(0);
+        REDO_LIMIT.max(n.saturating_add(iw).saturating_add(10))
+    }
+}
+
 /// [`Engine::step`] with the stop conditions tested on the try the
 /// controller would accept, as MESA's `do_check_limits` is
 /// (`star/job/run_star_support.f90:210-213`): a redo of
@@ -3587,6 +3754,7 @@ fn step_checked<'h>(
     cap: Option<f64>,
     redos: &mut Redos,
     mut hooks: Option<&mut (dyn crate::hooks::StarHooks + 'h)>,
+    mut mdot_redo: Option<&mut MdotRedoCtx<'_>>,
 ) -> Result<StepOutcome, spyres_next_engine::EngineError> {
     use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
     use spyres_next_engine::error::RetryCause;
@@ -3601,7 +3769,8 @@ fn step_checked<'h>(
         }
     };
     let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
-    if hooks_redo {
+    let mdot_active = mdot_redo.as_ref().is_some_and(|m| m.loop_state.active());
+    if hooks_redo || mdot_active {
         engine.enable_redo(&mut plan)?;
     }
     loop {
@@ -3626,33 +3795,33 @@ fn step_checked<'h>(
                                     },
                                 )
                             }
-                            // MESA asks the extras only when its own
-                            // checks carry on (`run_star_support.f90:211-212`).
-                            Ok(crate::stops::Verdict::Continue)
-                                if hooks_redo =>
-                            {
-                                let action = match hooks.as_deref_mut() {
-                                    Some(h) => h
-                                        .check_try(&crate::hooks::TryView {
-                                            state: engine.trial_state(),
-                                            model_number: engine
-                                                .state()
-                                                .model_number
-                                                + 1,
-                                        })
-                                        .map_err(|message| {
-                                            spyres_next_engine::EngineError::Component {
-                                                component: "case hooks",
-                                                message,
-                                            }
-                                        })?,
-                                    None => crate::hooks::TryAction::Keep,
-                                };
-                                match action {
-                                    crate::hooks::TryAction::Keep => {
-                                        return engine.commit(plan, acceptance)
-                                    }
-                                    crate::hooks::TryAction::Redo => {
+                            Ok(verdict) => {
+                                if matches!(
+                                    verdict,
+                                    crate::stops::Verdict::Continue
+                                ) && hooks_redo
+                                {
+                                    let action = match hooks.as_deref_mut() {
+                                        Some(h) => h
+                                            .check_try(&crate::hooks::TryView {
+                                                state: engine.trial_state(),
+                                                model_number: engine
+                                                    .state()
+                                                    .model_number
+                                                    + 1,
+                                            })
+                                            .map_err(|message| {
+                                                spyres_next_engine::EngineError::Component {
+                                                    component: "case hooks",
+                                                    message,
+                                                }
+                                            })?,
+                                        None => crate::hooks::TryAction::Keep,
+                                    };
+                                    if matches!(
+                                        action,
+                                        crate::hooks::TryAction::Redo
+                                    ) {
                                         redos.hook += 1;
                                         engine.repeat_try(
                                             &mut plan, REDO_LIMIT,
@@ -3660,8 +3829,177 @@ fn step_checked<'h>(
                                         continue;
                                     }
                                 }
+                                if let Some(ref mut ctx) = mdot_redo {
+                                    if ctx.loop_state.active()
+                                        && ctx.cur_mdot != 0.0
+                                    {
+                                        let trial = engine.trial_state();
+                                        let need_eval = ctx.rotating
+                                            || ctx
+                                                .loop_state
+                                                .wants_implicit_wind();
+                                        let mut w_div_w_crit = 0.0;
+                                        let mut implicit_mdot = None;
+                                        if need_eval {
+                                            let d = ctx
+                                                .micro
+                                                .evaluate(trial)
+                                                .map_err(|e| {
+                                                    spyres_next_engine::EngineError::Component {
+                                                        component: "mdot_redo",
+                                                        message: e.to_string(),
+                                                    }
+                                                })?;
+                                            let kap = &d.0.kap.kap.val;
+                                            let mut rot_in = None;
+                                            if ctx.rotating {
+                                                let avg = start_surf_avg_rotation(
+                                                    ctx.cfg, trial, kap,
+                                                )
+                                                .map_err(|e| {
+                                                    spyres_next_engine::EngineError::Component {
+                                                        component: "mdot_redo",
+                                                        message: e.to_string(),
+                                                    }
+                                                })?;
+                                                w_div_w_crit = avg.w_div_w_crit;
+                                                rot_in = Some(
+                                                    crate::winds::RotationalWindInputs {
+                                                        v_div_v_crit: avg
+                                                            .v_div_v_crit,
+                                                        mstar_dot_old: ctx
+                                                            .mstar_dot_old,
+                                                    },
+                                                );
+                                            }
+                                            if ctx
+                                                .loop_state
+                                                .wants_implicit_wind()
+                                            {
+                                                let (m_out, j_out) =
+                                                    eval_implicit_mdot_with_adjust(
+                                                        ctx.cfg,
+                                                        trial,
+                                                        species,
+                                                        ctx.ledd,
+                                                        rot_in,
+                                                        ctx.other_wind,
+                                                        ctx.other_adjust_mdot,
+                                                        ctx.cur_accreted_j,
+                                                    )
+                                                    .map_err(|e| {
+                                                        spyres_next_engine::EngineError::Component {
+                                                            component: "mdot_redo",
+                                                            message: e.to_string(),
+                                                        }
+                                                    })?;
+                                                implicit_mdot = Some(m_out);
+                                                ctx.cur_accreted_j = j_out;
+                                            }
+                                        }
+                                        let m_surf: f64 =
+                                            trial.dm.iter().sum::<f64>()
+                                                + trial.inner.m;
+                                        let r_surf = Exact::exp(trial.ln_r[0]);
+                                        let l_surf = trial.lum[0].max(1.0);
+                                        let teff = Exact::pow(
+                                            l_surf
+                                                / (FOUR_PI
+                                                    * r_surf
+                                                    * r_surf
+                                                    * SIGMA_SB),
+                                            0.25,
+                                        );
+                                        let w_eff = ctx.cfg.effective_winds();
+                                        let inp = crate::winds::MdotRedoInputs {
+                                            cur_mdot: ctx.cur_mdot,
+                                            implicit_mdot,
+                                            rotating: ctx.rotating,
+                                            w_div_w_crit_avg_surf: w_div_w_crit,
+                                            m_surf,
+                                            l_surf,
+                                            teff,
+                                            cgrav_surf: spyres_next_micro::consts::STANDARD_CGRAV,
+                                            dt: plan.dt(),
+                                            rotational_mdot_kh_fac: w_eff
+                                                .rotational_mdot_kh_fac,
+                                            rotational_mdot_boost_fac: w_eff
+                                                .rotational_mdot_boost_fac,
+                                        };
+                                        match ctx
+                                            .loop_state
+                                            .select_action(
+                                                inp,
+                                                ctx.mstar_dot_old,
+                                            )
+                                        {
+                                            crate::winds::MdotRedoAction::Accept => {}
+                                            crate::winds::MdotRedoAction::Redo {
+                                                next_mdot,
+                                            } => {
+                                                let acc_x = accreted_x(
+                                                    ctx.cfg,
+                                                    engine.state(),
+                                                    species,
+                                                    next_mdot,
+                                                )
+                                                .map_err(|e| {
+                                                    spyres_next_engine::EngineError::Component {
+                                                        component: "mdot_redo",
+                                                        message: e.to_string(),
+                                                    }
+                                                })?;
+                                                let acc_j = ctx.cur_accreted_j;
+                                                ctx.cur_mdot = next_mdot;
+                                                apply_mass_rate(
+                                                    engine,
+                                                    ctx.rot_mstar_dot,
+                                                    Some(MassRate {
+                                                        mdot: next_mdot,
+                                                        accreted_x: acc_x,
+                                                        accreted_j: acc_j,
+                                                    }),
+                                                )?;
+                                                redos.hook += 1;
+                                                engine.repeat_try(
+                                                    &mut plan,
+                                                    ctx.max_redos(),
+                                                )?;
+                                                continue;
+                                            }
+                                            crate::winds::MdotRedoAction::Retry {
+                                                cause,
+                                            } => {
+                                                crate::diag::set(
+                                                    "mdot_redo_retry",
+                                                    cause,
+                                                );
+                                                let retry_rate = ctx
+                                                    .reset_for_retry(
+                                                        engine.state(),
+                                                        species,
+                                                    )?;
+                                                apply_mass_rate(
+                                                    engine,
+                                                    ctx.rot_mstar_dot,
+                                                    retry_rate,
+                                                )?;
+                                                let half_dt = 0.5 * plan.dt();
+                                                engine.roll_back(
+                                                    &mut plan,
+                                                    half_dt,
+                                                    RetryCause::Hook {
+                                                        hook: "mdot_redo",
+                                                        dt_factor: 0.5,
+                                                    },
+                                                )?;
+                                                continue;
+                                            }
+                                        }
+                                    }
+                                }
+                                return engine.commit(plan, acceptance);
                             }
-                            Ok(_) => return engine.commit(plan, acceptance),
                             Err(e) => return Err(
                                 spyres_next_engine::EngineError::Component {
                                     component: "stops",
@@ -3675,6 +4013,10 @@ fn step_checked<'h>(
             }
             TryResult::Retry { dt, cause } => (dt, cause),
         };
+        if let Some(ref mut ctx) = mdot_redo {
+            let retry_rate = ctx.reset_for_retry(engine.state(), species)?;
+            apply_mass_rate(engine, ctx.rot_mstar_dot, retry_rate)?;
+        }
         engine.roll_back(&mut plan, dt, cause)?;
     }
 }
@@ -3890,9 +4232,53 @@ fn star_engine(
     }
     // Rotation (`#2225`): installed when the settings ask for it; a state
     // with `j_rot` and no rotation is refused by the mesh.
-    let j_ledger = cfg
-        .rotation
-        .map(|(rot, j_lost)| crate::rotation::install(&mut comps, rot, j_lost));
+    if let Some(rc) = &cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = "crates/spyres-next-star/src/run.rs:4121";
+        if cfg.use_accreted_material_j {
+            if cfg.rotation.is_some() {
+                rc.take(
+                    "use_accreted_material_j",
+                    ReceiptValue::Bool(true),
+                    "star_engine",
+                    at,
+                );
+                rc.take(
+                    "accreted_material_j",
+                    ReceiptValue::Float(cfg.accreted_material_j),
+                    "star_engine",
+                    at,
+                );
+            } else {
+                rc.wait(
+                    "use_accreted_material_j",
+                    "rotation enabled with accreted_material_j",
+                    "star_engine",
+                    at,
+                );
+                rc.wait(
+                    "accreted_material_j",
+                    "rotation enabled with accreted_material_j",
+                    "star_engine",
+                    at,
+                );
+            }
+        } else {
+            rc.take(
+                "use_accreted_material_j",
+                ReceiptValue::Bool(false),
+                "star_engine",
+                at,
+            );
+        }
+    }
+    let j_ledger = cfg.rotation.map(|(rot, mut j_lost)| {
+        if cfg.use_accreted_material_j {
+            j_lost.use_accreted_material_j = true;
+            j_lost.accreted_material_j = Some(cfg.accreted_material_j);
+        }
+        crate::rotation::install(&mut comps, rot, j_lost)
+    });
     if let (Some(m), Some(r)) =
         (comps.mesh.rotation.as_mut(), &cfg.rotation_run)
     {
@@ -4538,6 +4924,9 @@ pub(crate) fn evolve_core_stoppable(
     let other_wind_rule = hooks
         .as_deref()
         .and_then(crate::hooks::StarHooks::other_wind);
+    let other_adjust_mdot_rule = hooks
+        .as_deref()
+        .and_then(crate::hooks::StarHooks::other_adjust_mdot);
     let other_timestep_rule = hooks
         .as_deref()
         .and_then(crate::hooks::StarHooks::other_timestep_limit);
@@ -4560,6 +4949,21 @@ pub(crate) fn evolve_core_stoppable(
             "evolve_core",
             at,
         );
+        if relax {
+            rc.wait(
+                "use_other_adjust_mdot",
+                "post-relax evolution with other_adjust_mdot",
+                "evolve_core",
+                at,
+            );
+        } else {
+            rc.take(
+                "use_other_adjust_mdot",
+                ReceiptValue::Bool(other_adjust_mdot_rule.is_some()),
+                "evolve_core",
+                at,
+            );
+        }
         if relax {
             rc.wait(
                 "use_other_torque",
@@ -4627,8 +5031,25 @@ pub(crate) fn evolve_core_stoppable(
             .startup_diffusion_enabled(&view)
             .map_err(StarError::Hook)?;
     }
-    let (mut engine, mut mesh, mut budgeted) =
-        star_engine(cfg, &micro, start, &hook_rules, relax, hooks.is_some())?;
+    let ext_mc = other_adjust_mdot_rule.is_some() || other_wind_rule.is_some();
+    let cfg_ext;
+    let cfg_eff = if ext_mc {
+        cfg_ext = StarConfig {
+            external_mass_change: true,
+            ..cfg.clone()
+        };
+        &cfg_ext
+    } else {
+        cfg
+    };
+    let (mut engine, mut mesh, mut budgeted) = star_engine(
+        cfg_eff,
+        &micro,
+        start,
+        &hook_rules,
+        relax,
+        hooks.is_some(),
+    )?;
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -4666,6 +5087,7 @@ pub(crate) fn evolve_core_stoppable(
     let carried = cfg.continued.unwrap_or_default();
     let mut cum_e_err = carried.cumulative_energy_error;
     let mut redos = Redos::default();
+    let mut mdot_redo_steps = 0_u64;
     let mut steps = Vec::new();
     let t_run = Instant::now();
     let stop_kind;
@@ -4693,7 +5115,7 @@ pub(crate) fn evolve_core_stoppable(
     // the last accepted step (`set_start_of_step_info`,
     // `evolve.f90:1774-1800`), `0` before the first.
     let mut mstar_dot_old = 0.0_f64;
-    let mut mstar_dot_now = 0.0_f64;
+    let mut was_in_implicit_wind_limit = false;
     loop {
         if stop_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
             stop_kind = StopKind::External;
@@ -4709,6 +5131,9 @@ pub(crate) fn evolve_core_stoppable(
         let redos_before = redos;
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
+        let mut step_rate: Option<MassRate> = None;
+        let mut step_ledd: Option<f64> = None;
+        let mut mstar_dot_now;
         if cfg.has_active_winds() && rotating {
             // The start state's opacities feed both the super-Eddington
             // wind's prev_Ledd and the boost's v_div_v_crit_avg_surf.
@@ -4723,6 +5148,7 @@ pub(crate) fn evolve_core_stoppable(
                 } else {
                     None
                 };
+            step_ledd = ledd;
             let rot = crate::winds::RotationalWindInputs {
                 v_div_v_crit: start_v_div_v_crit(cfg, engine.state(), kap)?,
                 mstar_dot_old,
@@ -4746,10 +5172,8 @@ pub(crate) fn evolve_core_stoppable(
                 )?
             };
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
-            if let Some(slot) = &mesh.rot_mstar_dot {
-                slot.store(mstar_dot_now.to_bits(), Ordering::Release);
-            }
-            engine.set_mass_rate(rate)?;
+            step_rate = rate.clone();
+            apply_mass_rate(&mut engine, mesh.rot_mstar_dot.as_ref(), rate)?;
         } else if cfg.has_active_winds() {
             let rate =
                 if cfg.effective_winds().super_eddington_scaling_factor > 0.0 {
@@ -4762,6 +5186,7 @@ pub(crate) fn evolve_core_stoppable(
                         let d = micro.evaluate(engine.state())?;
                         prev_ledd(cfg, engine.state(), &d.0.kap.kap.val)?
                     };
+                    step_ledd = Some(ledd);
                     if let Some(rule) = other_wind_rule.as_ref() {
                         wind_mass_rate_with_hook::<Exact>(
                             cfg,
@@ -4792,15 +5217,73 @@ pub(crate) fn evolve_core_stoppable(
                     wind_mass_rate(cfg, engine.state(), &micro.net.species)?
                 };
             mstar_dot_now = rate.as_ref().map_or(0.0, |r| r.mdot);
+            step_rate = rate.clone();
+            apply_mass_rate(&mut engine, mesh.rot_mstar_dot.as_ref(), rate)?;
+        } else {
+            mstar_dot_now = 0.0;
             if let Some(slot) = &mesh.rot_mstar_dot {
-                slot.store(mstar_dot_now.to_bits(), Ordering::Release);
+                slot.store(0.0_f64.to_bits(), Ordering::Release);
             }
-            engine.set_mass_rate(rate)?;
-        } else if let Some(rc) = &cfg.receipts {
-            // No wind and no prescribed rate: the values that say so.
-            if rc.claim_winds_record() {
-                record_wind_receipts(cfg, false);
+            if let Some(rc) = &cfg.receipts {
+                // No wind and no prescribed rate: the values that say so.
+                if rc.claim_winds_record() {
+                    record_wind_receipts(cfg, false);
+                }
             }
+        }
+        if let Some(adj_rule) = other_adjust_mdot_rule.as_ref() {
+            let st = engine.state();
+            let mstar_g: f64 = st.dm.iter().sum::<f64>() + st.inner.m;
+            let r_surf_cm = Exact::exp(st.ln_r[0]);
+            let acc_j_in = step_rate.as_ref().map_or_else(
+                || {
+                    if cfg.use_accreted_material_j {
+                        cfg.accreted_material_j
+                    } else {
+                        0.0
+                    }
+                },
+                |r| r.accreted_j,
+            );
+            let view = crate::hooks::OtherAdjustMdotView {
+                mstar_g,
+                photosphere_r_rsun: r_surf_cm / R_SUN,
+                cgrav: spyres_next_micro::consts::STANDARD_CGRAV,
+                mstar_dot: mstar_dot_now,
+                accreted_material_j: acc_j_in,
+                state: st,
+            };
+            let out = adj_rule(&view).map_err(StarError::Model)?;
+            if !out.mstar_dot.is_finite()
+                || !out.accreted_material_j.is_finite()
+            {
+                return Err(StarError::Model(format!(
+                    "other_adjust_mdot returned non-finite value \
+                     (mstar_dot={}, accreted_material_j={})",
+                    out.mstar_dot, out.accreted_material_j
+                )));
+            }
+            let rate = if out.mstar_dot == 0.0 {
+                None
+            } else {
+                Some(MassRate {
+                    mdot: out.mstar_dot,
+                    accreted_x: accreted_x(
+                        cfg,
+                        st,
+                        &micro.net.species,
+                        out.mstar_dot,
+                    )?,
+                    accreted_j: if cfg.use_accreted_material_j {
+                        out.accreted_material_j
+                    } else {
+                        0.0
+                    },
+                })
+            };
+            mstar_dot_now = out.mstar_dot;
+            step_rate = rate.clone();
+            apply_mass_rate(&mut engine, mesh.rot_mstar_dot.as_ref(), rate)?;
         }
         let before = *engine.work();
         let j_start = mesh
@@ -4824,7 +5307,9 @@ pub(crate) fn evolve_core_stoppable(
             break;
         }
         let hooks_redo = hooks.as_deref().is_some_and(|h| h.redoes());
+        let mdot_redo_on = cfg.implicit_mdot.max_mdot_redo_cnt > 0;
         let mstar_dot_old_before = mstar_dot_old;
+        let was_in_limit_before = was_in_implicit_wind_limit;
         // External `StarHooks` state is not snapshotted by `Engine::snapshot`.
         let energy_snap = (cfg.energy_check
             && cfg.mesa_limits
@@ -4834,8 +5319,56 @@ pub(crate) fn evolve_core_stoppable(
                 .hard_limit_for_rel_error_in_energy_conservation
                 > 0.0)
             .then(|| engine.snapshot());
-        let outcome = if stop_table.can_redo() || cap.is_some() || hooks_redo {
-            step_checked(
+        let mut mdot_ctx = mdot_redo_on.then(|| {
+            let generations = if engine.state().model_number == 0 {
+                1
+            } else {
+                2
+            };
+            let loop_state = crate::winds::MdotRedoLoop::new(
+                cfg.implicit_mdot,
+                mstar_dot_now,
+                mstar_dot_old,
+                was_in_implicit_wind_limit,
+                generations,
+            );
+            let cur_accreted_j =
+                step_rate.as_ref().map_or(0.0, |r| r.accreted_j);
+            MdotRedoCtx {
+                cfg,
+                micro: &micro,
+                other_wind: other_wind_rule.as_ref(),
+                other_adjust_mdot: other_adjust_mdot_rule.as_ref(),
+                rot_mstar_dot: mesh.rot_mstar_dot.as_ref(),
+                rotating,
+                mstar_dot_old,
+                initial_rate: step_rate.clone(),
+                cur_mdot: loop_state.first_try_mdot(),
+                cur_accreted_j,
+                ledd: step_ledd,
+                loop_state,
+                was_in_limit_prev: was_in_implicit_wind_limit,
+                generations,
+            }
+        });
+        if let Some(ctx) = mdot_ctx.as_ref() {
+            if ctx.loop_state.ignored_first_step() {
+                let first_rate =
+                    ctx.first_try_rate(engine.state(), &micro.net.species)?;
+                mstar_dot_now = ctx.cur_mdot;
+                apply_mass_rate(
+                    &mut engine,
+                    mesh.rot_mstar_dot.as_ref(),
+                    first_rate,
+                )?;
+            }
+        }
+        let outcome = if stop_table.can_redo()
+            || cap.is_some()
+            || hooks_redo
+            || mdot_redo_on
+        {
+            let r = step_checked(
                 &mut engine,
                 &stop_table,
                 (&micro.net.species, phot_teff.as_ref()),
@@ -4843,7 +5376,14 @@ pub(crate) fn evolve_core_stoppable(
                 cap,
                 &mut redos,
                 hooks.as_deref_mut(),
-            )
+                mdot_ctx.as_mut(),
+            );
+            if let Some(ctx) = mdot_ctx.as_ref() {
+                mstar_dot_now = ctx.cur_mdot;
+                was_in_implicit_wind_limit =
+                    ctx.loop_state.was_in_implicit_wind_limit();
+            }
+            r
         } else {
             engine.step()
         };
@@ -4869,6 +5409,12 @@ pub(crate) fn evolve_core_stoppable(
                 assessment,
             }) => {
                 record_ratios(&assessment, next_dt / dt);
+                if mdot_ctx.as_ref().is_some_and(|ctx| {
+                    ctx.loop_state.mdot_redo_cnt() > 0
+                        || ctx.loop_state.iwind_redo_cnt() > 0
+                }) {
+                    mdot_redo_steps += 1;
+                }
                 mstar_dot_old = mstar_dot_now;
                 (dt, assessment)
             }
@@ -5077,6 +5623,7 @@ pub(crate) fn evolve_core_stoppable(
                             engine.restore(&snap)?;
                             kept = None;
                             mstar_dot_old = mstar_dot_old_before;
+                            was_in_implicit_wind_limit = was_in_limit_before;
                             ledd_next = ledd_next_before;
                             first_on_new_net = first_on_new_net_before;
                             redos = redos_before;
@@ -5616,11 +6163,7 @@ pub(crate) fn evolve_core_stoppable(
                 engine.state(),
                 &micro.net.species,
             )?;
-            let mdot = rate.as_ref().map_or(0.0, |r| r.mdot);
-            if let Some(slot) = &mesh.rot_mstar_dot {
-                slot.store(mdot.to_bits(), Ordering::Release);
-            }
-            engine.set_mass_rate(rate)?;
+            apply_mass_rate(&mut engine, mesh.rot_mstar_dot.as_ref(), rate)?;
         }
         if let Some(enabled) = edit.diffusion_enabled {
             match &mesh.diffusion_enabled {
@@ -5734,11 +6277,12 @@ pub(crate) fn evolve_core_stoppable(
     };
     // The run that stops for the near-ZAMS rotation start goes on after
     // the relax: MESA's `extras_after_evolve` comes once, at the end.
-    // An externally stopped run (`SIGTERM`/`SIGINT`) is never judged by
-    // `extras_after_evolve`.
+    // An externally stopped run (`SIGTERM`/`SIGINT`) or an engine error is
+    // never judged by `extras_after_evolve`.
     let ending = match hooks.filter(|_| {
         stop_kind != StopKind::NearZamsRotation
             && stop_kind != StopKind::External
+            && stop_kind != StopKind::EngineError
     }) {
         Some(h) => {
             let report = crate::report::Report::new(
@@ -5874,6 +6418,7 @@ pub(crate) fn evolve_core_stoppable(
         startup,
         redos: redos.stop,
         hook_redos: redos.hook,
+        mdot_redo_steps,
         eval_backoffs: retired.eval_backoffs + engine.eval_backoffs(),
         second_attempts: (
             retired.second_attempts.0 + engine.second_attempts().0,
@@ -6316,5 +6861,119 @@ fn record_alpha_mlt_receipt(
             "evolve_core",
             at,
         );
+    }
+}
+
+#[cfg(test)]
+mod mdot_redo_fix_tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Arc;
+
+    use spyres_next_engine::mesh::MassRate;
+    use spyres_next_engine::state::{SpeciesMajor, State};
+
+    use super::{apply_mass_rate_with, eval_implicit_mdot_with_adjust};
+    use crate::consts::{M_SUN, R_SUN, YEAR};
+    use crate::hooks::{
+        OtherAdjustMdotOut, OtherAdjustMdotRule, OtherAdjustMdotView,
+        OtherWindRule, OtherWindView,
+    };
+    use crate::recipe::StarConfig;
+    use crate::species::Species;
+    use crate::winds::WindScheme;
+
+    #[test]
+    fn implicit_wind_applies_other_adjust_mdot_and_refreshes_accreted_j() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.0);
+        cfg.use_accreted_material_j = true;
+        cfg.accreted_material_j = 1.0e18;
+        cfg.winds.hot_wind_scheme = WindScheme::Other;
+        cfg.winds.cool_wind_rgb_scheme = WindScheme::Other;
+        cfg.winds.cool_wind_agb_scheme = WindScheme::Other;
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let mut x = SpeciesMajor::zeros(sp.n(), 1);
+        if let Some(h1) = sp.index("h1") {
+            x.set(h1, 0, 0.7);
+        }
+        if let Some(he4) = sp.index("he4") {
+            x.set(he4, 0, 0.3);
+        }
+        let state = State {
+            dm: vec![20.0 * M_SUN],
+            ln_rho: vec![0.0],
+            ln_t: vec![17.0],
+            ln_r: vec![(10.0 * R_SUN).ln()],
+            lum: vec![1.0e38],
+            x,
+            dt: 1.0,
+            ..State::default()
+        };
+
+        let wind_msun_yr = 1.0e-5;
+        let wind_rate = -wind_msun_yr * M_SUN / YEAR;
+        let other_wind: OtherWindRule =
+            Arc::new(move |_v: &OtherWindView<'_>| Ok(Some(wind_msun_yr)));
+        let acc_rate = 1.0e-3 * M_SUN / YEAR;
+        let new_j = 4.2e18;
+        let other_adj: OtherAdjustMdotRule =
+            Arc::new(move |v: &OtherAdjustMdotView<'_>| {
+                assert!(
+                    (v.mstar_dot - wind_rate).abs()
+                        <= 1.0e-15 * wind_rate.abs(),
+                    "expected wind_rate input, got {}",
+                    v.mstar_dot
+                );
+                Ok(OtherAdjustMdotOut {
+                    mstar_dot: v.mstar_dot + acc_rate,
+                    accreted_material_j: new_j,
+                })
+            });
+
+        let (m_out, j_out) = eval_implicit_mdot_with_adjust(
+            &cfg,
+            &state,
+            &sp,
+            None,
+            None,
+            Some(&other_wind),
+            Some(&other_adj),
+            cfg.accreted_material_j,
+        )
+        .expect("eval_implicit_mdot_with_adjust");
+        assert!(
+            (m_out - (wind_rate + acc_rate)).abs() <= 1.0e-15 * acc_rate,
+            "m_out={m_out:e}"
+        );
+        assert_eq!(j_out.to_bits(), new_j.to_bits());
+    }
+
+    #[test]
+    fn apply_mass_rate_updates_rot_mstar_dot_in_lockstep() {
+        let slot = Arc::new(AtomicU64::new(0.0_f64.to_bits()));
+        let mut seen = Vec::new();
+        let r1 = Some(MassRate {
+            mdot: -1.5e20,
+            accreted_x: vec![],
+            accreted_j: 2.0e18,
+        });
+        apply_mass_rate_with(Some(&slot), r1, |r| {
+            seen.push(r.as_ref().map_or(0.0, |v| v.mdot));
+            Ok(())
+        })
+        .expect("set r1");
+        assert_eq!(
+            f64::from_bits(slot.load(Ordering::Acquire)).to_bits(),
+            (-1.5e20_f64).to_bits()
+        );
+        apply_mass_rate_with(Some(&slot), None, |r| {
+            seen.push(r.as_ref().map_or(0.0, |v| v.mdot));
+            Ok(())
+        })
+        .expect("clear");
+        assert_eq!(
+            f64::from_bits(slot.load(Ordering::Acquire)).to_bits(),
+            0.0_f64.to_bits()
+        );
+        assert_eq!(seen, vec![-1.5e20, 0.0]);
     }
 }

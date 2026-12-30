@@ -84,8 +84,11 @@ fn gamma_mix(m: &Mix, rho: f64, t: f64) -> f64 {
 }
 
 fn skye(rule: SkyeSolidMixingRule) -> SkyeConfig {
+    // Ion offsets are tested in `skye_ion_offsets.rs`; compare solid-rule
+    // parity against frozen Skye with ion offsets off.
     SkyeConfig {
         skye_solid_mixing_rule: rule,
+        skye_use_ion_offsets: false,
         ..SkyeConfig::default()
     }
 }

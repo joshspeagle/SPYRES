@@ -758,8 +758,8 @@ fn receipt_expectations_include_batch2_core_choice_settings() {
     assert!(off_case.receipt_expectations().is_empty());
 
     let (r, u) = receipt_coverage::coverage_counts();
-    assert_eq!(r, 131);
-    assert_eq!(u, 763);
+    assert_eq!(r, 134);
+    assert_eq!(u, 772);
     let seen_r: std::collections::HashSet<_> =
         receipt_coverage::RECEIPTED_CONTROLS
             .iter()
@@ -782,8 +782,8 @@ fn receipt_expectations_include_batch3_kap_v_domega_z_tau_and_min_d_mix() {
     };
     use spyres_next_star::receipts::ReceiptValue;
 
-    assert_eq!(RECEIPTED_CONTROLS.len(), 131);
-    assert_eq!(UNRECEIPTED_HONOURED.len(), 763);
+    assert_eq!(RECEIPTED_CONTROLS.len(), 134);
+    assert_eq!(UNRECEIPTED_HONOURED.len(), 772);
 
     let dir = std::env::temp_dir()
         .join(format!("spyres_batch3_rcpt_{}", std::process::id()));
@@ -1497,7 +1497,7 @@ fn report_summary_and_full_split_used_handed_over_and_start_counts() {
         taken_at, taken_at_counts, TakenAt,
     };
 
-    assert_eq!(taken_at_counts(), (24, 93, 14));
+    assert_eq!(taken_at_counts(), (24, 96, 14));
     assert_eq!(taken_at("controls", "hot_wind_scheme"), Some(TakenAt::Used));
     assert_eq!(
         taken_at("controls", "mlt_option"),

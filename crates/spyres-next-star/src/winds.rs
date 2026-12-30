@@ -9,7 +9,6 @@
 //!
 //! Explicitly deferred to later slices:
 //! - Heger, Langer & Woosley (2000) rotational wind enhancement (`omega`),
-//! - critical-rotation implicit wind redo loop (`mdot_redo`),
 //! - single-star Roche-lobe overflow wind (`eval_rlo_wind`),
 //! - `other_wind` and `other_adjust_mdot` user hooks, and
 //! - `calculate_eps_mdot` (frozen `eps_mdot.rs` requires `real(qp)` `Quad`,
@@ -18,7 +17,7 @@
 
 use spyres_next_num::{Exact, MathPolicy};
 
-use crate::consts::{C_LIGHT, FOUR_PI, L_SUN, M_SUN, R_SUN, YEAR};
+use crate::consts::{A_RAD, C_LIGHT, FOUR_PI, L_SUN, M_SUN, PI, R_SUN, YEAR};
 use crate::error::ToyError as StarError;
 
 /// Solar metallicity adopted by Vink et al. (2001) (`star/private/winds.f90:69`).
@@ -1237,6 +1236,399 @@ pub fn rotation_enhancement_with<P: MathPolicy>(
     (-wind_mdot, Some(enhancement))
 }
 
+/// Controls for MESA's implicit wind and critical-rotation mass-loss redo
+/// loop (`evolve.f90:748-1055`, `controls.defaults:5235-5285`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImplicitMdotControls {
+    /// Maximum number of critical-rotation `mdot` redos (`max_mdot_redo_cnt`;
+    /// `<= 0` disables the entire loop, `evolve.f90:794`).
+    pub max_mdot_redo_cnt: i32,
+    /// Skip redoing `mdot` when `dt / YEAR < min_years_dt_for_redo_mdot`
+    /// (`evolve.f90:896`).
+    pub min_years_dt_for_redo_mdot: f64,
+    /// Upper target for `w_div_w_crit_avg_surf`
+    /// (`surf_omega_div_omega_crit_limit`).
+    pub surf_omega_div_omega_crit_limit: f64,
+    /// Relative bracketing tolerance on `mdot`
+    /// (`surf_omega_div_omega_crit_tol`).
+    pub surf_omega_div_omega_crit_tol: f64,
+    /// Multiplicative revision factor (`mdot_revise_factor`, `> 1.0`).
+    pub mdot_revise_factor: f64,
+    /// Additive boost fraction for unbracketed odd redos
+    /// (`implicit_mdot_boost`).
+    pub implicit_mdot_boost: f64,
+    /// Maximum implicit wind relaxation iterations
+    /// (`max_tries_for_implicit_wind`).
+    pub max_tries_for_implicit_wind: i32,
+    /// Relative convergence tolerance for implicit wind
+    /// (`iwind_tolerance`).
+    pub iwind_tolerance: f64,
+    /// Relaxation factor for implicit wind (`iwind_lambda`).
+    pub iwind_lambda: f64,
+}
+
+impl Default for ImplicitMdotControls {
+    fn default() -> Self {
+        Self {
+            max_mdot_redo_cnt: 0,
+            min_years_dt_for_redo_mdot: 0.0,
+            surf_omega_div_omega_crit_limit: 0.99,
+            surf_omega_div_omega_crit_tol: 0.05,
+            mdot_revise_factor: 1.1,
+            implicit_mdot_boost: 0.1,
+            max_tries_for_implicit_wind: 0,
+            iwind_tolerance: 1.0e-3,
+            iwind_lambda: 1.0,
+        }
+    }
+}
+
+/// Decision of one pass through MESA's `select_mdot_action`
+/// (`evolve.f90:788-1055`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum MdotRedoAction {
+    /// Keep the trial step as solved.
+    Accept,
+    /// Abandon the trial and repeat the same step with `next_mdot` (`g s^-1`).
+    Redo {
+        /// Revised mass-change rate (`g s^-1`, negative for mass loss).
+        next_mdot: f64,
+    },
+    /// Roll back the step and retry with a smaller timestep.
+    Retry {
+        /// Human-readable reason matching MESA's diagnostic.
+        cause: String,
+    },
+}
+
+/// Trial-end stellar inputs passed to [`MdotRedoLoop::select_action`].
+#[derive(Debug, Clone, Copy)]
+pub struct MdotRedoInputs {
+    /// `s% mstar_dot` used in this trial (`g s^-1`).
+    pub cur_mdot: f64,
+    /// End-of-step wind rate (`g s^-1`) for implicit wind iteration; `None`
+    /// when not evaluated.
+    pub implicit_mdot: Option<f64>,
+    /// Whether rotation evolves for this star.
+    pub rotating: bool,
+    /// `s% w_div_w_crit_avg_surf` of the trial state.
+    pub w_div_w_crit_avg_surf: f64,
+    /// Surface total mass (`g`).
+    pub m_surf: f64,
+    /// Surface luminosity (`erg s^-1`).
+    pub l_surf: f64,
+    /// Effective temperature (`K`).
+    pub teff: f64,
+    /// Surface gravitational constant (`cm^3 g^-1 s^-2`).
+    pub cgrav_surf: f64,
+    /// Trial timestep (`s`).
+    pub dt: f64,
+    /// `rotational_mdot_kh_fac`.
+    pub rotational_mdot_kh_fac: f64,
+    /// `rotational_mdot_boost_fac`.
+    pub rotational_mdot_boost_fac: f64,
+}
+
+/// State machine mirroring MESA's `setup_for_implicit_mdot_loop` and
+/// `select_mdot_action` (`star/private/evolve.f90:748-1055`).
+#[derive(Debug, Clone)]
+pub struct MdotRedoLoop {
+    ctrl: ImplicitMdotControls,
+    explicit_mdot: f64,
+    first_try_mdot: f64,
+    mstar_dot: f64,
+    w_div_w_crit: f64,
+    mdot_redo_cnt: i32,
+    max_wind_mdot: f64,
+    have_too_large: bool,
+    have_too_small: bool,
+    too_large: f64,
+    too_small: f64,
+    abs_mstar_delta: f64,
+    ignored_first_step: bool,
+    was_in_implicit_wind_limit: bool,
+    iwind_redo_cnt: i32,
+    iwind_max_redo_cnt: i32,
+}
+
+impl MdotRedoLoop {
+    /// Initializes the redo loop for one step (`evolve.f90:748-785`).
+    #[must_use]
+    pub fn new(
+        ctrl: ImplicitMdotControls,
+        initial_mdot: f64,
+        mstar_dot_old: f64,
+        was_in_limit_prev: bool,
+        generations: u32,
+    ) -> Self {
+        let mut loop_state = Self {
+            ctrl,
+            explicit_mdot: initial_mdot,
+            first_try_mdot: initial_mdot,
+            mstar_dot: 0.0,
+            w_div_w_crit: -1.0,
+            mdot_redo_cnt: 0,
+            max_wind_mdot: 10.0 * M_SUN / YEAR,
+            have_too_large: false,
+            have_too_small: false,
+            too_large: 0.0,
+            too_small: 0.0,
+            abs_mstar_delta: 0.0,
+            ignored_first_step: false,
+            was_in_implicit_wind_limit: was_in_limit_prev,
+            iwind_redo_cnt: 0,
+            iwind_max_redo_cnt: ctrl.max_tries_for_implicit_wind,
+        };
+        if mstar_dot_old.abs() > 0.0
+            && was_in_limit_prev
+            && generations == 2
+            && ((initial_mdot - mstar_dot_old) / mstar_dot_old).abs() + 1.0
+                > ctrl.mdot_revise_factor
+        {
+            // Match `evolve.f90:763-778`: keep `explicit_mdot` at the new rate
+            // while starting the first try from `mstar_dot_old`.
+            loop_state.mdot_redo_cnt = 1;
+            loop_state.ignored_first_step = true;
+            loop_state.first_try_mdot = mstar_dot_old;
+        }
+        loop_state
+    }
+
+    /// Whether the loop is enabled (`max_mdot_redo_cnt > 0`).
+    #[must_use]
+    pub const fn active(&self) -> bool {
+        self.ctrl.max_mdot_redo_cnt > 0
+    }
+
+    /// Whether implicit wind iteration still has budget remaining.
+    #[must_use]
+    pub fn wants_implicit_wind(&self) -> bool {
+        self.active()
+            && self.iwind_redo_cnt < self.iwind_max_redo_cnt
+            && self.ctrl.iwind_lambda > 0.0
+    }
+
+    /// Updated `s% was_in_implicit_wind_limit` flag to carry to the next step.
+    #[must_use]
+    pub const fn was_in_implicit_wind_limit(&self) -> bool {
+        self.was_in_implicit_wind_limit
+    }
+
+    /// Whether the loop skipped the first step using `mstar_dot_old`.
+    #[must_use]
+    pub const fn ignored_first_step(&self) -> bool {
+        self.ignored_first_step
+    }
+
+    /// Rate to apply on the first try (`mstar_dot_old` when skipping the
+    /// first step, otherwise `initial_mdot`).
+    #[must_use]
+    pub const fn first_try_mdot(&self) -> f64 {
+        self.first_try_mdot
+    }
+
+    /// Explicit target mass-change rate (`evolve.f90:763`, kept at the new
+    /// rate even when skipping the first step).
+    #[must_use]
+    pub const fn explicit_mdot(&self) -> f64 {
+        self.explicit_mdot
+    }
+
+    /// Number of critical-rotation `mdot` redos performed so far.
+    #[must_use]
+    pub const fn mdot_redo_cnt(&self) -> i32 {
+        self.mdot_redo_cnt
+    }
+
+    /// Number of implicit-wind redos performed so far.
+    #[must_use]
+    pub const fn iwind_redo_cnt(&self) -> i32 {
+        self.iwind_redo_cnt
+    }
+
+    /// Evaluates MESA's `select_mdot_action` (`evolve.f90:788-1055`).
+    pub fn select_action(
+        &mut self,
+        inp: MdotRedoInputs,
+        mstar_dot_old: f64,
+    ) -> MdotRedoAction {
+        if inp.cur_mdot == 0.0 || self.ctrl.max_mdot_redo_cnt <= 0 {
+            return MdotRedoAction::Accept;
+        }
+
+        // Implicit wind relaxation (`evolve.f90:798-822`).
+        if self.iwind_redo_cnt < self.iwind_max_redo_cnt
+            && self.ctrl.iwind_lambda > 0.0
+        {
+            if let Some(implicit_mdot) = inp.implicit_mdot {
+                if (self.explicit_mdot - implicit_mdot).abs()
+                    > implicit_mdot.abs() * self.ctrl.iwind_tolerance
+                {
+                    let next_mdot = self.explicit_mdot
+                        + self.ctrl.iwind_lambda
+                            * (implicit_mdot - self.explicit_mdot);
+                    self.explicit_mdot = next_mdot;
+                    self.iwind_redo_cnt += 1;
+                    return MdotRedoAction::Redo { next_mdot };
+                }
+                self.iwind_max_redo_cnt = self.iwind_redo_cnt;
+            }
+        }
+
+        if !inp.rotating {
+            return MdotRedoAction::Accept;
+        }
+
+        // Critical rotation check (`evolve.f90:829-1052`).
+        let mstar_dot_prev = self.mstar_dot;
+        self.mstar_dot = inp.cur_mdot;
+        let wind_mdot = -inp.cur_mdot;
+
+        if self.mdot_redo_cnt == 1 || self.ignored_first_step {
+            let teff4 = inp.teff * inp.teff * inp.teff * inp.teff;
+            if inp.l_surf > 0.0 && teff4 > 0.0 {
+                let r_phot =
+                    (inp.l_surf / (PI * A_RAD * C_LIGHT * teff4)).sqrt();
+                let kh = 0.75 * inp.cgrav_surf * inp.m_surf * inp.m_surf
+                    / (r_phot * inp.l_surf);
+                if kh > 0.0 && kh.is_finite() {
+                    let mut cap = inp.rotational_mdot_kh_fac * inp.m_surf / kh;
+                    if wind_mdot > 0.0 {
+                        cap =
+                            cap.min(wind_mdot * inp.rotational_mdot_boost_fac);
+                    }
+                    self.max_wind_mdot = cap;
+                }
+            }
+        }
+
+        let w_prev = self.w_div_w_crit;
+        let w_cur = inp.w_div_w_crit_avg_surf;
+        self.w_div_w_crit = w_cur;
+        let limit = self.ctrl.surf_omega_div_omega_crit_limit;
+        let tol = self.ctrl.surf_omega_div_omega_crit_tol;
+        let revise = self.ctrl.mdot_revise_factor;
+
+        if wind_mdot >= self.max_wind_mdot {
+            if self.mdot_redo_cnt != 0 {
+                return MdotRedoAction::Retry {
+                    cause: "at max wind mass loss".to_owned(),
+                };
+            }
+            if w_cur > limit {
+                return MdotRedoAction::Retry {
+                    cause: "w_div_w_crit > surf_omega_div_omega_crit_limit"
+                        .to_owned(),
+                };
+            }
+            return MdotRedoAction::Accept;
+        }
+
+        if w_cur <= limit && self.mdot_redo_cnt == 0 {
+            self.was_in_implicit_wind_limit = false;
+            return MdotRedoAction::Accept;
+        }
+        if w_cur <= limit && inp.cur_mdot == self.explicit_mdot {
+            return MdotRedoAction::Accept;
+        }
+
+        self.was_in_implicit_wind_limit = true;
+        if inp.dt / YEAR < self.ctrl.min_years_dt_for_redo_mdot {
+            return MdotRedoAction::Accept;
+        }
+
+        self.mdot_redo_cnt += 1;
+
+        if self.mdot_redo_cnt == 1 {
+            self.have_too_small = true;
+            self.too_small = wind_mdot;
+            let mut next = if inp.cur_mdot < 0.0 {
+                inp.cur_mdot * revise
+            } else {
+                inp.cur_mdot / revise
+            };
+            if -next > self.max_wind_mdot {
+                next = -self.max_wind_mdot;
+            }
+            self.abs_mstar_delta = next.abs();
+            return MdotRedoAction::Redo { next_mdot: next };
+        }
+        if self.mdot_redo_cnt == 2 && self.ignored_first_step {
+            self.abs_mstar_delta = mstar_dot_old.abs();
+        }
+
+        if w_cur <= limit
+            && self.have_too_small
+            && wind_mdot != 0.0
+            && ((wind_mdot - self.too_small) / wind_mdot).abs() < tol
+        {
+            return MdotRedoAction::Accept;
+        }
+
+        if self.mdot_redo_cnt >= self.ctrl.max_mdot_redo_cnt {
+            return MdotRedoAction::Retry {
+                cause: "failed to fix w > w_crit: too many tries".to_owned(),
+            };
+        }
+
+        if w_cur > limit
+            && w_prev >= limit
+            && -inp.cur_mdot >= self.max_wind_mdot
+        {
+            return MdotRedoAction::Retry {
+                cause: "failed to fix w > w_crit".to_owned(),
+            };
+        }
+
+        if w_cur >= limit {
+            if !self.have_too_small || wind_mdot > self.too_small {
+                self.too_small = wind_mdot;
+                self.have_too_small = true;
+            }
+        } else if !self.have_too_large || wind_mdot < self.too_large {
+            self.too_large = wind_mdot;
+            self.have_too_large = true;
+        }
+
+        let next = if self.have_too_large && self.have_too_small {
+            if self.too_large != 0.0
+                && ((self.too_large - self.too_small) / self.too_large).abs()
+                    < tol
+            {
+                -self.too_large
+            } else {
+                -0.5 * (self.too_large + self.too_small)
+            }
+        } else {
+            let boost = self.ctrl.implicit_mdot_boost;
+            let mut mstar_dot_nxt = if self.have_too_small {
+                if self.mdot_redo_cnt % 2 == 1 {
+                    inp.cur_mdot - boost * self.abs_mstar_delta
+                } else if inp.cur_mdot < 0.0 {
+                    inp.cur_mdot * revise
+                } else {
+                    inp.cur_mdot / revise
+                }
+            } else if self.mdot_redo_cnt % 2 == 1 {
+                inp.cur_mdot + boost * self.abs_mstar_delta
+            } else if inp.cur_mdot < 0.0 {
+                inp.cur_mdot / revise
+            } else {
+                inp.cur_mdot * revise
+            };
+            if mstar_dot_prev != self.explicit_mdot {
+                mstar_dot_nxt = mstar_dot_nxt.min(self.explicit_mdot);
+            }
+            if -mstar_dot_nxt > self.max_wind_mdot {
+                mstar_dot_nxt = -self.max_wind_mdot;
+            }
+            mstar_dot_nxt
+        };
+
+        MdotRedoAction::Redo { next_mdot: next }
+    }
+}
+
 /// Downward inter-cell mass flux `F[0..=nz]` (`g`) from per-cell mass changes
 /// `change_in_dm[0..nz]` (`dm_new - dm_old`, surface first), with
 /// `F[nz] = 0.0` at the center and `F[0] = sum(change_in_dm)` at the surface
@@ -1262,8 +1654,9 @@ mod other_wind_tests {
     use spyres_next_num::Exact;
 
     use super::{
-        eval_mdot_with, eval_mdot_with_hook, WindControls, WindScheme,
-        WindStarInputs, M_SUN, YEAR,
+        eval_mdot_with, eval_mdot_with_hook, ImplicitMdotControls,
+        MdotRedoAction, MdotRedoInputs, MdotRedoLoop, WindControls, WindScheme,
+        WindStarInputs, L_SUN, M_SUN, YEAR,
     };
     use crate::hooks::OtherWindRule;
 
@@ -1309,5 +1702,140 @@ mod other_wind_tests {
         let none_rule: OtherWindRule = Arc::new(|_| Ok(None));
         assert!(eval_mdot_with_hook::<Exact>(&ctrl, &star, Some(&none_rule))
             .is_err());
+    }
+
+    fn redo_inp(cur_mdot: f64, w: f64, dt_yr: f64) -> MdotRedoInputs {
+        MdotRedoInputs {
+            cur_mdot,
+            implicit_mdot: None,
+            rotating: true,
+            w_div_w_crit_avg_surf: w,
+            m_surf: 20.0 * M_SUN,
+            l_surf: 5.0e4 * L_SUN,
+            teff: 3.5e4,
+            cgrav_surf: 6.674_30e-8,
+            dt: dt_yr * YEAR,
+            rotational_mdot_kh_fac: 1.0e10,
+            rotational_mdot_boost_fac: 1.0e10,
+        }
+    }
+
+    #[test]
+    fn mdot_redo_loop_is_off_at_zero_and_skips_short_dt() {
+        let off = ImplicitMdotControls::default();
+        let mut lp =
+            MdotRedoLoop::new(off, -1.0e-6 * M_SUN / YEAR, 0.0, false, 2);
+        assert!(!lp.active());
+        assert_eq!(
+            lp.select_action(redo_inp(-1.0e-6 * M_SUN / YEAR, 1.05, 1.0), 0.0),
+            MdotRedoAction::Accept
+        );
+
+        let on = ImplicitMdotControls {
+            max_mdot_redo_cnt: 10,
+            min_years_dt_for_redo_mdot: 1.0e-5,
+            ..ImplicitMdotControls::default()
+        };
+        let mut lp_dt =
+            MdotRedoLoop::new(on, -1.0e-6 * M_SUN / YEAR, 0.0, false, 2);
+        assert_eq!(
+            lp_dt.select_action(
+                redo_inp(-1.0e-6 * M_SUN / YEAR, 1.05, 1.0e-6),
+                0.0
+            ),
+            MdotRedoAction::Accept
+        );
+    }
+
+    #[test]
+    fn mdot_redo_loop_crosses_accretion_to_loss_brackets_and_bisects() {
+        let ctrl = ImplicitMdotControls {
+            max_mdot_redo_cnt: 50,
+            min_years_dt_for_redo_mdot: 1.0e-5,
+            surf_omega_div_omega_crit_limit: 0.999,
+            surf_omega_div_omega_crit_tol: 0.055,
+            mdot_revise_factor: 1.1,
+            implicit_mdot_boost: 0.1,
+            ..ImplicitMdotControls::default()
+        };
+        let mut mdot = 1.0e-3 * M_SUN / YEAR;
+        let mut lp = MdotRedoLoop::new(ctrl, mdot, 0.0, false, 2);
+        let mut saw_loss = false;
+        let target_loss = -0.35e-3 * M_SUN / YEAR;
+        let mut accepted = false;
+        for _ in 0..50 {
+            let w = if mdot > target_loss { 1.02 } else { 0.95 };
+            match lp.select_action(redo_inp(mdot, w, 1.0), 0.0) {
+                MdotRedoAction::Accept => {
+                    accepted = true;
+                    break;
+                }
+                MdotRedoAction::Redo { next_mdot } => {
+                    if next_mdot < 0.0 {
+                        saw_loss = true;
+                    }
+                    mdot = next_mdot;
+                }
+                MdotRedoAction::Retry { cause } => {
+                    panic!("unexpected retry: {cause}")
+                }
+            }
+        }
+        assert!(saw_loss, "loop must cross from accretion into mass loss");
+        assert!(accepted, "loop must bisect and accept within tol");
+        assert!(mdot <= target_loss);
+    }
+
+    #[test]
+    fn mdot_redo_loop_relaxes_implicit_wind_and_retries_on_exhaustion() {
+        let ctrl = ImplicitMdotControls {
+            max_mdot_redo_cnt: 3,
+            max_tries_for_implicit_wind: 2,
+            iwind_tolerance: 1.0e-3,
+            iwind_lambda: 0.5,
+            ..ImplicitMdotControls::default()
+        };
+        let mut lp = MdotRedoLoop::new(ctrl, -1.0e-6, 0.0, false, 2);
+        let mut inp = redo_inp(-1.0e-6, 0.5, 1.0);
+        inp.implicit_mdot = Some(-3.0e-6);
+        match lp.select_action(inp, 0.0) {
+            MdotRedoAction::Redo { next_mdot } => {
+                assert!(
+                    (next_mdot - (-2.0e-6)).abs() <= 1.0e-15 * 2.0e-6,
+                    "got {next_mdot:e}"
+                );
+            }
+            other => panic!("expected Redo, got {other:?}"),
+        }
+
+        let tight = ImplicitMdotControls {
+            max_mdot_redo_cnt: 2,
+            ..ImplicitMdotControls::default()
+        };
+        let mut lp2 = MdotRedoLoop::new(tight, -1.0e-6, 0.0, false, 2);
+        assert!(matches!(
+            lp2.select_action(redo_inp(-1.0e-6, 1.1, 1.0), 0.0),
+            MdotRedoAction::Redo { .. }
+        ));
+        assert!(matches!(
+            lp2.select_action(redo_inp(-1.1e-6, 1.1, 1.0), 0.0),
+            MdotRedoAction::Retry { .. }
+        ));
+    }
+
+    #[test]
+    fn mdot_redo_skipped_first_step_preserves_explicit_and_first_try_mdot() {
+        let ctrl = ImplicitMdotControls {
+            max_mdot_redo_cnt: 5,
+            mdot_revise_factor: 1.2,
+            ..ImplicitMdotControls::default()
+        };
+        let initial_mdot = -1.0e-5;
+        let mstar_dot_old = -1.0e-6;
+        let lp = MdotRedoLoop::new(ctrl, initial_mdot, mstar_dot_old, true, 2);
+        assert!(lp.ignored_first_step());
+        assert_eq!(lp.first_try_mdot().to_bits(), mstar_dot_old.to_bits());
+        assert_eq!(lp.explicit_mdot().to_bits(), initial_mdot.to_bits());
+        assert_eq!(lp.mdot_redo_cnt(), 1);
     }
 }

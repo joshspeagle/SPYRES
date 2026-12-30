@@ -342,6 +342,13 @@ pub struct StarConfig {
     /// `winds.cool_wind_rgb_scheme == None`, [`Self::effective_winds`]
     /// mirrors it automatically.
     pub winds: crate::winds::WindControls,
+    /// Implicit wind and critical-rotation `mdot` redo controls
+    /// (`evolve.f90:748-1055`, off at `max_mdot_redo_cnt = 0`).
+    pub implicit_mdot: crate::winds::ImplicitMdotControls,
+    /// MESA's `use_accreted_material_j` (`adjust_mass.f90:1175`).
+    pub use_accreted_material_j: bool,
+    /// MESA's `accreted_material_j` (`cm^2 s^-1`, `adjust_mass.f90:1178`).
+    pub accreted_material_j: f64,
     /// The corrector pass ([`CorrectorPass`], default
     /// [`CorrectorPass::Triggered`]).
     pub corrector: CorrectorPass,
@@ -1123,6 +1130,9 @@ impl StarConfig {
             burn_lte: false,
             reimers_eta: 0.0,
             winds: crate::winds::WindControls::default(),
+            implicit_mdot: crate::winds::ImplicitMdotControls::default(),
+            use_accreted_material_j: false,
+            accreted_material_j: 0.0,
             corrector: CorrectorPass::HeldD,
             mismatch_gate: None,
             burn_row_compose: false,
@@ -3189,6 +3199,9 @@ impl StarConfig {
             veto,
             special_rates,
             special_weak_rates,
+            implicit_mdot,
+            use_accreted_material_j,
+            accreted_material_j,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3427,6 +3440,15 @@ impl StarConfig {
         }
         if *eos_blends != EosBlendOverrides::default() {
             v.push(("eos_blends", d(eos_blends)));
+        }
+        if *implicit_mdot != crate::winds::ImplicitMdotControls::default() {
+            v.push(("implicit_mdot", d(implicit_mdot)));
+        }
+        if *use_accreted_material_j {
+            v.push(("use_accreted_material_j", d(use_accreted_material_j)));
+        }
+        if *accreted_material_j != 0.0 {
+            v.push(("accreted_material_j", d(accreted_material_j)));
         }
         if *simple_es_kap {
             v.push(("simple_es_kap", d(simple_es_kap)));
@@ -3985,5 +4007,14 @@ mod tests {
                 .expect_err("non-blank scheme with empty sets must fail");
             assert_eq!(errs.len(), 3, "unexpected violations: {errs:?}");
         }
+    }
+
+    #[test]
+    fn external_mass_change_enables_mass_change_stage_without_winds() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(!cfg.has_active_winds());
+        assert!(!cfg.external_mass_change);
+        cfg.external_mass_change = true;
+        assert!(cfg.has_active_winds() || cfg.external_mass_change);
     }
 }

@@ -916,11 +916,14 @@ pub fn run_settings(
         mlt_correction: b("mlt_use_rotation_correction", true),
     };
     let jd = JLostControls::default();
+    let use_acc_j = b("use_accreted_material_j", jd.use_accreted_material_j);
     let j_lost = JLostControls {
         do_adjust: b("do_adjust_j_lost", jd.do_adjust),
         fraction: r("adjust_j_fraction", jd.fraction),
         min_q: r("min_q_for_adjust_j_lost", jd.min_q),
         min_j_div_delta_j: r("min_j_div_delta_j", jd.min_j_div_delta_j),
+        use_accreted_material_j: use_acc_j,
+        accreted_material_j: use_acc_j.then(|| r("accreted_material_j", 0.0)),
     };
     let d = RotMixControls::default();
     let change_d_omega = flag(v, "change_d_omega_flag")
@@ -1143,6 +1146,68 @@ pub(crate) fn classify(
                 "rotation evolved, which the case turns on: {} ({at})",
                 evolved_triggers(v).join("; ")
             )));
+        }
+        if matches!(name, "use_accreted_material_j" | "accreted_material_j")
+            && group == "controls"
+            && ctl_flag(v, "use_accreted_material_j", false)
+        {
+            let j_val = ctl_real(v, "accreted_material_j", 0.0);
+            if !j_val.is_finite() {
+                return Some(Class::Refused {
+                    key: "accreted_material_j".to_owned(),
+                    why: "must be finite".to_owned(),
+                });
+            }
+            cfg.use_accreted_material_j = true;
+            cfg.accreted_material_j = j_val;
+            return Some(Class::Honoured(
+                if name == "use_accreted_material_j" {
+                    "accreted material uses accreted_material_j (adjust_mass.f90:1175-1184)"
+                    .to_owned()
+                } else {
+                    format!(
+                    "specific angular momentum of accreted material {j_val:e} cm^2/s (adjust_mass.f90:1178-1184)"
+                )
+                },
+            ));
+        }
+        if matches!(
+            name,
+            "surf_omega_div_omega_crit_limit" | "surf_omega_div_omega_crit_tol"
+        ) && group == "controls"
+            && ctl_int(v, "max_mdot_redo_cnt") > 0
+        {
+            let x = ctl_real(
+                v,
+                name,
+                if name == "surf_omega_div_omega_crit_limit" {
+                    0.99
+                } else {
+                    0.05
+                },
+            );
+            if name == "surf_omega_div_omega_crit_limit" {
+                if x.is_finite() && x > 0.0 {
+                    cfg.implicit_mdot.surf_omega_div_omega_crit_limit = x;
+                    return Some(Class::Honoured(format!(
+                        "critical-rotation mdot redo target {x:e} (evolve.f90:753, 824)"
+                    )));
+                }
+                return Some(Class::Refused {
+                    key: name.to_owned(),
+                    why: "must be finite and > 0".to_owned(),
+                });
+            }
+            if x.is_finite() && x >= 0.0 {
+                cfg.implicit_mdot.surf_omega_div_omega_crit_tol = x;
+                return Some(Class::Honoured(format!(
+                    "critical-rotation mdot redo bracket tolerance {x:e} (evolve.f90:942, 1002)"
+                )));
+            }
+            return Some(Class::Refused {
+                key: name.to_owned(),
+                why: "must be finite and >= 0".to_owned(),
+            });
         }
         if v.at_default(group, name, 1) {
             if group != "controls" {
@@ -1417,6 +1482,25 @@ pub fn check_start_model_evolved(
                     "rotation evolved from the start ({what}; j_rot from the \
                      file, read_model.f90:107-116) ({at})"
                 ))
+            } else if matches!(
+                l.name.as_str(),
+                "use_accreted_material_j" | "accreted_material_j"
+            ) && cfg.use_accreted_material_j
+            {
+                Class::Honoured(
+                    "accreted material specific angular momentum (adjust_mass.f90:1175-1184)"
+                        .to_owned(),
+                )
+            } else if matches!(
+                l.name.as_str(),
+                "surf_omega_div_omega_crit_limit"
+                    | "surf_omega_div_omega_crit_tol"
+            ) && cfg.implicit_mdot.max_mdot_redo_cnt > 0
+            {
+                Class::Honoured(
+                    "critical-rotation mdot redo loop control (evolve.f90:753, 824, 942)"
+                        .to_owned(),
+                )
             } else if let Some((_, why)) =
                 DEFAULT_OFF.iter().find(|(n, _)| *n == l.name)
             {
