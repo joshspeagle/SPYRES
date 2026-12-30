@@ -65,6 +65,30 @@ pub fn format_own_check_line_with_required(
     actual_stop: &str,
     required_codes: &[String],
 ) -> String {
+    format_own_check_line_with_hook_code(
+        case_name,
+        stop_kind,
+        ending,
+        err_msg,
+        actual_stop,
+        spyres_next_star::hooks::HookTerminationCode::FromMessage,
+        required_codes,
+    )
+}
+
+/// As [`format_own_check_line_with_required`], also carrying the terminating
+/// hook's declared MESA `termination_code`
+/// ([`spyres_next_star::hooks::HookTerminationCode`]).
+#[must_use]
+pub fn format_own_check_line_with_hook_code(
+    case_name: &str,
+    stop_kind: spyres_next_star::run::StopKind,
+    ending: Option<&spyres_next_star::hooks::Ending>,
+    err_msg: Option<&str>,
+    actual_stop: &str,
+    hook_code: spyres_next_star::hooks::HookTerminationCode,
+    required_codes: &[String],
+) -> String {
     use spyres_next_star::hooks::CheckVerdict;
     let case = sanitize_own_check_token(case_name);
     if stop_kind == spyres_next_star::run::StopKind::External {
@@ -130,14 +154,31 @@ pub fn format_own_check_line_with_required(
             }
             return format!("own_check {case} none - no required code");
         }
-        let actual_code =
-            normalize_actual_termination_code(stop_kind, actual_stop);
-        let matched = non_empty_req.iter().any(|r| {
-            actual_code.eq_ignore_ascii_case(r)
-                || (stop_kind == spyres_next_star::run::StopKind::CaseHook
-                    && (r.eq_ignore_ascii_case("extras_finish_step")
-                        || r.eq_ignore_ascii_case("extras_check_model")))
-        });
+        let (actual_code, matched) = match (stop_kind, hook_code) {
+            (
+                spyres_next_star::run::StopKind::CaseHook,
+                spyres_next_star::hooks::HookTerminationCode::Unset,
+            ) => {
+                // `run_star_support.f90:831`: when `s% termination_code == 0`,
+                // MESA skips `required_termination_code_string`.
+                ("unset", true)
+            }
+            (
+                spyres_next_star::run::StopKind::CaseHook,
+                spyres_next_star::hooks::HookTerminationCode::Fixed(code),
+            ) => (
+                code,
+                non_empty_req.iter().any(|r| code.eq_ignore_ascii_case(r)),
+            ),
+            _ => {
+                let code =
+                    normalize_actual_termination_code(stop_kind, actual_stop);
+                (
+                    code,
+                    non_empty_req.iter().any(|r| code.eq_ignore_ascii_case(r)),
+                )
+            }
+        };
         let verdict = if matched { "stop_ok" } else { "stop_wrong" };
         let req_tok = non_empty_req
             .iter()
@@ -194,8 +235,10 @@ fn normalize_actual_termination_code(
                 .split_once('(')
                 .map_or(before_colon, |(h, _)| h)
                 .trim();
-            before_paren.split_whitespace().next().unwrap_or("")
+            let raw = before_paren.split_whitespace().next().unwrap_or("");
+            spyres_next_star::stops::mesa_termination_code(raw).unwrap_or(raw)
         }
+        StopKind::NearZamsRotation => "Lnuc_div_L_zams_limit",
         StopKind::CaseHook => trimmed
             .strip_prefix("case hook:")
             .map_or(trimmed, str::trim),
@@ -4408,12 +4451,13 @@ pub fn run_with(
             "crates/spyres-next-lab/src/star_run.rs:4070",
         );
     }
-    let own_line = format_own_check_line_with_required(
+    let own_line = format_own_check_line_with_hook_code(
         &case_label,
         res.stop_kind,
         res.ending.as_ref(),
         None,
         &res.stop,
+        res.hook_termination_code,
         &req_codes,
     );
     let _ = writeln!(txt, "{own_line}");
@@ -6229,8 +6273,8 @@ mod tests {
             "own_check alpha_case none - stopped_from_outside"
         );
 
-        // CaseStop strips description and compares case-insensitively
-        // (`log_l_upper_limit` vs `log_L_upper_limit`).
+        // CaseStop strips description and maps through MESA's exact
+        // `termination_code_str` table (`log_l_upper_limit` -> `log_L_upper_limit`).
         let req_logl = vec!["log_L_upper_limit".to_owned()];
         assert_eq!(
             super::format_own_check_line_with_required(
@@ -6243,7 +6287,34 @@ mod tests {
                 &req_logl,
             ),
             "own_check delta_case stop_ok \
-             actual=log_l_upper_limit required=log_L_upper_limit"
+             actual=log_L_upper_limit required=log_L_upper_limit"
+        );
+        // `stop_near_zams` maps to `Lnuc_div_L_zams_limit`
+        // (`do_one_utils.f90:1172-1175`).
+        let req_zams = vec!["Lnuc_div_L_zams_limit".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "zams_case",
+                StopKind::CaseStop,
+                None,
+                None,
+                "stop_near_zams: 0.991 >= 0.99 (do_one_utils.f90:1166)",
+                &req_zams,
+            ),
+            "own_check zams_case stop_ok \
+             actual=Lnuc_div_L_zams_limit required=Lnuc_div_L_zams_limit"
+        );
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "zams_case",
+                StopKind::NearZamsRotation,
+                None,
+                None,
+                "near-ZAMS rotation start: L_nuc / L = 0.991 >= 0.99",
+                &req_zams,
+            ),
+            "own_check zams_case stop_ok \
+             actual=Lnuc_div_L_zams_limit required=Lnuc_div_L_zams_limit"
         );
         // Subscripted CaseStop strips `(1) h1: ...`.
         let req = vec!["xa_central_lower_limit".to_owned()];
@@ -6277,19 +6348,51 @@ mod tests {
              actual=star_species_mass_min_limit \
              required=star_species_mass_min_limit"
         );
-        // CaseHook matches MESA's default hook code string.
+        // CaseHook matches strictly against its declared HookTerminationCode
+        // (no blanket wildcard for `extras_finish_step` / `extras_check_model`).
         let req_hook = vec!["extras_finish_step".to_owned()];
         assert_eq!(
-            super::format_own_check_line_with_required(
+            super::format_own_check_line_with_hook_code(
                 "zeta_case",
                 StopKind::CaseHook,
                 None,
                 None,
                 "case hook: flame reached half way",
+                spyres_next_star::hooks::HookTerminationCode::Fixed(
+                    "extras_finish_step"
+                ),
                 &req_hook,
             ),
             "own_check zeta_case stop_ok \
+             actual=extras_finish_step required=extras_finish_step"
+        );
+        assert_eq!(
+            super::format_own_check_line_with_hook_code(
+                "zeta_case",
+                StopKind::CaseHook,
+                None,
+                None,
+                "case hook: flame reached half way",
+                spyres_next_star::hooks::HookTerminationCode::FromMessage,
+                &req_hook,
+            ),
+            "own_check zeta_case stop_wrong \
              actual=flame_reached_half_way required=extras_finish_step"
+        );
+        // Hook leaving `s% termination_code == 0` satisfies
+        // `required_termination_code_string` per `run_star_support.f90:831`.
+        assert_eq!(
+            super::format_own_check_line_with_hook_code(
+                "eta_case",
+                StopKind::CaseHook,
+                None,
+                None,
+                "case hook: crossed blue edge to start 3rd crossing",
+                spyres_next_star::hooks::HookTerminationCode::Unset,
+                &req_sp,
+            ),
+            "own_check eta_case stop_ok \
+             actual=unset required=star_species_mass_min_limit"
         );
         // CaseHook strips `case hook:` prefix for custom termination text.
         let req_tp = vec!["one thermal pulse cycle complete".to_owned()];

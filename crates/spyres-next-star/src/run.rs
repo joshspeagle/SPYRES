@@ -2112,6 +2112,9 @@ pub struct RunOutput {
     pub stop_kind: StopKind,
     /// Why the run stopped.
     pub stop: String,
+    /// MESA termination code reported by a terminating case hook
+    /// ([`crate::hooks::HookTerminationCode`]).
+    pub hook_termination_code: crate::hooks::HookTerminationCode,
     /// The missing feature whose condition stopped the run
     /// ([`crate::not_reached`]); the run did not finish what the case asks.
     pub not_reached: Option<crate::not_reached::NotReached>,
@@ -2228,6 +2231,7 @@ impl RunOutput {
             split_fallback,
             stop_kind,
             stop,
+            hook_termination_code,
             not_reached,
             final_state,
             wall_s,
@@ -2271,6 +2275,7 @@ impl RunOutput {
         self.split_fallback.1 += split_fallback.1;
         self.stop_kind = stop_kind;
         self.stop = stop;
+        self.hook_termination_code = hook_termination_code;
         self.not_reached = not_reached;
         self.final_state = final_state;
         self.wall_s += wall_s;
@@ -5181,6 +5186,8 @@ pub(crate) fn evolve_core_stoppable(
     let t_run = Instant::now();
     let stop_kind;
     let stop;
+    let mut hook_termination_code =
+        crate::hooks::HookTerminationCode::FromMessage;
     let mut not_reached = None;
     // Retries over the run, for `max_number_retries` (`evolve.f90:2259`).
     let mut run_retries = carried.run_retries;
@@ -6101,6 +6108,7 @@ pub(crate) fn evolve_core_stoppable(
                 {
                     stop_kind = StopKind::CaseHook;
                     stop = format!("case hook: {why}");
+                    hook_termination_code = h.termination_code();
                     break;
                 }
                 edit = h.edit_step(&view).map_err(StarError::Hook)?;
@@ -6500,6 +6508,7 @@ pub(crate) fn evolve_core_stoppable(
         },
         stop_kind,
         stop,
+        hook_termination_code,
         not_reached,
         final_state: engine.state().clone(),
         wall_s: t_run.elapsed().as_secs_f64(),

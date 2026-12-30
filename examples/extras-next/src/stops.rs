@@ -3,7 +3,7 @@
 
 use spyres_next_star::hooks::{
     CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
-    FinishView, StarHooks, StepAction,
+    FinishView, HookTerminationCode, StarHooks, StepAction,
 };
 
 use spyres_next_num::{Exact, MathPolicy};
@@ -348,6 +348,12 @@ impl StarHooks for CepheidBlueLoop {
         &CEPHEID
     }
 
+    fn termination_code(&self) -> HookTerminationCode {
+        // `src/run_star_extras.f90:126-127` leaves `s% termination_code == 0`,
+        // so `run_star_support.f90:831` accepts `required_termination_code_string`.
+        HookTerminationCode::Unset
+    }
+
     fn check_model(
         &mut self,
         view: &FinishView<'_>,
@@ -487,6 +493,11 @@ impl StarHooks for CburnInward {
         &CBURN_INWARD
     }
 
+    fn termination_code(&self) -> HookTerminationCode {
+        // `src/run_star_extras.f90:220` sets `t_extras_finish_step`.
+        HookTerminationCode::Fixed("extras_finish_step")
+    }
+
     fn finish_step(
         &mut self,
         view: &FinishView<'_>,
@@ -567,6 +578,11 @@ const MAKE_O_NE_WD: Declaration = Declaration {
 impl StarHooks for InertPartStop {
     fn declaration(&self) -> &Declaration {
         &MAKE_O_NE_WD
+    }
+
+    fn termination_code(&self) -> HookTerminationCode {
+        // `src/run_star_extras.f90:104` leaves `s% termination_code == 0`.
+        HookTerminationCode::Unset
     }
 
     fn finish_step(
@@ -805,6 +821,11 @@ impl Default for NovaBurst {
 impl StarHooks for NovaBurst {
     fn declaration(&self) -> &Declaration {
         &WD_NOVA_BURST
+    }
+
+    fn termination_code(&self) -> HookTerminationCode {
+        // `src/run_star_extras.f90:124` sets `t_extras_check_model`.
+        HookTerminationCode::Fixed("extras_check_model")
     }
 
     fn check_model(
