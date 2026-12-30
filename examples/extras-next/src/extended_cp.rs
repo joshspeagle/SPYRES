@@ -567,6 +567,7 @@ mod tests {
             lum: vec![1.0e36; 5],
             ln_t: vec![17.0; 5],
             ln_rho: vec![0.0; 5],
+            u: None,
             vel: None,
             j_rot: None,
             x,

@@ -1761,30 +1761,18 @@ mod tests {
 
         let i_split = 2;
         let dr = st.r[i_split] - st.r[i_split + 1];
-        let d_left = 0.5 * (st.r[i_split] - st.r[i_split + 2]);
-        let d_rght = 0.5 * (st.r[i_split - 1] - st.r[i_split + 1]);
-        let d_cntr = d_left + d_rght;
-        let grad_xa: Vec<f64> = (0..st.species())
-            .map(|q| {
-                get1_grad(
-                    st.xa[i_split + 1][q],
-                    st.xa[i_split][q],
-                    st.xa[i_split - 1][q],
-                    d_left,
-                    d_cntr,
-                    d_rght,
-                )
-            })
-            .collect();
         let dv = get_dv(&st.r, st.r_center, i_split);
         let r_c = 0.5 * (st.r[i_split] + st.r[i_split + 1]);
         let dvl =
             FOUR_THIRDS_PI * (r_c * r_c * r_c - st.r[i_split + 1].powi(3));
         let dm_l = st.rho[i_split] * dvl;
         let dm_r = st.rho[i_split] * dv - dm_l;
-        let (_xl, _xr, alpha) = split_xa_mass_conservative(
+        // Steep gradient pushing both halves outside [0, 1] unless limited by
+        // one common alpha in (0, 1).
+        let grad_steep = [3.0 / dr, -3.0 / dr, 0.0];
+        let (xl, xr, alpha) = split_xa_mass_conservative(
             &st.xa[i_split],
-            &grad_xa,
+            &grad_steep,
             dr,
             dm_l,
             dm_r,
@@ -1794,6 +1782,15 @@ mod tests {
             alpha > 0.0 && alpha < 1.0,
             "expected common limiter 0 < alpha < 1, got {alpha}"
         );
+        for q in 0..st.species() {
+            assert!((0.0..=1.0).contains(&xl[q]));
+            assert!((0.0..=1.0).contains(&xr[q]));
+            let m_before = st.xa[i_split][q] * (dm_l + dm_r);
+            let m_after = xl[q] * dm_l + xr[q] * dm_r;
+            assert!((m_after - m_before).abs() <= 1.0e-14 * (dm_l + dm_r));
+        }
+        assert!((xl.iter().sum::<f64>() - 1.0).abs() <= 1.0e-14);
+        assert!((xr.iter().sum::<f64>() - 1.0).abs() <= 1.0e-14);
         assert!(
             split_xa_mass_conservative(&[0.5, 0.5], &[0.0], 1.0, 1.0, 1.0)
                 .is_err()

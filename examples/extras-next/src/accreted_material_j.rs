@@ -345,6 +345,7 @@ mod tests {
             ln_t: vec![16.0; 2],
             ln_r: vec![(6.0 * R_SUN).ln(), (3.0 * R_SUN).ln()],
             lum: vec![3.828e33; 2],
+            u: None,
             vel: None,
             j_rot: Some(vec![1.0e18; 2]),
             x,

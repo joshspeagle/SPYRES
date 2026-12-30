@@ -299,6 +299,7 @@ mod tests {
             ],
             lum: vec![1.0e33; nz],
             dm: vec![1.0e32; nz],
+            u: None,
             vel: None,
             j_rot: None,
             x,
