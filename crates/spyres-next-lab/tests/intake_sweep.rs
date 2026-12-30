@@ -342,10 +342,12 @@ fn find_header_inlists(case_dir: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn sweep_mesa_test_suite_replacements_with_real_reader() {
-    let Some(mesa_dir) = std::env::var_os("MESA_DIR").map(PathBuf::from) else {
-        eprintln!("MESA_DIR unset; skipping full test_suite replacement sweep");
-        return;
-    };
+    let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
+    assert!(
+        mesa_dir.join("star/test_suite").is_dir(),
+        "MESA test inputs dir missing star/test_suite: {}",
+        mesa_dir.display()
+    );
     let types = read::member_types();
     let mut same_file: BTreeMap<String, usize> = BTreeMap::new();
     let mut layered: BTreeMap<String, usize> = BTreeMap::new();

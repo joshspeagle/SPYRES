@@ -382,15 +382,21 @@ fn classify_refused_group_routes_known_and_unknown_keys() {
 }
 
 #[test]
-fn live_manifest_reproduces_baseline_when_env_set() {
-    let Ok(mesa_dir) = std::env::var("SPYRES_MESA_TEST_INPUTS") else {
-        return;
-    };
+fn live_manifest_reproduces_baseline() {
+    let mesa_dir = std::env::var_os("SPYRES_MESA_TEST_INPUTS")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(spyres_utils::resolve_mesa_test_inputs_dir);
+    assert!(
+        mesa_dir.join("star/test_suite").is_dir(),
+        "MESA test inputs dir missing star/test_suite: {}",
+        mesa_dir.display()
+    );
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../benchmarks/history_harness/case_manifest.toml");
     let report = build_report(&Options {
         manifest,
-        mesa_dir: PathBuf::from(mesa_dir),
+        mesa_dir,
         tdc: false,
         captures_dir: None,
         allowed_cases: None,
@@ -407,9 +413,46 @@ fn live_manifest_reproduces_baseline_when_env_set() {
     assert_eq!(report.by_suite["binary"].total, 8);
     assert_eq!(report.by_suite["binary"].unsupported_suite, 8);
     assert_eq!(report.by_suite["astero"].total, 8);
-    assert_eq!(report.total.settings_accepted, 0);
+
+    // Exact sorted list of accepted cases on 38eccdb67 (all 8 have
+    // `not_reached = [max_logt_for_net]` and `output_missing_count = 1`, so
+    // `state = StartsOutputsMissing` and `settings_accepted` is cumulative):
+    // - 1.5M_with_diffusion: load_mod
+    // - 16M_conv_premix: load_mod
+    // - 16M_predictive_mix: load_mod
+    // - irradiated_planet: 2 stages (load_mod+relax, then load_mod)
+    // - make_metals: create_pre_ms
+    // - starspots: create_pre_ms
+    // - timing: load_mod
+    // - wd_stable_h_burn: load_mod+relax
+    let expected_accepted: Vec<(&str, &str)> = vec![
+        ("star", "1.5M_with_diffusion"),
+        ("star", "16M_conv_premix"),
+        ("star", "16M_predictive_mix"),
+        ("star", "irradiated_planet"),
+        ("star", "make_metals"),
+        ("star", "starspots"),
+        ("star", "timing"),
+        ("star", "wd_stable_h_burn"),
+    ];
+    let mut got_accepted: Vec<(&str, &str)> = report
+        .cases
+        .iter()
+        .filter(|c| {
+            matches!(
+                c.state,
+                CaseState::SettingsAccepted
+                    | CaseState::StartsOutputsMissing
+                    | CaseState::Start
+            )
+        })
+        .map(|c| (c.suite.as_str(), c.case.as_str()))
+        .collect();
+    got_accepted.sort_unstable();
+    assert_eq!(got_accepted, expected_accepted);
+    assert_eq!(report.total.settings_accepted, expected_accepted.len());
     assert_eq!(report.total.start, 0);
-    assert_eq!(report.total.starts_outputs_missing, 0);
+    assert_eq!(report.total.starts_outputs_missing, expected_accepted.len());
     assert_eq!(report.total.finish, 0);
     assert_eq!(report.total.within_target, 0);
     assert_eq!(report.total.starts_from_saved_state, 0);
@@ -418,9 +461,9 @@ fn live_manifest_reproduces_baseline_when_env_set() {
         report.suite_extras.get("star"),
         Some(&vec!["rsp_Cepheid_6M".to_owned()])
     );
-    let sum = report.total.start
-        + report.total.starts_outputs_missing
-        + report.total.settings_accepted
+    // `settings_accepted` is cumulative over Start, StartsOutputsMissing, and
+    // SettingsAccepted, so adding it once gives the disjoint total.
+    let sum = report.total.settings_accepted
         + report.total.refused
         + report.total.reader_error
         + report.total.unsupported_suite;
