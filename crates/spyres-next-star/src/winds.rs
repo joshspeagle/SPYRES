@@ -1854,7 +1854,7 @@ mod other_wind_tests {
         let star = WindStarInputs {
             l_surf: L_SUN,
             m_surf: M_SUN,
-            r_surf: R_SUN,
+            r_surf: crate::winds::R_SUN,
             t_surf: 5800.0,
             cgrav_surf: crate::consts::G,
             surface_h1: 0.7,
