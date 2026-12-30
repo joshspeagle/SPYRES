@@ -21,8 +21,8 @@ use spyres_next_astero::gyre::{
     compute_grad_t_and_brunt_n2, gyre_model_from_state, GyreModel120,
 };
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
-    StarHooks, StepAction, StepEdit,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, StarHooks, StepAction, StepEdit,
 };
 
 use crate::CaseValues;
@@ -283,13 +283,16 @@ impl GyreInMesa {
                      interval set); skipping verdict"
                         .to_owned(),
                 ],
+                verdict: CheckVerdict::None,
             });
         }
         let line = self.verdict_line();
         eprintln!("{line}");
-        if self.models_examined == 0 || !self.matched_any {
-            return Err(line);
-        }
+        let verdict = if self.models_examined == 0 || !self.matched_any {
+            CheckVerdict::Failed
+        } else {
+            CheckVerdict::Passed
+        };
         Ok(Ending {
             values: vec![
                 ("models_examined", self.models_examined as f64),
@@ -297,6 +300,7 @@ impl GyreInMesa {
                 ("matched", if self.matched_any { 1.0 } else { 0.0 }),
             ],
             lines: vec![line],
+            verdict,
         })
     }
 }
@@ -675,20 +679,26 @@ mod tests {
         let line = hook.verdict_line();
         assert!(line.contains("models_examined=0"), "{line}");
         assert!(line.contains("BAD"), "{line}");
-        let err = hook.finish_verdict().expect_err("0 examined must error");
-        assert!(err.contains("BAD"), "{err}");
+        let err = hook.finish_verdict().expect("0 examined returns ending");
+        assert_eq!(err.verdict, CheckVerdict::Failed);
+        assert!(err.lines[0].contains("BAD"), "{}", err.lines[0]);
 
         hook.models_examined = 2;
         hook.modes_found = 4;
         hook.matched_any = false;
-        let err_nomatch = hook
-            .finish_verdict()
-            .expect_err("no matching mode must error");
-        assert!(err_nomatch.contains("BAD"), "{err_nomatch}");
+        let err_nomatch =
+            hook.finish_verdict().expect("no match returns ending");
+        assert_eq!(err_nomatch.verdict, CheckVerdict::Failed);
+        assert!(
+            err_nomatch.lines[0].contains("BAD"),
+            "{}",
+            err_nomatch.lines[0]
+        );
 
         hook.matched_any = true;
         hook.best_match = Some((10, 1, 2.0e-4, 1.0e-9));
         let ok = hook.finish_verdict().expect("matched must succeed");
+        assert_eq!(ok.verdict, CheckVerdict::Passed);
         assert!(ok.lines[0].contains("good"), "{}", ok.lines[0]);
         assert!(ok.lines[0].contains("matched=yes"), "{}", ok.lines[0]);
     }

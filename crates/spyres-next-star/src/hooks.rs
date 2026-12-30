@@ -294,6 +294,20 @@ pub struct EndView<'a> {
     pub end_diags: Option<&'a EndDiags>,
 }
 
+/// Structured verdict of a hook's own end-of-run check (never inferred
+/// from free text).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CheckVerdict {
+    /// Hook reported info, tables, or written files without comparing
+    /// values against limits.
+    #[default]
+    None,
+    /// Hook compared values against its limits and passed.
+    Passed,
+    /// Hook compared values against its limits and failed.
+    Failed,
+}
+
 /// What [`StarHooks::after_evolve`] reports: the values upstream writes
 /// at the end of the run, for the run record, and the lines it prints.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -303,6 +317,8 @@ pub struct Ending {
     /// The lines upstream prints about them, such as the outcome of its
     /// own check against expected values.
     pub lines: Vec<String>,
+    /// Structured pass/fail/none verdict set explicitly by the hook.
+    pub verdict: CheckVerdict,
 }
 
 /// What an [`AlphaRule`] sees: the start state of a try, after the

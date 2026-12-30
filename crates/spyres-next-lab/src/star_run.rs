@@ -47,6 +47,157 @@ const fn max_steps_for_model_limit(
     }
 }
 
+/// Formats the single canonical summary line emitted for every run:
+/// `own_check <case> <good|bad|stop_ok|stop_wrong|none> <values> <limits>`.
+///
+/// The verdict is read strictly from `ending.verdict` (never guessed from
+/// free text in `ending.lines` or `err_msg`). When `ending.verdict` is
+/// `None` (or there is no ending) and `required_codes` is non-empty, the
+/// actual termination code is compared against `required_codes` to emit
+/// `stop_ok` or `stop_wrong`. Non-check hook errors report `none` with the
+/// error message.
+#[must_use]
+pub fn format_own_check_line_with_required(
+    case_name: &str,
+    stop_kind: spyres_next_star::run::StopKind,
+    ending: Option<&spyres_next_star::hooks::Ending>,
+    err_msg: Option<&str>,
+    actual_stop: &str,
+    required_codes: &[String],
+) -> String {
+    use spyres_next_star::hooks::CheckVerdict;
+    let case = sanitize_own_check_token(case_name);
+    if stop_kind == spyres_next_star::run::StopKind::External {
+        return format!("own_check {case} none - stopped_from_outside");
+    }
+    let format_ending = |e: &spyres_next_star::hooks::Ending| {
+        let values = if e.values.is_empty() {
+            "-".to_owned()
+        } else {
+            e.values
+                .iter()
+                .map(|(k, x)| format!("{k}={x:e}"))
+                .collect::<Vec<_>>()
+                .join(",")
+        };
+        let limits = if e.lines.is_empty() {
+            "-".to_owned()
+        } else {
+            e.lines
+                .iter()
+                .map(|l| l.replace(['\r', '\n'], " "))
+                .collect::<Vec<_>>()
+                .join("; ")
+        };
+        let limits = if let Some(err) = err_msg {
+            let err_clean = err.replace(['\r', '\n'], " ");
+            if limits == "-" {
+                err_clean
+            } else {
+                format!("{limits}; {err_clean}")
+            }
+        } else {
+            limits
+        };
+        (values, limits)
+    };
+    if let Some(e) = ending {
+        if e.verdict != CheckVerdict::None {
+            let (values, limits) = format_ending(e);
+            let verdict = match e.verdict {
+                CheckVerdict::Passed => "good",
+                CheckVerdict::Failed => "bad",
+                CheckVerdict::None => unreachable!(),
+            };
+            return format!("own_check {case} {verdict} {values} {limits}");
+        }
+    }
+    if err_msg.is_none() && !required_codes.is_empty() {
+        let actual_code =
+            normalize_actual_termination_code(stop_kind, actual_stop);
+        let matched = required_codes.iter().any(|req| {
+            let r = req.trim();
+            actual_code.eq_ignore_ascii_case(r)
+                || (stop_kind == spyres_next_star::run::StopKind::CaseHook
+                    && (r.eq_ignore_ascii_case("extras_finish_step")
+                        || r.eq_ignore_ascii_case("extras_check_model")))
+        });
+        let verdict = if matched { "stop_ok" } else { "stop_wrong" };
+        let req_tok = required_codes
+            .iter()
+            .map(|r| sanitize_own_check_token(r.trim_end()))
+            .collect::<Vec<_>>()
+            .join(",");
+        let actual_tok = sanitize_own_check_token(actual_code);
+        return format!(
+            "own_check {case} {verdict} actual={actual_tok} \
+             required={req_tok}"
+        );
+    }
+    if let Some(e) = ending {
+        let (values, limits) = format_ending(e);
+        return format!("own_check {case} none {values} {limits}");
+    }
+    if let Some(err) = err_msg {
+        let err_clean = err.replace(['\r', '\n'], " ");
+        return format!("own_check {case} none - {err_clean}");
+    }
+    format!("own_check {case} none - -")
+}
+
+/// Formats the single canonical summary line without
+/// `required_termination_code_string` comparison.
+#[must_use]
+pub fn format_own_check_line(
+    case_name: &str,
+    stop_kind: spyres_next_star::run::StopKind,
+    ending: Option<&spyres_next_star::hooks::Ending>,
+    err_msg: Option<&str>,
+) -> String {
+    format_own_check_line_with_required(
+        case_name,
+        stop_kind,
+        ending,
+        err_msg,
+        "",
+        &[],
+    )
+}
+
+fn normalize_actual_termination_code(
+    stop_kind: spyres_next_star::run::StopKind,
+    actual_stop: &str,
+) -> &str {
+    use spyres_next_star::run::StopKind;
+    let trimmed = actual_stop.trim();
+    match stop_kind {
+        StopKind::CaseStop => {
+            let before_colon =
+                trimmed.split_once(':').map_or(trimmed, |(h, _)| h).trim();
+            let before_paren = before_colon
+                .split_once('(')
+                .map_or(before_colon, |(h, _)| h)
+                .trim();
+            before_paren.split_whitespace().next().unwrap_or("")
+        }
+        StopKind::CaseHook => trimmed
+            .strip_prefix("case hook:")
+            .map_or(trimmed, str::trim),
+        _ => trimmed,
+    }
+}
+
+fn sanitize_own_check_token(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "unknown".to_owned();
+    }
+    trimmed
+        .chars()
+        .map(|c| if c.is_whitespace() { '_' } else { c })
+        .collect()
+}
+
 /// Whether `source` begins a fresh run (`.mod` or default ZAMS model,
 /// `star/private/evolve.f90:1883`) rather than resuming from a capture.
 fn is_first_model_of_run(
@@ -1339,6 +1490,7 @@ fn run_rsp(
                     | "rsp_relax_initial_model"
                     | "use_other_rsp_build_model"
                     | "use_other_rsp_linear_analysis"
+                    | "required_termination_code_string"
             )
         });
     let rsp_rc = spyres_next_star::receipts::ReceiptHandle::new(followed);
@@ -1683,6 +1835,47 @@ fn run_rsp(
     if let Some(ref v) = verdict {
         let _ = writeln!(run_txt, "verdict: {v}");
     }
+    let rsp_case = std::env::var("STAR_CASE_NAME")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "rsp".to_owned());
+    let rsp_ending = verdict.as_ref().map(|v| {
+        let ok = spyres_next_star::hooks::require_good_verdict(
+            "rsp",
+            &stop_reason,
+            Some(v.as_str()),
+        )
+        .is_ok();
+        spyres_next_star::hooks::Ending {
+            values: vec![
+                ("period_d", period_d),
+                ("rel_run_e_err", rel_run_e_err),
+            ],
+            lines: vec![v.clone()],
+            verdict: if ok {
+                spyres_next_star::hooks::CheckVerdict::Passed
+            } else {
+                spyres_next_star::hooks::CheckVerdict::Failed
+            },
+        }
+    });
+    let req_codes = case.required_termination_codes();
+    rsp_rc.take(
+        "required_termination_code_string",
+        spyres_next_star::receipts::ReceiptValue::Present,
+        "run_rsp",
+        "crates/spyres-next-lab/src/star_run.rs:1785",
+    );
+    let rsp_own_line = format_own_check_line_with_required(
+        &rsp_case,
+        spyres_next_star::run::StopKind::CaseHook,
+        rsp_ending.as_ref(),
+        None,
+        &stop_reason,
+        &req_codes,
+    );
+    let _ = writeln!(run_txt, "{rsp_own_line}");
+    println!("{rsp_own_line}");
     for line in rsp_rc.summary_lines() {
         let _ = writeln!(run_txt, "{line}");
     }
@@ -1761,6 +1954,18 @@ pub fn run_with(
         })
         .unwrap_or_default();
     let inlists = env.raw("STAR_INLISTS");
+    let case_label = inlists.as_deref().map_or_else(
+        || {
+            env.raw("STAR_CASE_NAME")
+                .unwrap_or_else(|| "unknown".to_owned())
+        },
+        |h| {
+            crate::intake::start::case_name(
+                Path::new(h),
+                env.raw("STAR_CASE_NAME").as_deref(),
+            )
+        },
+    );
     let mut case = match &inlists {
         None => {
             if !allow.is_empty() {
@@ -2055,8 +2260,16 @@ pub fn run_with(
             let mut cfg = c.config.clone();
             let exps = c.receipt_expectations();
             if !exps.is_empty() {
-                cfg.receipts =
-                    Some(spyres_next_star::receipts::ReceiptHandle::new(exps));
+                let rc = spyres_next_star::receipts::ReceiptHandle::new(exps);
+                if !c.required_termination_codes().is_empty() {
+                    rc.wait(
+                        "required_termination_code_string",
+                        "after_evolve",
+                        "run_with",
+                        "crates/spyres-next-lab/src/star_run.rs:4126",
+                    );
+                }
+                cfg.receipts = Some(rc);
             }
             (cfg, -1.0)
         }
@@ -3403,7 +3616,7 @@ pub fn run_with(
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
         };
-    let mut res = evolve_hooked_stoppable::<Exact>(
+    let mut res = match evolve_hooked_stoppable::<Exact>(
         first_cfg.as_ref().unwrap_or(&cfg),
         start,
         xc_stop,
@@ -3412,7 +3625,22 @@ pub fn run_with(
         &mut on_step,
         hooks.as_deref_mut().map(|h| h as &mut dyn StarHooks),
         Some(stop_flag.as_ref()),
-    )?;
+    ) {
+        Ok(r) => r,
+        Err(e) => {
+            if matches!(e, spyres_next_star::StarError::Hook(_)) {
+                let msg = e.to_string();
+                let own = format_own_check_line(
+                    &case_label,
+                    spyres_next_star::run::StopKind::CaseHook,
+                    None,
+                    Some(&msg),
+                );
+                println!("{own}");
+            }
+            return Err(e.into());
+        }
+    };
     if let (Some(nz), spyres_next_star::run::StopKind::NearZamsRotation) =
         (near_zams, res.stop_kind)
     {
@@ -3918,6 +4146,27 @@ pub fn run_with(
         }
     }
     let _ = writeln!(txt, "mode {mode}; stop: {}", res.stop);
+    let req_codes = case
+        .as_ref()
+        .map(crate::intake::CaseConfig::required_termination_codes)
+        .unwrap_or_default();
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "required_termination_code_string",
+            spyres_next_star::receipts::ReceiptValue::Present,
+            "run_with",
+            "crates/spyres-next-lab/src/star_run.rs:4070",
+        );
+    }
+    let own_line = format_own_check_line_with_required(
+        &case_label,
+        res.stop_kind,
+        res.ending.as_ref(),
+        None,
+        &res.stop,
+        &req_codes,
+    );
+    let _ = writeln!(txt, "{own_line}");
     // What the case's `extras_after_evolve` reports: its values, and its
     // own lines about them (such as upstream's check against expected
     // values), as upstream prints them; not a judgement of the run.
@@ -4335,6 +4584,18 @@ pub fn run_with(
             g.control, g.reach, g.lacks
         )
         .into());
+    }
+    if res.stop_kind != spyres_next_star::run::StopKind::External
+        && res.ending.as_ref().is_some_and(|e| {
+            e.verdict == spyres_next_star::hooks::CheckVerdict::Failed
+        })
+    {
+        let msg = res
+            .ending
+            .as_ref()
+            .and_then(|e| e.lines.last().cloned())
+            .unwrap_or_else(|| format!("{case_label}: own check failed"));
+        return Err(spyres_next_star::StarError::Hook(msg).into());
     }
     // A run that ends for any reason other than a case stop, a case hook, or
     // hitting `max_steps` fails after writing its outputs, with one crisp line
@@ -5614,6 +5875,213 @@ mod tests {
         assert!(
             line.as_deref().is_some_and(|l| l.contains("BDF2 burning")),
             "{line:?}"
+        );
+    }
+
+    #[test]
+    fn format_own_check_line_reads_verdict_enum_only() {
+        use super::format_own_check_line;
+        use spyres_next_star::hooks::{CheckVerdict, Ending};
+        use spyres_next_star::run::StopKind;
+
+        // Passed verdict stays good even when lines contain empty strings or
+        // text like "BAD" / "0 checked".
+        let good_end = Ending {
+            values: vec![("metric_a", 4.5e-5), ("metric_b", 5.1e-2)],
+            lines: vec![
+                "GOOD: BAD 0 checked ignored when verdict is Passed".to_owned(),
+                String::new(),
+            ],
+            verdict: CheckVerdict::Passed,
+        };
+        assert_eq!(
+            format_own_check_line(
+                "alpha_case",
+                StopKind::CaseHook,
+                Some(&good_end),
+                None,
+            ),
+            "own_check alpha_case good \
+             metric_a=4.5e-5,metric_b=5.1e-2 \
+             GOOD: BAD 0 checked ignored when verdict is Passed; "
+        );
+
+        // Failed verdict emits "bad" with values and limits preserved.
+        let bad_end = Ending {
+            values: vec![("metric_a", 5.9e-5)],
+            lines: vec!["BAD: bad value for metric_a\nlimit 1e-5".to_owned()],
+            verdict: CheckVerdict::Failed,
+        };
+        assert_eq!(
+            format_own_check_line(
+                "alpha_case",
+                StopKind::CaseHook,
+                Some(&bad_end),
+                None,
+            ),
+            "own_check alpha_case bad metric_a=5.9e-5 \
+             BAD: bad value for metric_a limit 1e-5"
+        );
+
+        // Table/lines only (CheckVerdict::None) emits "none", including with
+        // empty lines inside e.lines.
+        let info_end = Ending {
+            values: vec![("set_nzhi", 42.0)],
+            lines: vec![
+                "wrote inlist_nzhi with set_nzhi = 42".to_owned(),
+                String::new(),
+            ],
+            verdict: CheckVerdict::None,
+        };
+        assert_eq!(
+            format_own_check_line(
+                "beta_case",
+                StopKind::CaseHook,
+                Some(&info_end),
+                None,
+            ),
+            "own_check beta_case none set_nzhi=4.2e1 \
+             wrote inlist_nzhi with set_nzhi = 42; "
+        );
+
+        // Non-check hook error (ending == None) emits "none" with message.
+        assert_eq!(
+            format_own_check_line(
+                "alpha_case",
+                StopKind::CaseHook,
+                None,
+                Some("hook error: missing input"),
+            ),
+            "own_check alpha_case none - hook error: missing input"
+        );
+
+        assert_eq!(
+            format_own_check_line(
+                "gamma_case",
+                StopKind::StepLimit,
+                None,
+                None
+            ),
+            "own_check gamma_case none - -"
+        );
+
+        assert_eq!(
+            format_own_check_line(
+                "alpha_case",
+                StopKind::External,
+                Some(&good_end),
+                None,
+            ),
+            "own_check alpha_case none - stopped_from_outside"
+        );
+
+        // CaseStop strips description and compares case-insensitively
+        // (`log_l_upper_limit` vs `log_L_upper_limit`).
+        let req_logl = vec!["log_L_upper_limit".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "delta_case",
+                StopKind::CaseStop,
+                None,
+                None,
+                "log_l_upper_limit: 0.7010187098688124 >= 0.7 \
+                 (do_one_utils.f90:1049)",
+                &req_logl,
+            ),
+            "own_check delta_case stop_ok \
+             actual=log_l_upper_limit required=log_L_upper_limit"
+        );
+        // Subscripted CaseStop strips `(1) h1: ...`.
+        let req = vec!["xa_central_lower_limit".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "gamma_case",
+                StopKind::CaseStop,
+                None,
+                None,
+                "xa_central_lower_limit(1) h1: 0.493 < 0.5 \
+                 (do_one_utils.f90:1249)",
+                &req,
+            ),
+            "own_check gamma_case stop_ok \
+             actual=xa_central_lower_limit \
+             required=xa_central_lower_limit"
+        );
+        // Species-named CaseStop takes the first whitespace token.
+        let req_sp = vec!["star_species_mass_min_limit".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "epsilon_case",
+                StopKind::CaseStop,
+                None,
+                None,
+                "star_species_mass_min_limit he4: 0.1 < 0.2 \
+                 (do_one_utils.f90:1300)",
+                &req_sp,
+            ),
+            "own_check epsilon_case stop_ok \
+             actual=star_species_mass_min_limit \
+             required=star_species_mass_min_limit"
+        );
+        // CaseHook matches MESA's default hook code string.
+        let req_hook = vec!["extras_finish_step".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "zeta_case",
+                StopKind::CaseHook,
+                None,
+                None,
+                "case hook: flame reached half way",
+                &req_hook,
+            ),
+            "own_check zeta_case stop_ok \
+             actual=flame_reached_half_way required=extras_finish_step"
+        );
+        // CaseHook strips `case hook:` prefix for custom termination text.
+        let req_tp = vec!["one thermal pulse cycle complete".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "alpha_case",
+                StopKind::CaseHook,
+                None,
+                None,
+                "case hook: one thermal pulse cycle complete",
+                &req_tp,
+            ),
+            "own_check alpha_case stop_ok \
+             actual=one_thermal_pulse_cycle_complete \
+             required=one_thermal_pulse_cycle_complete"
+        );
+        // Mismatched CaseStop reports stop_wrong with normalized actual token.
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "delta_case",
+                StopKind::CaseStop,
+                Some(&info_end),
+                None,
+                "max_age: the age is reached",
+                &req,
+            ),
+            "own_check delta_case stop_wrong \
+             actual=max_age required=xa_central_lower_limit"
+        );
+        // StepLimit never falsely matches a required stop code.
+        let req_mmn = vec!["max_model_number".to_owned()];
+        assert_eq!(
+            super::format_own_check_line_with_required(
+                "delta_case",
+                StopKind::StepLimit,
+                None,
+                None,
+                "max_steps 100",
+                &req_mmn,
+            ),
+            "own_check delta_case stop_wrong \
+             actual=max_steps_100 required=max_model_number"
+        );
+        assert_eq!(
+            format_own_check_line("omega_case", StopKind::CaseHook, None, None),
+            "own_check omega_case none - -"
         );
     }
 }

@@ -347,7 +347,10 @@ fn part_4_ending(x_ctrl: [f64; 4]) -> ([f64; 4], String, [f64; 4], bool, bool) {
             for i in 0..4 {
                 assert_eq!(e.values[i].1.to_bits(), ours[i].to_bits());
             }
-            (true, e.lines.join("\n"))
+            (
+                e.verdict == spyres_next_star::hooks::CheckVerdict::Passed,
+                e.lines.join("\n"),
+            )
         }
         Ok(None) => panic!("part 4 must report an ending"),
         Err(msg) => (false, msg),

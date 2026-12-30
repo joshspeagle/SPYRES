@@ -2053,6 +2053,38 @@ fn binary_trace_enabled() -> bool {
     })
 }
 
+/// Extracts the case folder name from `opts.inlist_project`, falling back to
+/// `"binary"`.
+fn binary_case_name(opts: &BinaryRunOptions) -> &str {
+    opts.inlist_project
+        .as_deref()
+        .and_then(|p| p.parent())
+        .and_then(|d| d.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("binary")
+}
+
+/// Formats the canonical `own_check` line for a binary run. When `limit` is
+/// `None`, emits `none - -` without judging the error.
+#[must_use]
+pub fn format_binary_own_check(
+    case: &str,
+    checked: u64,
+    err: Option<f64>,
+    limit: Option<f64>,
+) -> String {
+    let Some(limit) = limit else {
+        return format!("own_check {case} none - -");
+    };
+    let err = err.unwrap_or(f64::NAN);
+    let ok = checked > 0 && err.is_finite() && err <= limit;
+    let verdict = if ok { "good" } else { "bad" };
+    format!(
+        "own_check {case} {verdict} checked={checked},max_sep_rel_err={err:e} \
+         limit={limit:e}"
+    )
+}
+
 /// CLI entry point for `binary_run`.
 ///
 /// # Errors
@@ -2073,10 +2105,14 @@ pub fn run_with_hooks(
     let opts = parse_args(args)?;
     if opts.orbit_check {
         let summary = run_orbit_check(&opts)?;
-        let limit = 1.0e-2_f64;
+        let case_name = binary_case_name(&opts);
         let err = summary.max_analytic_rel_err;
-        let bad = summary.steps == 0 || !err.is_finite() || err > limit;
-        let verdict = if bad { "BAD" } else { "GOOD" };
+        let own_line = format_binary_own_check(
+            case_name,
+            summary.steps,
+            Some(err),
+            opts.max_sep_err,
+        );
         println!(
             "binary_orbit_check done: check={} steps={} age_yr={:.6e} a_rsun={:.12e} P_days={:.9e} max_analytic_rel_err={:.3e} final_analytic_rel_err={:.3e} mesa_sep_rel_err={:?} unsupported={}",
             summary.analytic_check,
@@ -2089,16 +2125,21 @@ pub fn run_with_hooks(
             summary.final_mesa_sep_rel_err,
             summary.unsupported_controls.len(),
         );
-        eprintln!(
-            "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, {verdict}",
-            summary.steps,
-        );
-        if bad {
-            return Err(format!(
-                "jdot_gr_check: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, BAD",
+        println!("{own_line}");
+        if let Some(limit) = opts.max_sep_err {
+            let bad = summary.steps == 0 || !err.is_finite() || err > limit;
+            let verdict = if bad { "BAD" } else { "GOOD" };
+            eprintln!(
+                "{case_name}: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, {verdict}",
                 summary.steps,
-            )
-            .into());
+            );
+            if bad {
+                return Err(format!(
+                    "{case_name}: {} checked, max_sep_rel_err {err:.6e}, limit {limit:e}, BAD",
+                    summary.steps,
+                )
+                .into());
+            }
         }
         return Ok(());
     }
@@ -2120,6 +2161,20 @@ pub fn run_with_hooks(
             analytic_err,
             mesa_err,
         );
+        let case_name = binary_case_name(&opts);
+        let own = format_binary_own_check(
+            case_name,
+            summary.models,
+            analytic_err,
+            opts.max_sep_err,
+        );
+        println!("{own}");
+        if let Some(limit) = opts.max_sep_err {
+            let err = analytic_err.unwrap_or(f64::NAN);
+            if summary.models == 0 || !err.is_finite() || err > limit {
+                return Err(own.into());
+            }
+        }
         return Ok(());
     }
     let summary = run_with_options(&opts)?;
@@ -2134,6 +2189,15 @@ pub fn run_with_hooks(
         summary.final_period_days,
         summary.final_masses_msun[0],
         summary.final_masses_msun[1],
+    );
+    println!(
+        "{}",
+        format_binary_own_check(
+            binary_case_name(&opts),
+            summary.models,
+            None,
+            opts.max_sep_err,
+        )
     );
     Ok(())
 }
@@ -2272,6 +2336,40 @@ mod tests {
         assert!(
             err.to_string().contains("use_other_torque"),
             "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn format_binary_own_check_emits_good_bad_and_none() {
+        let alpha_ok = format_binary_own_check(
+            "alpha_case",
+            10,
+            Some(5.0e-5),
+            Some(1.0e-4),
+        );
+        assert!(
+            alpha_ok.starts_with("own_check alpha_case good "),
+            "{alpha_ok}"
+        );
+        let alpha_bad = format_binary_own_check(
+            "alpha_case",
+            10,
+            Some(2.0e-4),
+            Some(1.0e-4),
+        );
+        assert!(
+            alpha_bad.starts_with("own_check alpha_case bad "),
+            "{alpha_bad}"
+        );
+        let beta_zero =
+            format_binary_own_check("beta_case", 0, Some(0.0), Some(1.0e-2));
+        assert!(
+            beta_zero.starts_with("own_check beta_case bad "),
+            "{beta_zero}"
+        );
+        assert_eq!(
+            format_binary_own_check("gamma_case", 10, Some(5.0e-5), None),
+            "own_check gamma_case none - -"
         );
     }
 }

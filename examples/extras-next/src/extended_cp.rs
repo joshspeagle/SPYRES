@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use spyres_next_star::consts::{M_SUN, SIGMA_SB};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
     OtherGradTFractionRule, OtherGradTFractionView, OtherOvershootRule,
     OtherOvershootView, StarHooks,
 };
@@ -102,7 +102,11 @@ pub fn evaluate_after_evolve(view: &EndView<'_>) -> Result<Ending, String> {
     let Some(diags) = view.end_diags else {
         let msg = "extended_convective_penetration: end_diags unavailable \
                    (0 checked, BAD)";
-        return Err(msg.to_owned());
+        return Ok(Ending {
+            values: Vec::new(),
+            lines: vec![msg.to_owned()],
+            verdict: spyres_next_star::hooks::CheckVerdict::Failed,
+        });
     };
     let Some(mix_type) = diags.mixing_type.as_deref() else {
         let msg = "extended_convective_penetration: mixing_type unavailable \
@@ -269,9 +273,6 @@ pub fn evaluate_after_evolve(view: &EndView<'_>) -> Result<Ending, String> {
     for line in &lines {
         eprintln!("{line}");
     }
-    if bad > 0 {
-        return Err(summary);
-    }
     Ok(Ending {
         values: vec![
             ("grada_fraction_1.1Msun", frac),
@@ -284,6 +285,11 @@ pub fn evaluate_after_evolve(view: &EndView<'_>) -> Result<Ending, String> {
             ("Dmix_conv_bdy", d_cb),
         ],
         lines,
+        verdict: if bad > 0 {
+            CheckVerdict::Failed
+        } else {
+            CheckVerdict::Passed
+        },
     })
 }
 
@@ -415,6 +421,7 @@ impl StarHooks for ExtendedConvectivePenetration {
                     "extended_convective_penetration: end checks not reached"
                         .to_owned(),
                 ],
+                verdict: CheckVerdict::None,
             }));
         }
         evaluate_after_evolve(view).map(Some)
@@ -615,8 +622,19 @@ mod tests {
             f2: 0.02,
             is_prems: false,
         };
-        let err_missing = hook.after_evolve(&empty).expect_err("must fail");
-        assert!(err_missing.contains("0 checked, BAD"), "{err_missing}");
+        let err_missing = hook
+            .after_evolve(&empty)
+            .expect("missing diags returns ending")
+            .expect("some ending");
+        assert_eq!(
+            err_missing.verdict,
+            spyres_next_star::hooks::CheckVerdict::Failed
+        );
+        assert!(
+            err_missing.lines[0].contains("0 checked, BAD"),
+            "{}",
+            err_missing.lines[0]
+        );
 
         let ok_diags = mk_diag(false);
         let ok_view = EndView {
@@ -627,6 +645,10 @@ mod tests {
             .after_evolve(&ok_view)
             .expect("ok")
             .expect("some ending");
+        assert_eq!(
+            ending.verdict,
+            spyres_next_star::hooks::CheckVerdict::Passed
+        );
         assert!(ending.lines.iter().any(|l| l.contains("11 checked, 0 bad")));
         assert!(ending
             .lines
@@ -638,8 +660,22 @@ mod tests {
             end_diags: Some(&bad_diags),
             ..empty
         };
-        let err_bad = hook.after_evolve(&bad_view).expect_err("bad gradT");
-        assert!(err_bad.contains("11 checked, 1 bad"), "{err_bad}");
+        let err_bad = hook
+            .after_evolve(&bad_view)
+            .expect("bad gradT returns ending")
+            .expect("some ending");
+        assert_eq!(
+            err_bad.verdict,
+            spyres_next_star::hooks::CheckVerdict::Failed
+        );
+        assert!(
+            err_bad
+                .lines
+                .iter()
+                .any(|l| l.contains("11 checked, 1 bad")),
+            "{:?}",
+            err_bad.lines
+        );
 
         let early_view = EndView {
             stop: "max_steps 2",
@@ -650,6 +686,7 @@ mod tests {
             .after_evolve(&early_view)
             .expect("early stop must skip end checks")
             .expect("some ending");
+        assert_eq!(early.verdict, spyres_next_star::hooks::CheckVerdict::None);
         assert_eq!(
             early.lines,
             vec!["extended_convective_penetration: end checks not reached"]

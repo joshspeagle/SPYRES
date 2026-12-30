@@ -717,6 +717,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
         name: "remove_center_set_zero_v_center",
         receipted_at: "crates/spyres-next-star/src/init_mod.rs:1769",
     },
+    ReceiptedControl {
+        group: "star_job",
+        name: "required_termination_code_string",
+        receipted_at: "crates/spyres-next-lab/src/star_run.rs:4070",
+    },
 ];
 
 /// Every other `(group, base_name)` that intake can classify `Class::Honoured`.
@@ -4679,6 +4684,7 @@ const USED_RECEIPT_CONTROLS: &[(&str, &str)] = &[
     ("controls", "van_loon_scaling_factor"),
     ("controls", "vink_scaling_factor"),
     ("eos", "use_freeeos"),
+    ("star_job", "required_termination_code_string"),
 ];
 
 /// Receipted controls whose receipt is recorded at start/init/RSP setup.

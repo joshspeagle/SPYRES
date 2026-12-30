@@ -6,8 +6,8 @@
 
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
-    StarHooks, StepAction, StepEdit,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, StarHooks, StepAction, StepEdit,
 };
 use spyres_next_star::surface::TTauRelation;
 
@@ -232,36 +232,42 @@ fn check_summary(
          limit {target} K, {verdict}"
     );
     eprintln!("{msg}");
-    if is_bad {
-        return Err(msg);
-    }
     Ok(Ending {
         values: vec![("checked", checked as f64), ("worst_t_rms_k", worst)],
         lines: vec![msg],
+        verdict: if is_bad {
+            CheckVerdict::Failed
+        } else {
+            CheckVerdict::Passed
+        },
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::check_summary;
+    use spyres_next_star::hooks::CheckVerdict;
     use spyres_next_star::surface::TTauRelation;
 
     #[test]
     fn check_summary_reports_good_bad_and_zero_checked_as_bad() {
-        let zero = check_summary(&[], 1.0, false).unwrap_err();
-        assert!(zero.contains("0 checked"), "{zero}");
-        assert!(zero.contains("BAD"), "{zero}");
+        let zero = check_summary(&[], 1.0, false).expect("ending");
+        assert_eq!(zero.verdict, CheckVerdict::Failed);
+        assert!(zero.lines[0].contains("0 checked"), "{}", zero.lines[0]);
+        assert!(zero.lines[0].contains("BAD"), "{}", zero.lines[0]);
 
         let ok =
             check_summary(&[(10, TTauRelation::Eddington, 0.2)], 1.0, false)
                 .expect("within limit");
+        assert_eq!(ok.verdict, CheckVerdict::Passed);
         assert!(ok.lines[0].contains("1 checked"), "{}", ok.lines[0]);
         assert!(ok.lines[0].contains("GOOD"), "{}", ok.lines[0]);
 
         let bad =
             check_summary(&[(10, TTauRelation::Eddington, 2.0)], 1.0, true)
-                .unwrap_err();
-        assert!(bad.contains("1 checked"), "{bad}");
-        assert!(bad.contains("BAD"), "{bad}");
+                .expect("ending");
+        assert_eq!(bad.verdict, CheckVerdict::Failed);
+        assert!(bad.lines[0].contains("1 checked"), "{}", bad.lines[0]);
+        assert!(bad.lines[0].contains("BAD"), "{}", bad.lines[0]);
     }
 }

@@ -4,8 +4,8 @@
 
 use spyres_next_star::consts::M_SUN;
 use spyres_next_star::hooks::{
-    require_good_verdict, ControlDecl, ControlUse, Declaration, EndView,
-    Ending, FinishView, StarHooks, StartView, StepAction,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, StarHooks, StartView, StepAction,
 };
 
 /// `c13_pocket`'s `extras_finish_step` (`src/run_star_extras.f90:317-463`),
@@ -317,11 +317,18 @@ impl StarHooks for C13Pocket {
             r.mstar(),
             r.surface_avg_x(view.species.c12),
         );
-        let line = self.verdict(&values);
-        require_good_verdict("c13_pocket", view.stop, Some(&line))?;
+        let (line, verdict) = if view.stop.starts_with("max_steps") {
+            (self.verdict(&values), CheckVerdict::None)
+        } else {
+            match self.check_verdict(&values) {
+                Ok(s) => (s, CheckVerdict::Passed),
+                Err(s) => (s, CheckVerdict::Failed),
+            }
+        };
         Ok(Some(Ending {
             values: ENDING_NAMES.iter().copied().zip(values).collect(),
             lines: vec![line],
+            verdict,
         }))
     }
 

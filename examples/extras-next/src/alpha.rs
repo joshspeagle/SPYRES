@@ -15,11 +15,15 @@
 use std::sync::Arc;
 
 use spyres_next_star::hooks::{
-    AlphaRule, ControlDecl, ControlUse, Declaration, OtherDecl, OtherUse,
-    StarHooks,
+    AlphaRule, CheckVerdict, ControlDecl, ControlUse, Declaration, EndView,
+    Ending, OtherDecl, OtherUse, StarHooks,
 };
 
-/// `alpha_mlt_routine` (`src/run_star_extras.f90:63-93`).
+/// MESA's default `fe_core_infall_limit` (cm s^-1, `controls.defaults:1803`).
+pub const DEFAULT_FE_CORE_INFALL_LIMIT: f64 = 3e7;
+
+/// `alpha_mlt_routine` (`src/run_star_extras.f90:63-93`) and, for the
+/// core-collapse cases, the end-of-run iron-core check (`:124-138`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HydrogenAlpha {
     /// `alpha_H = x_ctrl(21)`.
@@ -30,6 +34,13 @@ pub struct HydrogenAlpha {
     pub h_limit: f64,
     /// Custom mass-change gate (`x_logical_ctrl(1)` in `inlist_remove`).
     pub custom_mass_change: bool,
+    /// `x_integer_ctrl(5)` part number for core-collapse end checks.
+    pub part: i64,
+    /// Part number where `extras_after_evolve` runs the iron-core check
+    /// (`Some(6)` for 12M, `Some(7)` for 20M and `zams_to_cc_80`).
+    target_part: Option<i64>,
+    /// `fe_core_infall_limit` (cm s^-1) used in the iron-core check.
+    pub fe_core_infall_limit: f64,
     /// The case's declaration (12M, 20M, or `split_burn_big_net`).
     decl: &'static Declaration,
 }
@@ -39,11 +50,13 @@ impl HydrogenAlpha {
     /// other case.
     #[must_use]
     pub fn for_case(case: &str, x: [f64; 3]) -> Option<Self> {
-        let decl = match case {
-            "12M_pre_ms_to_core_collapse" => &CC_12M,
-            "20M_pre_ms_to_core_collapse" | "zams_to_cc_80" => &CC_20M,
-            "make_pre_ccsn_13bvn" => &PRE_CCSN_13BVN,
-            "split_burn_big_net" => &SPLIT_BURN_BIG_NET,
+        let (decl, target_part) = match case {
+            "12M_pre_ms_to_core_collapse" => (&CC_12M, Some(6)),
+            "20M_pre_ms_to_core_collapse" | "zams_to_cc_80" => {
+                (&CC_20M, Some(7))
+            }
+            "make_pre_ccsn_13bvn" => (&PRE_CCSN_13BVN, None),
+            "split_burn_big_net" => (&SPLIT_BURN_BIG_NET, None),
             _ => return None,
         };
         Some(Self {
@@ -51,8 +64,24 @@ impl HydrogenAlpha {
             alpha_other: x[1],
             h_limit: x[2],
             custom_mass_change: false,
+            part: 0,
+            target_part,
+            fe_core_infall_limit: DEFAULT_FE_CORE_INFALL_LIMIT,
             decl,
         })
+    }
+
+    /// Sets the `x_integer_ctrl(5)` part number and `fe_core_infall_limit`
+    /// (cm s^-1) for the end-of-run iron-core check.
+    #[must_use]
+    pub const fn with_fe_core_check(
+        mut self,
+        part: i64,
+        fe_core_infall_limit: f64,
+    ) -> Self {
+        self.part = part;
+        self.fe_core_infall_limit = fe_core_infall_limit;
+        self
     }
 
     /// Sets whether the case requests custom mass change
@@ -90,6 +119,55 @@ impl HydrogenAlpha {
                 .collect(),
         )
     }
+    /// Evaluates the iron-core check (`src/run_star_extras.f90:124-138`) on
+    /// `fe_core_mass` (Msun) and `fe_core_infall` (cm s^-1), returning
+    /// explicit [`CheckVerdict::Passed`] or [`CheckVerdict::Failed`].
+    #[must_use]
+    pub fn check_fe_core(
+        &self,
+        fe_core_mass: f64,
+        fe_core_infall: f64,
+    ) -> Option<Ending> {
+        if self.target_part != Some(self.part) {
+            return None;
+        }
+        let values = vec![
+            ("fe_core_mass", fe_core_mass),
+            ("fe_core_infall", fe_core_infall),
+            ("fe_core_infall_limit", self.fe_core_infall_limit),
+        ];
+        if !fe_core_mass.is_finite() || fe_core_mass < 1.0 {
+            let line =
+                format!("Bad fe_core_mass {fe_core_mass:e} (limit >= 1)");
+            eprintln!("{line}");
+            return Some(Ending {
+                values,
+                lines: vec![line],
+                verdict: CheckVerdict::Failed,
+            });
+        }
+        if fe_core_infall.is_finite()
+            && self.fe_core_infall_limit.is_finite()
+            && fe_core_infall > self.fe_core_infall_limit
+        {
+            return Some(Ending {
+                values,
+                lines: vec!["all values are within tolerance".to_owned()],
+                verdict: CheckVerdict::Passed,
+            });
+        }
+        let line = format!(
+            "Bad fe core infall (fe_core_mass={fe_core_mass:e}, \
+             fe_core_infall={fe_core_infall:e}, fe_core_infall_limit={:e})",
+            self.fe_core_infall_limit
+        );
+        eprintln!("{line}");
+        Some(Ending {
+            values,
+            lines: vec![line],
+            verdict: CheckVerdict::Failed,
+        })
+    }
 }
 
 impl StarHooks for HydrogenAlpha {
@@ -103,6 +181,30 @@ impl StarHooks for HydrogenAlpha {
             let (x, h1) = (&v.state.x, v.species.h1);
             Ok(rule.alpha(v.state.n_zones(), |k| x.get(h1, k)))
         }))
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        if self.target_part != Some(self.part) {
+            return Ok(None);
+        }
+        let fe_core_mass =
+            view.report.fe_core_mass().map_err(|e| e.to_string())?;
+        if view.stop.starts_with("max_steps") {
+            return Ok(Some(Ending {
+                values: vec![("fe_core_mass", fe_core_mass)],
+                lines: vec![format!(
+                    "fe_core_check: end check not reached ({})",
+                    view.stop
+                )],
+                verdict: CheckVerdict::None,
+            }));
+        }
+        let fe_core_infall =
+            view.report.fe_core_infall().map_err(|e| e.to_string())?;
+        Ok(self.check_fe_core(fe_core_mass, fe_core_infall))
     }
 
     fn finish_step(
@@ -158,9 +260,7 @@ const CONTROLS: &[ControlDecl] = &[
     ),
     decl(
         "x_integer_ctrl(5)",
-        ControlUse::OutputOnly(
-            "the end-of-run iron-core check and its testhub value",
-        ),
+        ControlUse::Hook("after_evolve"),
         "src/run_star_extras.f90:124",
     ),
     // GYRE settings (inlist_common), which nothing in this file reads;
@@ -190,8 +290,6 @@ const CC_12M: Declaration = Declaration {
     redo: &[],
     other_hooks: OTHER,
     not_written: &[
-        "part 6's testhub value fe_core_mass and its check against 1 Msun \
-         and fe_core_infall_limit (src/run_star_extras.f90:124-138)",
         "profile column zbar_div_abar (src/run_star_extras.f90:179-207)",
     ],
 };
@@ -204,8 +302,6 @@ const CC_20M: Declaration = Declaration {
     redo: &[],
     other_hooks: OTHER,
     not_written: &[
-        "part 7's testhub value fe_core_mass and its check against 1 Msun \
-         and fe_core_infall_limit (src/run_star_extras.f90:124-138)",
         "profile column zbar_div_abar (src/run_star_extras.f90:179-207)",
     ],
 };
@@ -306,3 +402,54 @@ const PRE_CCSN_13BVN: Declaration = Declaration {
          (src/run_star_extras.f90:173-204)",
     ],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::HydrogenAlpha;
+    use spyres_next_star::hooks::CheckVerdict;
+
+    #[test]
+    fn fe_core_check_matches_mesa_boundaries_and_part_selection() {
+        for (case, part, limit) in [
+            ("12M_pre_ms_to_core_collapse", 6, 1e7),
+            ("20M_pre_ms_to_core_collapse", 7, 1e7),
+            ("zams_to_cc_80", 7, 3e7),
+        ] {
+            let h = HydrogenAlpha::for_case(case, [3.0, 1.5, 0.5])
+                .expect("case hook")
+                .with_fe_core_check(part, limit);
+
+            let bad_mass = h
+                .check_fe_core(0.999, 2.0 * limit)
+                .expect("target part produces ending");
+            assert_eq!(bad_mass.verdict, CheckVerdict::Failed);
+            assert!(
+                bad_mass.lines[0].contains("Bad fe_core_mass"),
+                "{case}: {}",
+                bad_mass.lines[0]
+            );
+
+            let bad_infall = h
+                .check_fe_core(1.0, limit)
+                .expect("target part produces ending");
+            assert_eq!(bad_infall.verdict, CheckVerdict::Failed);
+            assert!(
+                bad_infall.lines[0].contains("Bad fe core infall"),
+                "{case}: {}",
+                bad_infall.lines[0]
+            );
+
+            let ok = h
+                .check_fe_core(1.5, limit * 1.01)
+                .expect("target part produces ending");
+            assert_eq!(ok.verdict, CheckVerdict::Passed);
+            assert_eq!(ok.values[0], ("fe_core_mass", 1.5));
+            assert_eq!(ok.lines, vec!["all values are within tolerance"]);
+
+            let wrong_part = HydrogenAlpha::for_case(case, [3.0, 1.5, 0.5])
+                .expect("case hook")
+                .with_fe_core_check(part - 1, limit);
+            assert!(wrong_part.check_fe_core(0.0, 0.0).is_none());
+        }
+    }
+}

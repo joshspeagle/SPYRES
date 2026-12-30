@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex};
 
 use spyres_next_star::consts::{M_SUN, R_SUN, YEAR};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, EndView, Ending, FinishView,
-    OtherAdjustMdotOut, OtherAdjustMdotRule, OtherAdjustMdotView, OtherDecl,
-    OtherUse, StarHooks, StepAction,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, OtherAdjustMdotOut, OtherAdjustMdotRule, OtherAdjustMdotView,
+    OtherDecl, OtherUse, StarHooks, StepAction,
 };
 use spyres_next_star::rotation::total_angular_momentum;
 
@@ -230,9 +230,13 @@ impl StarHooks for AccretedMaterialJ {
         view: &EndView<'_>,
     ) -> Result<Option<Ending>, String> {
         if self.checked == 0 {
-            return Err(
-                "accreted_material_j: 0 accreting steps checked".to_owned()
-            );
+            return Ok(Some(Ending {
+                values: vec![("accreted_j_checked", 0.0)],
+                lines: vec![
+                    "accreted_material_j: 0 accreting steps checked".to_owned()
+                ],
+                verdict: CheckVerdict::Failed,
+            }));
         }
         let j_tot = total_angular_momentum(view.state);
         let log_j = if j_tot > 0.0 { j_tot.log10() } else { f64::NAN };
@@ -263,7 +267,18 @@ impl StarHooks for AccretedMaterialJ {
             ("max_abs_am_error", self.max_abs_am_error),
             ("log_total_angular_momentum", log_j),
         ];
-        Ok(Some(Ending { values, lines }))
+        let verdict = if self.max_abs_am_error.is_finite()
+            && self.max_abs_am_error <= 1.0e-5
+        {
+            CheckVerdict::Passed
+        } else {
+            CheckVerdict::Failed
+        };
+        Ok(Some(Ending {
+            values,
+            lines,
+            verdict,
+        }))
     }
 }
 
@@ -308,5 +323,71 @@ mod tests {
             check_accreted_j_step(1.0e18, -1.0e30, 1.0e52, 1.0e52).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn after_evolve_sets_passed_and_failed_verdicts() {
+        use super::AccretedMaterialJ;
+        use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+        use spyres_next_star::hooks::{CheckVerdict, EndView, StarHooks};
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::species::Species;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let mut x = SpeciesMajor::zeros(sp.names().len(), 2);
+        x.set(sp.h1, 0, 0.7);
+        x.set(sp.he4, 0, 0.3);
+        x.set(sp.h1, 1, 0.7);
+        x.set(sp.he4, 1, 0.3);
+        let state = State {
+            dm: vec![10.0 * M_SUN, 15.0 * M_SUN],
+            ln_rho: vec![0.0; 2],
+            ln_t: vec![16.0; 2],
+            ln_r: vec![(6.0 * R_SUN).ln(), (3.0 * R_SUN).ln()],
+            lum: vec![3.828e33; 2],
+            vel: None,
+            j_rot: Some(vec![1.0e18; 2]),
+            x,
+            age: 1.0e3 * YEAR,
+            dt: YEAR,
+            model_number: 5,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let report = Report::new(&state, &sp, &[], ReportControls::default());
+        let view = EndView {
+            state: &state,
+            species: &sp,
+            report: &report,
+            stop: "max_age",
+            brunt_n2_comp: None,
+            end_diags: None,
+        };
+        let mk = |checked: u64, max_abs_am_error: f64| AccretedMaterialJ {
+            f_kep: 0.1,
+            log_mdot_msun_yr: -3.0,
+            use_other_adjust_mdot: true,
+            last_j_acc: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            prev_mass_g: None,
+            prev_j: None,
+            prev_dm: None,
+            checked,
+            max_abs_am_error,
+            saw_acc_to_loss: false,
+            saw_loss_to_acc: false,
+        };
+
+        let zero = mk(0, 0.0).after_evolve(&view).unwrap().expect("ending");
+        assert_eq!(zero.verdict, CheckVerdict::Failed);
+
+        let ok = mk(3, 1.0e-7).after_evolve(&view).unwrap().expect("ending");
+        assert_eq!(ok.verdict, CheckVerdict::Passed);
+
+        let bad = mk(3, 1.0e-4).after_evolve(&view).unwrap().expect("ending");
+        assert_eq!(bad.verdict, CheckVerdict::Failed);
     }
 }

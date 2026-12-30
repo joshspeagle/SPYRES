@@ -878,6 +878,7 @@ star_job	relax_to_this_tau_factor	eos_kap_atm	passed	timing	5	-	PASS
 star_job	remove_center_adjust_l_center	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	remove_center_set_zero_v_center	net_burn	passed	12m_s5	5	-	PASS
 star_job	remove_initial_center_by_temperature	start_relax	fail_base_rc	12m_s5	5	-	FAIL_BASE_RC
+star_job	required_termination_code_string	start_misc	skipped	-	0	crates/spyres-next-lab/src/star_run.rs:4070 Checked against actual termination code -> stop_ok/stop_wrong	SKIPPED
 star_job	run_star_extras.f90	extras	skipped	-	0	crates/spyres-next-lab/src/intake/extras.rs:239 Fortran hook file, not a namelist control	SKIPPED
 star_job	save_model_filename	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE
 star_job	save_model_number	start_relax	fail_no_change	timing	5	-	FAIL_NO_CHANGE

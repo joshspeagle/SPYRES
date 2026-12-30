@@ -414,7 +414,8 @@ fn live_manifest_reproduces_baseline() {
     assert_eq!(report.by_suite["binary"].unsupported_suite, 8);
     assert_eq!(report.by_suite["astero"].total, 8);
 
-    // Exact sorted list of accepted cases on 38eccdb67 (all 8 have
+    // Regression snapshot (version 38eccdb67) — exact sorted list of
+    // accepted cases produced by `spyres_lab scoreboard` (all 8 have
     // `not_reached = [max_logt_for_net]` and `output_missing_count = 1`, so
     // `state = StartsOutputsMissing` and `settings_accepted` is cumulative):
     // - 1.5M_with_diffusion: load_mod

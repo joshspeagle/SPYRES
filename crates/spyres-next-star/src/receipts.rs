@@ -626,7 +626,9 @@ impl ReceiptHandle {
         for exp in &src.expectations {
             if exp.group == "star_job" {
                 let key = exp.name.to_ascii_lowercase();
-                if let Some(claim @ Claim::Taken { .. }) = src.claims.get(&key)
+                if let Some(
+                    claim @ (Claim::Taken { .. } | Claim::Waiting { .. }),
+                ) = src.claims.get(&key)
                 {
                     book.claims.insert(key, claim.clone());
                 }

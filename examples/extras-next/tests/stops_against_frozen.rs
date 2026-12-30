@@ -134,7 +134,7 @@ fn ours(s: &State, part: i64) -> Option<String> {
         pulse: None,
         gyre_aux: None,
     };
-    let mut hook = WdAic { part };
+    let mut hook = WdAic::new(part);
     match hook.check_model(&view).expect("hook") {
         StepAction::Continue => None,
         StepAction::Terminate(t) => Some(t),

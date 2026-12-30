@@ -983,6 +983,34 @@ impl CaseConfig {
         }))
     }
 
+    /// Returns all non-empty `&star_job required_termination_code_string`
+    /// entries (scalar or `(1:9)` subscripts), trimmed of enclosing quotes and
+    /// trailing blanks matching Fortran `==` semantics.
+    #[must_use]
+    pub fn required_termination_codes(&self) -> Vec<String> {
+        let mut codes = Vec::new();
+        for l in &self.report.lines {
+            if l.group != "star_job" {
+                continue;
+            }
+            let base =
+                l.name.split_once('(').map_or(l.name.as_str(), |(b, _)| b);
+            if base != "required_termination_code_string" {
+                continue;
+            }
+            let v = l
+                .value
+                .trim()
+                .trim_matches('\'')
+                .trim_matches('"')
+                .trim_end();
+            if !v.is_empty() && !codes.iter().any(|c: &String| c == v) {
+                codes.push(v.to_owned());
+            }
+        }
+        codes
+    }
+
     /// Parses `&star_job` `save_model_when_terminate`, `save_model_number`,
     /// and `save_model_filename`. Returns `Ok(None)` when neither trigger is
     /// active.
@@ -1485,11 +1513,18 @@ impl CaseConfig {
                     | "set_tau_factor"
                     | "load_model_filename"
                     | "save_model_filename"
+                    | "required_termination_code_string"
             ) {
                 if seen.insert(base.to_owned()) {
-                    let waiting_on = (base == "save_model_filename").then_some(
-                        "end of evolution (save_model_when_terminate)",
-                    );
+                    let waiting_on = match base {
+                        "save_model_filename" => {
+                            Some("end of evolution (save_model_when_terminate)")
+                        }
+                        "required_termination_code_string" => Some(
+                            "end of evolution (required_termination_code_string)",
+                        ),
+                        _ => None,
+                    };
                     let value = if base == "overshoot_scheme"
                         && all_overshoot_schemes_blank
                     {
