@@ -2229,6 +2229,41 @@ impl Composer {
                 // `check1_chem` (`#2228`), and the mass that moves.
                 let (xc, _) =
                     self.clean(&y, &mass_number, min_limit, sum_limit, it)?;
+                let y_end: Vec<[f64; N]> = (0..nz)
+                    .map(|k| std::array::from_fn(|i| xc[k][i] / mass_number[i]))
+                    .collect();
+                let alone: Vec<bool> = (0..nz)
+                    .map(|k| {
+                        !self.burn_composition
+                            || split.as_ref().is_some_and(|c| c[k])
+                    })
+                    .collect();
+                let eps_bind: Option<Vec<f64>> = if self.burn_row_compose {
+                    if self.q_per_mol.len() != N {
+                        return Err(err(
+                            "STAR_BURN_ROW=compose: nuclide binding Q \
+                                 missing for network species"
+                                .into(),
+                        ));
+                    }
+                    let eps_neu_end: Vec<f64> = memo.as_ref().map_or_else(
+                        || vec![0.0; nz],
+                        |m| (0..nz).map(|k| m.eps[k][3]).collect(),
+                    );
+                    Some(finite_step_eps_bind(
+                        &self.q_per_mol,
+                        &state.dm,
+                        a,
+                        &y0a,
+                        &y_end,
+                        &eps_neu_end,
+                        &alone,
+                        dt,
+                        &dt_r,
+                    ))
+                } else {
+                    None
+                };
                 if self.bdf2 {
                     let mixed: Vec<bool> =
                         (0..nz).map(|k| lo[k] != 0.0 || up[k] != 0.0).collect();
@@ -2281,16 +2316,20 @@ impl Composer {
                             t.xa_clean_max_added[i].max(added[i]);
                     }
                 });
-                // The burn's released energy, from the network at the
-                // last iterate (one correction short of `y`, within the
-                // stop). Cells burned alone by `op_split_burn` have zero
-                // `m.eps` here, so adding their integrated energy and
-                // reaction neutrinos causes no double counting.
+                // The burn's released energy: under `burn_row_compose`, the
+                // exact telescoping finite-step binding change across jointly
+                // burning cells; otherwise from the network at the last
+                // iterate. Cells burned alone by `op_split_burn` have zero
+                // energy here, so adding their integrated energy and reaction
+                // neutrinos causes no double counting.
                 if let Some(m) = memo.as_ref() {
-                    let e: f64 = dt
-                        * (0..nz)
+                    let e: f64 = if let Some(eb) = eps_bind.as_deref() {
+                        dt * (0..nz).map(|k| state.dm[k] * eb[k]).sum::<f64>()
+                    } else {
+                        dt * (0..nz)
                             .map(|k| state.dm[k] * m.eps[k][0])
-                            .sum::<f64>();
+                            .sum::<f64>()
+                    };
                     let nu: f64 = dt
                         * (0..nz)
                             .map(|k| state.dm[k] * m.eps[k][3])
@@ -2329,7 +2368,16 @@ impl Composer {
                 }
                 if let (Some(r), Some(m)) = (self.response, memo.as_ref()) {
                     self.record_response(
-                        r, m, state, a, dt, &dt_r, &ln_rho, &ln_t,
+                        r,
+                        m,
+                        state,
+                        a,
+                        dt,
+                        &dt_r,
+                        &ln_rho,
+                        &ln_t,
+                        eps_bind.as_deref(),
+                        &alone,
                     )?;
                 }
                 if self.corrector {
@@ -2725,10 +2773,12 @@ impl Composer {
         dt: &[f64],
         ln_rho: &[f64],
         ln_t: &[f64],
+        eps_bind_in: Option<&[f64]>,
+        alone: &[bool],
     ) -> Result<(), EngineError> {
         let nz = state.n_zones();
         let cut = r.fast_rate_above;
-        let (use_bind, bind_diff, bind_cells, eps_bind, eps_neu) = if self
+        let (bind_diff, bind_cells, eps_bind, eps_neu) = if self
             .burn_row_compose
         {
             if self.q_per_mol.len() != N {
@@ -2738,49 +2788,59 @@ impl Composer {
                         .into(),
                 ));
             }
-            let eps_inst: Vec<f64> = (0..nz).map(|k| m.eps[k][0]).collect();
+            let eb = eps_bind_in.ok_or_else(|| {
+                err("STAR_BURN_ROW=compose: missing finite-step binding \
+                         heat"
+                    .into())
+            })?;
             let eps_neu: Vec<f64> = (0..nz).map(|k| m.eps[k][3]).collect();
-            let eps_bind: Vec<f64> = (0..nz)
-                .map(|k| {
-                    let b_rate: f64 =
-                        (0..N).map(|i| self.q_per_mol[i] * m.dydt[k][i]).sum();
-                    b_rate - eps_neu[k]
-                })
-                .collect();
-            let (u, d, c) = response::bind_heat_decision(
-                &eps_inst,
-                &eps_bind,
-                &m.eps_gross,
-                &state.dm,
-                ln_t,
-            );
-            (u, d, c, eps_bind, eps_neu)
+            let mut diff = 0.0_f64;
+            let mut cells = 0_usize;
+            for k in 0..nz {
+                if !alone[k] {
+                    cells += 1;
+                    let denom = m.eps_gross[k].abs().max(eb[k].abs()).max(1.0);
+                    diff = diff.max((eb[k] - m.eps[k][0]).abs() / denom);
+                }
+            }
+            (diff, cells, eb.to_vec(), eps_neu)
         } else {
-            (Vec::new(), 0.0, 0, Vec::new(), Vec::new())
+            (0.0, 0, Vec::new(), Vec::new())
         };
         let eps: Vec<[f64; 5]> = (0..nz)
             .map(|k| {
                 let (jac, pp, e) =
                     (&m.jac[k * NN..(k + 1) * NN], &m.pp[k], &m.eps[k]);
-                if self.burn_row_compose && use_bind[k] {
-                    let mut d_bind_dy = [0.0; N];
-                    let inv_dt = if dt[k] > 0.0 { 1.0 / dt[k] } else { 0.0 };
-                    for i in 0..N {
-                        d_bind_dy[i] =
-                            self.q_per_mol[i] * inv_dt - m.d_eps_neu_dy[k][i];
+                if self.burn_row_compose {
+                    if alone[k] {
+                        [0.0, 0.0, 0.0, ln_rho[k], ln_t[k]]
+                    } else {
+                        [
+                            eps_bind[k],
+                            response::along_bind_solution(
+                                dt[k],
+                                cut,
+                                jac,
+                                &pp[..N],
+                                &self.q_per_mol,
+                                &m.d_eps_neu_dy[k],
+                                e[3],
+                                e[1],
+                            ),
+                            response::along_bind_solution(
+                                dt[k],
+                                cut,
+                                jac,
+                                &pp[N..2 * N],
+                                &self.q_per_mol,
+                                &m.d_eps_neu_dy[k],
+                                e[3],
+                                e[2],
+                            ),
+                            ln_rho[k],
+                            ln_t[k],
+                        ]
                     }
-                    let along_b = |df: &[f64]| {
-                        response::along_solution(
-                            dt[k], cut, jac, df, &d_bind_dy, 0.0,
-                        )
-                    };
-                    [
-                        eps_bind[k],
-                        along_b(&pp[..N]),
-                        along_b(&pp[N..2 * N]),
-                        ln_rho[k],
-                        ln_t[k],
-                    ]
                 } else {
                     let along = |df: &[f64], fixed: f64| {
                         response::along_solution(
@@ -2958,11 +3018,11 @@ impl Composer {
                 t.ln_t.len()
             )));
         }
-        self.refuse_split_cells()?;
         t.pass += 1;
         if self.burn_row_compose {
             return self.check_burn_row(&mut t, trial, &rec);
         }
+        self.refuse_split_cells()?;
         let est =
             response::estimate(&rec.eps, &trial.dm, &trial.ln_rho, &trial.ln_t);
         t.estimate = est;
@@ -3207,9 +3267,20 @@ impl Composer {
             let bind_diff = t.burn_row_bind_diff;
             let sum_gap_e = dt_step * check.sum_gap;
             let max_gap = check.worst_gap_rel;
+            let (split_e, split_nu) = self
+                .op_split
+                .as_ref()
+                .and_then(|os| os.record().ok())
+                .filter(|r| {
+                    r.key.is_some_and(|(a, d)| {
+                        ends_at(a, trial.age)
+                            && d.to_bits() == dt_step.to_bits()
+                    })
+                })
+                .map_or((0.0, 0.0), |r| r.energies(&trial.dm, dt_step));
             self.safeguards.record(|s| {
-                s.burn_energy_last = e_c_total;
-                s.burn_neu_last = neu_total;
+                s.burn_energy_last = e_c_total + split_e;
+                s.burn_neu_last = neu_total + split_nu;
                 s.burn_row_steps += 1;
                 s.burn_row_pass1_accepted += u64::from(passes == 1);
                 s.burn_row_sweeps += passes;
@@ -3592,6 +3663,60 @@ fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
             u.len() == v.len()
                 && u.iter().zip(v).all(|(p, q)| p.to_bits() == q.to_bits())
         })
+}
+
+/// Exact telescoping finite-step binding-energy heating rate (erg g^-1 s^-1)
+/// across jointly burning cells, using the same composition-change formula as
+/// the burn residual (`compose.rs:2004`):
+/// `eps_bind[k] = sum_i Q_i * (y_end[k][i] - y0a[k][i] - dt * mix_rate[k][i]) / dt_r[k] - eps_neu[k]`
+/// where `flux[k] = a[k] * (y_end[k - 1][i] - y_end[k][i])` (`mol s^-1`) on
+/// interior faces `k = 1..nz`, so `sum_k dm[k] * mix_rate[k][i] == 0`
+/// identically. For backward-Euler cells (`y0a[k] == y0[k]`, `dt_r[k] == dt`),
+/// this reduces to `(y_end - y0) / dt - mix_rate`. Non-burning and `op_split`
+/// cells (`alone[k]`) return `0.0`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn finite_step_eps_bind<const N: usize>(
+    q_per_mol: &[f64],
+    dm: &[f64],
+    a: &[f64],
+    y0a: &[[f64; N]],
+    y_end: &[[f64; N]],
+    eps_neu: &[f64],
+    alone: &[bool],
+    dt: f64,
+    dt_r: &[f64],
+) -> Vec<f64> {
+    let nz = dm.len();
+    let mut mix_rate = vec![[0.0_f64; N]; nz];
+    for k in 1..nz {
+        let ak = a[k];
+        if ak == 0.0 {
+            continue;
+        }
+        let inv_dm_k = 1.0 / dm[k];
+        let inv_dm_prev = 1.0 / dm[k - 1];
+        for i in 0..N {
+            let flux = ak * (y_end[k - 1][i] - y_end[k][i]);
+            mix_rate[k][i] += flux * inv_dm_k;
+            mix_rate[k - 1][i] -= flux * inv_dm_prev;
+        }
+    }
+    (0..nz)
+        .map(|k| {
+            if alone[k] {
+                return 0.0;
+            }
+            let inv_dt_r = if dt_r[k] > 0.0 { 1.0 / dt_r[k] } else { 0.0 };
+            let b_rate: f64 = (0..N)
+                .map(|i| {
+                    q_per_mol[i]
+                        * ((y_end[k][i] - y0a[k][i] - dt * mix_rate[k][i])
+                            * inv_dt_r)
+                })
+                .sum();
+            b_rate - eps_neu[k]
+        })
+        .collect()
 }
 
 /// Per-species binding energy `Q_i` (erg mol^-1) from
@@ -4725,5 +4850,144 @@ mod tests {
                 "limit={bad_limit}"
             );
         }
+    }
+
+    fn approx21_qse_end<const N: usize>(
+        sp: &crate::species::Species,
+        q_per_mol: &[f64],
+        dm: &[f64],
+        a: &[f64],
+        y0: &[[f64; N]],
+        dt: f64,
+    ) -> (Vec<[f64; N]>, Vec<f64>) {
+        // Synthetic QSE step at T = 4e9 K, log10(rho) = 7.98, dt = 612 s:
+        // shift Fe54/Fe56/Co56/Ni56 in molar fractions conserving A*Y.
+        let idx = |name: &str| {
+            sp.names()
+                .iter()
+                .position(|s| s == name)
+                .expect("isotope present")
+        };
+        let (i_fe54, i_fe56, i_co56, i_ni56) =
+            (idx("fe54"), idx("fe56"), idx("co56"), idx("ni56"));
+        let nz = dm.len();
+        let mut y_end = y0.to_vec();
+        for k in 0..nz {
+            let delta = if k == 0 { 1.5e-3 } else { 8.0e-4 };
+            // Conserve sum_i A_i * Y_i exactly (54/56 ratio on Fe54 -> Fe56).
+            y_end[k][i_fe56] += delta * (54.0 / 56.0);
+            y_end[k][i_fe54] -= delta;
+            y_end[k][i_ni56] -= 0.5 * delta;
+            y_end[k][i_co56] += 0.5 * delta;
+        }
+        let eps_neu = vec![2.5e13; nz];
+        let alone = vec![false; nz];
+        let dt_r = vec![dt; nz];
+        let eb = finite_step_eps_bind(
+            q_per_mol, dm, a, y0, &y_end, &eps_neu, &alone, dt, &dt_r,
+        );
+        let b_tot = |ys: &[[f64; N]]| -> f64 {
+            (0..nz)
+                .map(|k| {
+                    dm[k] * (0..N).map(|i| q_per_mol[i] * ys[k][i]).sum::<f64>()
+                })
+                .sum()
+        };
+        let e_neu_tot: f64 = (0..nz).map(|k| dm[k] * eps_neu[k] * dt).sum();
+        let got: f64 = (0..nz).map(|k| dm[k] * eb[k] * dt).sum();
+        let want = b_tot(&y_end) - b_tot(y0) - e_neu_tot;
+        let rel = (got - want).abs() / want.abs();
+        assert!(
+            rel <= 1.0e-10,
+            "binding heat mismatch: got={got:e} want={want:e} rel={rel:e}"
+        );
+        (y_end, eb)
+    }
+
+    #[test]
+    fn finite_step_eps_bind_matches_single_cell_qse_binding_change() {
+        let sp =
+            crate::species::Species::of_net_name("approx21_cr60_plus_co56.net")
+                .expect("approx21");
+        let q = load_q_per_mol(&sp);
+        assert_eq!(q.len(), 22);
+        let mut y0 = [[0.0_f64; 22]; 1];
+        let idx = |name: &str| {
+            sp.names().iter().position(|s| s == name).expect("iso")
+        };
+        y0[0][idx("fe54")] = 0.25 / 54.0;
+        y0[0][idx("fe56")] = 0.35 / 56.0;
+        y0[0][idx("co56")] = 0.15 / 56.0;
+        y0[0][idx("ni56")] = 0.25 / 56.0;
+        // T = 4e9 K, log10(rho) = 7.98, dt = 612 s.
+        let (_y_end, eb) =
+            approx21_qse_end(&sp, &q, &[1.0e30], &[0.0, 0.0], &y0, 612.0);
+        assert!(eb[0].is_finite());
+    }
+
+    #[test]
+    fn finite_step_eps_bind_telescopes_two_mixed_qse_cells() {
+        let sp =
+            crate::species::Species::of_net_name("approx21_cr60_plus_co56.net")
+                .expect("approx21");
+        let q = load_q_per_mol(&sp);
+        assert_eq!(q.len(), 22);
+        let mut y0 = [[0.0_f64; 22]; 2];
+        let idx = |name: &str| {
+            sp.names().iter().position(|s| s == name).expect("iso")
+        };
+        y0[0][idx("fe54")] = 0.30 / 54.0;
+        y0[0][idx("fe56")] = 0.30 / 56.0;
+        y0[0][idx("co56")] = 0.15 / 56.0;
+        y0[0][idx("ni56")] = 0.25 / 56.0;
+        y0[1][idx("fe54")] = 0.10 / 54.0;
+        y0[1][idx("fe56")] = 0.45 / 56.0;
+        y0[1][idx("co56")] = 0.20 / 56.0;
+        y0[1][idx("ni56")] = 0.25 / 56.0;
+        // Nonzero interior mixing conductance a[1] > 0 between cells 0 and 1.
+        let (_y_end, eb) = approx21_qse_end(
+            &sp,
+            &q,
+            &[1.2e30, 0.8e30],
+            &[0.0, 5.0e26, 0.0],
+            &y0,
+            612.0,
+        );
+        assert!(eb[0].is_finite() && eb[1].is_finite());
+    }
+
+    #[test]
+    fn finite_step_eps_bind_uses_bdf2_y0a_and_dt_r_of_its_own_burn() {
+        let q = [1.0e18_f64, 2.0e18_f64];
+        let dm = [1.0e30_f64];
+        let a = [0.0, 0.0];
+        let y0 = [[0.5_f64, 0.5_f64]];
+        let y0a = [[0.49_f64, 0.51_f64]];
+        let y_end = [[0.45_f64, 0.55_f64]];
+        let eps_neu = [1.0e12_f64];
+        let alone = [false];
+        let dt = 600.0;
+        let dt_r = [400.0];
+        let eb = finite_step_eps_bind(
+            &q, &dm, &a, &y0a, &y_end, &eps_neu, &alone, dt, &dt_r,
+        );
+        let want = (q[0] * (y_end[0][0] - y0a[0][0])
+            + q[1] * (y_end[0][1] - y0a[0][1]))
+            / dt_r[0]
+            - eps_neu[0];
+        let rel = (eb[0] - want).abs() / want.abs();
+        assert!(rel <= 1.0e-14, "eb={} want={want} rel={rel}", eb[0]);
+        let be = finite_step_eps_bind(
+            &q,
+            &dm,
+            &a,
+            &y0,
+            &y_end,
+            &eps_neu,
+            &alone,
+            dt,
+            &[dt],
+        );
+        assert!((eb[0] - be[0]).abs() / want.abs() > 1.0e-2);
     }
 }

@@ -686,14 +686,8 @@ impl Micro {
                     p_work * (1.0 / rho - 1.0 / rho0[k]) / dt
                 }
             };
-            let eps_nuc = burn_eps.map_or_else(
-                || {
-                    split.map_or(net.eps_nuc.val[k], |h| {
-                        h.eps(k, net.eps_nuc.val[k])
-                    })
-                },
-                |b| b[k],
-            );
+            let base = burn_eps.map_or(net.eps_nuc.val[k], |b| b[k]);
+            let eps_nuc = split.map_or(base, |h| h.eps(k, base));
             let relax_h = match (&self.relax_extra_heat, relax_xmstar) {
                 (Some(eh), Some(xmstar)) => eh.eval_cell(
                     xmstar,
@@ -1190,10 +1184,7 @@ pub fn step_eps_nuc_with(
     split: Option<&SplitHeat>,
     burn_eps: Option<&[f64]>,
 ) -> Vec<f64> {
-    match burn_eps {
-        Some(b) => b.to_vec(),
-        None => step_eps_nuc(eps_nuc, split),
-    }
+    step_eps_nuc(burn_eps.unwrap_or(eps_nuc), split)
 }
 
 /// Extracts the exact nuclear heat `e_s` that the structure row solved
@@ -6953,6 +6944,21 @@ mod accreted_x_tests {
         assert_eq!(step_e, got);
         assert_eq!(step_eps_nuc_with(&[3.5e12], None, None), vec![3.5e12]);
         assert_eq!(accepted_burn_row_eps(None, &s), None);
+    }
+
+    #[test]
+    fn step_eps_nuc_with_overlays_op_split_on_burn_eps() {
+        let split = SplitHeat::new(
+            vec![false, true],
+            vec![9.9e99, 4.2e13],
+            vec![0.0, 0.0],
+        );
+        let got = step_eps_nuc_with(
+            &[1.0e10, 2.0e10],
+            Some(&split),
+            Some(&[7.0e10, 0.0]),
+        );
+        assert_eq!(got, vec![7.0e10, 4.2e13]);
     }
 
     #[test]

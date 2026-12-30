@@ -2762,6 +2762,29 @@ impl StarStructure {
             work,
             spyres_next_micro::chunked::DEFAULT_CHUNK,
         )?;
+        // A poisoned record (a panic elsewhere) leaves the network's.
+        if let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
+        {
+            let f = &mut scratch.net.eps_nuc;
+            crate::response::structure_eps(
+                &rec,
+                &trial.ln_rho,
+                &trial.ln_t,
+                &mut f.val,
+                &mut f.d_ln_rho,
+                &mut f.d_ln_t,
+            );
+        }
+        if let Some(os) = &self.op_split {
+            if let Some((cells, avg)) = os.eps_of(trial.n_zones()) {
+                let f = &mut scratch.net.eps_nuc;
+                for (k, _) in cells.iter().enumerate().filter(|(_, c)| **c) {
+                    f.val[k] = avg[k];
+                    f.d_ln_rho[k] = 0.0;
+                    f.d_ln_t[k] = 0.0;
+                }
+            }
+        }
         #[allow(clippy::float_cmp)] // exactly 1 means no fault planted
         if self.eps_nuc_factor != 1.0 {
             let f = &mut scratch.net.eps_nuc;
@@ -2790,29 +2813,6 @@ impl StarStructure {
             );
             if let Ok(mut s) = slot.lock() {
                 *s = p.unwrap_or(crate::mesa_limits::BurnPowers::UNSET);
-            }
-        }
-        // A poisoned record (a panic elsewhere) leaves the network's.
-        if let Some(rec) = self.burn_record.as_ref().and_then(|c| c.lock().ok())
-        {
-            let f = &mut scratch.net.eps_nuc;
-            crate::response::structure_eps(
-                &rec,
-                &trial.ln_rho,
-                &trial.ln_t,
-                &mut f.val,
-                &mut f.d_ln_rho,
-                &mut f.d_ln_t,
-            );
-        }
-        if let Some(os) = &self.op_split {
-            if let Some((cells, avg)) = os.eps_of(trial.n_zones()) {
-                let f = &mut scratch.net.eps_nuc;
-                for (k, _) in cells.iter().enumerate().filter(|(_, c)| **c) {
-                    f.val[k] = avg[k];
-                    f.d_ln_rho[k] = 0.0;
-                    f.d_ln_t[k] = 0.0;
-                }
             }
         }
         if let Some(slot) = &self.eps_nuc_state {

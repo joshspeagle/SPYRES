@@ -3243,6 +3243,32 @@ pub fn run_with(
         let _ = write!(steps_tsv, "\t{name}_{unit}");
     }
     steps_tsv.push_str("\trow_ms\trow_guarded\trow_sampled\trow_sample_eps\trow_sample_micro\tstep_energy_err\tremap_dE_int\tremap_dE_grav\tremap_dm\tremap_dX\tnuc_struct_erg\tnuc_comp_erg\tpost_ms\trow_glc_calls\ttile_n\ttile_cpu_ms\ttile_wall_ms\teval_backoffs\tJ_rel_err\tdiagnostics\n");
+    let mut steps_flushed_len = 0_usize;
+    let mut steps_file = std::fs::File::create(out.join("steps.tsv"))
+        .ok()
+        .map(std::io::BufWriter::new);
+    let mut live_energy_tsv = String::new();
+    let mut live_energy_flushed_len = 0_usize;
+    let mut live_energy_file = if cfg.energy_check {
+        if cfg.row_micro != spyres_next_star::rowmicro::RowMicro::Fresh {
+            let _ = writeln!(
+                live_energy_tsv,
+                "# error_signed and error_abs are not computed (NaN) under row microphysics {:?}; only Fresh computes them. NaN there is not a failure.",
+                cfg.row_micro
+            );
+        }
+        live_energy_tsv.push_str("model\tconservative_signed\tconservative_abs\terror_signed\terror_abs\tunmeasured\tremap_signed\tremap_abs\tnuc_struct_erg\tnuc_ledger_erg\tledger_gap_rel\tledger_gap_abs_rel\tnuc_neu_erg\n");
+        std::fs::File::create(out.join("energy.tsv"))
+            .ok()
+            .map(std::io::BufWriter::new)
+    } else {
+        None
+    };
+    let mut live_energy_acc = (
+        0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64, 0_usize, 0.0_f64, 0.0_f64,
+    );
+    let mut live_ledger_acc = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+    let mut live_steps_seen = 0_u64;
     let write_profile = |s: &spyres_next_engine::state::State,
                          force: bool,
                          brunt_n2_comp: Option<&[f64]>|
@@ -3759,19 +3785,59 @@ pub fn run_with(
             let q_now = cell_binding_q(st);
             let b_now = binding_from(&st.dm, &q_now);
             let mass_now: f64 = st.dm.iter().sum();
-            let dm_binding = mass_change_binding(
-                &prev_dm,
-                &prev_q,
-                mass_now,
-                prev_q.first().copied().unwrap_or(0.0),
-            );
+            let accrete_q = cfg
+                .accretion
+                .as_ref()
+                .and_then(|acc| acc.xa(&species_now.borrow()).ok())
+                .map(|xa| {
+                    let qp = q_per_a.borrow();
+                    xa.iter().zip(qp.iter()).map(|(x, qi)| x * qi).sum::<f64>()
+                })
+                .unwrap_or_else(|| prev_q.first().copied().unwrap_or(0.0));
+            let dm_binding =
+                mass_change_binding(&prev_dm, &prev_q, mass_now, accrete_q);
             let e_neu = cfg.safeguards.tally().burn_neu_last;
-            heat_ledger.push((
-                st.model_number,
-                e_struct,
-                b_now - prev_binding - dm_binding - e_neu,
-                e_neu,
-            ));
+            let e_ledger = b_now - prev_binding - dm_binding - e_neu;
+            heat_ledger.push((st.model_number, e_struct, e_ledger, e_neu));
+            live_steps_seen += 1;
+            if cfg.energy_check {
+                if let Some(b) = rec.remap {
+                    live_energy_acc.6 += b.d_e_int + b.d_e_grav;
+                    live_energy_acc.7 += (b.d_e_int + b.d_e_grav).abs();
+                }
+                if let Some(e) = rec.energy {
+                    if e.1.is_nan() {
+                        live_energy_acc.5 += 1;
+                    } else {
+                        live_energy_acc.0 += rec.dt * e.1;
+                        live_energy_acc.1 += rec.dt * e.1.abs();
+                        live_energy_acc.2 += rec.dt * e.0;
+                        live_energy_acc.3 += rec.dt * e.0.abs();
+                        live_energy_acc.4 += rec.dt * e.2;
+                    }
+                }
+                live_ledger_acc.0 += e_struct;
+                live_ledger_acc.1 += e_ledger;
+                live_ledger_acc.2 += (e_struct - e_ledger).abs();
+                live_ledger_acc.3 += e_neu;
+                if live_steps_seen % 10 == 0 {
+                    let (cs, ca, es, ea, er, un, rs, ra) = live_energy_acc;
+                    let (ls, ll, la, ln) = live_ledger_acc;
+                    let _ = writeln!(
+                        live_energy_tsv,
+                        "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}\t{ln:.6e}",
+                        rec.model,
+                        cs / er,
+                        ca / er,
+                        es / er,
+                        ea / er,
+                        rs / er,
+                        ra / er,
+                        ls / ll - 1.0,
+                        la / ll
+                    );
+                }
+            }
             prev_dm = st.dm.clone();
             prev_q = q_now;
             prev_binding = b_now;
@@ -3899,6 +3965,58 @@ pub fn run_with(
             prev_mass_term = prev_mass_mod;
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
+            let sig_stop = stop_flag.load(std::sync::atomic::Ordering::Relaxed);
+            if live_steps_seen % 10 == 0 || sig_stop {
+                flush_live_append(
+                    &mut steps_file,
+                    &steps_tsv,
+                    &mut steps_flushed_len,
+                );
+                if cfg.energy_check {
+                    if sig_stop && live_steps_seen % 10 != 0 {
+                        let (cs, ca, es, ea, er, un, rs, ra) = live_energy_acc;
+                        let (ls, ll, la, ln) = live_ledger_acc;
+                        let _ = writeln!(
+                            live_energy_tsv,
+                            "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}\t{ln:.6e}",
+                            rec.model,
+                            cs / er,
+                            ca / er,
+                            es / er,
+                            ea / er,
+                            rs / er,
+                            ra / er,
+                            ls / ll - 1.0,
+                            la / ll
+                        );
+                    }
+                    flush_live_append(
+                        &mut live_energy_file,
+                        &live_energy_tsv,
+                        &mut live_energy_flushed_len,
+                    );
+                }
+                let status = if sig_stop {
+                    "SIGTERM/SIGINT"
+                } else {
+                    "running"
+                };
+                let mut live_txt = preamble.clone();
+                let _ = writeln!(
+                    live_txt,
+                    "\nlive status: {status}\nsteps: {live_steps_seen}\nmodel: {}\ndt_yr: {:.6e}\nage_yr: {:.6e}\nlog_L: {:.6}\nlog_Teff: {:.6}\ncenter_h1: {:.6}\nits: {}\ntries: {}\nwall_s: {:.2}",
+                    row.model_number,
+                    rec.dt / spyres_next_star::consts::YEAR,
+                    st.age / spyres_next_star::consts::YEAR,
+                    row.log_l,
+                    row.log_teff,
+                    row.center_h1,
+                    w.iterations,
+                    w.tries,
+                    rec.wall_s
+                );
+                let _ = write_file_atomic(&out.join("run.txt"), &live_txt);
+            }
         };
     let mut res = match evolve_hooked_stoppable::<Exact>(
         first_cfg.as_ref().unwrap_or(&cfg),
@@ -3971,6 +4089,16 @@ pub fn run_with(
         }
     }
     drop(on_step);
+    flush_live_append(&mut steps_file, &steps_tsv, &mut steps_flushed_len);
+    drop(steps_file);
+    if cfg.energy_check {
+        flush_live_append(
+            &mut live_energy_file,
+            &live_energy_tsv,
+            &mut live_energy_flushed_len,
+        );
+    }
+    drop(live_energy_file);
     let _ = on_start;
     history_stream.borrow_mut().finish()?;
     if let Some(e) = net_err {
@@ -4860,6 +4988,23 @@ pub fn run_with(
     for l in spyres_next_net::store::source_log() {
         let _ = writeln!(txt, "net: {l}");
     }
+    let energy_radiated_erg: f64 = res
+        .steps
+        .iter()
+        .filter_map(|r| r.energy.map(|e| (r.dt, e.2)))
+        .filter(|(_, l)| l.is_finite())
+        .map(|(dt, l)| dt * l)
+        .sum();
+    let heat_ledger_line = format_heat_ledger_check(
+        &heat_ledger,
+        nuc_sums.1,
+        energy_radiated_erg,
+        cfg.eps_nuc_factor,
+    );
+    let _ = writeln!(txt, "{heat_ledger_line}");
+    if heat_ledger_line.starts_with("heat_ledger_check: WARN") {
+        eprintln!("{heat_ledger_line}");
+    }
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     if let Some(c) = &case {
@@ -4902,8 +5047,86 @@ pub fn run_with(
     Ok(())
 }
 
+/// Formats one `heat_ledger_check:` summary line reporting both
+/// `(S - C) / (E_rad + E_neu)` (skipped when `eps_nuc_factor == 0.0`) and
+/// `(G - C) / (E_rad + E_neu)` (never failing the run yet; prints `WARN`
+/// when either active ratio exceeds `0.01`).
+fn format_heat_ledger_check(
+    heat_ledger: &[(u64, f64, f64, f64)],
+    nuc_comp_erg: f64,
+    energy_radiated_erg: f64,
+    eps_nuc_factor: f64,
+) -> String {
+    const LEDGER_GAP_REL_LIMIT: f64 = 0.01;
+    let (mut last_model, mut ls, mut ll, mut ln) =
+        (0_u64, 0.0_f64, 0.0_f64, 0.0_f64);
+    for &(model, es, el, en) in heat_ledger {
+        last_model = model;
+        ls += es;
+        ll += el;
+        ln += en;
+    }
+    let rpn = energy_radiated_erg + ln;
+    let has_denom = rpn.is_finite() && rpn > 0.0;
+    #[allow(clippy::float_cmp)]
+    let (sc_str, sc_warn) = if eps_nuc_factor == 0.0 {
+        ("skipped_eps_nuc_factor_zero".to_owned(), false)
+    } else if has_denom {
+        let r = (ls - nuc_comp_erg) / rpn;
+        (
+            format!("{r:.3e}"),
+            !r.is_finite() || r.abs() > LEDGER_GAP_REL_LIMIT,
+        )
+    } else {
+        ("skipped_zero_denom".to_owned(), false)
+    };
+    let (gc_str, gc_warn) = if has_denom {
+        let r = (ll - nuc_comp_erg) / rpn;
+        (
+            format!("{r:.3e}"),
+            !r.is_finite() || r.abs() > LEDGER_GAP_REL_LIMIT,
+        )
+    } else {
+        ("skipped_zero_denom".to_owned(), false)
+    };
+    let status = if sc_warn || gc_warn { "WARN" } else { "OK" };
+    format!(
+        "heat_ledger_check: {status} model={last_model} \
+         s_minus_c_over_rad_plus_neu={sc_str} \
+         g_minus_c_over_rad_plus_neu={gc_str} \
+         s_erg={ls:.6e} g_erg={ll:.6e} c_erg={nuc_comp_erg:.6e} \
+         rad_plus_neu_erg={rpn:.6e}"
+    )
+}
+
 static STOP_HANDLER_WARN: std::sync::OnceLock<Option<String>> =
     std::sync::OnceLock::new();
+
+/// Appends bytes written to `buf` since `*flushed` into `file` and flushes.
+fn flush_live_append(
+    file: &mut Option<std::io::BufWriter<std::fs::File>>,
+    buf: &str,
+    flushed: &mut usize,
+) {
+    use std::io::Write as _;
+    let Some(w) = file.as_mut() else {
+        return;
+    };
+    let bytes = buf.as_bytes();
+    if *flushed >= bytes.len() {
+        return;
+    }
+    if w.write_all(&bytes[*flushed..]).is_ok() && w.flush().is_ok() {
+        *flushed = bytes.len();
+    }
+}
+
+/// Writes `contents` to `path` via a sibling `.tmp` file and atomic rename.
+fn write_file_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, contents)?;
+    std::fs::rename(&tmp, path)
+}
 
 /// Warning recorded when installing the `SIGINT`/`SIGTERM` handler failed.
 #[must_use]
@@ -6478,6 +6701,51 @@ mod tests {
             "own_check theta_case good \
              metric_a=4.5e-5,metric_b=5.1e-2 \
              GOOD: BAD 0 checked ignored when verdict is Passed; "
+        );
+    }
+
+    #[test]
+    fn format_heat_ledger_check_prints_both_ratios_and_skips_eps_nuc_zero() {
+        use super::format_heat_ledger_check;
+        // Zero denominator skips safely (no 0/0 or NaN).
+        let zero =
+            format_heat_ledger_check(&[(1, 0.0, 0.0, 0.0)], 0.0, 0.0, 1.0);
+        assert!(zero.starts_with("heat_ledger_check: OK "), "{zero}");
+        assert!(zero.contains("s_minus_c_over_rad_plus_neu=skipped_zero_denom"));
+        assert!(zero.contains("g_minus_c_over_rad_plus_neu=skipped_zero_denom"));
+        // eps_nuc_factor == 0.0 skips S - C while still checking G - C.
+        let skipped = format_heat_ledger_check(
+            &[(2, 0.0, 1.0e47, 1.0e47)],
+            1.0e47,
+            3.0e47,
+            0.0,
+        );
+        assert!(skipped.starts_with("heat_ledger_check: OK "), "{skipped}");
+        assert!(
+            skipped.contains(
+                "s_minus_c_over_rad_plus_neu=skipped_eps_nuc_factor_zero"
+            ),
+            "{skipped}"
+        );
+        assert!(
+            skipped.contains("g_minus_c_over_rad_plus_neu=0.000e0"),
+            "{skipped}"
+        );
+        // Active ratio > 1% prints WARN with both ratios.
+        let warn = format_heat_ledger_check(
+            &[(3, 1.05e47, 1.00e47, 1.0e47)],
+            1.00e47,
+            1.0e47,
+            1.0,
+        );
+        assert!(warn.starts_with("heat_ledger_check: WARN "), "{warn}");
+        assert!(
+            warn.contains("s_minus_c_over_rad_plus_neu=2.500e-2"),
+            "{warn}"
+        );
+        assert!(
+            warn.contains("g_minus_c_over_rad_plus_neu=0.000e0"),
+            "{warn}"
         );
     }
 }

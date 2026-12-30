@@ -225,6 +225,49 @@ pub fn along_solution(
     fixed + (0..n).map(|i| d_eps_dy[i] * z[i]).sum::<f64>()
 }
 
+/// `d eps_bind / d ln q` along the burn's backward Euler solution
+/// (`eps_bind = sum_i Q_i (Y - Y0) / dt - eps_neu`), keeping all slow-species
+/// `Q_i * df_i` terms and `-d(eps_neu)/d(ln q)|_Y` when `eps_neu != 0`.
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn along_bind_solution(
+    dt: f64,
+    cut: f64,
+    jac: &[f64],
+    df: &[f64],
+    q_per_mol: &[f64],
+    d_eps_neu_dy: &[f64],
+    eps_neu: f64,
+    d_eps_inst_d_lnq: f64,
+) -> f64 {
+    let n = df.len();
+    if !(dt.is_finite() && dt > 0.0)
+        || n == 0
+        || q_per_mol.len() != n
+        || d_eps_neu_dy.len() != n
+    {
+        return d_eps_inst_d_lnq;
+    }
+    let fast = fast_species(dt, cut, jac, n);
+    let mut m = fast_block(dt, &fast, jac);
+    let mut piv = vec![0usize; n];
+    if lu_factor(&mut m, n, &mut piv).is_err() {
+        return d_eps_inst_d_lnq;
+    }
+    let mut z: Vec<f64> = df.iter().map(|&d| dt * d).collect();
+    lu_solve(&m, n, &piv, &mut z);
+    if eps_neu == 0.0 {
+        (0..n).map(|i| (q_per_mol[i] / dt) * z[i]).sum::<f64>()
+    } else {
+        let fast_corr: f64 = (0..n)
+            .filter(|&i| fast[i])
+            .map(|i| q_per_mol[i] * (z[i] / dt - df[i]))
+            .sum();
+        let neu_corr: f64 = (0..n).map(|i| d_eps_neu_dy[i] * z[i]).sum();
+        d_eps_inst_d_lnq + fast_corr - neu_corr
+    }
+}
+
 /// Inverse of a column-major `n x n` matrix, `None` when singular.
 fn inverse(m: &[f64], n: usize) -> Option<Vec<f64>> {
     let mut lu = m.to_vec();
@@ -558,10 +601,10 @@ pub fn burn_row_consistent(
         sum_abs_c += dm[k] * e_c[k].abs();
         l1_gap += dm[k] * (e_s[k] - e_c[k]).abs();
         let g = eps_gross.get(k).copied().unwrap_or(0.0);
-        sum_round_base += dm[k] * e_c[k].abs().max(g);
+        sum_round_base += dm[k] * e_c[k].abs().max(g).max(1e-30);
     }
     let sum_gap = sum_s - sum_c;
-    let sum_round = 1e-12 * sum_round_base.max(1e-30);
+    let sum_round = 1e-12 * sum_round_base;
     let sum_ok = sum_gap.is_finite()
         && sum_c.is_finite()
         && sum_gap.abs() <= sum_tol * sum_c.abs() + sum_round;
@@ -979,6 +1022,121 @@ mod tests {
         assert!(!dom.l1_ok);
         assert!(dom.sum_gap.abs() < 1.0);
         assert!((dom.worst_cell_share - 0.015).abs() < 1e-12);
+    }
+
+    #[test]
+    fn burn_row_consistent_sum_round_scales_with_cell_mass_for_nonburning_envelope(
+    ) {
+        let nonburn = burn_row_consistent(
+            &[1.0e-59],
+            &[1.0e-78],
+            &[0.0],
+            &[1.0e22],
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
+        );
+        assert!(
+            nonburn.ok,
+            "non-burning envelope noise must pass: {nonburn:?}"
+        );
+        assert!(nonburn.sum_ok && nonburn.cell_ok && nonburn.l1_ok);
+
+        let burning = burn_row_consistent(
+            &[1.02],
+            &[1.0],
+            &[1.0],
+            &[1.0e22],
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_GAP_TOL,
+            BURN_ROW_L1_TOL,
+        );
+        assert!(!burning.ok, "burning 2% mismatch must still fail");
+        assert!(!burning.sum_ok && !burning.l1_ok);
+    }
+
+    #[test]
+    fn along_bind_solution_slow_neutrino_matches_exact_derivative() {
+        let dt = 10.0;
+        let cut = 1.0e6;
+        let jac = [0.0, 0.0, 0.0, 0.0];
+        let df = [2.0e-3, -1.5e-3];
+        let q = [1.0e18, 2.0e18];
+        let d_eps_neu_dy = [3.0e16, -4.0e16];
+        let d_eps_inst = 5.0e14;
+        let got = along_bind_solution(
+            dt,
+            cut,
+            &jac,
+            &df,
+            &q,
+            &d_eps_neu_dy,
+            1.0e12,
+            d_eps_inst,
+        );
+        let want = d_eps_inst
+            - (d_eps_neu_dy[0] * dt * df[0] + d_eps_neu_dy[1] * dt * df[1]);
+        assert!(
+            (got - want).abs() <= 1.0e-13 * want.abs(),
+            "got={got:e} want={want:e}"
+        );
+    }
+
+    #[test]
+    fn along_bind_solution_mixed_fast_and_slow_matches_exact_implicit_step() {
+        // Species 0,1 form a fast pair; species 2 is slow.
+        let dt = 1.0e2;
+        let cut = 1.0;
+        let jac = [
+            -2.0, 2.0, 0.0, // col 0
+            3.0, -3.0, 0.0, // col 1
+            0.0, 0.0, -1.0e-6, // col 2
+        ];
+        let df = [1.0e-4, -0.5e-4, 2.0e-5];
+        let q = [1.0e18, 1.5e18, 2.0e18];
+        let d_eps_neu_dy = [1.0e15, -2.0e15, 3.0e15];
+        let fast = fast_species(dt, cut, &jac, 3);
+        assert_eq!(fast, vec![true, true, false]);
+        let mut m = fast_block(dt, &fast, &jac);
+        let mut piv = [0usize; 3];
+        lu_factor(&mut m, 3, &mut piv).expect("lu ok");
+        let mut z = [dt * df[0], dt * df[1], dt * df[2]];
+        lu_solve(&m, 3, &piv, &mut z);
+
+        let got_zero = along_bind_solution(
+            dt,
+            cut,
+            &jac,
+            &df,
+            &q,
+            &d_eps_neu_dy,
+            0.0,
+            9.0e99,
+        );
+        let want_zero: f64 = (0..3).map(|i| (q[i] / dt) * z[i]).sum();
+        assert!(
+            (got_zero - want_zero).abs() <= 1.0e-13 * want_zero.abs(),
+            "eps_neu=0 got={got_zero:e} want={want_zero:e}"
+        );
+
+        let d_eps_inst = 4.0e14;
+        let got_neu = along_bind_solution(
+            dt,
+            cut,
+            &jac,
+            &df,
+            &q,
+            &d_eps_neu_dy,
+            1.0e12,
+            d_eps_inst,
+        );
+        let want_neu = d_eps_inst
+            + (0..2).map(|i| q[i] * (z[i] / dt - df[i])).sum::<f64>()
+            - (0..3).map(|i| d_eps_neu_dy[i] * z[i]).sum::<f64>();
+        assert!(
+            (got_neu - want_neu).abs() <= 1.0e-13 * want_neu.abs(),
+            "eps_neu>0 got={got_neu:e} want={want_neu:e}"
+        );
     }
 
     #[test]
