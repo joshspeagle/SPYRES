@@ -720,6 +720,7 @@ fn build_zams_model(
         ln_r,
         lum,
         vel: None,
+        u: None,
         j_rot: None,
         x,
         age: 0.0,

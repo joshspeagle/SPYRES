@@ -1314,6 +1314,7 @@ pub fn build_pre_ms_model(
         ln_r: build.ln_r,
         lum: build.lum,
         vel: None,
+        u: None,
         j_rot: None,
         x,
         age: 0.0,

@@ -783,6 +783,7 @@ mod relax_mass_tests {
             ln_r: vec![Exact::ln(3e11), Exact::ln(2e11), Exact::ln(1e11)],
             lum: vec![1e38; 3],
             vel: None,
+            u: None,
             j_rot: None,
             x: SpeciesMajor::zeros(1, 3),
             age: 0.0,

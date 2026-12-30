@@ -4662,6 +4662,20 @@ fn hook_atm_micro(
     Some(crate::surface_solve::AtmMicro::new(fast, micro.kap.clone()))
 }
 
+/// Matches MESA's `read_model.f90:345` (`s% u_flag = BTEST(file_type, bit_for_u)`):
+/// when a loaded model carries cell velocities `u` and the inlist did not
+/// explicitly change `u_flag`, switch `u_flag` on so the rebuilt structure
+/// and limits match the state instead of failing with a mismatch error.
+fn config_for_start_u(cfg: &StarConfig, start: &State) -> Option<StarConfig> {
+    if start.u.is_some() && cfg.u_flag.is_none() {
+        let mut c = cfg.clone();
+        c.u_flag = Some(true);
+        Some(c)
+    } else {
+        None
+    }
+}
+
 /// MESA's `change_net` on the accepted `state` (network of `cfg`,
 /// microphysics `micro`, its evaluation `derived`) to the network of
 /// `new_cfg` (`run_star_support.f90:1854-1883`,
@@ -4913,7 +4927,9 @@ pub(crate) fn evolve_core_stoppable(
     // The next step is the first on a new network.
     let mut first_on_new_net = false;
     let mut start = start;
-    crate::velocity::apply_v_flag(cfg.v_flag, &mut start);
+    crate::riemann::apply_flags(cfg.v_flag, cfg.u_flag, &mut start);
+    let with_u_flag = config_for_start_u(cfg, &start);
+    let cfg = with_u_flag.as_ref().unwrap_or(cfg);
     if let (Some(_want), Some(rc)) = (cfg.v_flag, cfg.receipts.as_ref()) {
         use crate::receipts::ReceiptValue;
         let at = "crates/spyres-next-star/src/run.rs:3912";
@@ -6458,6 +6474,25 @@ pub(crate) fn evolve_core_stoppable(
                 diags.v_rot_avg_surf = Some(avg.v_rot);
                 diags.r_phot_cm = Some(r_phot_cm);
             }
+            if let Some(vel) =
+                engine.state().u.as_ref().or(engine.state().vel.as_ref())
+            {
+                let end_eval = micro
+                    .evaluate(engine.state())
+                    .map_err(|e| StarError::Model(e.to_string()))?;
+                let eos = &end_eval.0.eos;
+                let mut max_mach = 0.0_f64;
+                for (k, &v_k) in vel.iter().enumerate() {
+                    let cs2 = eos.gamma1.val[k]
+                        * Exact::exp(
+                            eos.ln_p.val[k] - engine.state().ln_rho[k],
+                        );
+                    if cs2 > 0.0 && cs2.is_finite() {
+                        max_mach = max_mach.max((v_k / cs2.sqrt()).abs());
+                    }
+                }
+                diags.max_abs_v_div_cs = Some(max_mach);
+            }
             h.after_evolve(&crate::hooks::EndView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -6708,6 +6743,7 @@ mod center_ye_tests {
             ln_r: vec![0.0; 3],
             lum: vec![0.0; 3],
             vel: None,
+            u: None,
             j_rot: None,
             x: xs,
             age: 0.0,
@@ -7073,5 +7109,25 @@ mod mdot_redo_fix_tests {
             0.0_f64.to_bits()
         );
         assert_eq!(seen, vec![-1.5e20, 0.0]);
+    }
+
+    #[test]
+    fn config_for_start_u_matches_read_model_bit_9() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.0);
+        assert_eq!(cfg.u_flag, None);
+
+        let no_u = State::default();
+        assert!(super::config_for_start_u(&cfg, &no_u).is_none());
+
+        let with_u = State {
+            u: Some(vec![0.0]),
+            ..State::default()
+        };
+        let auto_on = super::config_for_start_u(&cfg, &with_u)
+            .expect("model with u must enable u_flag when unset");
+        assert_eq!(auto_on.u_flag, Some(true));
+
+        cfg.u_flag = Some(false);
+        assert!(super::config_for_start_u(&cfg, &with_u).is_none());
     }
 }

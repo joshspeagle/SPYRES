@@ -2425,3 +2425,83 @@ fn check_rel_error_in_energy_handles_soft_hard_relax_and_non_finite() {
         RelEnergyVerdict::Stop(_)
     ));
 }
+
+#[test]
+#[allow(clippy::float_cmp)] // exact by construction
+fn abs_du_div_cs_of_a_uniform_shear_is_its_ratio_everywhere() {
+    // u_k = k (cm s^-1), cs = 4: |du| = 1 at every cell, so
+    // abs_du_plus_cs = 5 and abs_du_div_cs = 1/4, which the smoothing keeps
+    // (`star_utils.f90:1290-1317`).
+    let u: Vec<f64> = (0..8).map(f64::from).collect();
+    let cs = vec![4.0; 8];
+    let (plus, div) = abs_du_div_cs(&u, &cs, &cs);
+    assert!(plus.iter().all(|v| *v == 5.0), "{plus:?}");
+    assert!(div.iter().all(|v| *v == 0.25), "{div:?}");
+}
+
+/// [`mk`] for thirty cells.
+fn mk30(c: MesaLimitControls) -> MesaLimits {
+    let slot = Arc::new(AtomicU64::new(1.0_f64.to_bits()));
+    MesaLimits::new(
+        true,
+        c,
+        Some(Arc::new(Mutex::new(vec![false; 31]))),
+        basic(),
+    )
+    .with_lnuc_div_l(Some(slot))
+    .with_burn_powers(Some(Arc::new(Mutex::new(NO_BURN))))
+}
+
+/// Thirty cells of equal mass, radii `(30 - k) 1e9` cm, start velocities
+/// `u_k = base + 2e4 k` (cm s^-1), sound speed `1e6` everywhere.
+fn sound_pair(base: f64) -> (State, State, SoundSlot) {
+    let nz: u32 = 30;
+    let n = nz as usize;
+    let ln_r: Vec<f64> = (0..nz)
+        .map(|k| Exact::ln(f64::from(30 - k) * 1e9))
+        .collect();
+    let v = vec![1.0; n];
+    let mut a = state(&v, &v, &ln_r);
+    a.u = Some((0..nz).map(|k| base + 2e4 * f64::from(k)).collect());
+    let b = a.clone();
+    let slot = Arc::new(Mutex::new(Sound {
+        cs: vec![1e6; n],
+        cs_start: vec![1e6; n],
+    }));
+    (a, b, slot)
+}
+
+#[test]
+fn dr_div_cs_limit_takes_the_shortest_crossing_of_the_moving_cells() {
+    let c = MesaLimitControls {
+        dt_div_min_dr_div_cs_limit: 5e3,
+        ..MesaLimitControls::default()
+    };
+    // |u| / cs >= 0.9 > 0.8 and |du| / cs = 0.02 > 0.01 at every cell from
+    // k = 20 (1-based): dt_x = dr / (|du| + cs) = 1e9 / 1.02e6 s.
+    let (a, b, slot) = sound_pair(9e5);
+    let lim = mk30(c.clone()).with_sound(Some(slot));
+    let r = ratios(&lim, &a, &b);
+    let dt_x = (Exact::exp(a.ln_r[19]) - Exact::exp(a.ln_r[20])) / 1.02e6;
+    let want = DT / dt_x / 5e3;
+    let got = r[tlim::DT_DIV_MIN_DR_DIV_CS];
+    assert!((got - want).abs() <= 1e-12 * want, "{got} vs {want}");
+    // Slower than 0.8 cs: no cell counts, MESA's 1d99, no limit.
+    let (a, b, slot) = sound_pair(1e5);
+    let lim = mk30(c.clone()).with_sound(Some(slot));
+    assert_eq!(ratios(&lim, &a, &b)[tlim::DT_DIV_MIN_DR_DIV_CS], 0.0);
+    // Without cell or face velocities MESA's min_dr_div_cs is 1d99.
+    let (mut a, mut b, _) = sound_pair(9e5);
+    a.u = None;
+    b.u = None;
+    assert_eq!(
+        ratios(&mk30(c.clone()), &a, &b)[tlim::DT_DIV_MIN_DR_DIV_CS],
+        0.0
+    );
+    // Face velocities: not transcribed, the run stops.
+    a.vel = Some(vec![0.0; 30]);
+    assert!(matches!(
+        mk30(c).evaluate(&a, &b, DT, false, false),
+        Outcome::Stop(m) if m.contains("v_flag")
+    ));
+}

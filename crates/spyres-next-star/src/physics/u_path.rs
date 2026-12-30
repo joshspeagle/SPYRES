@@ -1,0 +1,669 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The structure rows with MESA's cell velocity `u` (`u_flag`, `#2225`):
+//! five unknowns per zone (`ln rho`, `ln T`, `ln r`, `L`, `u`) and five
+//! rows, formed from [`crate::riemann`]'s transcriptions.
+//!
+//! Rows of zone `k` (0-based from the surface), in the block positions of
+//! the unknowns:
+//!
+//! - at `ln rho`: the radius row of face `k`, `u_face dt / r_start =
+//!   expm1(ln r - ln r_start)` ([`crate::riemann::radius_row`]), with
+//!   `u_face` from the HLLC problem across the face (`u_0` at the surface);
+//! - at `ln T`: the outer temperature boundary at `k = 0` (the
+//!   atmosphere's, as without `u`), the `dPrad/dm` temperature row at
+//!   `k >= 1` ([`crate::riemann::dprad_dm_row`]);
+//! - at `ln r`: the cell's volume, `r^3 = r_in^3 + 3 dm / (4 pi rho)`, as
+//!   without `u`;
+//! - at `L`: the total-energy row with the face work `A u_face P_face` and
+//!   the cell's kinetic energy `u^2 / 2` (MESA drops `eps_grav` with
+//!   `u_flag`, `star/private/hydro_energy.f90:394-397`);
+//! - at `u`: the compression boundary at `k = 0`
+//!   ([`crate::riemann::compression_bc`]), the cell momentum row at
+//!   `k >= 1` ([`crate::riemann::dudt_row`]).
+//!
+//! The `dPrad/dm` row takes the radiative part of `L` at faces whose held
+//! mixing type is convective. MESA holds `s% mixing_type` from
+//! `set_mixing_info` on the start model (`mix_info.f90:110-113`); here it
+//! is the convection's class at each face of the start state, evaluated
+//! with the try's step and start speeds ([`StarStructure::row_faces`]).
+//! MESA's later edits of the class (glitch removal, overshoot) are not
+//! applied: a removed glitch stays convective here.
+//!
+//! The HLLC face of face `k` reads cells `k - 1` and `k`, so every row
+//! stays on the three-zone stencil. The Jacobian is formed with dual
+//! numbers over the three zones' five unknowns; this path runs only when
+//! [`StarStructure::riemann`] is set, so the four-unknown path is
+//! untouched.
+
+use super::{
+    face_in, face_mlt, failure, grey, t_tau_rows, Cell, CellData, RowError,
+    StarStructure, ZoneConst,
+};
+use crate::consts::{FOUR_PI, G, LN10, YEAR};
+use crate::dual::Dual;
+use crate::mlt::MixClass;
+use crate::riemann::{
+    compression_bc, dprad_dm_row, dudt_row, face_work, hllc_face, kinetic_rate,
+    radius_row, radius_row_forced, takes_radiative_part, DpradFace, InnerFace,
+    Side,
+};
+use crate::surface::Surface;
+use crate::velocity;
+use spyres_next_engine::assembly::AssemblyCtx;
+use spyres_next_engine::error::{EngineError, MicroError, SolveError};
+use spyres_next_engine::extras::Extras;
+use spyres_next_engine::kernel::ZoneSample;
+use spyres_next_engine::micro::Field;
+use spyres_next_engine::state::{Layout, State, StructVar, VarClass};
+use spyres_next_num::{BlockTridiagonal, MathPolicy, Plain, Real};
+
+/// Unknowns per zone with `u`, in the dual numbers' slot order: `ln rho`,
+/// `ln T`, `ln r`, `L`, `u`.
+const NU: usize = 5;
+/// Dual slots: three zones of [`NU`] unknowns.
+const NSU: usize = 3 * NU;
+type D15<P> = Dual<P, NSU>;
+
+/// The run's `u_flag` settings (MESA controls of the same names).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Riemann {
+    /// `use_compression_outer_BC`: the momentum row of cell 0 is the
+    /// compression boundary. Only this outer boundary is provided with
+    /// `u`; the others are refused.
+    pub compression_bc: bool,
+    /// `use_dPrad_dm_form_of_T_gradient_eqn`. Only this temperature row is
+    /// provided with `u`.
+    pub dprad_form: bool,
+    /// `min_kap_for_dPrad_dm_eqn` (cm^2 g^-1).
+    pub min_kap_for_dprad: f64,
+    /// `max_logT_for_mlt`.
+    pub max_log_t_for_mlt: f64,
+    /// `velocity_logT_lower_bound`: below it (start `log T` of the cell)
+    /// the radius row forces `u = 0`, while `dt` is below
+    /// `max_dt_yrs_for_velocity_logT_lower_bound` years
+    /// (`hydro_momentum.f90:561-564`).
+    pub velocity_log_t_lower_bound: f64,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound` (yr).
+    pub max_dt_yrs_for_velocity_log_t_lower_bound: f64,
+}
+
+impl Riemann {
+    /// MESA's defaults (`star/defaults/controls.defaults`): no compression
+    /// boundary, the `dlnT/dm` temperature row, `min_kap_for_dPrad_dm_eqn
+    /// = 1d-4`, `max_logT_for_mlt = 99`, `velocity_logT_lower_bound =
+    /// -1d99`, `max_dt_yrs_for_velocity_logT_lower_bound = 1d99`.
+    pub const MESA_DEFAULTS: Self = Self {
+        compression_bc: false,
+        dprad_form: false,
+        min_kap_for_dprad: 1e-4,
+        max_log_t_for_mlt: 99.0,
+        velocity_log_t_lower_bound: -1e99,
+        max_dt_yrs_for_velocity_log_t_lower_bound: 1e99,
+    };
+}
+
+/// Block positions of the five unknowns (and their rows).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct OffsetsU {
+    /// Positions in slot order `ln rho`, `ln T`, `ln r`, `L`, `u`.
+    pos: [usize; NU],
+    nb: usize,
+}
+
+impl OffsetsU {
+    pub(super) fn of(layout: &Layout) -> Result<Self, SolveError> {
+        let get = |v| layout.offset(VarClass::Structure(v));
+        let vars = [
+            StructVar::LnRho,
+            StructVar::LnT,
+            StructVar::LnR,
+            StructVar::Lum,
+            StructVar::CellVel,
+        ];
+        let mut pos = [0; NU];
+        for (p, v) in pos.iter_mut().zip(vars) {
+            *p = get(v).ok_or(SolveError::Shape {
+                expected: NU,
+                got: layout.n_vars(),
+            })?;
+        }
+        Ok(Self {
+            pos,
+            nb: layout.block_size(),
+        })
+    }
+}
+
+/// A cell with its velocity and first adiabatic exponent.
+#[derive(Debug, Clone, Copy)]
+struct UCell<R> {
+    c: Cell<R>,
+    u: R,
+    gamma1: R,
+}
+
+/// Cell `k` as plain values.
+fn ucell_plain<P: MathPolicy>(
+    cells: &CellData<'_>,
+    u: &[f64],
+    k: usize,
+) -> UCell<Plain<P>> {
+    UCell {
+        c: cells.plain::<P>(k),
+        u: Plain::new(u[k]),
+        gamma1: Plain::new(cells.derived.eos.gamma1.val[k]),
+    }
+}
+
+/// Cell `k` at stencil position `s` (0 outer neighbour, 1 own zone, 2
+/// inner neighbour), with partials in the slots `s * NU + i`.
+fn ucell_dual<P: MathPolicy>(
+    cells: &CellData<'_>,
+    u: &[f64],
+    k: usize,
+    s: usize,
+) -> UCell<D15<P>> {
+    let (sr, st) = (s * NU, s * NU + 1);
+    let lift = |f: &Field| {
+        D15::<P>::with_partials(
+            f.val[k],
+            &[sr, st],
+            &[f.d_ln_rho[k], f.d_ln_t[k]],
+        )
+    };
+    let d = cells.derived;
+    let (e, er, et) = cells.eps(k);
+    let trial = cells.trial;
+    UCell {
+        c: Cell {
+            ln_rho: D15::var(trial.ln_rho[k], sr),
+            ln_t: D15::var(trial.ln_t[k], st),
+            ln_p: lift(&d.eos.ln_p),
+            e: lift(&d.eos.e),
+            grad_ad: lift(&d.eos.grad_ad),
+            cp: lift(&d.eos.cp),
+            chi_rho: lift(&d.eos.chi_rho),
+            chi_t: lift(&d.eos.chi_t),
+            kap: lift(&d.kap.kap),
+            eps: D15::with_partials(e, &[sr, st], &[er, et]),
+            ln_r: D15::var(trial.ln_r[k], s * NU + 2),
+            lum: D15::var(trial.lum[k], s * NU + 3),
+        },
+        u: D15::var(u[k], s * NU + 4),
+        gamma1: lift(&d.eos.gamma1),
+    }
+}
+
+/// One zone's constants of the `u` rows, beyond [`ZoneConst`].
+#[derive(Debug, Clone, Copy)]
+struct UZone {
+    /// The cell below's mass (g; 0 for the innermost cell).
+    dm_in: f64,
+    /// `G m` at face `k` and at face `k + 1` (`G M_center` below the
+    /// innermost cell) (cm^3 s^-2).
+    g_m: f64,
+    g_m_in: f64,
+    /// Mass inside face `k + 1` (g; `M_center` below the innermost cell).
+    m_in: f64,
+    u_start: f64,
+    cs_start: f64,
+    /// Start radius of face `k` at its mass coordinate (cm) and of face
+    /// `k + 1` (the inner boundary's radius below the innermost cell).
+    r_start: f64,
+    r_start_in: f64,
+    /// The change of `ln r` of face `k` over the step, resolved below the
+    /// rounding of `ln r` (`None` outside a solve).
+    dln: Option<f64>,
+    /// The radius row forces `u = 0` at this face.
+    force_zero: bool,
+    /// [`crate::riemann::dudt_scale`] of the cell.
+    scal: f64,
+    /// Start `ln rho` of cells 0 and 1 (read at zone 0).
+    ln_rho_start: (f64, f64),
+    /// The held mixing type of face `k` is convective.
+    convective: bool,
+    /// `log T` of cell `k` (the iterate's, for MESA's `max_logT_for_mlt`).
+    log_t: f64,
+}
+
+impl StarStructure {
+    /// The `u` rows' constants of zone `k`.
+    fn u_zone<E: Extras>(&self, ctx: &AssemblyCtx<'_, E>, k: usize) -> UZone {
+        let trial = ctx.trial;
+        let nz = trial.n_zones();
+        let inner = k + 1 < nz;
+        let dt = ctx.dt;
+        let m_in = if inner {
+            self.m_face[k + 1] + trial.inner.m
+        } else {
+            trial.inner.m
+        };
+        let dln = (self.ln_r0.len() == nz).then(|| {
+            let lo = OffsetsU::of(ctx.layout)
+                .ok()
+                .and_then(|o| ctx.low.get(k * o.nb + o.pos[2]))
+                .copied()
+                .unwrap_or(0.0);
+            (trial.ln_r[k] - self.ln_r0[k]) + lo
+        });
+        let s = self.riemann.unwrap_or(super::RIEMANN_DEFAULT);
+        let force_zero = self.ln_t_start[k] / LN10
+            < s.velocity_log_t_lower_bound
+            && dt < YEAR * s.max_dt_yrs_for_velocity_log_t_lower_bound;
+        UZone {
+            dm_in: if inner { trial.dm[k + 1] } else { 0.0 },
+            g_m: G * (self.m_face[k] + trial.inner.m),
+            g_m_in: G * m_in,
+            m_in,
+            u_start: self.u_start[k],
+            cs_start: self.cs_start[k],
+            r_start: self.r_start[k],
+            r_start_in: if inner {
+                self.r_start[k + 1]
+            } else {
+                trial.inner.r
+            },
+            dln,
+            force_zero,
+            scal: crate::riemann::dudt_scale(
+                dt,
+                self.u_start[k],
+                self.cs_start[k],
+                self.e_start[k],
+                k == 0,
+            ),
+            ln_rho_start: (
+                self.ln_rho_start[0],
+                self.ln_rho_start.get(1).copied().unwrap_or(f64::NAN),
+            ),
+            convective: self.u_conv.get(k).copied().unwrap_or(false),
+            log_t: trial.ln_t[k] / LN10,
+        }
+    }
+
+    /// Residual and, when `jac` is given, Jacobian rows of `ctx.zones`
+    /// with `u` (module doc).
+    pub(super) fn u_assemble<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        net: &spyres_next_engine::micro::NetOut,
+        f: Option<&mut [f64]>,
+        jac: Option<&mut BlockTridiagonal>,
+    ) -> Result<(), SolveError> {
+        let o = OffsetsU::of(ctx.layout)?;
+        let trial = ctx.trial;
+        let nz = trial.n_zones();
+        let s = self.riemann.ok_or(SolveError::Shape {
+            expected: NU,
+            got: ctx.layout.n_vars(),
+        })?;
+        let u = trial.u.as_deref().ok_or(SolveError::Micro(
+            MicroError::OutOfDomain {
+                provider: "u_flag rows without the cell velocity u",
+                zone: 0,
+            },
+        ))?;
+        if u.len() != nz
+            || self.u_start.len() != nz
+            || self.cs_start.len() != nz
+        {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: u.len().min(self.u_start.len()).min(self.cs_start.len()),
+            });
+        }
+        let cells = CellData {
+            trial,
+            derived: ctx.derived,
+            net: Some(net),
+        };
+        let mut f = f;
+        let mut jac = jac;
+        for k in ctx.zones.clone() {
+            let z = self.zone_const_at::<P, E>(ctx, k);
+            let uz = self.u_zone(ctx, k);
+            if let Some(jac) = jac.as_deref_mut() {
+                let rows = u_zone_rows(
+                    &z,
+                    &uz,
+                    &s,
+                    (k > 0).then(|| ucell_dual::<P>(&cells, u, k - 1, 0)),
+                    ucell_dual::<P>(&cells, u, k, 1),
+                    (k + 1 < nz).then(|| ucell_dual::<P>(&cells, u, k + 1, 2)),
+                    ctx.extras,
+                )
+                .map_err(|e| failure(e, k))?;
+                for (row, r) in rows.iter().enumerate() {
+                    let pos = o.pos[row];
+                    if let Some(f) = f.as_deref_mut() {
+                        f[k * o.nb + pos] += r.val();
+                    }
+                    for (slot, d) in r.d.iter().enumerate() {
+                        if *d == 0.0 {
+                            continue;
+                        }
+                        let (zone, var) = (slot / NU, slot % NU);
+                        let idx = jac.index(k, pos, o.pos[var]);
+                        match zone {
+                            0 => jac.lower[idx] += d,
+                            1 => jac.diag[idx] += d,
+                            _ => jac.upper[idx] += d,
+                        }
+                    }
+                }
+            } else if let Some(f) = f.as_deref_mut() {
+                let rows = u_zone_rows(
+                    &z,
+                    &uz,
+                    &s,
+                    (k > 0).then(|| ucell_plain::<P>(&cells, u, k - 1)),
+                    ucell_plain::<P>(&cells, u, k),
+                    (k + 1 < nz).then(|| ucell_plain::<P>(&cells, u, k + 1)),
+                    ctx.extras,
+                )
+                .map_err(|e| failure(e, k))?;
+                for (row, r) in rows.iter().enumerate() {
+                    f[k * o.nb + o.pos[row]] += r.val();
+                }
+            }
+        }
+        self.latch_faces::<P, E>(ctx)
+    }
+
+    /// With `u`, sets each cell's `u` weight in the Newton norm to MESA's
+    /// `1 / (0.1 cs_start + |u|)` on the solver's scaled correction
+    /// `du / max(1, |u_start|)` (`star/private/solver_support.f90:352-356`,
+    /// `include_u_in_correction_limits`), relative to the engine's `ln r`
+    /// weight of 1, which stands for MESA's `1 / max(1, |ln r_start|)`
+    /// (the convention of [`crate::velocity::newton_weight`]).
+    pub(super) fn u_weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
+        if self.riemann.is_none() {
+            return;
+        }
+        let Some(o) = layout.offset(VarClass::Structure(StructVar::CellVel))
+        else {
+            return;
+        };
+        let nb = layout.block_size();
+        let nz = self
+            .u_start
+            .len()
+            .min(self.cs_start.len())
+            .min(self.ln_r_start.len());
+        for k in 0..nz {
+            let i = k * nb + o;
+            let (Some(xi), Some(wi)) = (x.get(i), w.get_mut(i)) else {
+                break;
+            };
+            let scale_r = self.ln_r_start[k].abs().max(1.0);
+            let scale_u = self.u_start[k].abs().max(1.0);
+            *wi = scale_r
+                / (scale_u
+                    * (velocity::WEIGHT_CS_FRACTION * self.cs_start[k]
+                        + xi.abs()));
+        }
+    }
+
+    /// With [`Self::riemann`], the faces whose held mixing type is
+    /// convective ([`Self::u_conv`]).
+    pub(super) fn prepare_u<P: MathPolicy>(
+        &mut self,
+        start: &State,
+    ) -> Result<(), EngineError> {
+        self.u_conv.clear();
+        if self.riemann.is_some() {
+            self.check_u_try(start.n_zones())?;
+            // MESA's `mixing_type`, read by the `dPrad/dm` row
+            // (`hydro_temperature.f90:84`), is set from the convection of
+            // the start model by `set_mixing_info` at the start of the step
+            // and held through the solve (`mix_info.f90:110-113`).
+            let derived = self.u_derived_start.take().ok_or_else(|| {
+                EngineError::Component {
+                    component: "star-structure",
+                    message: "u_flag: the start microphysics was not kept"
+                        .into(),
+                }
+            })?;
+            let faces = self.row_faces::<P>(start, &derived);
+            self.u_derived_start = Some(derived);
+            let faces = faces.map_err(|e| EngineError::Component {
+                component: "star-structure",
+                message: format!("u_flag: the start model's convection: {e:?}"),
+            })?;
+            self.u_conv.push(false);
+            self.u_conv
+                .extend(faces.iter().map(|f| f.2 == MixClass::Convective));
+        }
+        Ok(())
+    }
+
+    /// The `u` path's checks at the start of a solve: the run's settings
+    /// are ones this path provides, and the try is one it can take.
+    pub(super) fn check_u_try(&self, nz: usize) -> Result<(), EngineError> {
+        let Some(s) = self.riemann else {
+            return Ok(());
+        };
+        let bad = |message: String| EngineError::Component {
+            component: "star-structure",
+            message,
+        };
+        if !s.compression_bc {
+            return Err(bad("u_flag is provided only with \
+                 use_compression_outer_BC (#2225)"
+                .into()));
+        }
+        if !s.dprad_form {
+            return Err(bad("u_flag is provided only with \
+                 use_dPrad_dm_form_of_T_gradient_eqn (#2225)"
+                .into()));
+        }
+        if self.energy_form != super::EnergyForm::TotalEnergy {
+            return Err(bad(format!(
+                "u_flag takes the total-energy form (MESA drops eps_grav, \
+                 hydro_energy.f90:394-397); this try takes {:?}",
+                self.energy_form
+            )));
+        }
+        if self.time_scheme != super::TimeScheme::BackwardEuler {
+            return Err(bad("u_flag needs backward Euler".into()));
+        }
+        if self.total_work != super::TotalWork::EndPressure {
+            return Err(bad(
+                "u_flag takes MESA's face work A u_face P_face, not the \
+                 swept-volume or time-centred work"
+                    .into(),
+            ));
+        }
+        if !self.v_start.is_empty() {
+            return Err(bad("u_flag with face velocities (v_flag)".into()));
+        }
+        if self.u_start.len() != nz || self.cs_start.len() != nz {
+            return Err(bad(format!(
+                "start velocities u for {} cells, the trial has {nz}",
+                self.u_start.len()
+            )));
+        }
+        if nz < 2 {
+            return Err(bad("u_flag needs at least two cells".into()));
+        }
+        if !matches!(
+            self.surface,
+            Surface::Grey | Surface::TTau(_) | Surface::Table(_)
+        ) {
+            return Err(bad(
+                "u_flag is provided with the grey, T_tau and table \
+                 atmospheres"
+                    .into(),
+            ));
+        }
+        if !self.eps_mdot.is_empty() || self.eps_mdot_factor != 0.0 {
+            return Err(bad("u_flag with eps_mdot".into()));
+        }
+        if !self.rot_fp.is_empty() {
+            return Err(bad("u_flag with rotation".into()));
+        }
+        Ok(())
+    }
+}
+
+/// The five rows of zone `k` with `u` (module doc), in slot order:
+/// radius, temperature, volume, energy, momentum.
+#[allow(clippy::too_many_lines)]
+fn u_zone_rows<R: Real, E: Extras>(
+    z: &ZoneConst,
+    uz: &UZone,
+    s: &Riemann,
+    out: Option<UCell<R>>,
+    own: UCell<R>,
+    inn: Option<UCell<R>>,
+    extras: &E,
+) -> Result<[R; NU], RowError> {
+    let c = R::cst;
+    let cell = own.c;
+    let rho = cell.ln_rho.exp();
+    let p = cell.ln_p.exp();
+    let r = cell.ln_r.exp();
+    let side = |x: &UCell<R>, dm: f64| Side {
+        u: x.u,
+        rho: x.c.ln_rho.exp(),
+        p: x.c.ln_p.exp(),
+        gamma1: x.gamma1,
+        dm,
+    };
+    // Face k: the HLLC problem with the cell above, or the surface cell's
+    // own `u` and pressure (`hydro_riemann.f90:337-341`).
+    let (u_face, p_face) = match &out {
+        None => (own.u, p),
+        Some(o) => hllc_face(side(&own, z.dm), side(o, z.dm_out), r, uz.g_m)
+            .map_err(|_| RowError::Riemann)?,
+    };
+    // Face k + 1, from this cell and the one below.
+    let inner_face = match &inn {
+        None => None,
+        Some(i) => {
+            let r_in = i.c.ln_r.exp();
+            let (uf, pf) =
+                hllc_face(side(i, uz.dm_in), side(&own, z.dm), r_in, uz.g_m_in)
+                    .map_err(|_| RowError::Riemann)?;
+            Some((uf, pf, r_in))
+        }
+    };
+    // Radius row of face k.
+    let motion = if uz.force_zero {
+        radius_row_forced(own.u, uz.cs_start)
+    } else {
+        let dr_div_r0 = match uz.dln {
+            Some(d) => velocity::expm1(cell.ln_r - c(cell.ln_r.val()) + c(d)),
+            None => r / c(uz.r_start) - c(1.0),
+        };
+        radius_row(u_face, z.dt, uz.r_start, dr_div_r0)
+    };
+    // Volume row, as without `u`.
+    let r3_in = inn.map_or(c(z.r3_center), |i| (c(3.0) * i.c.ln_r).exp());
+    let volume =
+        cell.ln_r - c(1.0 / 3.0) * (r3_in + c(3.0 * z.dm / FOUR_PI) / rho).ln();
+    // Energy row: de/dt, the kinetic and potential energies and the work.
+    let l_in = inn.map_or(c(z.l_center), |i| i.c.lum);
+    let de_dt = (c(z.e_start) - cell.e) / c(z.dt);
+    let dke = kinetic_rate(own.u, uz.u_start, z.dt);
+    let dr = r - c(uz.r_start);
+    let mut dpe = c(0.5 * G * z.m_face) * dr / (r * c(uz.r_start));
+    let w_out = face_work(r, u_face, p_face);
+    let mut w_in = c(0.0);
+    if let Some((uf, pf, r_in)) = inner_face {
+        let dr_in = r_in - c(uz.r_start_in);
+        dpe = dpe + c(0.5 * G * uz.m_in) * dr_in / (r_in * c(uz.r_start_in));
+        w_in = face_work(r_in, uf, pf);
+    }
+    let eps_grav = de_dt - dke - (dpe / c(z.dt) + (w_out - w_in) / c(z.dm));
+    let sample = ZoneSample {
+        k: z.k,
+        dm: z.dm,
+        ln_rho: cell.ln_rho,
+        ln_t: cell.ln_t,
+        ln_r: cell.ln_r,
+        lum: cell.lum,
+    };
+    let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
+    let extra = if z.eps_diffusion == 0.0 {
+        extra
+    } else {
+        extra + c(z.eps_diffusion)
+    };
+    let extra = if z.irradiation_heat == 0.0 {
+        extra
+    } else {
+        extra + c(z.irradiation_heat)
+    };
+    let energy = (cell.lum - l_in - c(z.dm) * (cell.eps + extra + eps_grav))
+        / c(z.l_scale);
+    // Temperature row and momentum row.
+    let (temperature, momentum) = match &out {
+        None => {
+            let t_bc = match z.surface {
+                Surface::Grey => {
+                    let r2 = (c(2.0) * cell.ln_r).exp();
+                    let half = if z.surface_half_cell { z.dm } else { 0.0 };
+                    let tau = c(2.0 / 3.0)
+                        + cell.kap * c(half / (2.0 * FOUR_PI)) / r2;
+                    let bc = grey(z.mass, cell.ln_r, cell.lum, cell.kap, tau);
+                    cell.ln_t - bc.ln_t
+                }
+                _ => t_tau_rows(z, &cell, rho, p)?.1,
+            };
+            let (lr0, lr1) = uz.ln_rho_start;
+            let inn_ln_rho = inn.map_or(c(f64::NAN), |i| i.c.ln_rho);
+            (
+                t_bc,
+                compression_bc((cell.ln_rho, lr0), (inn_ln_rho, lr1), z.dt),
+            )
+        }
+        Some(o) => {
+            let (t_out, t_own) = (o.c.ln_t.exp(), cell.ln_t.exp());
+            let face =
+                face_in(&o.c, &cell, t_out, t_own, z.dm_out, z.dm, z.m_face)
+                    .with_gradr_factor(z.gradr_factor)
+                    .with_starspot(z.starspot_face);
+            let (fc, _) = face_mlt(&face, z, z.tdc.as_ref(), cell.ln_t)?;
+            let rad_fraction = takes_radiative_part(
+                uz.log_t,
+                s.max_log_t_for_mlt,
+                uz.convective,
+                fc.grad_rad.val(),
+                fc.grad_t.val(),
+            )
+            .then(|| fc.grad_t / fc.grad_rad);
+            let alfa = z.dm_out / (z.dm_out + z.dm);
+            let temperature = dprad_dm_row(
+                DpradFace {
+                    lum: cell.lum,
+                    r,
+                    rad_fraction,
+                    kap: cell.kap,
+                    kap_out: o.c.kap,
+                    t: t_own,
+                    t_out,
+                },
+                (z.dm_out, z.dm),
+                alfa,
+                z.e_start * z.rho_start,
+                s.min_kap_for_dprad,
+            );
+            let momentum = dudt_row(
+                (p_face, r, uz.g_m),
+                inner_face.map(|(_, pf, r_in)| InnerFace {
+                    p_face: pf,
+                    r: r_in,
+                    g_m: uz.g_m_in,
+                }),
+                p,
+                z.dm,
+                (own.u, uz.u_start),
+                z.dt,
+                uz.scal,
+            );
+            (temperature, momentum)
+        }
+    };
+    Ok([motion, temperature, volume, energy, momentum])
+}

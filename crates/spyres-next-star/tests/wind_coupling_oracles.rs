@@ -60,6 +60,7 @@ fn make_state(
         age: 1.0e14,
         model_number: 1,
         vel: None,
+        u: None,
         j_rot: None,
         fields: Vec::new(),
     };

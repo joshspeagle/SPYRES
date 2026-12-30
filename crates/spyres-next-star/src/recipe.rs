@@ -833,6 +833,9 @@ pub struct StarConfig {
     /// remesh kept, also those whose data a cache kept from a nearby state
     /// within its bound).
     pub remesh_refresh: spyres_next_engine::RemeshRefresh,
+    /// Hydrodynamic split-merge AMR controls (`use_split_merge_amr`, off by
+    /// default). Connected to `StarMesh` when paired with `u_flag`.
+    pub amr: crate::amr::AmrControls,
     /// Which opacity the run evaluates ([`KapSource`], default the fast
     /// provider; the frozen one only when chosen, `#2225`).
     pub opacity: KapSource,
@@ -927,6 +930,19 @@ pub struct StarConfig {
     /// Whether drag work heats the energy equation (`use_drag_energy`,
     /// default `true`).
     pub use_drag_energy: bool,
+    /// The cell velocities a part asks for with `change_u_flag` (or
+    /// `change_initial_u_flag`) and `new_u_flag` (`#2225`): `None` when it
+    /// asks for no change. Applied to the start state with
+    /// [`Self::v_flag`] in MESA's order
+    /// ([`crate::riemann::apply_flags`]); `Some(true)` runs the structure
+    /// with MESA's cell-centred hydrodynamics ([`crate::riemann`]) under
+    /// [`Self::riemann`].
+    pub u_flag: Option<bool>,
+    /// The `u_flag` settings (`use_compression_outer_BC`,
+    /// `use_dPrad_dm_form_of_T_gradient_eqn` and the others of
+    /// [`crate::physics::Riemann`]), read when [`Self::u_flag`] is
+    /// `Some(true)`.
+    pub riemann: crate::physics::Riemann,
     /// Rotation (`#2225`): how `w`, `fp` and `ft` are formed and
     /// `adjust_J_lost`'s controls, installed in the structure, mixing,
     /// mesh and limits ([`crate::rotation::install`]); `None` (the
@@ -1266,6 +1282,8 @@ impl StarConfig {
             drag_coefficient: 0.0,
             min_q_for_drag: 0.0,
             use_drag_energy: true,
+            u_flag: None,
+            riemann: crate::physics::Riemann::MESA_DEFAULTS,
             rotation: None,
             rotation_run: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
@@ -1287,6 +1305,7 @@ impl StarConfig {
             bdf_history_fault: 0.0,
             bdf_flip_share: crate::physics::BDF2_FLIP_SHARE,
             remesh_refresh: spyres_next_engine::RemeshRefresh::Held,
+            amr: crate::amr::AmrControls::default(),
             opacity: KapSource::Fast,
             kap: spyres_next_micro::KapConfig::default(),
             op_mono: None,
@@ -2182,6 +2201,7 @@ impl StarConfig {
         mesh.mixed_faces.clone_from(&faces);
         mesh.mesa_merge = self.remesh && self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
+        mesh.amr = self.amr.clone();
         mesh.skip_first_plan = self.first_model_of_run;
         mesh.merged_ln_t_fault = self.remap_ln_t_fault;
         mesh.plan_e_fault = self.plan_e_fault;
@@ -2247,6 +2267,10 @@ impl StarConfig {
         .filter(|_| self.mesa_limits)
         .map(Arc::new);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
+        // The sound speeds of each try with the cell velocity, for
+        // `dt_div_min_dr_div_cs_limit`.
+        let sound = (self.mesa_limits && self.u_flag == Some(true))
+            .then(|| Arc::new(std::sync::Mutex::new(Default::default())));
         let eps_nuc_state =
             crate::mesa_limits::eps_nuc_slot(need_eps_nuc_limit);
         // The face coefficients the step mixed with, for `dX_nuc_drop`.
@@ -2466,6 +2490,8 @@ impl StarConfig {
                 s.time_centered_local_work = self.time_centered_local_work;
                 s.total_work = self.total_work;
                 s.time_scheme = self.time_scheme;
+                s.riemann = (self.u_flag == Some(true)).then_some(self.riemann);
+                s.sound.clone_from(&sound);
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.bdf_flip_share = self.bdf_flip_share;
                 s.history_split_volume = self.mesh_split_slopes;
@@ -2532,7 +2558,8 @@ impl StarConfig {
                     conv_bdys.clone(),
                 )
                 .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor)))
-                .with_phot_teff(phot_teff),
+                .with_phot_teff(phot_teff)
+                .with_sound(sound),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(
@@ -2811,13 +2838,13 @@ impl StarConfig {
                     }
                     rc.take(
                         "use_dprad_dm_form_of_t_gradient_eqn",
-                        ReceiptValue::Bool(false),
+                        ReceiptValue::Bool(self.riemann.dprad_form),
                         "StarConfig::components",
                         at,
                     );
                     rc.take(
                         "use_compression_outer_bc",
-                        ReceiptValue::Bool(false),
+                        ReceiptValue::Bool(self.riemann.compression_bc),
                         "StarConfig::components",
                         at,
                     );
@@ -3295,6 +3322,8 @@ impl StarConfig {
             drag_coefficient,
             min_q_for_drag,
             use_drag_energy,
+            u_flag,
+            riemann,
             rotation,
             rotation_run,
             a21_balance,
@@ -3310,6 +3339,7 @@ impl StarConfig {
             use_accreted_material_j,
             accreted_material_j,
             relax_extra_heat,
+            amr,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3542,6 +3572,13 @@ impl StarConfig {
         }
         if !skye_phase_mode.is_default() {
             v.push(("skye_phase_mode", d(skye_phase_mode)));
+        }
+        if u_flag.is_some() {
+            v.push(("u_flag", d(u_flag)));
+            v.push(("riemann", d(riemann)));
+        }
+        if amr.use_split_merge_amr {
+            v.push(("amr", d(amr)));
         }
         if *skye_solid_mixing_rule != spyres_eos::SkyeSolidMixingRule::Pc {
             v.push(("skye_solid_mixing_rule", d(skye_solid_mixing_rule)));

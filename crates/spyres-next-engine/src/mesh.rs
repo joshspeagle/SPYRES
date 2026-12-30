@@ -69,6 +69,13 @@ pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
     /// Spatial truncation estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
 
+    /// Whether [`Mesh::remap`] carries the cell velocity [`State::u`]
+    /// (`u_flag`); the engine refuses a remesh of a state with `u` by any
+    /// mesh that does not (`#2225`). The default is `false`.
+    fn carries_cell_velocity(&self) -> bool {
+        false
+    }
+
     /// Changes the star's mass by `dm` (g; negative for a loss) at a fixed
     /// zone count, for a [`crate::split::SplitOp::MassChange`] stage;
     /// `rate` says what gained material carries. Returns the operator's
@@ -403,6 +410,13 @@ fn remap_mass(
     }
     if !dm.is_finite() {
         return Err(bad("the mass change is not finite"));
+    }
+    if dm != 0.0 && state.u.is_some() {
+        // `#2225`: no remap of the cell velocity `u` yet; refused by name,
+        // never dropped.
+        return Err(bad(
+            "a mass change with the cell velocity u (u_flag) is not supported",
+        ));
     }
     if dm == 0.0 {
         return Ok((

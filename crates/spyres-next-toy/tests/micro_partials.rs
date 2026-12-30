@@ -78,6 +78,7 @@ fn one_zone_state(ln_rho: f64, ln_t: f64, x: &[f64; N_SPECIES]) -> State {
         ln_r: vec![0.0],
         lum: vec![0.0],
         vel: None,
+        u: None,
         j_rot: None,
         x: s,
         age: 0.0,

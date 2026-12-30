@@ -44,6 +44,7 @@ fn sample_state(sp: &Species, with_vel: bool, with_vc: bool) -> State {
         ln_r: vec![24.5, 23.75, 22.5],
         lum: vec![3.8e33, 3.5e33, 1.2e33],
         vel: with_vel.then(|| vec![1.5e2, 0.5e2, -0.25e2]),
+        u: None,
         j_rot: None,
         x,
         age: 1.25e9 * YEAR,
@@ -72,6 +73,9 @@ fn to_frozen<'a>(
     if let Some(v) = st.vel.as_deref() {
         cols.push(("v", v));
     }
+    if let Some(u) = st.u.as_deref() {
+        cols.push(("u", u));
+    }
     if let Some(c) = vc {
         cols.push(("mlt_vc", c));
     }
@@ -99,7 +103,7 @@ fn to_frozen<'a>(
         num_retries: meta.num_retries,
         rti_flag: false,
         v_flag: st.vel.is_some(),
-        u_flag: false,
+        u_flag: st.u.is_some(),
         rotation_flag: false,
         rsp_flag: false,
         rsp2_flag: false,
@@ -276,6 +280,27 @@ fn round_trips_through_init_mod_loader() {
 }
 
 #[test]
+fn cell_velocities_are_written_as_mesa_writes_them_and_read_back_to_the_bit() {
+    let sp = basic_species();
+    let mut st = sample_state(&sp, false, true);
+    st.u = Some(vec![-3.125e5, 0.0, 1.0 / 3.0]);
+    let meta = ModMeta::new("basic.net", 0.02);
+    check_matches_frozen(&st, &sp, &meta);
+    let text = format_mod(&st, &sp, &meta).expect("format_mod");
+    let loaded =
+        load_mod_str(&text, &sp, &StartOverrides::default()).expect("load");
+    let (a, b) = (loaded.state.u.unwrap(), st.u.unwrap());
+    assert!(a.iter().zip(&b).all(|(a, b)| a.to_bits() == b.to_bits()));
+    // A `u` column without bit 9 is refused by name.
+    let cleared = text.replacen("  544 -- model", "   32 -- model", 1);
+    assert_ne!(cleared, text, "file_type line not found");
+    let err = load_mod_str(&cleared, &sp, &StartOverrides::default())
+        .expect_err("u column without bit 9")
+        .to_string();
+    assert!(err.contains("'u'"), "{err}");
+}
+
+#[test]
 fn unsupported_flags_and_j_rot_are_refused_by_name() {
     let sp = basic_species();
     let st = sample_state(&sp, false, false);
@@ -300,13 +325,6 @@ fn unsupported_flags_and_j_rot_are_refused_by_name() {
                 ..UnsupportedModFlags::default()
             },
             "RTI",
-        ),
-        (
-            UnsupportedModFlags {
-                u: true,
-                ..UnsupportedModFlags::default()
-            },
-            "u",
         ),
         (
             UnsupportedModFlags {

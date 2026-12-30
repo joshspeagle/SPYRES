@@ -367,6 +367,7 @@ fn assemble_surface_first_state(
         ln_r,
         lum,
         vel: None,
+        u: None,
         j_rot: None,
         x,
         age: 0.0,

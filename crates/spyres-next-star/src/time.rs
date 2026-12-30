@@ -257,6 +257,9 @@ impl Integrator for BeVarcontrol {
             }
         }
         let lum = layout.offset(VarClass::Structure(StructVar::Lum));
+        // MESA's `eval_varcontrol` leaves the cell velocity out
+        // (`timestep.f90:2321-2329`).
+        let u = layout.offset(VarClass::Structure(StructVar::CellVel));
         let nv = layout.n_vars();
         let l_max = lum.map_or(0.0, |o| {
             x.iter()
@@ -266,7 +269,7 @@ impl Integrator for BeVarcontrol {
         });
         for (r, wi) in w.iter_mut().enumerate() {
             let i = r % nb;
-            *wi = if i >= nv {
+            *wi = if i >= nv || Some(i) == u {
                 0.0
             } else if Some(i) == lum {
                 1.0 / x[r].abs().max(L_FLOOR * l_max).max(f64::MIN_POSITIVE)

@@ -230,6 +230,7 @@ pub fn polytrope_guess<P: MathPolicy>(
         ln_r: vec![0.0; n],
         lum: vec![0.0; n],
         vel: None,
+        u: None,
         j_rot: None,
         x: SpeciesMajor::zeros(N_SPECIES, n),
         age: 0.0,

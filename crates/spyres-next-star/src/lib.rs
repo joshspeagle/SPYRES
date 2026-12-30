@@ -32,6 +32,7 @@
 
 pub mod accretion;
 pub mod alpha_mlt;
+pub mod amr;
 pub mod atm;
 pub mod binary_diag;
 pub mod block_solve;
@@ -92,6 +93,7 @@ pub mod relax_surface;
 pub mod remesh;
 pub mod report;
 pub mod response;
+pub mod riemann;
 pub mod rotation;
 pub mod rotation_coeffs;
 pub mod rotation_follow;

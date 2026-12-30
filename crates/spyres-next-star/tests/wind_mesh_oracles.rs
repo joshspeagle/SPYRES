@@ -113,6 +113,7 @@ fn synthetic_state(
         age: 1.0e14,
         model_number: 1,
         vel: Some(vel),
+        u: None,
         j_rot: Some(j_rot),
         fields,
     }

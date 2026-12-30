@@ -251,6 +251,7 @@ mod tests {
             ln_r: vec![Exact::ln(3e9), Exact::ln(2e9), Exact::ln(1e9)],
             lum: vec![5e26, 4e26, 3e26],
             vel: None,
+            u: None,
             j_rot: None,
             x: SpeciesMajor::zeros(1, 3),
             age: 0.0,

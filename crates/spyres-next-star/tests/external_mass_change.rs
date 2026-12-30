@@ -405,6 +405,7 @@ fn synthetic_8sp_state(nz: usize, total_mass: f64) -> State {
         dt: SECYER,
         model_number: 1,
         vel: None,
+        u: None,
         j_rot: None,
         fields: Vec::new(),
     }

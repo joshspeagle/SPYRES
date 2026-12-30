@@ -42,6 +42,7 @@ fn cut(s: &State, k: usize) -> State {
         ln_r: s.ln_r[..k].to_vec(),
         lum: s.lum[..k].to_vec(),
         vel: s.vel.as_ref().map(|v| v[..k].to_vec()),
+        u: s.u.as_ref().map(|v| v[..k].to_vec()),
         j_rot: s.j_rot.as_ref().map(|v| v[..k].to_vec()),
         x,
         inner: InnerBoundary {

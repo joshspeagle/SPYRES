@@ -2139,6 +2139,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             c.mesh.plan(self.state.current(), &self.budget)?
         };
         if let Some(plan) = planned {
+            carries_u(self.state.current(), c.mesh.carries_cell_velocity())?;
             let old = {
                 let _t = timers::guard(Slot::RemeshCopy);
                 self.state.current().clone()
@@ -3062,6 +3063,20 @@ impl Acceptance {
         self.next_dt = self.next_dt.min(max_dt);
         Ok(())
     }
+}
+
+/// `#2225`: a remesher that does not carry the cell velocity `u` refuses a
+/// state that has it, by name, rather than drop it.
+fn carries_u(state: &State, carries: bool) -> Result<(), EngineError> {
+    if state.u.is_some() && !carries {
+        return Err(EngineError::Component {
+            component: "remesh",
+            message: "this remesher does not carry the cell velocity u \
+                      (u_flag); MESA's split_merge_amr does"
+                .into(),
+        });
+    }
+    Ok(())
 }
 
 /// The accepted state and every component's internal state

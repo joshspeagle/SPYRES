@@ -109,6 +109,7 @@ fn one_cell(n: usize) -> State {
         ln_r: vec![20.0],
         lum: vec![1e38],
         vel: None,
+        u: None,
         j_rot: None,
         x: xs,
         age: 1e14,

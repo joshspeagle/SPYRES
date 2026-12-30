@@ -94,6 +94,11 @@ pub struct State {
     pub lum: Vec<f64>,
     /// Radial velocity (cm s^-1) at the outer face, when hydrodynamics is on.
     pub vel: Option<Vec<f64>>,
+    /// Cell-centred radial velocity `u` (cm s^-1) of each cell, when MESA's
+    /// `u_flag` hydrodynamics is on (`star/private/hydro_riemann.f90`): a
+    /// solved unknown, carried by snapshots, retries and restarts. `None`
+    /// otherwise, and never together with [`State::vel`].
+    pub u: Option<Vec<f64>>,
     /// Specific angular momentum `j` (cm^2 s^-1) per cell, when rotation is
     /// on: the primary rotation field, conserved by transport and remap;
     /// the angular velocity is derived from it ([`State::omega`]).
@@ -215,10 +220,15 @@ impl State {
                 ));
             }
         }
-        for (name, v) in [("vel", &self.vel), ("j_rot", &self.j_rot)] {
+        for (name, v) in
+            [("vel", &self.vel), ("u", &self.u), ("j_rot", &self.j_rot)]
+        {
             if v.as_ref().is_some_and(|v| v.len() != nz) {
                 return bad(&format!("{name} length differs from {nz} zones"));
             }
+        }
+        if self.u.is_some() && self.vel.is_some() {
+            return bad("u and vel are both set (evolve.f90:328-331)");
         }
         for (i, f) in self.fields.iter().enumerate() {
             if f.values.len() != nz {
@@ -413,6 +423,8 @@ pub enum StructVar {
     Lum,
     /// [`State::vel`].
     Vel,
+    /// [`State::u`].
+    CellVel,
 }
 
 /// A class of per-zone unknown in the global Newton block.
@@ -642,6 +654,9 @@ impl Layout {
                     VarClass::Structure(StructVar::Vel) => {
                         state.vel.as_mut().ok_or_else(missing)?[k] = v;
                     }
+                    VarClass::Structure(StructVar::CellVel) => {
+                        state.u.as_mut().ok_or_else(missing)?[k] = v;
+                    }
                     VarClass::AngularMomentum => {
                         state.j_rot.as_mut().ok_or_else(missing)?[k] = v;
                     }
@@ -679,6 +694,9 @@ impl Layout {
             VarClass::Structure(StructVar::Lum) => s.lum[k],
             VarClass::Structure(StructVar::Vel) => {
                 s.vel.as_ref().ok_or_else(missing)?[k]
+            }
+            VarClass::Structure(StructVar::CellVel) => {
+                s.u.as_ref().ok_or_else(missing)?[k]
             }
             VarClass::AngularMomentum => {
                 s.j_rot.as_ref().ok_or_else(missing)?[k]

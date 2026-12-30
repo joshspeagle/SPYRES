@@ -9,6 +9,8 @@
 //! Supported `file_type` bits match [`crate::init_mod`]:
 //! - bit `2` (`4`): `bit_for_2models` (`previous model` footer)
 //! - bit `3` (`8`): `bit_for_velocity` (`v` from `State::vel`)
+//! - bit `9` (`512`): `bit_for_u` (`u` from `State::u`, after `omega`
+//!   and `j_rot`, before `mlt_vc`: `write_model.f90:79, 203-205, 268`)
 //! - bit `4` (`16`) with bit `12` (`4096`): `bit_for_rotation` and
 //!   `bit_for_j_rot` (`omega` from [`ModMeta::omega`], `j_rot` from
 //!   `State::j_rot`; `write_model.f90:80-81,199-201`)
@@ -43,6 +45,7 @@ const BIT_FOR_2MODELS: u32 = 2;
 const BIT_FOR_VELOCITY: u32 = 3;
 const BIT_FOR_ROTATION: u32 = 4;
 const BIT_FOR_MLT_VC: u32 = 5;
+const BIT_FOR_U: u32 = 9;
 const BIT_FOR_J_ROT: u32 = 12;
 
 /// Optional `previous model` footer (`bit_for_2models`,
@@ -70,8 +73,6 @@ pub struct UnsupportedModFlags {
     pub rsp2: bool,
     /// `bit_for_RTI` (`alpha_RTI`).
     pub rti: bool,
-    /// `bit_for_u` (`u`).
-    pub u: bool,
     /// `bit_for_D_omega` (`D_omega`).
     pub d_omega: bool,
     /// `bit_for_am_nu_rot` (`am_nu_rot`).
@@ -88,7 +89,6 @@ impl UnsupportedModFlags {
             (self.lnpgas, "lnPgas (bit_for_lnPgas)"),
             (self.rsp2, "RSP2 (w, Hp; bit_for_RSP2)"),
             (self.rti, "RTI (alpha_RTI; bit_for_RTI)"),
-            (self.u, "u (bit_for_u)"),
             (self.d_omega, "D_omega (bit_for_D_omega)"),
             (self.am_nu_rot, "am_nu_rot (bit_for_am_nu_rot)"),
             (self.rsp, "RSP (et_RSP, erad_RSP, Fr_RSP; bit_for_RSP)"),
@@ -186,7 +186,6 @@ impl<'a> ModMeta<'a> {
                 lnpgas: false,
                 rsp2: false,
                 rti: false,
-                u: false,
                 d_omega: false,
                 am_nu_rot: false,
                 rsp: false,
@@ -349,6 +348,15 @@ pub fn format_mod(
             )));
         }
     }
+    let u = match state.u.as_deref() {
+        Some(u) if u.len() != nz => {
+            return Err(StarError::Model(format!(
+                "write_mod: column u holds {} values, nz = {nz}",
+                u.len()
+            )));
+        }
+        other => other,
+    };
     let vel = match state.vel.as_deref() {
         Some(v) if v.len() != nz => {
             return Err(StarError::Model(format!(
@@ -433,6 +441,9 @@ pub fn format_mod(
         file_type += 1_u32 << BIT_FOR_ROTATION;
         file_type += 1_u32 << BIT_FOR_J_ROT;
     }
+    if u.is_some() {
+        file_type += 1_u32 << BIT_FOR_U;
+    }
     if mlt_vc.is_some() {
         file_type += 1_u32 << BIT_FOR_MLT_VC;
     }
@@ -447,6 +458,9 @@ pub fn format_mod(
     if rot.is_some() {
         out.push_str(", angular velocities (omega)");
         out.push_str(", specific angular momentum (j_rot)");
+    }
+    if u.is_some() {
+        out.push_str(", cell center Riemann velocities (u)");
     }
     if mlt_vc.is_some() {
         out.push_str(", mlt convection velocity (mlt_vc)");
@@ -589,6 +603,10 @@ pub fn format_mod(
             out.push(' ');
         }
     }
+    if u.is_some() {
+        out.push_str(&a_field("u", 26));
+        out.push(' ');
+    }
     if mlt_vc.is_some() {
         out.push_str(&a_field("mlt_vc", 26));
         out.push(' ');
@@ -613,6 +631,9 @@ pub fn format_mod(
         if let Some((w, j)) = rot {
             write1(&mut out, w[k]);
             write1(&mut out, j[k]);
+        }
+        if let Some(u) = u {
+            write1(&mut out, u[k]);
         }
         if let Some(vc) = mlt_vc {
             write1(&mut out, vc[k]);

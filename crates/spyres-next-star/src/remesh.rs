@@ -1005,6 +1005,12 @@ pub struct StarMesh {
     /// plan's `convective_bdy` function. Part of the mesh's snapshot when
     /// that function is on, so a restored run plans the same.
     accepted_bdys: Option<StepBoundaries>,
+    /// Hydrodynamic split-merge AMR controls (`use_split_merge_amr`, off by
+    /// default).
+    pub amr: crate::amr::AmrControls,
+    /// Staged AMR state produced by [`StarMesh::amr_plan`] for the matching
+    /// [`Mesh::remap`] call.
+    amr_pending: Option<(crate::amr::AmrState, crate::amr::AmrStats)>,
 }
 
 /// The structure's last iterate as it evaluated it (`#2225`).
@@ -1211,6 +1217,8 @@ impl StarMesh {
             iterate: Arc::new(Mutex::new(None)),
             held: None,
             accepted_bdys: None,
+            amr: crate::amr::AmrControls::default(),
+            amr_pending: None,
         }
     }
 
@@ -2490,13 +2498,356 @@ impl StarMesh {
     }
 }
 
+impl StarMesh {
+    fn amr_plan(
+        &mut self,
+        state: &State,
+    ) -> Result<Option<MeshPlan>, EngineError> {
+        if self.amr.split_merge_amr_logtau_zoning {
+            return Err(err(
+                "split_merge_amr_logtau_zoning requires optical depth/opacity \
+                 provider in StarMesh"
+                    .to_owned(),
+            ));
+        }
+        let nz = state.n_zones();
+        let ns = state.x.n_species();
+        let eos_ref = self
+            .eos
+            .as_deref()
+            .ok_or_else(|| err("remeshing is off".to_owned()))?;
+        let mut b = ThermoBatch::default();
+        fill_thermo_batch(&self.net.species, state, &mut b);
+        let mut eos_out = EosOut::default();
+        let mut w = CostCounters::default();
+        Provider::<Exact>::eval_batch(
+            eos_ref,
+            BatchKey::new(state.model_number, PLAN_CHUNK),
+            &b,
+            &mut eos_out,
+            &mut (),
+            &mut w,
+        )
+        .map_err(|e| err(format!("EOS: {e}")))?;
+
+        let xmstar: f64 = state.dm.iter().sum();
+        let mut m = vec![0.0; nz];
+        let mut dq = vec![0.0; nz];
+        let mut q = vec![0.0; nz];
+        let mut acc = state.inner.m;
+        for k in (0..nz).rev() {
+            acc += state.dm[k];
+            m[k] = acc;
+            dq[k] = state.dm[k] / xmstar;
+            q[k] = (acc - state.inner.m) / xmstar;
+        }
+        let r: Vec<f64> = state.ln_r.iter().map(|&v| Exact::exp(v)).collect();
+        let rmid: Vec<f64> = (0..nz)
+            .map(|k| {
+                let r_in = if k + 1 == nz { state.inner.r } else { r[k + 1] };
+                (0.5 * (r_in * r_in * r_in + r[k] * r[k] * r[k])).cbrt()
+            })
+            .collect();
+        let rho: Vec<f64> =
+            state.ln_rho.iter().map(|&v| Exact::exp(v)).collect();
+        let t: Vec<f64> = state.ln_t.iter().map(|&v| Exact::exp(v)).collect();
+        let cgrav_held = self.cgrav.as_ref().map(|c| c.held());
+        let cgrav: Vec<f64> = (0..nz)
+            .map(|k| {
+                cgrav_held.as_ref().map_or_else(
+                    || crate::cgrav::at(&[], k),
+                    |cg| crate::cgrav::at(cg, k),
+                )
+            })
+            .collect();
+        let csound: Vec<f64> = (0..nz)
+            .map(|k| {
+                let cs2 = eos_out.gamma1.val[k]
+                    * Exact::exp(eos_out.ln_p.val[k] - state.ln_rho[k]);
+                if cs2 > 0.0 && cs2.is_finite() {
+                    cs2.sqrt()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let xa: Vec<Vec<f64>> = (0..nz)
+            .map(|k| (0..ns).map(|s| state.x.get(s, k)).collect())
+            .collect();
+        let old_e = eos_out.e.val.clone();
+
+        let mut amr_state = crate::amr::AmrState {
+            dm: state.dm.clone(),
+            m,
+            dq,
+            q,
+            r,
+            rmid,
+            ln_r: state.ln_r.clone(),
+            ln_t: state.ln_t.clone(),
+            t,
+            rho,
+            lnd: state.ln_rho.clone(),
+            energy: eos_out.e.val,
+            lum: state.lum.clone(),
+            xa,
+            u: state.u.clone(),
+            v: state.vel.clone(),
+            v_center: 0.0,
+            j_rot: state.j_rot.clone(),
+            cgrav,
+            alpha_mlt: vec![0.0; nz],
+            d_mix: vec![0.0; nz],
+            mlt_vc: vec![0.0; nz],
+            csound,
+            tau: vec![0.0; nz],
+            opacity: vec![0.0; nz],
+            has_undergone_remesh: vec![false; nz],
+            r_center: state.inner.r,
+            m_center: state.inner.m,
+            l_center: state.inner.l,
+            xmstar,
+            num_hydro_merges: 0,
+            num_hydro_splits: 0,
+        };
+
+        struct StarMeshAmrEos<'a> {
+            eos: &'a OracleEos,
+            species: &'a crate::species::Species,
+            model_number: u64,
+            next_key: u32,
+        }
+
+        impl crate::amr::AmrEos for StarMeshAmrEos<'_> {
+            fn solve_ln_t_for_energy(
+                &mut self,
+                cell: usize,
+                xa: &[f64],
+                rho: f64,
+                target_e: f64,
+                ln_t_guess: f64,
+            ) -> Result<f64, String> {
+                let ns = xa.len();
+                let mut x_sm = SpeciesMajor::zeros(ns, 1);
+                for (s, &xv) in xa.iter().enumerate() {
+                    x_sm.set(s, 0, xv);
+                }
+                let (abar, zbar) = abar_zbar(self.species, &x_sm, 0);
+                let mut ln_t = ln_t_guess;
+                let ln_rho = Exact::ln(rho);
+                for _iter in 0..30_u32 {
+                    let b = ThermoBatch {
+                        first_zone: cell,
+                        ln_rho: vec![ln_rho],
+                        ln_t: vec![ln_t],
+                        abar: vec![abar],
+                        zbar: vec![zbar],
+                        x: x_sm.clone(),
+                        eta: Vec::new(),
+                    };
+                    let mut out = EosOut::default();
+                    let mut w = CostCounters::default();
+                    let key = BatchKey::new(
+                        self.model_number,
+                        PLAN_CHUNK + 700 + self.next_key,
+                    );
+                    self.next_key = self.next_key.wrapping_add(1);
+                    Provider::<Exact>::eval_batch(
+                        self.eos,
+                        key,
+                        &b,
+                        &mut out,
+                        &mut (),
+                        &mut w,
+                    )
+                    .map_err(|e| format!("AMR EOS: {e}"))?;
+                    let r = out.e.val[0] - target_e;
+                    if r.abs() <= 1.0e-13 * target_e.abs() {
+                        return Ok(ln_t);
+                    }
+                    let de = out.e.d_ln_t[0];
+                    if !(de.is_finite() && de != 0.0) {
+                        return Err(format!(
+                            "AMR EOS: singular de/dlnT at cell {cell}"
+                        ));
+                    }
+                    let step = (-r / de).clamp(-MAX_DLNT_STEP, MAX_DLNT_STEP);
+                    ln_t += step;
+                }
+                Err(format!(
+                    "AMR EOS: lnT inversion did not converge at cell {cell}"
+                ))
+            }
+        }
+
+        let mut adapter = StarMeshAmrEos {
+            eos: eos_ref,
+            species: &self.net.species,
+            model_number: state.model_number,
+            next_key: 0,
+        };
+        let stats = crate::amr::remesh_split_merge(
+            &mut amr_state,
+            &self.amr,
+            &mut adapter,
+        )
+        .map_err(err)?;
+        if stats.num_split == 0
+            && stats.num_merge == 0
+            && stats.emergency_splits == 0
+            && stats.emergency_merges == 0
+        {
+            return Ok(None);
+        }
+        let dm = amr_state.dm.clone();
+        self.old_dm = state.dm.clone();
+        self.old_e = old_e;
+        self.amr_pending = Some((amr_state, stats));
+        Ok(Some(MeshPlan { dm }))
+    }
+
+    fn amr_remap(
+        &mut self,
+        plan: &MeshPlan,
+        from: &State,
+        to: &mut State,
+        amr_state: crate::amr::AmrState,
+        stats: crate::amr::AmrStats,
+    ) -> Result<EstimatorTerm, EngineError> {
+        if self.old_dm != from.dm || amr_state.dm != plan.dm {
+            return Err(err("AMR remap without a matching plan".to_owned()));
+        }
+        if from
+            .fields
+            .iter()
+            .any(|f| f.policy != RemapPolicy::FacePoint)
+        {
+            return Err(err(
+                "AMR remap only supports FacePoint ZoneFields".to_owned()
+            ));
+        }
+        let nz = amr_state.nz();
+        let mut fields = Vec::with_capacity(from.fields.len());
+        if !from.fields.is_empty() {
+            let mut same = vec![None; nz];
+            let mut old_m = 0.0;
+            let mut new_m = 0.0;
+            let mut j = 0;
+            for (k, &dm_new) in amr_state.dm.iter().enumerate() {
+                while j + 1 < from.dm.len() && old_m < new_m {
+                    old_m += from.dm[j];
+                    j += 1;
+                }
+                if (old_m - new_m).abs() == 0.0 {
+                    same[k] = Some(j);
+                }
+                new_m += dm_new;
+            }
+            for f in &from.fields {
+                let values = crate::conv_speed::remap_faces(
+                    &from.dm,
+                    &f.values,
+                    &amr_state.dm,
+                    &same,
+                )
+                .map_err(err)?;
+                fields.push(ZoneField {
+                    name: f.name,
+                    owner: f.owner,
+                    policy: f.policy,
+                    values,
+                });
+            }
+        }
+        let ns = from.x.n_species();
+        let mut x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            for s in 0..ns {
+                x.set(s, k, amr_state.xa[k][s]);
+            }
+        }
+        let c_from = self.cgrav.as_ref().map(|c| c.held()).unwrap_or_default();
+        let out = State {
+            dm: amr_state.dm,
+            ln_rho: amr_state.lnd,
+            ln_t: amr_state.ln_t,
+            ln_r: amr_state.ln_r,
+            lum: amr_state.lum,
+            vel: amr_state.v,
+            u: amr_state.u,
+            j_rot: amr_state.j_rot,
+            x,
+            age: from.age,
+            dt: from.dt,
+            model_number: from.model_number,
+            inner: spyres_next_engine::state::InnerBoundary {
+                m: amr_state.m_center,
+                r: amr_state.r_center,
+                l: amr_state.l_center,
+            },
+            fields,
+        };
+        let eg0 = grav_energy(from, &c_from);
+        let eg1 = grav_energy(&out, &amr_state.cgrav);
+        let value = if eg0 == 0.0 {
+            0.0
+        } else {
+            ((eg1 - eg0) / eg0).abs()
+        };
+        *to = out;
+        if let Ok(mut r) = self.old_energy.lock() {
+            *r = Some(OldEnergy {
+                dm: self.old_dm.clone(),
+                e: self.old_e.clone(),
+                moved: vec![None; nz],
+            });
+        }
+        if let Ok(mut r) = self.remap_record.lock() {
+            *r = Some(RemapRecord {
+                old_e: self.old_e.clone(),
+                moved: vec![None; nz],
+                pe_shift: 0.0,
+                pe_clamped: 0,
+                degenerate_cells: 0,
+                cgrav_old: c_from,
+                cgrav_new: amr_state.cgrav,
+            });
+        }
+        self.old_state = None;
+        self.last_ln_t_shift.clear();
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if self.once {
+            self.enabled = false;
+        }
+        self.stats.remeshes += 1;
+        self.stats.splits += (stats.num_split + stats.emergency_splits) as u64;
+        self.stats.merges += (stats.num_merge + stats.emergency_merges) as u64;
+        Ok(EstimatorTerm {
+            source: ErrorSource::Remap,
+            value,
+        })
+    }
+}
+
 impl<P: MathPolicy> Mesh<P> for StarMesh {
+    fn carries_cell_velocity(&self) -> bool {
+        self.amr.use_split_merge_amr
+    }
+
     fn plan(
         &mut self,
         state: &State,
         _budget: &ErrorBudget,
     ) -> Result<Option<MeshPlan>, EngineError> {
         self.ops.clear();
+        self.amr_pending = None;
+        if self.amr.use_split_merge_amr && self.enabled {
+            if self.skip_first_plan {
+                self.skip_first_plan = false;
+                return Ok(None);
+            }
+            return self.amr_plan(state);
+        }
         let debug = std::env::var("STAR_REMESH_DEBUG").is_ok();
         let t0 = std::time::Instant::now();
         let out = self.plan_inner(state);
@@ -2518,6 +2869,9 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         to: &mut State,
         _work: &mut CostCounters,
     ) -> Result<EstimatorTerm, EngineError> {
+        if let Some((amr_state, stats)) = self.amr_pending.take() {
+            return self.amr_remap(plan, from, to, amr_state, stats);
+        }
         if self.old_dm != from.dm || self.ops.is_empty() {
             return Err(err("remap without a matching plan".into()));
         }
@@ -2894,6 +3248,7 @@ impl StarMesh {
             ln_r: parents.iter().map(|&k| from.ln_r[k]).collect(),
             lum: parents.iter().map(|&k| from.lum[k]).collect(),
             vel: None,
+            u: None,
             j_rot: None,
             x: {
                 let mut x = SpeciesMajor::zeros(ns, parents.len());
@@ -3296,6 +3651,7 @@ impl StarMesh {
             ln_r: Vec::with_capacity(nn),
             lum: Vec::with_capacity(nn),
             vel: None,
+            u: None,
             j_rot: None,
             x: SpeciesMajor::zeros(ns, nn),
             age: from.age,
@@ -5151,6 +5507,7 @@ mod tests {
             ln_r: vec![13.815_510, 13.815_509, 13.815_508],
             lum: vec![1.0e34, 1.0e34, 1.0e34],
             vel: None,
+            u: None,
             j_rot: None,
             x,
             age: 0.0,
@@ -5231,6 +5588,7 @@ mod tests {
             ln_r: vec![10.0_f64.ln(), 8.0_f64.ln(), 5.0_f64.ln()],
             lum: vec![1.0e33; 3],
             vel: None,
+            u: None,
             j_rot: None,
             x: SpeciesMajor::zeros(1, 3),
             age: 0.0,
@@ -5269,6 +5627,7 @@ mod tests {
                 ln_r,
                 lum: vec![1.0e33; n],
                 vel: None,
+                u: None,
                 j_rot: None,
                 x: SpeciesMajor::zeros(1, n),
                 age: 0.0,
@@ -5376,6 +5735,7 @@ mod tests {
             ln_r: vec![13.815_5, 13.815_5],
             lum: vec![1.0e34, 1.0e34],
             vel: None,
+            u: None,
             j_rot: None,
             x,
             age: 0.0,

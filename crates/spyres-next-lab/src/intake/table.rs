@@ -2554,6 +2554,12 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "use_momentum_outer_bc"),
     ("controls", "use_simple_es_for_kap"),
     ("controls", "okay_to_remesh"),
+    ("controls", "use_split_merge_amr"),
+    ("controls", "split_merge_amr_log_zoning"),
+    ("controls", "split_merge_amr_nz_baseline"),
+    ("controls", "split_merge_amr_max_iters"),
+    ("controls", "split_merge_amr_maxlong"),
+    ("controls", "split_merge_amr_maxshort"),
     ("controls", "mesh_delta_coeff"),
     ("controls", "min_dq_for_xa_convective"),
     ("controls", "min_dq"),
@@ -4933,6 +4939,64 @@ pub fn classify(
             cfg.remesh = remesh;
             cfg.remesh_once = false;
             Class::Honoured(if remesh { "remesh every step" } else { "no remeshing" }.to_owned())
+        }
+        "use_split_merge_amr" => {
+            let on = flag(get(name))?;
+            cfg.amr.use_split_merge_amr = on;
+            Class::Honoured(if on {
+                "split-merge AMR enabled (adjust_mesh_split_merge.f90)"
+            } else {
+                "off at its default (evolve.f90:1975)"
+            }
+            .to_owned())
+        }
+        "split_merge_amr_log_zoning" => {
+            let on = flag(get(name))?;
+            cfg.amr.split_merge_amr_log_zoning = on;
+            Class::Honoured(format!("split_merge_amr_log_zoning = {on}"))
+        }
+        "split_merge_amr_nz_baseline" => {
+            let raw = real(get(name))?;
+            if raw.is_finite() && raw >= 1.0 {
+                #[allow(clippy::cast_possible_truncation)]
+                let n = raw.round() as i64;
+                cfg.amr.split_merge_amr_nz_baseline = n;
+                Class::Honoured(format!("split_merge_amr_nz_baseline = {n}"))
+            } else {
+                refused(name, "must be >= 1")
+            }
+        }
+        "split_merge_amr_max_iters" => {
+            let raw = real(get(name))?;
+            if raw.is_finite() && raw >= 0.0 {
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss
+                )]
+                let n = raw.round() as usize;
+                cfg.amr.split_merge_amr_max_iters = n;
+                Class::Honoured(format!("split_merge_amr_max_iters = {n}"))
+            } else {
+                refused(name, "must be >= 0")
+            }
+        }
+        "split_merge_amr_maxlong" => {
+            let c = real(get(name))?;
+            if c.is_finite() && c > 0.0 {
+                cfg.amr.split_merge_amr_max_long = c;
+                Class::Honoured(format!("split_merge_amr_MaxLong = {c}"))
+            } else {
+                refused(name, "must be finite and > 0")
+            }
+        }
+        "split_merge_amr_maxshort" => {
+            let c = real(get(name))?;
+            if c.is_finite() && c > 0.0 {
+                cfg.amr.split_merge_amr_max_short = c;
+                Class::Honoured(format!("split_merge_amr_MaxShort = {c}"))
+            } else {
+                refused(name, "must be finite and > 0")
+            }
         }
         "mesh_delta_coeff" => {
             let c = real(get(name))?;

@@ -7,17 +7,15 @@ use spyres_next_star::hooks::{
 };
 
 use spyres_next_num::{Exact, MathPolicy};
-use spyres_next_star::consts::{L_SUN, M_SUN};
+use spyres_next_star::consts::{L_SUN, M_SUN, R_SUN};
 use spyres_next_star::physics::face_masses;
 
 use crate::CaseValues;
 
-/// `hse_riemann`'s `extras_finish_step` (`src/run_star_extras.f90:197-215`):
-/// stop once a supersonic face lies outside `x_ctrl(9)` Rsun, and nothing
-/// when `x_ctrl(9) <= 0` (`:207`). No inlist of the case sets `x_ctrl(9)`,
-/// so it holds MESA's default 0 (`star/defaults/controls.defaults:11921`)
-/// and the stop never acts; a positive value is refused at the first step,
-/// because the supersonic test is not ported.
+/// `hse_riemann`'s `extras_finish_step` and `extras_after_evolve`
+/// (`src/run_star_extras.f90:78-89, 197-215`): stop once a supersonic face
+/// lies outside `x_ctrl(9)` Rsun (when `x_ctrl(9) > 0`), and at the end of
+/// the run check `max_abs_v_div_cs <= 0.1` and `time >= 0.99e5 s`.
 #[derive(Debug, Clone, Copy)]
 pub struct ShockStop {
     /// `x_ctrl(9)`, the target radius (Rsun).
@@ -42,8 +40,7 @@ const HSE_RIEMANN: Declaration = Declaration {
     redo_or_retry: &[],
     redo: &[],
     other_hooks: &[],
-    not_written: &["end-of-run Mach-number and stop-time check \
-         (src/run_star_extras.f90:78-89)"],
+    not_written: &[],
 };
 
 impl StarHooks for ShockStop {
@@ -53,17 +50,79 @@ impl StarHooks for ShockStop {
 
     fn finish_step(
         &mut self,
-        _view: &FinishView<'_>,
+        view: &FinishView<'_>,
         _stopping: bool,
     ) -> Result<StepAction, String> {
         if self.r_target <= 0.0 {
             return Ok(StepAction::Continue);
         }
-        Err(format!(
-            "x_ctrl(9) = {}: the supersonic-shock stop of \
-             src/run_star_extras.f90:208-214 is not ported",
-            self.r_target
-        ))
+        let Some(vel) = view.state.u.as_ref().or(view.state.vel.as_ref())
+        else {
+            return Err(format!(
+                "x_ctrl(9) = {}: supersonic-shock stop requires velocity \
+                 state (src/run_star_extras.f90:208-214)",
+                self.r_target
+            ));
+        };
+        let eos = &view.derived.eos;
+        for (k, &v_k) in vel.iter().enumerate() {
+            let cs2 = eos.gamma1.val[k]
+                * Exact::exp(eos.ln_p.val[k] - view.state.ln_rho[k]);
+            if cs2 <= 0.0 || !cs2.is_finite() {
+                continue;
+            }
+            let r_k = Exact::exp(view.state.ln_r[k]);
+            if v_k > cs2.sqrt() && r_k > self.r_target * R_SUN {
+                return Ok(StepAction::Terminate(format!(
+                    "shock has reached target location {:.6}",
+                    r_k / R_SUN
+                )));
+            }
+        }
+        Ok(StepAction::Continue)
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        let Some(max_abs_v) = view.end_diags.and_then(|d| d.max_abs_v_div_cs)
+        else {
+            return Ok(Some(Ending {
+                values: vec![("age_s", view.state.age)],
+                lines: vec![
+                    "max_abs_v_div_cs unavailable at end of run".to_owned()
+                ],
+                verdict: CheckVerdict::None,
+            }));
+        };
+        let (verdict, msg) = if max_abs_v > 0.1 {
+            (
+                CheckVerdict::Failed,
+                format!("max_abs_v_div_cs is too large {max_abs_v:.6e}"),
+            )
+        } else if view.state.age < 0.99e5 {
+            (
+                CheckVerdict::Failed,
+                format!(
+                    "stop time should be 1d5 seconds {:.6e}",
+                    view.state.age
+                ),
+            )
+        } else {
+            (
+                CheckVerdict::Passed,
+                format!("max_abs_v_div_cs is small enough {max_abs_v:.6e}"),
+            )
+        };
+        Ok(Some(Ending {
+            values: vec![
+                ("max_abs_v_div_cs", max_abs_v),
+                ("age_s", view.state.age),
+            ],
+            lines: vec![msg],
+            verdict,
+        }))
     }
 }
 
@@ -1056,6 +1115,55 @@ mod rcrb_tests {
         assert!(
             for_case("R_CrB_star", &One("x_logical_ctrl(1)", "maybe")).is_err()
         );
+    }
+
+    #[test]
+    fn shock_stop_after_evolve_checks_mach_and_age() {
+        use super::ShockStop;
+        use spyres_next_engine::state::State;
+        use spyres_next_star::hooks::{
+            CheckVerdict, EndDiags, EndView, StarHooks,
+        };
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::species::Species;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let run = |age: f64, mach: Option<f64>| {
+            let s = State {
+                dm: vec![1.0],
+                ln_r: vec![1.0],
+                ln_t: vec![1.0],
+                ln_rho: vec![1.0],
+                lum: vec![1.0],
+                age,
+                ..State::default()
+            };
+            let r = Report::new(&s, &sp, &[], ReportControls::default());
+            let diags = EndDiags {
+                max_abs_v_div_cs: mach,
+                ..EndDiags::default()
+            };
+            let mut hook = ShockStop { r_target: 0.0 };
+            hook.after_evolve(&EndView {
+                state: &s,
+                species: &sp,
+                report: &r,
+                stop: "max_age",
+                brunt_n2_comp: None,
+                end_diags: Some(&diags),
+            })
+            .expect("after_evolve")
+            .expect("ending")
+        };
+
+        let ok = run(1.0e5, Some(0.05));
+        assert_eq!(ok.verdict, CheckVerdict::Passed);
+        let high_mach = run(1.0e5, Some(0.15));
+        assert_eq!(high_mach.verdict, CheckVerdict::Failed);
+        let early = run(5.0e4, Some(0.01));
+        assert_eq!(early.verdict, CheckVerdict::Failed);
+        let missing = run(1.0e5, None);
+        assert_eq!(missing.verdict, CheckVerdict::None);
     }
 }
 

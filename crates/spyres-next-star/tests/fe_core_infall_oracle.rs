@@ -300,6 +300,7 @@ fn made_up(nz: usize, fe_cells: usize, v: Option<Vec<f64>>) -> State {
         ln_r: (0..nz).map(|k| 22.0 - 0.1 * k as f64).collect(),
         lum: vec![1e38; nz],
         vel: v,
+        u: None,
         j_rot: None,
         x,
         age: 0.0,

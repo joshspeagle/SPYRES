@@ -287,6 +287,9 @@ pub struct EndDiags {
     /// Photospheric radius `r_phot` (`cm`) at end of run, when rotation is
     /// active.
     pub r_phot_cm: Option<f64>,
+    /// Maximum `|v| / c_s` across all zones at end of run (`vel`, or `u`
+    /// when `u_flag` is active).
+    pub max_abs_v_div_cs: Option<f64>,
 }
 
 /// What [`StarHooks::after_evolve`] sees: the last state of the run and
@@ -1274,6 +1277,7 @@ mod tests {
             ln_r: vec![0.0; nz],
             lum: vec![0.0; nz],
             vel: None,
+            u: None,
             j_rot: None,
             x: SpeciesMajor::zeros(1, nz),
             age: 0.0,

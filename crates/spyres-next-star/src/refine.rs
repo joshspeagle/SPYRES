@@ -61,6 +61,7 @@ pub fn refine(state: &State, n: usize) -> Result<State, StarError> {
         ln_r: Vec::with_capacity(nn),
         lum: Vec::with_capacity(nn),
         vel: None,
+        u: None,
         j_rot: None,
         x: SpeciesMajor::zeros(state.x.n_species(), nn),
         age: state.age,

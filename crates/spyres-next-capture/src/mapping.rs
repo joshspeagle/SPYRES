@@ -261,7 +261,9 @@ pub fn state_from_zones(
             VarClass::Structure(StructVar::Lum) => &mut cols[3],
             VarClass::Structure(StructVar::Vel) => &mut cols[4],
             VarClass::AngularMomentum => &mut j_rot_col,
-            VarClass::Mesh(_) | VarClass::Composition(_) => {
+            VarClass::Mesh(_)
+            | VarClass::Composition(_)
+            | VarClass::Structure(StructVar::CellVel) => {
                 return Err(CaptureError::UnsupportedVariable(name.clone()));
             }
         };
@@ -292,6 +294,7 @@ pub fn state_from_zones(
         ln_r: required(2, "lnR")?,
         lum: required(3, "L")?,
         vel: cols[4].map(column),
+        u: None,
         j_rot: j_rot_col.map(column),
         x,
         age,

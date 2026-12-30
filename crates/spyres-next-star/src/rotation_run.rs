@@ -343,6 +343,7 @@ mod tests {
             },
             j_rot: None,
             vel: None,
+            u: None,
             fields: Vec::new(),
         }
     }

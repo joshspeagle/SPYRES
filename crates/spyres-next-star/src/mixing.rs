@@ -593,6 +593,14 @@ impl ConvectiveMixing {
             component: "star-conv-premix",
             message,
         };
+        if state.u.is_some() {
+            // `#2225`: no case checks premixing with the cell velocity.
+            return Err(fail(
+                "conv_premix with the cell velocity u (u_flag) is not \
+                 supported"
+                    .to_owned(),
+            ));
+        }
         // Rotational `ft_rot / fp_rot` factors (`turb_info.f90:125-129`);
         // `conv_premix` leaves `state.j_rot` and `state.dm` bit-identical so
         // total angular momentum `J = sum dm_k j_rot_k` is unchanged

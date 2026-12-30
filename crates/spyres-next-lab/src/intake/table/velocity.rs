@@ -36,7 +36,109 @@ pub(super) fn classify(
     cfg: &mut StarConfig,
 ) -> Option<Class> {
     let on = |g: &str, n: &str| flag(v.get(g, n, 1)) == Some(true);
+    // MESA's cell velocities (`u_flag`), asked by the part.
+    let u_asked = on("star_job", "change_u_flag")
+        || on("star_job", "change_initial_u_flag");
+    let u_on = u_asked && on("star_job", "new_u_flag");
     match (group, name) {
+        (
+            "star_job",
+            "change_u_flag" | "change_initial_u_flag" | "new_u_flag",
+        ) => {
+            if !u_asked {
+                return Some(if name == "new_u_flag" {
+                    Class::Inert("read only with change_u_flag or change_initial_u_flag, both off (run_star_support.f90:2058-2059)")
+                } else {
+                    Class::Honoured("no change of u_flag".to_owned())
+                });
+            }
+            cfg.u_flag = Some(u_on);
+            Some(Class::Honoured(format!(
+                "u_flag {u_on}: {} (star/private/set_flags.f90:122-219, set_u_flag)",
+                if u_on {
+                    "cell velocities u from the face velocities, or 0, and the HLLC hydrodynamics (hydro_riemann.f90)"
+                } else {
+                    "the start state's cell velocities are dropped"
+                }
+            )))
+        }
+        ("controls", "use_compression_outer_bc") if u_on => {
+            let want = on(group, name);
+            cfg.riemann.compression_bc = want;
+            Some(if want {
+                Class::Honoured(
+                    "the momentum row of cell 1 is the compression boundary (hydro_eqns.f90:1084-1100)"
+                        .to_owned(),
+                )
+            } else {
+                refused(
+                    name,
+                    "with u_flag only the compression outer boundary is provided (#2225)",
+                )
+            })
+        }
+        ("controls", "use_dprad_dm_form_of_t_gradient_eqn") if u_on => {
+            let want = on(group, name);
+            cfg.riemann.dprad_form = want;
+            Some(if want {
+                Class::Honoured(
+                    "temperature row dPrad/dm = -dm_bar kap_face L_rad / (c A^2) (hydro_temperature.f90:43-155)"
+                        .to_owned(),
+                )
+            } else {
+                refused(
+                    name,
+                    "with u_flag only the dPrad/dm temperature row is provided (#2225)",
+                )
+            })
+        }
+        ("controls", "min_kap_for_dprad_dm_eqn") if u_on => {
+            let k = real(v.get(group, name, 1))?;
+            cfg.riemann.min_kap_for_dprad = k;
+            Some(Class::Honoured(format!(
+                "floor {k:e} cm^2/g on the face opacity of the dPrad/dm row (hydro_temperature.f90:96-97)"
+            )))
+        }
+        ("controls", "use_flux_limiting_with_dprad_dm_form") if u_on => {
+            Some(if on(group, name) {
+                refused(
+                    name,
+                    "flux limiting in the dPrad/dm row is not implemented",
+                )
+            } else {
+                Class::Honoured(
+                    "off: no flux limiting (hydro_temperature.f90:107-114)"
+                        .to_owned(),
+                )
+            })
+        }
+        ("controls", "velocity_logt_lower_bound") if u_on => {
+            let b = real(v.get(group, name, 1))?;
+            cfg.riemann.velocity_log_t_lower_bound = b;
+            Some(Class::Honoured(format!(
+                "the radius row forces u = 0 where the start log T < {b} (hydro_momentum.f90:561-575)"
+            )))
+        }
+        ("controls", "max_dt_yrs_for_velocity_logt_lower_bound") if u_on => {
+            let y = real(v.get(group, name, 1))?;
+            cfg.riemann.max_dt_yrs_for_velocity_log_t_lower_bound = y;
+            Some(Class::Honoured(format!(
+                "velocity_logT_lower_bound acts while dt < {y:e} yr (hydro_momentum.f90:563-564)"
+            )))
+        }
+        ("controls", "include_u_in_correction_limits") => {
+            Some(if flag(v.get(group, name, 1)) == Some(false) {
+                refused(
+                    name,
+                    "the correction of u always counts in the Newton norm",
+                )
+            } else {
+                Class::Honoured(
+                    "the correction of u counts in the Newton norm (solver_support.f90:352-356)"
+                        .to_owned(),
+                )
+            })
+        }
         (
             "star_job",
             "change_v_flag" | "change_initial_v_flag" | "new_v_flag",

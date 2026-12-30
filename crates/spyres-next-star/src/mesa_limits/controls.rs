@@ -94,6 +94,7 @@ const INTEGER_CONTROLS: &[&str] = &[
     "diffusion_steps_hard_limit",
     "diffusion_iters_limit",
     "diffusion_iters_hard_limit",
+    "min_k_for_dt_div_min_dr_div_cs_limit",
 ];
 
 /// A real control's value: a real, or an integer as Fortran accepts it.
@@ -483,6 +484,12 @@ controls! {
     dt_div_dt_cell_collapse_hard_limit: f64 = -1.0;
     dt_div_min_dr_div_cs_limit: f64 = -1.0;
     dt_div_min_dr_div_cs_hard_limit: f64 = -1.0;
+    min_k_for_dt_div_min_dr_div_cs_limit: f64 = 20.0;
+    min_q_for_dt_div_min_dr_div_cs_limit: f64 = 0.005;
+    max_q_for_dt_div_min_dr_div_cs_limit: f64 = 0.995;
+    check_remnant_only_for_dt_div_min_dr_div_cs_limit: bool = false;
+    min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit: f64 = 0.8;
+    min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit: f64 = 0.01;
     delta_hr_limit: f64 = -1.0;
     delta_hr_hard_limit: f64 = -1.0;
     delta_hr_ds_l: f64 = 1.0;
@@ -617,17 +624,9 @@ const OFF_RULES: &[OffRule] = &[
         "cell collapse times (velocities) are not passed to the limits",
     ),
     (
-        &[
-            "dt_div_min_dr_div_cs_limit",
-            "dt_div_min_dr_div_cs_hard_limit",
-        ],
-        |c| {
-            both_off(
-                c.dt_div_min_dr_div_cs_limit,
-                c.dt_div_min_dr_div_cs_hard_limit,
-            )
-        },
-        "sound crossing times are not passed to the limits",
+        &["check_remnant_only_for_dt_div_min_dr_div_cs_limit"],
+        |c| !c.check_remnant_only_for_dt_div_min_dr_div_cs_limit,
+        "the remnant mass (star_utils.f90, get_remnant_mass) is not computed",
     ),
     (
         &["mix_factor"],

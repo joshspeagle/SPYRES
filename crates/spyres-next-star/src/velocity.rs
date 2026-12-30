@@ -420,6 +420,7 @@ mod tests {
             ln_r: vec![0.0; 3],
             lum: vec![0.0; 3],
             vel,
+            u: None,
             j_rot: None,
             x: SpeciesMajor::zeros(1, 3),
             age: 0.0,

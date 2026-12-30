@@ -374,6 +374,66 @@ pub fn lnuc_slot(on: bool) -> Option<Arc<AtomicU64>> {
     on.then(|| Arc::new(AtomicU64::new(f64::NAN.to_bits())))
 }
 
+/// The sound speeds of a try with the cell velocity `u` (cm s^-1, cells
+/// surface first): MESA's `csound` of the solved trial and `csound_start`,
+/// which `set_abs_du_div_cs` and `min_dr_div_cs` read
+/// (`star/private/star_utils.f90:1268-1325, 1488-1541`). Written by the
+/// structure at the end of each try, after the trial's microphysics is
+/// refreshed, as MESA's are by `set_hydro_vars` before the limits.
+#[derive(Debug, Clone, Default)]
+pub struct Sound {
+    /// `sqrt(gamma1 P / rho)` of the trial.
+    pub cs: Vec<f64>,
+    /// The same at the start of the step.
+    pub cs_start: Vec<f64>,
+}
+
+/// A shared [`Sound`].
+pub type SoundSlot = Arc<Mutex<Sound>>;
+
+/// MESA's `abs_du_plus_cs` and `abs_du_div_cs` with the cell velocity
+/// (`set_abs_du_div_cs`, `star/private/star_utils.f90:1290-1317`), cells
+/// surface first, for `u_start` and the sound speeds `cs` and `cs_start`
+/// (all of `nz >= 3` cells), with MESA's three in-place smoothing passes of
+/// `abs_du_div_cs`.
+#[must_use]
+pub fn abs_du_div_cs(
+    u_start: &[f64],
+    cs: &[f64],
+    cs_start: &[f64],
+) -> (Vec<f64>, Vec<f64>) {
+    let nz = u_start.len();
+    let mut plus = vec![0.0; nz];
+    let mut div = vec![0.0; nz];
+    for i in 1..nz - 1 {
+        let du = (u_start[i] - u_start[i + 1])
+            .abs()
+            .max((u_start[i] - u_start[i - 1]).abs());
+        let lo = i.saturating_sub(5);
+        let hi = (i + 5).min(nz - 1);
+        let c = cs[lo..=hi]
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        plus[i] = du + c;
+        div[i] = du / c;
+    }
+    let du = (u_start[nz - 1] - u_start[nz - 2]).abs();
+    plus[nz - 1] = du + cs_start[nz - 1];
+    div[nz - 1] = du / cs_start[nz - 1];
+    let du = (u_start[1] - u_start[2]).abs();
+    plus[1] = du + cs_start[1];
+    div[1] = du / cs_start[1];
+    plus[0] = plus[1];
+    div[0] = div[1];
+    for _ in 0..3 {
+        for i in 1..nz - 1 {
+            div[i] = (div[i - 1] + div[i] + div[i + 1]) / 3.0;
+        }
+    }
+    (plus, div)
+}
+
 /// One check's result: no write to its slot, a ratio, a retry or a stop.
 #[derive(Debug, Clone, PartialEq)]
 enum Ck {
@@ -668,6 +728,7 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::DMSTAR, MesaLimits::dmstar),
     (tlim::ADJUST_J_Q, MesaLimits::adjust_j_q),
     (tlim::LGL, MesaLimits::dlg_l),
+    (tlim::DT_DIV_MIN_DR_DIV_CS, MesaLimits::dt_div_min_dr_div_cs),
     (tlim::DELTA_HR, MesaLimits::delta_hr),
     (tlim::DX_NUC_DROP, MesaLimits::dx_nuc_drop),
 ];
@@ -845,6 +906,9 @@ pub struct MesaLimits {
     pub doing_relax: bool,
     /// `L_nuc / L_surf` of the try, written by the structure solve.
     lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// The try's sound speeds with the cell velocity `u`, written by the
+    /// structure ([`SoundSlot`]).
+    sound: Option<SoundSlot>,
     /// The try's burning powers, written by the structure solve.
     burn_powers: Option<PowerSlot>,
     /// The last judged try's powers, which become `powers_old` when it is
@@ -1040,6 +1104,7 @@ impl MesaLimits {
             adjust_j_q: None,
             doing_relax: false,
             lnuc_div_l: None,
+            sound: None,
             burn_powers: None,
             pending_powers: None,
             powers_old: None,
@@ -1102,6 +1167,16 @@ impl MesaLimits {
     #[must_use]
     pub fn with_lnuc_div_l(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
         self.lnuc_div_l = slot;
+        self
+    }
+
+    /// Takes the sound speeds of each try with the cell velocity `u` from
+    /// `slot`, which the structure fills
+    /// ([`crate::physics::StarStructure::sound`]), for
+    /// `dt_div_min_dr_div_cs_limit`.
+    #[must_use]
+    pub fn with_sound(mut self, slot: Option<SoundSlot>) -> Self {
+        self.sound = slot;
         self
     }
 
@@ -2102,6 +2177,113 @@ impl MesaLimits {
             c.time_delta_coeff,
             t.skip_hard,
             "delta_lgT_max_at_high_T",
+        ))
+    }
+
+    /// `check_dt_div_min_dr_div_cs` (`timestep.f90:2070-2095`) with
+    /// `min_dr_div_cs` (`star/private/star_utils.f90:1488-1541`): the
+    /// step over the shortest `dr / (|du| + cs)` of the cells where the
+    /// start velocity is at least `min_abs_u_div_cs` of the sound speed
+    /// and the velocity jump at least `min_abs_du_div_cs` of it. Without
+    /// face or cell velocities MESA's `min_dr_div_cs` is `1d99`; with face
+    /// velocities (`v_flag`) the check is not transcribed and stops the
+    /// run. `q` of a face is the mass between it and the inner boundary
+    /// over the envelope's (`m = M_center + q xmstar`), summed here from the
+    /// cell masses. `check_remnant_only_for_dt_div_min_dr_div_cs_limit` is
+    /// refused at setup, so MESA's `m(k) > remnant_mass` test never skips.
+    fn dt_div_min_dr_div_cs(&self, t: &Try) -> Ck {
+        let c = &self.controls;
+        if self.doing_relax || c.dt_div_min_dr_div_cs_limit <= 0.0 {
+            return Ck::Set(0.0);
+        }
+        let min_dr_div_cs = match (&t.s0.u, &t.s0.vel) {
+            (None, None) => 1e99,
+            (None, Some(_)) => {
+                return Ck::Stop(
+                    "dt_div_min_dr_div_cs_limit with face velocities \
+                     (v_flag) is not transcribed"
+                        .to_owned(),
+                );
+            }
+            (Some(u_start), _) => {
+                let Some(sound) = self
+                    .sound
+                    .as_ref()
+                    .and_then(|m| m.lock().ok().map(|v| v.clone()))
+                else {
+                    return Ck::Stop(
+                        "dt_div_min_dr_div_cs_limit: the structure passed \
+                         no sound speeds"
+                            .to_owned(),
+                    );
+                };
+                let s1 = t.s1;
+                let nz = s1.n_zones();
+                if u_start.len() != nz
+                    || sound.cs.len() != nz
+                    || sound.cs_start.len() != nz
+                    || nz < 3
+                {
+                    return Ck::Stop(format!(
+                        "dt_div_min_dr_div_cs_limit: {} start velocities, \
+                         {} and {} sound speeds for {nz} cells",
+                        u_start.len(),
+                        sound.cs.len(),
+                        sound.cs_start.len()
+                    ));
+                }
+                let (plus, div) =
+                    abs_du_div_cs(u_start, &sound.cs, &sound.cs_start);
+                // q of every face, from the centre.
+                let xmstar: f64 = s1.dm.iter().sum();
+                let mut q = vec![0.0; nz];
+                let mut acc = 0.0;
+                for i in (0..nz).rev() {
+                    acc += s1.dm[i];
+                    q[i] = acc / xmstar;
+                }
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss
+                )]
+                let k_min = (c.min_k_for_dt_div_min_dr_div_cs_limit.max(1.0)
+                    as usize)
+                    - 1;
+                let mut best = 1e99;
+                for i in k_min..nz.saturating_sub(1) {
+                    if q[i] > c.max_q_for_dt_div_min_dr_div_cs_limit {
+                        continue;
+                    }
+                    if q[i] < c.min_q_for_dt_div_min_dr_div_cs_limit {
+                        break;
+                    }
+                    if u_start[i].abs() / sound.cs[i]
+                        < c.min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit
+                    {
+                        continue;
+                    }
+                    if div[i]
+                        < c.min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit
+                    {
+                        continue;
+                    }
+                    let dr =
+                        Exact::exp(s1.ln_r[i]) - Exact::exp(s1.ln_r[i + 1]);
+                    let dt = dr / plus[i];
+                    if dt < best {
+                        best = dt;
+                    }
+                }
+                best
+            }
+        };
+        zero_first(check_change(
+            t.dt / min_dr_div_cs,
+            c.dt_div_min_dr_div_cs_limit,
+            c.dt_div_min_dr_div_cs_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "dt_div_min_dr_div_cs",
         ))
     }
 

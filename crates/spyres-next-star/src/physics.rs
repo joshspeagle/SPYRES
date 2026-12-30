@@ -97,6 +97,13 @@ use crate::surface::{Surface, SurfaceError};
 use crate::tdc::{TdcError, TdcStep};
 use crate::velocity;
 
+mod u_path;
+pub use u_path::Riemann;
+
+/// [`Riemann::MESA_DEFAULTS`], read only where [`StarStructure::riemann`]
+/// is unset (never in a row).
+const RIEMANN_DEFAULT: Riemann = Riemann::MESA_DEFAULTS;
+
 /// Why a zone's rows could not be formed: a TDC failure at a face, or a
 /// surface state the atmosphere cannot serve. Both are recoverable
 /// ([`failure`]).
@@ -106,6 +113,9 @@ pub enum RowError {
     Tdc(TdcError),
     /// The atmosphere failed ([`crate::surface::SurfaceError`]).
     Surface(SurfaceError),
+    /// The HLLC face problem had no wave speed (`u_flag`,
+    /// [`crate::riemann::BadFace`]).
+    Riemann,
 }
 
 impl From<TdcError> for RowError {
@@ -145,6 +155,12 @@ fn failure(e: impl Into<RowError>, zone: usize) -> SolveError {
                 }
                 SurfaceError::Table(t) => t.describe(),
             },
+            zone,
+        }),
+        // MESA's `ierr` from `do1_uface_and_Pface` fails the iteration
+        // (`hydro_riemann.f90:404-414`).
+        RowError::Riemann => SolveError::Micro(MicroError::OutOfDomain {
+            provider: "HLLC face (no wave speed)",
             zone,
         }),
     }
@@ -2393,6 +2409,20 @@ pub struct StarStructure {
     /// Face-velocity drag settings (`drag_coefficient`, `min_q_for_drag`,
     /// `use_drag_energy`).
     pub drag: velocity::DragConfig,
+    /// MESA's cell velocity hydrodynamics (`u_flag`, [`Riemann`]; `None`:
+    /// off). Set, the structure declares the unknown `u`
+    /// ([`State::u`]) and takes the rows of [`crate::riemann`].
+    pub riemann: Option<Riemann>,
+    /// With [`Self::riemann`], the start state's cell velocities (cm s^-1)
+    /// and, per face, whether its held mixing type is convective.
+    u_start: Vec<f64>,
+    u_conv: Vec<bool>,
+    /// With [`Self::riemann`], where each try's sound speeds go for MESA's
+    /// `dt_div_min_dr_div_cs_limit` ([`crate::mesa_limits::Sound`]).
+    pub sound: Option<crate::mesa_limits::SoundSlot>,
+    /// With [`Self::riemann`], the start state's microphysics, for the
+    /// start model's convection ([`Self::u_conv`]).
+    u_derived_start: Option<Derived>,
 }
 
 /// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
@@ -2699,6 +2729,11 @@ impl StarStructure {
             try_eps_mdot: None,
             vel_start: None,
             drag: velocity::DragConfig::default(),
+            riemann: None,
+            u_start: Vec::new(),
+            u_conv: Vec::new(),
+            sound: None,
+            u_derived_start: None,
         }
     }
 
@@ -4576,7 +4611,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
     type Scratch = StructureScratch;
 
     fn declare(&self, layout: &mut LayoutBuilder) -> Result<(), ConfigError> {
-        declare_hydrostatic(layout)
+        declare_hydrostatic(layout)?;
+        if self.riemann.is_some() {
+            layout.push(VarClass::Structure(StructVar::CellVel))?;
+        }
+        Ok(())
     }
 
     /// Lowers each face's luminosity weight to the energy noise floor
@@ -4587,6 +4626,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
     /// (`star/private/solver_support.f90:358-361`).
     fn newton_weights(&self, layout: &Layout, x: &[f64], w: &mut [f64]) {
         self.lum_noise_weights(layout, w);
+        self.u_weights(layout, x, w);
         if self.v_start.is_empty() {
             return;
         }
@@ -4621,6 +4661,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
+        // Every way out ends in `prepare_u`, which needs the rest done.
         let nz = trial.n_zones();
         if self.ln_rho_start.len() != nz {
             return Err(EngineError::Component {
@@ -4839,12 +4880,13 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         // total-energy form's work and the velocities' `r0` read them.
         if self.energy_form == EnergyForm::TotalEnergy
             || !self.v_start.is_empty()
+            || self.riemann.is_some()
         {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
         }
         self.ln_r0.clear();
-        if !self.v_start.is_empty() {
+        if !self.v_start.is_empty() || self.riemann.is_some() {
             self.ln_r0
                 .extend(self.r_start.iter().map(|r| Exact::ln(*r)));
         }
@@ -4876,7 +4918,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         self.budget.rho_index.clone_from(&self.rho_start);
                     }
                     self.set_bdf_try(products, dt)?;
-                    return Ok(());
+                    return self.prepare_u::<P>(start);
                 }
             } else if products.mass_map.is_some() {
                 if let Some(cached) = &self.try_eps_mdot {
@@ -4894,7 +4936,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         self.budget.rho_index.clone_from(&self.rho_start);
                     }
                     self.set_bdf_try(products, dt)?;
-                    return Ok(());
+                    return self.prepare_u::<P>(start);
                 }
                 self.clear_eps_mdot();
                 return Err(EngineError::Component {
@@ -4927,7 +4969,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             // keep their true held/remapped/post-adjust `e_start` rather than
             // overwriting it with `e(rho0, T0, X_burned)`.
             self.set_bdf_try(products, dt)?;
-            return Ok(());
+            return self.prepare_u::<P>(start);
         }
         if self.op_split.is_some() {
             return Err(EngineError::Component {
@@ -4972,7 +5014,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         if let Some(map) = &products.mass_map {
             self.remapped_start(map, trial, work)?;
         }
-        Ok(())
+        self.prepare_u::<P>(start)
     }
 
     /// Evaluates the network once per iterate, for the residual and the
@@ -5034,6 +5076,10 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let _timer = timers::guard(Slot::Residual);
+        if self.riemann.is_some() {
+            self.check_prepared(ctx.trial.n_zones())?;
+            return self.u_assemble::<P, E>(ctx, &scratch.net, Some(f), None);
+        }
         let o = Offsets::of(ctx.layout)?;
         let trial = ctx.trial;
         let nz = trial.n_zones();
@@ -5094,6 +5140,10 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let _timer = timers::guard(Slot::Jacobian);
+        if self.riemann.is_some() {
+            self.check_prepared(ctx.trial.n_zones())?;
+            return self.u_assemble::<P, E>(ctx, &scratch.net, None, Some(jac));
+        }
         let o = Offsets::of(ctx.layout)?;
         let trial = ctx.trial;
         let nz = trial.n_zones();
@@ -5167,6 +5217,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         _work: &mut CostCounters,
     ) -> Result<(), SolveError> {
         let _timer = timers::guard(Slot::Jacobian);
+        if self.riemann.is_some() {
+            self.check_prepared(ctx.trial.n_zones())?;
+            return self.u_assemble::<P, E>(
+                ctx,
+                &scratch.net,
+                Some(f),
+                Some(jac),
+            );
+        }
         let o = Offsets::of(ctx.layout)?;
         self.check_prepared(ctx.trial.n_zones())?;
         let cells = CellData {
@@ -5325,7 +5384,29 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.vel_start.clone_from(&state.vel);
         self.m_face_start = face_masses(&state.dm);
         self.v_start = state.vel.clone().unwrap_or_default();
-        self.cs_start = if self.v_start.is_empty() {
+        if state.u.is_some() != self.riemann.is_some() {
+            // A state's cell velocity with the four-unknown rows would be
+            // dropped, and the `u` rows need it: refused by name.
+            return Err(EngineError::Component {
+                component: "star-structure",
+                message: if state.u.is_some() {
+                    "the state carries the cell velocity u, the structure \
+                     runs without u_flag"
+                        .into()
+                } else {
+                    "the structure runs with u_flag, the state has no cell \
+                     velocity u"
+                        .into()
+                },
+            });
+        }
+        self.u_start = if self.riemann.is_some() {
+            state.u.clone().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.u_derived_start = self.riemann.map(|_| derived.clone());
+        self.cs_start = if self.v_start.is_empty() && self.u_start.is_empty() {
             Vec::new()
         } else {
             let eos = &derived.eos;
@@ -5540,6 +5621,21 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         _dt: f64,
         fields: &mut OwnedFields<'_>,
     ) -> Result<(), EngineError> {
+        if let (Some(_), Some(slot)) = (self.riemann, &self.sound) {
+            // MESA's `csound` of the solved model (`micro.f90`), read by
+            // the limits after this hook.
+            let eos = &derived.eos;
+            let cs: Vec<f64> = (0..trial.n_zones())
+                .map(|k| {
+                    let rho = P::exp(trial.ln_rho[k]);
+                    (eos.gamma1.val[k] * P::exp(eos.ln_p.val[k]) / rho).sqrt()
+                })
+                .collect();
+            if let Ok(mut s) = slot.lock() {
+                s.cs = cs;
+                s.cs_start.clone_from(&self.cs_start);
+            }
+        }
         if !matches!(self.conv.option, MltOption::Tdc(_)) {
             return Ok(());
         }

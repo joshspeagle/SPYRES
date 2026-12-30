@@ -55,7 +55,6 @@ const REFUSED_BITS: &[(u32, &str)] = &[
     (BIT_FOR_RSP2, "RSP2 (w, Hp)"),
     (BIT_FOR_RTI, "RTI (alpha_rti)"),
     (BIT_FOR_RESERVED_8, "reserved_bit_8"),
-    (BIT_FOR_U, "u"),
     (BIT_FOR_D_OMEGA, "D_omega"),
     (BIT_FOR_AM_NU_ROT, "am_nu_rot"),
     (BIT_FOR_RESERVED_13, "reserved_bit_13"),
@@ -85,6 +84,12 @@ impl ModFileFlags {
     #[must_use]
     pub const fn has_vel(self) -> bool {
         (self.0 & (1_u32 << BIT_FOR_VELOCITY)) != 0
+    }
+
+    /// Bit `9`: file carries cell-centre velocities `u` (`cm s^-1`).
+    #[must_use]
+    pub const fn has_u(self) -> bool {
+        (self.0 & (1_u32 << BIT_FOR_U)) != 0
     }
 
     /// Bits `4` and `12`: file carries `omega` and `j_rot`.
@@ -675,6 +680,7 @@ pub(crate) fn remap_species_major_for_net(
         lum: 0,
         dq: 0,
         v: None,
+        u: None,
         rot: None,
         vc: None,
         vc_name: None,
@@ -883,6 +889,7 @@ struct ZoneCols {
     lum: usize,
     dq: usize,
     v: Option<usize>,
+    u: Option<usize>,
     /// `(omega, j_rot)` column indices.
     rot: Option<(usize, usize)>,
     vc: Option<usize>,
@@ -958,6 +965,7 @@ fn build_zone_cols(
         find_req("dq")?,
     );
     let mut v = None;
+    let mut u = None;
     let mut omega = None;
     let mut j_rot = None;
     let mut vc = None;
@@ -966,6 +974,7 @@ fn build_zone_cols(
         match col {
             "lnd" | "lnT" | "lnR" | "L" | "dq" => {}
             "v" => v = Some(idx),
+            "u" => u = Some(idx),
             "omega" => omega = Some(idx),
             "j_rot" => j_rot = Some(idx),
             "mlt_vc" | "conv_vel" => {
@@ -990,6 +999,13 @@ fn build_zone_cols(
             "init_mod: column 'v' present, but file_type velocity bit 3 is clear"
                 .to_owned(),
         ));
+    }
+    if flags.has_u() != u.is_some() {
+        return Err(StarError::Model(format!(
+            "init_mod: file_type u bit 9 is {}, but column 'u' is {}",
+            if flags.has_u() { "set" } else { "clear" },
+            if u.is_some() { "present" } else { "missing" }
+        )));
     }
     let rot = rotation_cols(flags, omega, j_rot)?;
     if flags.has_mlt_vc() && vc.is_none() {
@@ -1017,6 +1033,7 @@ fn build_zone_cols(
         lum,
         dq,
         v,
+        u,
         rot,
         vc,
         vc_name,
@@ -1085,6 +1102,7 @@ fn read_zone_table<'a>(
     let mut lum = vec![0.0_f64; nz];
     let mut dq = vec![0.0_f64; nz];
     let mut vel = cols.v.map(|_| vec![0.0_f64; nz]);
+    let mut u = cols.u.map(|_| vec![0.0_f64; nz]);
     let mut j_rot = cols.rot.map(|_| vec![0.0_f64; nz]);
     let mut mlt_vc = cols.vc.map(|_| vec![0.0_f64; nz]);
     let mut x = SpeciesMajor::zeros(ns, nz);
@@ -1137,6 +1155,9 @@ fn read_zone_table<'a>(
         if let (Some(vi), Some(dst)) = (cols.v, vel.as_mut()) {
             dst[k] = parse_zone_f64(toks[1 + vi], zone, "v")?;
         }
+        if let (Some(ui), Some(dst)) = (cols.u, u.as_mut()) {
+            dst[k] = parse_zone_f64(toks[1 + ui], zone, "u")?;
+        }
         if let (Some(c), Some(dst)) = (cols.rot, j_rot.as_mut()) {
             dst[k] = row_j_rot(&toks, c, zone)?;
         }
@@ -1181,6 +1202,7 @@ fn read_zone_table<'a>(
     let (mut state, mlt_vc) =
         assemble_zone_state(hdr, dq, ln_rho, ln_t, ln_r, lum, vel, mlt_vc, x);
     state.j_rot = j_rot;
+    state.u = u;
     Ok((state, mlt_vc))
 }
 
@@ -1215,6 +1237,7 @@ pub(crate) fn assemble_zone_state(
         ln_r,
         lum,
         vel,
+        u: None,
         j_rot: None,
         x,
         age: hdr.star_age_yr * YEAR,
@@ -1337,6 +1360,15 @@ pub fn remove_initial_center_by_temperature(
             "init_mod: remove_initial_center_by_temperature = {temperature} \
              must be finite and >= 0"
         )));
+    }
+    if loaded.state.u.is_some() {
+        // MESA takes `v_center` from `u` here (`remove_shells.f90`); not
+        // transcribed, and never dropped (`#2225`).
+        return Err(StarError::Model(
+            "init_mod: remove_initial_center_by_temperature with the cell \
+             velocity u (u_flag) is not supported"
+                .to_owned(),
+        ));
     }
     if temperature == 0.0 {
         return Ok(0);
