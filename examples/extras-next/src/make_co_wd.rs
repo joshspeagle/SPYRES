@@ -13,8 +13,8 @@
 use spyres_next_engine::micro::NUM_EPS_CATEGORIES;
 use spyres_next_star::consts::L_SUN;
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StartView,
-    StepAction, StepEdit,
+    ControlDecl, ControlUse, Declaration, FinishView, HookTerminationCode,
+    StarHooks, StartView, StepAction, StepEdit,
 };
 
 use crate::CaseValues;
@@ -103,6 +103,11 @@ impl StarHooks for MakeCoWd {
 
     fn startup(&mut self, _view: &StartView<'_>) -> Result<(), String> {
         Ok(())
+    }
+
+    fn termination_code(&self) -> HookTerminationCode {
+        // `src/run_star_extras.f90:116` sets `t_extras_check_model`.
+        HookTerminationCode::Fixed("extras_check_model")
     }
 
     fn check_model(

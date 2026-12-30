@@ -286,6 +286,60 @@ pub const KINDS: &[Kind] = &[
     k("xa_central_upper_limit", 1276, Above, Compare),
 ];
 
+/// Maps a control name from [`KINDS`] (or `max_number_retries`) to MESA
+/// `26.4.1`'s exact `termination_code_str`
+/// (`star/private/star_private_def.f90:85-204`,
+/// `star/private/do_one_utils.f90:713-1280`).
+#[must_use]
+pub fn mesa_termination_code(control: &str) -> Option<&'static str> {
+    let key = control.to_ascii_lowercase();
+    Some(match key.as_str() {
+        "max_abs_rel_run_e_err" => "exceeded max abs rel_run_E_err",
+        "max_age" | "max_age_in_days" | "max_age_in_seconds" => "max_age",
+        "max_model_number" => "max_model_number",
+        "max_number_retries" => "max_number_retries",
+        "log_center_temp_upper_limit" => "log_center_temp_upper_limit",
+        "log_center_temp_lower_limit" => "log_center_temp_lower_limit",
+        "log_center_density_lower_limit" => "log_center_density_lower_limit",
+        "log_center_density_upper_limit" => "log_center_density_upper_limit",
+        "gamma_center_limit" => "gamma_center_limit",
+        "log_max_temp_upper_limit" => "log_max_temp_upper_limit",
+        "log_max_temp_lower_limit" => "log_max_temp_lower_limit",
+        "hb_limit" => "HB_limit",
+        "star_mass_min_limit" => "star_mass_min_limit",
+        "star_mass_max_limit" => "star_mass_max_limit",
+        "star_species_mass_min_limit" => "star_species_mass_min_limit",
+        "star_species_mass_max_limit" => "star_species_mass_max_limit",
+        "envelope_mass_limit" => "envelope_mass_limit",
+        "he_core_mass_limit" => "he_core_mass_limit",
+        "co_core_mass_limit" => "co_core_mass_limit",
+        "he_layer_mass_lower_limit" => "he_layer_mass_lower_limit",
+        "teff_lower_limit" => "Teff_lower_limit",
+        "teff_upper_limit" => "Teff_upper_limit",
+        "log_teff_lower_limit" => "log_Teff_lower_limit",
+        "log_teff_upper_limit" => "log_Teff_upper_limit",
+        "log_psurf_lower_limit" => "log_Psurf_lower_limit",
+        "log_psurf_upper_limit" => "log_Psurf_upper_limit",
+        "log_l_lower_limit" => "log_L_lower_limit",
+        "log_l_upper_limit" => "log_L_upper_limit",
+        "power_nuc_burn_upper_limit" => "power_nuc_burn_upper_limit",
+        "power_h_burn_upper_limit" => "power_h_burn_upper_limit",
+        "power_he_burn_upper_limit" => "power_he_burn_upper_limit",
+        "power_nuc_burn_lower_limit" => "power_nuc_burn_lower_limit",
+        "power_h_burn_lower_limit" => "power_h_burn_lower_limit",
+        "power_he_burn_lower_limit" => "power_he_burn_lower_limit",
+        "fe_core_infall_limit" => "fe_core_infall_limit",
+        "stop_near_zams" => "Lnuc_div_L_zams_limit",
+        "stop_at_phase_tp_agb" => "phase_TP_AGB",
+        "stop_at_phase_c_burn" => "phase_C_Burn",
+        "stop_at_phase_ne_burn" => "phase_Ne_Burn",
+        "stop_at_phase_o_burn" => "phase_O_Burn",
+        "xa_central_lower_limit" => "xa_central_lower_limit",
+        "xa_central_upper_limit" => "xa_central_upper_limit",
+        _ => return None,
+    })
+}
+
 /// Where a condition sits in `do_check_limits`: each group acts on its
 /// first condition that holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1624,5 +1678,75 @@ mod tests {
             matches!(&v_he, Verdict::Stop(x) if x.starts_with("he_layer_mass_lower_limit:") && x.contains("do_one_utils.f90:946")),
             "{v_he:?}"
         );
+    }
+
+    #[test]
+    fn every_stop_kind_maps_to_exact_mesa_termination_code_str() {
+        let expected = [
+            ("max_abs_rel_run_e_err", "exceeded max abs rel_run_E_err"),
+            ("max_age", "max_age"),
+            ("max_age_in_days", "max_age"),
+            ("max_age_in_seconds", "max_age"),
+            ("max_model_number", "max_model_number"),
+            ("log_center_temp_upper_limit", "log_center_temp_upper_limit"),
+            ("log_center_temp_lower_limit", "log_center_temp_lower_limit"),
+            (
+                "log_center_density_lower_limit",
+                "log_center_density_lower_limit",
+            ),
+            (
+                "log_center_density_upper_limit",
+                "log_center_density_upper_limit",
+            ),
+            ("gamma_center_limit", "gamma_center_limit"),
+            ("log_max_temp_upper_limit", "log_max_temp_upper_limit"),
+            ("log_max_temp_lower_limit", "log_max_temp_lower_limit"),
+            ("hb_limit", "HB_limit"),
+            ("star_mass_min_limit", "star_mass_min_limit"),
+            ("star_mass_max_limit", "star_mass_max_limit"),
+            ("star_species_mass_min_limit", "star_species_mass_min_limit"),
+            ("star_species_mass_max_limit", "star_species_mass_max_limit"),
+            ("envelope_mass_limit", "envelope_mass_limit"),
+            ("he_core_mass_limit", "he_core_mass_limit"),
+            ("co_core_mass_limit", "co_core_mass_limit"),
+            ("he_layer_mass_lower_limit", "he_layer_mass_lower_limit"),
+            ("teff_lower_limit", "Teff_lower_limit"),
+            ("teff_upper_limit", "Teff_upper_limit"),
+            ("log_teff_lower_limit", "log_Teff_lower_limit"),
+            ("log_teff_upper_limit", "log_Teff_upper_limit"),
+            ("log_psurf_lower_limit", "log_Psurf_lower_limit"),
+            ("log_psurf_upper_limit", "log_Psurf_upper_limit"),
+            ("log_l_lower_limit", "log_L_lower_limit"),
+            ("log_l_upper_limit", "log_L_upper_limit"),
+            ("power_nuc_burn_upper_limit", "power_nuc_burn_upper_limit"),
+            ("power_h_burn_upper_limit", "power_h_burn_upper_limit"),
+            ("power_he_burn_upper_limit", "power_he_burn_upper_limit"),
+            ("power_nuc_burn_lower_limit", "power_nuc_burn_lower_limit"),
+            ("power_h_burn_lower_limit", "power_h_burn_lower_limit"),
+            ("power_he_burn_lower_limit", "power_he_burn_lower_limit"),
+            ("fe_core_infall_limit", "fe_core_infall_limit"),
+            ("stop_near_zams", "Lnuc_div_L_zams_limit"),
+            ("stop_at_phase_tp_agb", "phase_TP_AGB"),
+            ("stop_at_phase_c_burn", "phase_C_Burn"),
+            ("stop_at_phase_ne_burn", "phase_Ne_Burn"),
+            ("stop_at_phase_o_burn", "phase_O_Burn"),
+            ("xa_central_lower_limit", "xa_central_lower_limit"),
+            ("xa_central_upper_limit", "xa_central_upper_limit"),
+        ];
+        assert_eq!(expected.len(), KINDS.len());
+        for (kind, &(control, want)) in KINDS.iter().zip(&expected) {
+            assert_eq!(kind.control, control);
+            assert_eq!(
+                super::mesa_termination_code(kind.control),
+                Some(want),
+                "wrong MESA code for {}",
+                kind.control
+            );
+        }
+        assert_eq!(
+            super::mesa_termination_code("max_number_retries"),
+            Some("max_number_retries")
+        );
+        assert_eq!(super::mesa_termination_code("unknown_control"), None);
     }
 }

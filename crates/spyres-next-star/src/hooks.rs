@@ -127,6 +127,23 @@ impl Declaration {
     }
 }
 
+/// What `s% termination_code` a hook sets when it returns
+/// [`StepAction::Terminate`] (`star/job/run_star_support.f90:831`,
+/// `star/private/star_private_def.f90:212-222`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HookTerminationCode {
+    /// Hook leaves `s% termination_code == 0`, so MESA skips
+    /// `required_termination_code_string` (`run_star_support.f90:831`).
+    Unset,
+    /// Hook sets a fixed `termination_code_str` such as
+    /// `"extras_check_model"` or `"extras_finish_step"`.
+    Fixed(&'static str),
+    /// Hook sets a custom `t_xtra*` string matching its
+    /// [`StepAction::Terminate`] message.
+    #[default]
+    FromMessage,
+}
+
 /// What a step hook asks for after an accepted step. A redo is asked on
 /// the try, before acceptance ([`TryAction`]); there is no retry (see
 /// [`Declaration::redo_or_retry`]).
@@ -843,6 +860,13 @@ pub type OtherMeshRule = std::sync::Arc<
 pub trait StarHooks {
     /// What the case's extras do.
     fn declaration(&self) -> &Declaration;
+
+    /// What `s% termination_code` this hook sets when it returns
+    /// [`StepAction::Terminate`]. Defaults to
+    /// [`HookTerminationCode::FromMessage`].
+    fn termination_code(&self) -> HookTerminationCode {
+        HookTerminationCode::FromMessage
+    }
 
     /// The model a case's `extras_controls` builds before the run loads
     /// its starting model (`star/job/run_star_support.f90`, where
