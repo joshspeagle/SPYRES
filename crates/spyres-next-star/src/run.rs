@@ -454,10 +454,11 @@ impl Micro {
     /// energy of the kept material at the start radii. The two agree to
     /// the solve's residual. With `split` (the step's operator-split burn,
     /// [`SplitHeat`]), a cell burned alone heats at its `burn_avg_epsnuc`
-    /// and the conservative balance starts it from its energy after the
-    /// burn, MESA's `total_nuclear_heating` and
-    /// `non_epsnuc_energy_change_from_split_burn` (`evolve.f90:1222-1231,
-    /// 1320`, `struct_burn_mix.f90:100-117`).
+    /// (MESA's `total_nuclear_heating`, `evolve.f90:1222-1231`), while
+    /// keeping its true held, remapped, or post-adjust start energy — an
+    /// intentional conservation departure from MESA's
+    /// `non_epsnuc_energy_change_from_split_burn`
+    /// (`struct_burn_mix.f90:100-117, 302`, `#2437`).
     ///
     /// The non-nuclear neutrino losses are those of the end state, as the
     /// luminosity row takes them; MESA's books take the mean of the start
@@ -587,15 +588,10 @@ impl Micro {
                 }
             }
         }
-        // MESA's start energy plus `non_epsnuc_energy_change_from_split_burn`:
-        // a cell burned alone starts from its energy after the burn.
-        if let Some(h) = split {
-            for (k, burned) in h.cells.iter().enumerate() {
-                if *burned {
-                    e_c[k] = h.e_burned[k];
-                }
-            }
-        }
+        // Intentional conservation departure from MESA's
+        // `struct_burn_mix.f90:100-117, 302` (`#2437`): split-burn cells keep
+        // their true held, remapped, or post-adjust start energy in `e_c`
+        // rather than overwriting it with `h.e_burned[k]`.
         // MESA's `dedt` form: the potential and work-flux terms per zone,
         // with the start radii at the same mass coordinates (or the
         // post-adjust start radii when `eps_mdot` is active).

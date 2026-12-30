@@ -10400,10 +10400,11 @@ mesa_source = "star/defaults/controls.defaults:9447"
 fortran_type = "logical"
 rust_target = "crates/spyres-star/src/controls/mod.rs::StarControls::op_split_burn"
 python_name = "controls.op_split_burn"
-status = "ported"
+status = "partial"
 transform = "identity"
 evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/adjust_net"
-issues = []
+issues = ["#2437"]
+notes = "Intentional conservation departure from MESA struct_burn_mix.f90:100-117, 302 (#2437): split-burn cells keep their true held, remapped, or post-adjust start energy instead of overwriting e_start with e(rho0, T0, X_burned), eliminating the dropped e(X_burned) - e(X_start) term. Burn heat (burn_avg_epsnuc) is unchanged."
 
 [[rows]]
 kind = "control"

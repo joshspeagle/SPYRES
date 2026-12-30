@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The energy check of a step with MESA's operator-split burn (`#2222`):
-//! a cell burned alone heats at its `burn_avg_epsnuc` and starts from its
-//! energy after the burn (`evolve.f90:1222-1231, 1320`,
-//! `struct_burn_mix.f90:100-117`). On a small state whose rows hold
-//! exactly, the balance closes with the average heat and the post-burn
-//! start energy, and fails with the network's instantaneous rate or with
-//! the pre-burn start energy.
+//! The energy check of a step with MESA's operator-split burn (`#2222`,
+//! `#2437`): a cell burned alone heats at its `burn_avg_epsnuc`
+//! (`evolve.f90:1222-1231`) and keeps its true held, remapped, or post-adjust
+//! start energy — an intentional conservation departure from MESA's
+//! `struct_burn_mix.f90:100-117, 302`. On a small state whose rows hold
+//! exactly, the balance closes with the average heat and the true start
+//! energy (independent of `e_burned`), and exposes the dropped
+//! `e(X_burned) - e(X_start)` term and the instantaneous rate.
 
+use spyres_next_engine::mesh::MassMap;
 use spyres_next_engine::micro::NetOut;
-use spyres_next_engine::state::{Derived, State};
+use spyres_next_engine::state::{Derived, SpeciesMajor, State};
 use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::run::{Micro, SplitHeat};
 use spyres_next_star::StarConfig;
@@ -61,16 +63,18 @@ fn step() -> (State, Derived, Derived, NetOut, f64) {
 }
 
 #[test]
-fn split_burn_balance_closes_with_the_average_heat_and_fails_with_the_instantaneous_rate(
-) {
+fn split_burn_balance_closes_with_true_start_energy_and_exposes_mesa_drop() {
     let micro = Micro::new(&StarConfig::new("basic.net", 0.02, 1.89))
         .expect("microphysics");
-    let (s, d_prev, d_cur, net, l0) = step();
-    let eval = (d_cur, net);
-    let balance = |split: Option<&SplitHeat>| {
+    let (s, d_prev, d_cur_drop, net, l0) = step();
+    let mut d_cur_conserved = d_cur_drop.clone();
+    d_cur_conserved.eos.e.val[1] = E0 + 0.5 * (AVG - NU) * DT;
+    let eval_drop = (d_cur_drop, net.clone());
+    let eval_conserved = (d_cur_conserved, net);
+    let balance = |eval: &(Derived, NetOut), split: Option<&SplitHeat>| {
         micro
             .energy_balance_with(
-                &s, &d_prev, &s, &eval, None, DT, false, None, None, split,
+                &s, &d_prev, &s, eval, None, DT, false, None, None, split,
                 &mut None,
             )
             .expect("balance")
@@ -82,26 +86,125 @@ fn split_burn_balance_closes_with_the_average_heat_and_fails_with_the_instantane
         vec![0.0, AVG, 0.0],
         vec![E0, E0 + DELTA, E0],
     );
-    let closed = balance(Some(&burned));
-    assert!(
-        closed.abs() <= 1e-12 * scale,
-        "average heat and post-burn start: {closed:e} (L0 {l0:e})"
-    );
-    let instantaneous = balance(None);
-    assert!(
-        instantaneous.abs() >= 0.1 * scale,
-        "instantaneous rate and pre-burn start: {instantaneous:e}"
-    );
     let pre_burn_start = SplitHeat::new(
         vec![false, true, false],
         vec![0.0, AVG, 0.0],
         vec![E0; 3],
     );
-    let off = balance(Some(&pre_burn_start));
+    // True start energy closes regardless of `e_burned` (`#2437`).
+    let closed = balance(&eval_conserved, Some(&burned));
     assert!(
-        ((off - DM * DELTA / DT) / (DM * DELTA / DT)).abs() <= 1e-9,
-        "the burn's composition energy left out: {off:e}"
+        closed.abs() <= 1e-12 * scale,
+        "average heat and true start: {closed:e} (L0 {l0:e})"
     );
+    let closed_pre = balance(&eval_conserved, Some(&pre_burn_start));
+    assert_eq!(closed.to_bits(), closed_pre.to_bits());
+    let instantaneous = balance(&eval_conserved, None);
+    assert!(
+        instantaneous.abs() >= 0.1 * scale,
+        "instantaneous rate: {instantaneous:e}"
+    );
+    // With the old MESA drop (+DELTA in e_end omitted from L0), the balance
+    // exposes the exact DM * DELTA / DT energy discrepancy instead of hiding
+    // it behind `e_burned`.
+    let drop_err = balance(&eval_drop, Some(&burned));
+    let drop_err_pre = balance(&eval_drop, Some(&pre_burn_start));
+    assert_eq!(drop_err.to_bits(), drop_err_pre.to_bits());
+    assert!(
+        ((drop_err - DM * DELTA / DT) / (DM * DELTA / DT)).abs() <= 1e-9,
+        "dropped composition energy must show up in balance: {drop_err:e}"
+    );
+}
+
+#[test]
+fn split_burn_keeps_remapped_start_energy_after_mass_change() {
+    let micro = Micro::new(&StarConfig::new("basic.net", 0.02, 1.89))
+        .expect("microphysics");
+    let sp = &micro.net.species;
+    let mut x = SpeciesMajor::zeros(sp.n(), 3);
+    for k in 0..3 {
+        x.set(sp.h1, k, 1.0);
+    }
+    let e_prev = [E0 + 3.0e14, E0 - 1.0e14, E0];
+    // Cell 0 receives half of old cell 0 and half of old cell 1:
+    // remapped start energy is E0 + 1.0e14. Cell 1 holds old cell 1.
+    let e0_mapped = 0.5 * e_prev[0] + 0.5 * e_prev[1];
+    let e_end_0 = e0_mapped + 0.5 * (AVG - NU) * DT;
+    let l0 = 2.0 * DM * (EPS - NU) + DM * 0.5 * (AVG - NU);
+    let s = State {
+        dm: vec![DM; 3],
+        ln_rho: vec![2.0; 3],
+        ln_t: vec![21.0; 3],
+        ln_r: vec![22.0, 21.0, 20.0],
+        lum: vec![l0, 0.5 * l0, 0.1 * l0],
+        x,
+        ..State::default()
+    };
+    let derived = |e: Vec<f64>| {
+        let mut d = Derived::default();
+        d.eos.e.val = e;
+        d.eos.ln_p.val = vec![50.0; 3];
+        d.neu.eps_neu.val = vec![NU; 3];
+        d
+    };
+    let mut net = NetOut::default();
+    net.eps_nuc.val = vec![INSTANT, EPS, EPS];
+    let d_prev = derived(e_prev.to_vec());
+    let eval = (derived(vec![e_end_0, e_prev[1], e_prev[2]]), net);
+    let map = MassMap {
+        region: 2,
+        starts: vec![0, 2, 3],
+        pieces: vec![(Some(0), 0.5 * DM), (Some(1), 0.5 * DM), (Some(1), DM)],
+        mdot: 0.0,
+    };
+    let scale = DM * AVG;
+    let burned = SplitHeat::new(
+        vec![true, false, false],
+        vec![AVG, 0.0, 0.0],
+        vec![e0_mapped + DELTA, e_prev[1], e_prev[2]],
+    );
+    let closed = micro
+        .energy_balance_with(
+            &s,
+            &d_prev,
+            &s,
+            &eval,
+            Some(&map),
+            DT,
+            false,
+            None,
+            None,
+            Some(&burned),
+            &mut None,
+        )
+        .expect("balance")
+        .1;
+    assert!(
+        closed.abs() <= 1e-12 * scale,
+        "split cell must keep remapped start energy: {closed:e}"
+    );
+    let unburned_e = SplitHeat::new(
+        vec![true, false, false],
+        vec![AVG, 0.0, 0.0],
+        e_prev.to_vec(),
+    );
+    let closed_same = micro
+        .energy_balance_with(
+            &s,
+            &d_prev,
+            &s,
+            &eval,
+            Some(&map),
+            DT,
+            false,
+            None,
+            None,
+            Some(&unburned_e),
+            &mut None,
+        )
+        .expect("balance")
+        .1;
+    assert_eq!(closed.to_bits(), closed_same.to_bits());
 }
 
 /// One cell burning hydrogen to helium at a density and temperature where
