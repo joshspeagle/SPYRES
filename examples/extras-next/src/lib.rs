@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod accreted_material_j;
+mod adjust_net;
 mod alpha;
 mod check_pulse_atm;
 mod conv_core_cpm;
@@ -54,6 +55,7 @@ use spyres_next_star::hooks::{ControlUse, Declaration, OtherUse, StarHooks};
 pub use accreted_material_j::{
     accretor_adjust_mdot, check_accreted_j_step, AccretedMaterialJ,
 };
+pub use adjust_net::{AdjustNet, ADJUST_NET_DECL};
 pub use alpha::HydrogenAlpha;
 pub use check_pulse_atm::CheckPulseAtm;
 pub use conv_core_cpm::ConvCoreCpm;
@@ -219,6 +221,9 @@ pub fn hooks_for(
     if case == "conv_core_cpm" {
         return Ok(Some(Box::new(ConvCoreCpm::from_values(values)?)));
     }
+    if case == "adjust_net" {
+        return Ok(Some(Box::new(AdjustNet::from_values(values))));
+    }
     if case == "1.4M_ms_op_mono" {
         return Ok(Some(Box::new(OpMonoCheck)));
     }
@@ -244,9 +249,10 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 57] = [
+pub const HOOKED: [&str; 58] = [
     "other_physics_hooks",
     "accreted_material_j",
+    "adjust_net",
     "conv_core_cpm",
     "hb_2M",
     "hot_cool_wind",

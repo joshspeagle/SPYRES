@@ -1033,6 +1033,12 @@ struct VelZone {
     /// Face-velocity drag settings (`drag_coefficient`, `min_q_for_drag`,
     /// `use_drag_energy`).
     drag: velocity::DragConfig,
+    /// Whether `v` is forced to zero at the outer and inner faces of this
+    /// zone (`velocity_logT_lower_bound`,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound`,
+    /// `hydro_momentum.f90:561-575`).
+    force_zero: bool,
+    force_zero_in: bool,
 }
 
 /// A face's velocity (cm s^-1) from its `ln r` (the iterate's carrier),
@@ -1141,7 +1147,11 @@ fn t_tau_rows<R: Real>(
     if z.momentum_outer_bc {
         let accel = z.vel.map(|vz| {
             let dm_bar = 0.5 * z.dm;
-            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v = if vz.force_zero {
+                R::cst(0.0)
+            } else {
+                face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+            };
             let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
             velocity::acceleration_with_drag(
                 v,
@@ -1236,9 +1246,17 @@ fn zone_rows<R: Real, E: Extras>(
     let eps_grav = match (&z.vel, &z.total) {
         (None, _) | (Some(_), None) => eps_grav,
         (Some(vz), Some(_)) => {
-            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v = if vz.force_zero {
+                c(0.0)
+            } else {
+                face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+            };
             let v_in = inn.map_or(c(0.0), |i| {
-                face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                if vz.force_zero_in {
+                    c(0.0)
+                } else {
+                    face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                }
             });
             eps_grav
                 - velocity::kinetic_rate((v, vz.v0), (v_in, vz.v0_in), z.dt)
@@ -1278,9 +1296,17 @@ fn zone_rows<R: Real, E: Extras>(
     // (`star/private/hydro_energy.f90:281-304`).
     let extra = match &z.vel {
         Some(vz) if vz.drag.active() && vz.drag.use_energy => {
-            let v = face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+            let v = if vz.force_zero {
+                c(0.0)
+            } else {
+                face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+            };
             let v_in = inn.map_or(c(0.0), |i| {
-                face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                if vz.force_zero_in {
+                    c(0.0)
+                } else {
+                    face_velocity(i.ln_r, vz.r0_in, vz.dln.map(|d| d.1), z.dt)
+                }
             });
             extra
                 + velocity::drag_energy(
@@ -1333,8 +1359,11 @@ fn zone_rows<R: Real, E: Extras>(
                 Some(fp) => dp_hse * c(fp),
             };
             let accel = z.vel.map(|vz| {
-                let v =
-                    face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt);
+                let v = if vz.force_zero {
+                    c(0.0)
+                } else {
+                    face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
+                };
                 let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
                 velocity::acceleration_with_drag(
                     v,
@@ -2423,6 +2452,10 @@ pub struct StarStructure {
     /// With [`Self::riemann`], the start state's microphysics, for the
     /// start model's convection ([`Self::u_conv`]).
     u_derived_start: Option<Derived>,
+    /// Temperature/timestep bounds where face velocity is forced to zero
+    /// (`velocity_logT_lower_bound`,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound`).
+    pub velocity_bounds: velocity::VelocityBounds,
 }
 
 /// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
@@ -2734,6 +2767,7 @@ impl StarStructure {
             u_conv: Vec::new(),
             sound: None,
             u_derived_start: None,
+            velocity_bounds: velocity::VelocityBounds::default(),
         }
     }
 
@@ -3039,6 +3073,13 @@ impl StarStructure {
                     q,
                     q_in,
                     drag: self.drag,
+                    force_zero: self
+                        .velocity_bounds
+                        .forces_zero_v(self.ln_t_start[k], ctx_dt),
+                    force_zero_in: inner
+                        && self
+                            .velocity_bounds
+                            .forces_zero_v(self.ln_t_start[k + 1], ctx_dt),
                 }
             }),
             dt: ctx_dt,
@@ -5596,6 +5637,12 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         Ok(Some(
             (0..nz)
                 .map(|k| {
+                    if self
+                        .velocity_bounds
+                        .forces_zero_v(self.ln_t_start[k], dt)
+                    {
+                        return 0.0;
+                    }
                     let r0 = self.r_start[k];
                     if exact {
                         let dln = (trial.ln_r[k] - self.ln_r0[k]) + ln_r_low[k];

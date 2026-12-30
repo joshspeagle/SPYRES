@@ -815,7 +815,7 @@ impl<'g> CompiledNet<'g> {
             return Ok(());
         }
 
-        self.plan.apply::<P>(
+        self.plan.apply_with_z2bar::<P>(
             &mut ws.sb,
             (&ws.raw, &ws.raw_t, &ws.raw_r),
             &ws.y,
@@ -824,6 +824,7 @@ impl<'g> CompiledNet<'g> {
             rho,
             abar,
             zbar,
+            z2bar,
         )?;
         if let Some((i, he4, conv)) = self.fl87 {
             // `do_FL_3alf` (`net/private/net_derivs.f90:1794-1812`).
@@ -1037,6 +1038,32 @@ impl<'g> CompiledNet<'g> {
     /// Disables plasma screening (`F_sc = 1`, zero partials) when `on`.
     pub fn set_no_screening(&mut self, on: bool) {
         self.plan.set_no_screening(on);
+    }
+
+    /// Rebuilds the compiled screening plan for `mode` (`Chugunov` or
+    /// `Extended`), preserving `log_tcut`, `max_safe_logt`, and `semantics`.
+    /// Callers must allocate a fresh [`Self::workspace`] after changing modes
+    /// because the unique pair count can change.
+    ///
+    /// # Errors
+    /// On an unsupported screening mode or plan compilation error.
+    pub fn set_screening_mode(
+        &mut self,
+        mode: spyres_rates::ScreeningMode,
+    ) -> Result<(), CompileError> {
+        if self.plan.screening_mode() == mode {
+            return Ok(());
+        }
+        let mut plan = ScreenPlan::compile_with_mode::<crate::math::Exact>(
+            &self.g,
+            self.plan.semantics(),
+            mode,
+        )?;
+        let (lo, lim) = self.plan.log_tcut();
+        plan.set_log_tcut(lo, lim);
+        plan.set_max_safe_logt(self.plan.max_safe_logt());
+        self.plan = plan;
+        Ok(())
     }
 }
 

@@ -3987,6 +3987,30 @@ pub fn classify(
                         .to_owned()
                 }))
             }
+            "enable_adaptive_network" => {
+                let on = flag(v.get("star_job", "enable_adaptive_network", 1))
+                    == Some(true);
+                Some(Class::Honoured(if on {
+                    "on: rebuilds the network before each step from active abundances and neighbor rules (adjust_net.f90:31-247, run_star_support.f90:567-577)".to_owned()
+                } else {
+                    "off: adaptive network disabled (adjust_net.f90)".to_owned()
+                }))
+            }
+            "min_x_for_keep" | "min_x_for_n" | "min_x_for_add"
+            | "max_z_for_add" | "max_n_for_add" | "max_a_for_add" => {
+                let on = flag(v.get("star_job", "enable_adaptive_network", 1))
+                    == Some(true);
+                if on {
+                    Some(Class::Honoured(
+                        "read by enable_adaptive_network (adjust_net.f90:81-120)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(Class::InertByCase(
+                        "enable_adaptive_network is .false.".to_owned(),
+                    ))
+                }
+            }
             "rate_cache_suffix" => Some(Class::Inert(
                 "rate cache file suffix only; does not affect physics",
             )),
@@ -5397,10 +5421,21 @@ pub fn classify(
             }
         }
         "screening_mode" => {
-            if text(get(name)).eq_ignore_ascii_case("chugunov") {
+            let mode = text(get(name));
+            if mode.eq_ignore_ascii_case("chugunov") {
+                cfg.screening_mode = spyres_next_net::ScreeningMode::Chugunov;
                 Class::Honoured("Chugunov screening (net.f90)".to_owned())
+            } else if mode.eq_ignore_ascii_case("extended") {
+                cfg.screening_mode = spyres_next_net::ScreeningMode::Extended;
+                Class::Honoured(
+                    "Extended screening (Graboske et al. 1973 / Alastuey & Jancovici 1978, screen5.f90)"
+                        .to_owned(),
+                )
             } else {
-                refused(name, "only Chugunov screening")
+                refused(
+                    name,
+                    &format!("unsupported screening_mode '{mode}' (supported: chugunov, extended)"),
+                )
             }
         }
         "max_num_merge_cells" | "max_num_merge_surface_cells" => {

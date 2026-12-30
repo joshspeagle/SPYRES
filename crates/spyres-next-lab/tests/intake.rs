@@ -4840,3 +4840,70 @@ fn surf_avg_tau_and_window_validation_are_honoured() {
         .expect("surf_avg_tau_min line");
     assert!(matches!(l.class, Class::Refused { .. }), "{l:?}");
 }
+
+#[test]
+fn screening_mode_accepts_chugunov_and_extended_and_refuses_unknown() {
+    let chug = scratch_case("scr_chug", "  screening_mode = 'chugunov'\n");
+    let c = CaseConfig::read(&chug.path("head"), &inputs()).unwrap();
+    assert!(matches!(class(&c, "screening_mode"), Class::Honoured(_)));
+    assert_eq!(
+        c.config.screening_mode,
+        spyres_next_net::ScreeningMode::Chugunov
+    );
+
+    let ext = scratch_case("scr_ext", "  screening_mode = 'extended'\n");
+    let c = CaseConfig::read(&ext.path("head"), &inputs()).unwrap();
+    assert!(matches!(class(&c, "screening_mode"), Class::Honoured(_)));
+    assert_eq!(
+        c.config.screening_mode,
+        spyres_next_net::ScreeningMode::Extended
+    );
+
+    let bad = scratch_case("scr_bad", "  screening_mode = 'salpeter'\n");
+    let c = CaseConfig::read(&bad.path("head"), &inputs()).unwrap();
+    assert!(matches!(class(&c, "screening_mode"), Class::Refused { .. }));
+}
+
+#[test]
+fn velocity_logt_lower_bound_controls_are_taken_and_refuse_invalid() {
+    let both = scratch_case(
+        "vel_bounds",
+        "  velocity_logT_lower_bound = 4.2d0\n  max_dt_yrs_for_velocity_logT_lower_bound = 0.1d0\n",
+    );
+    let c = CaseConfig::read(&both.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&c, "velocity_logt_lower_bound"),
+        Class::Honoured(_)
+    ));
+    assert!(matches!(
+        class(&c, "max_dt_yrs_for_velocity_logt_lower_bound"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(c.config.velocity_bounds.logt_lower_bound, 4.2);
+    assert_eq!(
+        c.config.velocity_bounds.max_dt_yrs_for_logt_lower_bound,
+        0.1
+    );
+
+    let dt_only = scratch_case(
+        "vel_dt_only",
+        "  max_dt_yrs_for_velocity_logT_lower_bound = 0.2d0\n",
+    );
+    let c = CaseConfig::read(&dt_only.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&c, "max_dt_yrs_for_velocity_logt_lower_bound"),
+        Class::Inert(_)
+    ));
+    assert_eq!(
+        c.config.velocity_bounds.max_dt_yrs_for_logt_lower_bound,
+        0.2
+    );
+
+    let q_bound =
+        scratch_case("vel_q_bad", "  velocity_q_upper_bound = 0.9d0\n");
+    let c = CaseConfig::read(&q_bound.path("head"), &inputs()).unwrap();
+    assert!(matches!(
+        class(&c, "velocity_q_upper_bound"),
+        Class::Refused { .. }
+    ));
+}

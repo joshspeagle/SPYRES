@@ -406,6 +406,8 @@ impl StarNetwork {
         net.set_fe56ec(ff, min_t);
         net.set_output_factors(cfg.eps_nuc_factor, cfg.dxdt_nuc_factor);
         net.set_max_abar_for_burning(cfg.max_abar_for_burning);
+        net.set_screening_mode(cfg.screening_mode)
+            .map_err(|e| e.0)?;
         net.set_use_3a_fl87(cfg.use_3a_fl87).map_err(|e| e.0)?;
         if no_screening {
             net.set_no_screening(true);

@@ -646,6 +646,10 @@ pub struct StarConfig {
     /// ([`crate::extend_net`]). `None` (default): the network is never
     /// changed during the run.
     pub extend_net: Option<crate::extend_net::AutoExtend>,
+    /// MESA's Heger-style adaptive nuclear network
+    /// (`&star_job enable_adaptive_network`, [`crate::adjust_net`]). `None`
+    /// (default): disabled.
+    pub adjust_net: Option<crate::adjust_net::AdaptiveNetControls>,
     /// The case's `other_cgrav` (`use_other_cgrav`, [`crate::cgrav`]):
     /// the gravitational constant of each face, formed on each try's
     /// start state and read wherever MESA reads `cgrav(k)`. `None`
@@ -803,6 +807,10 @@ pub struct StarConfig {
     /// (`star/private/net.f90:685`,
     /// [`spyres_next_net::provider::CompiledNetwork::set_use_3a_fl87`]).
     pub use_3a_fl87: bool,
+    /// MESA's `screening_mode` (`controls`, default `Chugunov`): plasma
+    /// screening prescription (`Chugunov` or `Extended`) passed to
+    /// [`spyres_next_net::provider::CompiledNetwork::set_screening_mode`].
+    pub screening_mode: spyres_next_net::ScreeningMode,
     /// MESA's `max_number_retries` (`None`: its default `-1`, no limit):
     /// the run ends when its retries pass it (`evolve.f90:2259-2264`).
     pub max_number_retries: Option<u64>,
@@ -943,6 +951,10 @@ pub struct StarConfig {
     /// [`crate::physics::Riemann`]), read when [`Self::u_flag`] is
     /// `Some(true)`.
     pub riemann: crate::physics::Riemann,
+    /// Temperature/timestep bounds where face velocity is forced to zero
+    /// (`velocity_logT_lower_bound`,
+    /// `max_dt_yrs_for_velocity_logT_lower_bound`).
+    pub velocity_bounds: crate::velocity::VelocityBounds,
     /// Rotation (`#2225`): how `w`, `fp` and `ft` are formed and
     /// `adjust_J_lost`'s controls, installed in the structure, mixing,
     /// mesh and limits ([`crate::rotation::install`]); `None` (the
@@ -1231,6 +1243,7 @@ impl StarConfig {
             face_log: None,
             mesa_faces: None,
             extend_net: None,
+            adjust_net: None,
             cgrav: None,
             core_definition: CoreDefinition::Auto,
             core_end_column: false,
@@ -1284,6 +1297,7 @@ impl StarConfig {
             use_drag_energy: true,
             u_flag: None,
             riemann: crate::physics::Riemann::MESA_DEFAULTS,
+            velocity_bounds: crate::velocity::VelocityBounds::default(),
             rotation: None,
             rotation_run: None,
             a21_balance: spyres_next_net::a21::A21Balance::Conserving,
@@ -1295,6 +1309,7 @@ impl StarConfig {
             non_nuc_neu_factor: 1.0,
             max_abar_for_burning: spyres_next_net::provider::MAX_ABAR_DEFAULT,
             use_3a_fl87: false,
+            screening_mode: spyres_next_net::ScreeningMode::Chugunov,
             max_number_retries: None,
             mesh_merge_if_dlnr_too_small: false,
             accretion: None,
@@ -2389,6 +2404,7 @@ impl StarConfig {
                     min_q: self.min_q_for_drag,
                     use_energy: self.use_drag_energy,
                 };
+                s.velocity_bounds = self.velocity_bounds;
                 s.gradt_excess = self.gradt_excess;
                 s.atm_micro = self.atm_micro(&eos, &kap);
                 s.atm_tables = self.atm_tables();
@@ -3314,6 +3330,7 @@ impl StarConfig {
             non_nuc_neu_factor,
             max_abar_for_burning,
             use_3a_fl87,
+            screening_mode,
             max_number_retries,
             mesh_merge_if_dlnr_too_small,
             accretion,
@@ -3346,6 +3363,7 @@ impl StarConfig {
             use_drag_energy,
             u_flag,
             riemann,
+            velocity_bounds,
             rotation,
             rotation_run,
             a21_balance,
@@ -3362,6 +3380,7 @@ impl StarConfig {
             accreted_material_j,
             relax_extra_heat,
             amr,
+            adjust_net,
             receipts,
         } = self;
         let d = |v: &dyn std::fmt::Debug| format!("{v:?}");
@@ -3589,6 +3608,9 @@ impl StarConfig {
         if relax_extra_heat.is_some() {
             v.push(("relax_extra_heat", "on".to_owned()));
         }
+        if let Some(an) = adjust_net {
+            v.push(("adjust_net", d(an)));
+        }
         if receipts.is_some() {
             v.push(("receipts", "on".to_owned()));
         }
@@ -3635,6 +3657,19 @@ impl StarConfig {
             v.push(("drag_coefficient", d(drag_coefficient)));
             v.push(("min_q_for_drag", d(min_q_for_drag)));
             v.push(("use_drag_energy", d(use_drag_energy)));
+        }
+        if *screening_mode != spyres_next_net::ScreeningMode::Chugunov {
+            v.push(("screening_mode", d(screening_mode)));
+        }
+        if *velocity_bounds != crate::velocity::VelocityBounds::default() {
+            v.push((
+                "velocity_logt_lower_bound",
+                d(&velocity_bounds.logt_lower_bound),
+            ));
+            v.push((
+                "max_dt_yrs_for_velocity_logt_lower_bound",
+                d(&velocity_bounds.max_dt_yrs_for_logt_lower_bound),
+            ));
         }
         if *mesh_xa != crate::remesh::MeshControls::default().xa {
             v.push((

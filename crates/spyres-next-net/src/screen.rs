@@ -45,6 +45,44 @@ pub struct PairScreen {
     pub dlnrho: f64,
 }
 
+/// Precomputed charge/mass parameters for Graboske et al. (1973) /
+/// Alastuey & Jancovici (1978) extended screening (`fxt_screen5_with_params`,
+/// `rates/private/screen5.f90`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExtendedPairParams {
+    /// `(Z1 + Z2)^(1/3)`.
+    pub zs13: f64,
+    /// `1 / (Z1 + Z2)^(1/3)`.
+    pub zs13inv: f64,
+    /// `(Z1 + Z2)^(5/3) - Z1^(5/3) - Z2^(5/3)`.
+    pub zhat: f64,
+    /// `(Z1 + Z2)^(5/12) - Z1^(5/12) - Z2^(5/12)`.
+    pub zhat2: f64,
+    /// `(5/3) * ln(Z1 * Z2 / (Z1 + Z2))`.
+    pub lzav: f64,
+    /// `(Z1^2 * Z2^2 * A1 * A2 / (A1 + A2))^(1/3)`.
+    pub aznut: f64,
+}
+
+impl ExtendedPairParams {
+    /// Computes extended-screening pair parameters from `(a1, z1, a2, z2)`.
+    #[must_use]
+    pub fn new(a1: f64, z1: f64, a2: f64, z2: f64) -> Self {
+        let z12 = z1 + z2;
+        let zs13 = z12.cbrt();
+        Self {
+            zs13,
+            zs13inv: 1.0 / zs13,
+            zhat: z12.powf(5.0 / 3.0) - z1.powf(5.0 / 3.0) - z2.powf(5.0 / 3.0),
+            zhat2: z12.powf(5.0 / 12.0)
+                - z1.powf(5.0 / 12.0)
+                - z2.powf(5.0 / 12.0),
+            lzav: (5.0 / 3.0) * (z1 * z2 / z12).ln(),
+            aznut: (z1 * z1 * z2 * z2 * (a1 * a2 / (a1 + a2))).cbrt(),
+        }
+    }
+}
+
 /// Charge-only constants of a pair, computed once per network.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PairConst {
@@ -60,6 +98,12 @@ pub struct PairConst {
     pub z1: f64,
     /// Second charge.
     pub z2: f64,
+    /// First mass number (for extended screening).
+    pub a1: f64,
+    /// Second mass number (for extended screening).
+    pub a2: f64,
+    /// Precomputed extended-screening parameters when compiled for `Extended`.
+    pub ext: Option<ExtendedPairParams>,
 }
 
 impl PairConst {
@@ -78,7 +122,28 @@ impl PairConst {
             cz: P::cbrt(4.0 / (3.0 * PI2)),
             z1,
             z2,
+            a1: 0.0,
+            a2: 0.0,
+            ext: None,
         }
+    }
+
+    /// Constants for charges `(z1, z2)` and masses `(a1, a2)`, precomputing
+    /// [`ExtendedPairParams`] for `ScreeningMode::Extended`.
+    #[must_use]
+    pub fn new_extended<P: NetMath>(
+        a1: f64,
+        z1: f64,
+        a2: f64,
+        z2: f64,
+    ) -> Self {
+        let mut pc = Self::new::<P>(z1, z2);
+        pc.a1 = a1;
+        pc.a2 = a2;
+        if z1 > 0.0 && z2 > 0.0 && a1 > 0.0 && a2 > 0.0 {
+            pc.ext = Some(ExtendedPairParams::new(a1, z1, a2, z2));
+        }
+        pc
     }
 }
 
@@ -322,4 +387,198 @@ pub fn chugunov_pair<P: NetMath>(
         dlnt: dh * gt_t,
         dlnrho: dh * gt_r,
     }
+}
+
+/// Extended screening (`fxt_screen5_with_params`, `rates/private/screen5.f90`)
+/// in log form: `scor = exp(h0)`, returning `(h0, d h0 / d ln T,
+/// d h0 / d ln rho)`.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn extended_pair(
+    t: f64,
+    rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    pc: &PairConst,
+) -> PairScreen {
+    const ONE_THIRD: f64 = 1.0 / 3.0;
+    const TWO_13: f64 = 1.259_921_049_894_873_2; // 2^(1/3)
+    if zbar == 0.0 || pc.z1 <= 0.0 || pc.z2 <= 0.0 {
+        return PairScreen::default();
+    }
+    let Some(p) = pc.ext else {
+        return PairScreen::default();
+    };
+    let ytot = 1.0 / abar;
+    let rr_ctx = rho * ytot;
+    let tempi = 1.0 / t;
+    let dtempidt = -tempi * tempi;
+    let deni = 1.0 / rho;
+    let zsum = z2bar + zbar;
+    let pp = (rr_ctx * tempi * zsum).sqrt();
+    let qq_ctx = (0.5 / pp) * zsum;
+    let dppdt = qq_ctx * rr_ctx * dtempidt;
+    let dppdd = qq_ctx * ytot * tempi;
+    let qlam0z = 1.88e8 * tempi * pp;
+    let qlam0zdt = 1.88e8 * (dtempidt * pp + tempi * dppdt);
+    let qlam0zdd = 1.88e8 * tempi * dppdd;
+    let taufac = ONE_THIRD * 4.248_719e3 * tempi.powf(ONE_THIRD);
+    let taufacdt = -ONE_THIRD * taufac * tempi;
+    let xni = (rr_ctx * zbar).powf(ONE_THIRD);
+    let dxnidd = ONE_THIRD * xni * deni;
+    let aa = 2.27493e5 * tempi * xni;
+    let daadt = 2.27493e5 * dtempidt * xni;
+    let daadd = 2.27493e5 * tempi * dxnidd;
+
+    let bb = pc.z1 * pc.z2;
+    let mut gamp = aa;
+    let mut gampdt = daadt;
+    let mut gampdd = daadd;
+
+    let qq = TWO_13 * bb * p.zs13inv;
+    let mut gamef = qq * gamp;
+    let mut gamefdt = qq * gampdt;
+    let mut gamefdd = qq * gampdd;
+
+    let tau12 = taufac * p.aznut;
+    let tau12dt = taufacdt * p.aznut;
+
+    let inv_tau = 1.0 / tau12;
+    let mut alph12 = gamef * inv_tau;
+    let mut alph12dt = (gamefdt - alph12 * tau12dt) * inv_tau;
+    let mut alph12dd = gamefdd * inv_tau;
+
+    if alph12 > 1.6 {
+        alph12 = 1.6;
+        alph12dt = 0.0;
+        alph12dd = 0.0;
+        gamef = alph12 * tau12;
+        gamefdt = alph12 * tau12dt;
+        gamefdd = 0.0;
+        let q_lim = p.zs13 / (TWO_13 * bb);
+        gamp = gamef * q_lim;
+        gampdt = gamefdt * q_lim;
+        gampdd = 0.0;
+    }
+
+    let h12w = bb * qlam0z;
+    let dh12wdt = bb * qlam0zdt;
+    let dh12wdd = bb * qlam0zdd;
+
+    let mut h12 = h12w;
+    let mut dh12dt = dh12wdt;
+    let mut dh12dd = dh12wdd;
+
+    if gamef > 0.3 {
+        let gamp14 = gamp.powf(0.25);
+        let inv_gamp = 1.0 / gamp;
+        let q_g14 = 0.25 * gamp14 * inv_gamp;
+        let gamp14dt = q_g14 * gampdt;
+        let gamp14dd = q_g14 * gampdd;
+
+        let cc = 0.896434 * gamp * p.zhat
+            - 3.44740 * gamp14 * p.zhat2
+            - 0.5551 * (gamp.ln() + p.lzav)
+            - 2.996;
+        let dccdt = 0.896434 * gampdt * p.zhat
+            - 3.44740 * gamp14dt * p.zhat2
+            - 0.5551 * inv_gamp * gampdt;
+        let dccdd = 0.896434 * gampdd * p.zhat
+            - 3.44740 * gamp14dd * p.zhat2
+            - 0.5551 * inv_gamp * gampdd;
+
+        let a3 = alph12 * alph12 * alph12;
+        let da3 = 3.0 * alph12 * alph12;
+
+        let qq_a = 0.014 + 0.0128 * alph12;
+        let dqqdt = 0.0128 * alph12dt;
+        let dqqdd = 0.0128 * alph12dd;
+
+        let rr = 5.0 / 32.0 - alph12 * qq_a;
+        let drrdt = -(alph12dt * qq_a + alph12 * dqqdt);
+        let drrdd = -(alph12dd * qq_a + alph12 * dqqdd);
+
+        let ss = tau12 * rr;
+        let dssdt = tau12dt * rr + tau12 * drrdt;
+        let dssdd = tau12 * drrdd;
+
+        let tt = -0.0098 + 0.0048 * alph12;
+        let dttdt = 0.0048 * alph12dt;
+        let dttdd = 0.0048 * alph12dd;
+
+        let uu = 0.0055 + alph12 * tt;
+        let duudt = alph12dt * tt + alph12 * dttdt;
+        let duudd = alph12dd * tt + alph12 * dttdd;
+
+        let vv = gamef * alph12 * uu;
+        let dvvdt = gamefdt * alph12 * uu
+            + gamef * alph12dt * uu
+            + gamef * alph12 * duudt;
+        let dvvdd = gamefdd * alph12 * uu
+            + gamef * alph12dd * uu
+            + gamef * alph12 * duudd;
+
+        h12 = cc - a3 * (ss + vv);
+        let r_sv = da3 * (ss + vv);
+        dh12dt = dccdt - r_sv * alph12dt - a3 * (dssdt + dvvdt);
+        dh12dd = dccdd - r_sv * alph12dd - a3 * (dssdd + dvvdd);
+
+        let rr_lg = 1.0 - 0.0562 * a3;
+        let ss_lg = -0.0562 * da3;
+        let (xlgfac, dxlgfacdt, dxlgfacdd) = if rr_lg >= 0.77 {
+            (rr_lg, ss_lg * alph12dt, ss_lg * alph12dd)
+        } else {
+            (0.77, 0.0, 0.0)
+        };
+        h12 += xlgfac.ln();
+        let inv_xlg = 1.0 / xlgfac;
+        dh12dt += inv_xlg * dxlgfacdt;
+        dh12dd += inv_xlg * dxlgfacdd;
+
+        if gamef <= 0.8 {
+            let dgamma = 1.0 / (0.8 - 0.3);
+            let rr_b = dgamma * (0.8 - gamef);
+            let drrdt_b = -dgamma * gamefdt;
+            let drrdd_b = -dgamma * gamefdd;
+            let ss_b = dgamma * (gamef - 0.3);
+            let dssdt_b = dgamma * gamefdt;
+            let dssdd_b = dgamma * gamefdd;
+            let vv_b = h12;
+            h12 = h12w * rr_b + vv_b * ss_b;
+            dh12dt = dh12wdt * rr_b
+                + h12w * drrdt_b
+                + dh12dt * ss_b
+                + vv_b * dssdt_b;
+            dh12dd = dh12wdd * rr_b
+                + h12w * drrdd_b
+                + dh12dd * ss_b
+                + vv_b * dssdd_b;
+        }
+    }
+
+    h12 = h12.min(H0_MAX).max(0.0);
+    let (dlnt, dlnrho) = if h12 >= H0_MAX || h12 <= 0.0 {
+        (0.0, 0.0)
+    } else {
+        (dh12dt * t, dh12dd * rho)
+    };
+    PairScreen {
+        h0: h12,
+        dlnt,
+        dlnrho,
+    }
+}
+
+/// Value-only `h0 = ln scor` for [`extended_pair`].
+#[must_use]
+pub fn extended_h0(
+    t: f64,
+    rho: f64,
+    abar: f64,
+    zbar: f64,
+    z2bar: f64,
+    pc: &PairConst,
+) -> f64 {
+    extended_pair(t, rho, abar, zbar, z2bar, pc).h0
 }

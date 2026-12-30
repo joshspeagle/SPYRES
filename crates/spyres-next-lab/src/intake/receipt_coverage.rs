@@ -4343,6 +4343,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "star_job",
+        name: "enable_adaptive_network",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3990",
+    },
+    UnreceiptedControl {
+        group: "star_job",
         name: "initial_age",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:3391",
     },
@@ -4400,6 +4405,36 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "star_job",
         name: "mass_in_gm_for_create_initial_model",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2490",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "max_a_for_add",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3999",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "max_n_for_add",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3999",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "max_z_for_add",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3999",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "min_x_for_add",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3999",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "min_x_for_keep",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3999",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "min_x_for_n",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:3999",
     },
     UnreceiptedControl {
         group: "star_job",

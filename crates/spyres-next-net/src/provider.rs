@@ -534,6 +534,28 @@ impl CompiledNetwork {
         }
     }
 
+    /// Sets the network's screening mode (`Chugunov` or `Extended`).
+    ///
+    /// # Errors
+    /// Returns an error if `mode` is unsupported on the active network (e.g.
+    /// `Extended` on `approx21`).
+    pub fn set_screening_mode(
+        &mut self,
+        mode: spyres_rates::ScreeningMode,
+    ) -> Result<(), CompileError> {
+        match &mut self.net {
+            Kind::General(n) => n.set_screening_mode(mode),
+            Kind::Approx21(_)
+                if mode == spyres_rates::ScreeningMode::Chugunov =>
+            {
+                Ok(())
+            }
+            Kind::Approx21(_) => Err(CompileError(format!(
+                "screening_mode {mode:?} is not supported on approx21"
+            ))),
+        }
+    }
+
     /// MESA control string matching [`Self::screening_mode`].
     #[must_use]
     pub const fn screening_mode_name(&self) -> &'static str {

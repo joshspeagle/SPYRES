@@ -3691,6 +3691,16 @@ pub fn run_with(
         Some(c) => c.extend_net(saved_initial_z)?,
         None => None,
     };
+    cfg.adjust_net = match (&case, inlists.as_deref()) {
+        (Some(c), Some(hdr)) => {
+            let case_dir = Path::new(hdr)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            c.adjust_net(case_dir)?
+        }
+        _ => None,
+    };
     let net_now = std::cell::RefCell::new(cfg.net_name.clone());
     let mut net_err: Option<String> = None;
     let mut follow_net = |rec: &spyres_next_star::run::StepRecord| {
