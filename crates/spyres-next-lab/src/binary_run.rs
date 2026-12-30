@@ -580,7 +580,7 @@ fn load_star(
     cfg.varcontrol_target = opts.varcontrol_target;
     cfg.mesa_limits = opts.mesa_limits;
     if cfg.mesa_limits && cfg.coupled_composition && cfg.burn_composition {
-        cfg.enable_burn_row_compose(4);
+        cfg.enable_burn_row_compose(8);
     }
     cfg.mesa_controls = MesaLimitControls::default();
     cfg.schedule = Vec::new();

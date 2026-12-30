@@ -167,6 +167,9 @@ pub(crate) struct ResponseTry {
     /// `STAR_BURN_ROW=compose`: count of cells switched to the binding
     /// heat form on the latest compose sweep.
     pub burn_row_bind_cells: usize,
+    /// `STAR_BURN_ROW=compose`: normalized gap metric from the prior round,
+    /// used to decide whether rounds `5..=burn_row_max_sweeps` continue.
+    pub burn_row_prev_gap: Option<f64>,
     /// `STAR_BURN_ROW_TRACE_MODEL`: snapshot of `h1`, zone position
     /// (`inside`/`edge`/`outside`), and accumulated per-round trace entries
     /// (empty unless `burn_row_trace_model` matches this step).
@@ -254,16 +257,17 @@ pub fn along_bind_solution(
     if lu_factor(&mut m, n, &mut piv).is_err() {
         return d_eps_inst_d_lnq;
     }
-    let mut z: Vec<f64> = df.iter().map(|&d| dt * d).collect();
-    lu_solve(&m, n, &piv, &mut z);
+    let mut v: Vec<f64> = df.to_vec();
+    lu_solve(&m, n, &piv, &mut v);
     if eps_neu == 0.0 {
-        (0..n).map(|i| (q_per_mol[i] / dt) * z[i]).sum::<f64>()
+        (0..n).map(|i| q_per_mol[i] * v[i]).sum::<f64>()
     } else {
         let fast_corr: f64 = (0..n)
             .filter(|&i| fast[i])
-            .map(|i| q_per_mol[i] * (z[i] / dt - df[i]))
+            .map(|i| q_per_mol[i] * (v[i] - df[i]))
             .sum();
-        let neu_corr: f64 = (0..n).map(|i| d_eps_neu_dy[i] * z[i]).sum();
+        let neu_corr: f64 =
+            dt * (0..n).map(|i| d_eps_neu_dy[i] * v[i]).sum::<f64>();
         d_eps_inst_d_lnq + fast_corr - neu_corr
     }
 }

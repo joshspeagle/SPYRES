@@ -841,7 +841,7 @@ impl CaseConfig {
         push_not_reached(&lines, &mut cfg);
         cfg.mesa_limits = true;
         if cfg.coupled_composition && cfg.burn_composition {
-            cfg.enable_burn_row_compose(4);
+            cfg.enable_burn_row_compose(8);
         }
         // The growth cap MESA's limits imply, as the run takes it
         // (`max_timestep_factor`, or its high-T value when larger).

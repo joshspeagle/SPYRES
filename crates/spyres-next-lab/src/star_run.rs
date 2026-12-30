@@ -1489,7 +1489,7 @@ fn apply_env(
                 && !explicit_corrector_env
             {
                 if !cfg.burn_row_compose {
-                    cfg.enable_burn_row_compose(4);
+                    cfg.enable_burn_row_compose(8);
                 }
                 if let CorrectorPass::Response(ref mut r) = cfg.corrector {
                     if let Some(t) = num("STAR_RESPONSE_PASS_ABOVE")? {
@@ -1568,7 +1568,7 @@ fn apply_env(
             if let Some(t) = num("STAR_RESPONSE_REGROW")? {
                 r.regrow_factor = t;
             }
-            let sweeps = env.num::<usize>("STAR_BURN_ROW_SWEEPS")?.unwrap_or(4);
+            let sweeps = env.num::<usize>("STAR_BURN_ROW_SWEEPS")?.unwrap_or(8);
             if sweeps < 2 {
                 return Err(format!(
                     "STAR_BURN_ROW_SWEEPS={sweeps}: must be >= 2"
@@ -6872,7 +6872,7 @@ mod tests {
         let read = crate::intake::CaseConfig::read(&h, &inputs)
             .expect("read 1M_pre_ms_to_wd intake");
         assert!(read.config.burn_row_compose);
-        assert_eq!(read.config.passes, 4);
+        assert_eq!(read.config.passes, 8);
         assert!(matches!(
             read.config.corrector,
             spyres_next_star::recipe::CorrectorPass::Response(_)
@@ -6884,7 +6884,7 @@ mod tests {
         let mut default_cfg = read.config.clone();
         apply_env(&empty, &mut default_cfg).expect("apply empty env");
         assert!(default_cfg.burn_row_compose);
-        assert_eq!(default_cfg.passes, 4);
+        assert_eq!(default_cfg.passes, 8);
 
         let mut mesa_vars = std::collections::BTreeMap::new();
         mesa_vars.insert("STAR_BURN_ROW".to_owned(), "mesa".to_owned());
