@@ -354,10 +354,15 @@ fn edit_state_value_only_preserves_face_caches() {
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.remesh = true;
     cfg.remesh_refresh = RemeshRefresh::Exact;
+    cfg.first_model_of_run = true;
+    cfg.mesa_limits = true;
+    cfg.mesh_mesa_merge = true;
+    cfg.mesh_smooth_planner = true;
+    cfg.mesh_smooth_delta_scale = 0.72;
+    cfg.mesh_smooth_target_ratio_cap = Some(1.25);
     cfg.mixed_faces = Some(MixedFaces(Arc::clone(&mx)));
     cfg.mesa_faces = Some(spyres_next_star::remesh::MesaFaces(Arc::clone(&mf)));
     let s = start();
-    let nz = s.n_zones();
     let mut hook = PlainStateEditHook {
         mode: PlainEditMode::DtOnly,
         edited: false,
@@ -370,8 +375,13 @@ fn edit_state_value_only_preserves_face_caches() {
             .expect("value-only edit run");
     assert_eq!(out.steps.len(), 2);
     assert_eq!(hook.saw_before, Some(true));
-    assert_eq!(mx.lock().expect("mx").len(), nz + 1);
-    assert_eq!(mf.lock().expect("mf").len(), nz);
+    assert_eq!(
+        out.plans_without_face_maps, 0,
+        "value-only edit must preserve face maps for the next plan"
+    );
+    let nz_end = out.final_state.n_zones();
+    assert_eq!(mx.lock().expect("mx").len(), nz_end + 1);
+    assert_eq!(mf.lock().expect("mf").len(), nz_end);
 }
 
 #[test]
@@ -382,6 +392,12 @@ fn edit_state_structure_change_clears_face_caches_across_restore() {
         let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
         cfg.remesh = true;
         cfg.remesh_refresh = RemeshRefresh::Exact;
+        cfg.first_model_of_run = true;
+        cfg.mesa_limits = true;
+        cfg.mesh_mesa_merge = true;
+        cfg.mesh_smooth_planner = true;
+        cfg.mesh_smooth_delta_scale = 0.72;
+        cfg.mesh_smooth_target_ratio_cap = Some(1.25);
         cfg.mixed_faces = Some(MixedFaces(Arc::clone(&mx)));
         cfg.mesa_faces =
             Some(spyres_next_star::remesh::MesaFaces(Arc::clone(&mf)));
@@ -397,24 +413,22 @@ fn edit_state_structure_change_clears_face_caches_across_restore() {
             &cfg,
             s,
             0.0,
-            1,
+            2,
             |_, _, _| {},
             Some(&mut hook),
         )
         .expect("structure edit run");
-        assert_eq!(out.steps.len(), 1);
+        assert_eq!(out.steps.len(), 2);
         assert_eq!(hook.saw_before, Some(true));
-        // Immediately after step 1's `edit_step` (which ran
-        // `clear_face_caches_in_snapshot` + `Engine::restore`), both shared
-        // mutexes must be empty — proving `StarMesh::restore` did not revert
-        // the clear back to `snap`'s pre-edit faces.
-        assert!(
-            mx.lock().expect("mx").is_empty(),
-            "mixed_faces must stay empty after structure edit restore"
+        // Step 1's `edit_step` cleared face caches inside the snapshot before
+        // `Engine::restore`, so step 2's plan ran with empty maps (counted!)
+        // and step 2's solve then repopulated both mutexes.
+        assert_eq!(
+            out.plans_without_face_maps, 1,
+            "structure edit must clear face caches across StarMesh::restore"
         );
-        assert!(
-            mf.lock().expect("mf").is_empty(),
-            "mesa_faces must stay empty after structure edit restore"
-        );
+        let nz_end = out.final_state.n_zones();
+        assert_eq!(mx.lock().expect("mx").len(), nz_end + 1);
+        assert_eq!(mf.lock().expect("mf").len(), nz_end);
     }
 }

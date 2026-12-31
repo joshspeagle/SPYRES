@@ -7815,6 +7815,7 @@ mod tests {
         mesh.controls.conv_bdy = Some(super::ConvBdyFunction {
             weight: 1.0,
             dq_limit: 3e-5,
+            min_dt_yrs: 1e-3,
         });
         mesh.accepted_bdys = Some(super::StepBoundaries {
             dt: 1.0,
@@ -7828,7 +7829,7 @@ mod tests {
             cats: Vec::new(),
         };
         mesh.held = Some(held.clone());
-        mesh.generation.store(7, Ordering::Relaxed);
+        mesh.generation.store(7, super::Ordering::Relaxed);
         mesh.stats = super::RemeshStats {
             remeshes: 3,
             splits: 11,
@@ -7836,14 +7837,16 @@ mod tests {
             ratio_refused: 2,
             mesa_unequal_splits: 1,
         };
-        mesh.plans_without_face_maps.store(4, Ordering::Relaxed);
+        mesh.plans_without_face_maps
+            .store(4, super::Ordering::Relaxed);
 
         let mut snap = <StarMesh as Component>::snapshot(&mesh);
         super::clear_face_caches_in_snapshot(&mut snap, true, true, true)
             .expect("clear snapshot face caches");
-        mesh.generation.store(99, Ordering::Relaxed);
+        mesh.generation.store(99, super::Ordering::Relaxed);
         mesh.stats = super::RemeshStats::default();
-        mesh.plans_without_face_maps.store(99, Ordering::Relaxed);
+        mesh.plans_without_face_maps
+            .store(99, super::Ordering::Relaxed);
         <StarMesh as Component>::restore(&mut mesh, &snap)
             .expect("restore cleared snapshot");
 
@@ -7853,13 +7856,16 @@ mod tests {
         assert!(mesh.accepted_mesa_faces.is_none());
         assert!(mesh.accepted_bdys.is_none());
         assert_eq!(mesh.held, Some(held));
-        assert_eq!(mesh.generation.load(Ordering::Relaxed), 7);
+        assert_eq!(mesh.generation.load(super::Ordering::Relaxed), 7);
         assert_eq!(mesh.stats.remeshes, 3);
         assert_eq!(mesh.stats.splits, 11);
         assert_eq!(mesh.stats.merges, 5);
         assert_eq!(mesh.stats.ratio_refused, 2);
         assert_eq!(mesh.stats.mesa_unequal_splits, 1);
-        assert_eq!(mesh.plans_without_face_maps.load(Ordering::Relaxed), 4);
+        assert_eq!(
+            mesh.plans_without_face_maps.load(super::Ordering::Relaxed),
+            4
+        );
     }
 
     #[test]

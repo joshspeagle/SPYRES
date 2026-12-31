@@ -7395,7 +7395,13 @@ pub(crate) fn evolve_core_stoppable(
                         mesh.mixed_faces.is_some(),
                         mesh.mesa_faces.is_some(),
                         cfg.mesh_conv_bdy.is_some(),
-                    )?;
+                    )
+                    .map_err(|message| {
+                        spyres_next_engine::error::EngineError::Component {
+                            component: crate::remesh::NAME,
+                            message,
+                        }
+                    })?;
                 }
             }
             engine.restore(&snap)?;
