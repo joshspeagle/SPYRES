@@ -1671,12 +1671,18 @@ fn a_plan_above_max_allowed_nz_stops_with_an_error_while_it_is_planned() {
         s = remesh(&mut free, &s, 1.0).expect("a remesh that splits");
         counts.push(s.n_zones());
     }
+    let peak = *counts.iter().max().expect("non-empty counts");
     assert!(
-        counts.windows(2).all(|w| w[1] > w[0]),
-        "zone counts without a limit: {counts:?}"
+        peak > nz,
+        "zone counts without a limit never grew: {counts:?}"
     );
-    // The first remesh fits the limit exactly; the second would pass it.
-    let limit = counts[1];
+    // Pick a limit strictly between `nz` and `peak` so some remesh passes it.
+    let limit = nz + (peak - nz) / 2;
+    let expected_round = counts
+        .iter()
+        .position(|&c| c > limit)
+        .expect("peak exceeds limit")
+        - 1;
     let mut held = mesh(limit, false);
     unguarded(&mut held);
     held.controls.delta_coeff = 1.0;
@@ -1696,8 +1702,17 @@ fn a_plan_above_max_allowed_nz_stops_with_an_error_while_it_is_planned() {
         }
     }
     let (round, e) = failed.expect("the zone limit stops the remeshes");
-    assert_eq!(round, 1, "the first remesh fits the limit, the second not");
-    assert!(e.contains(&format!("above max_allowed_nz {limit}")), "{e}");
+    assert_eq!(
+        round, expected_round,
+        "expected limit {limit} to stop at round {expected_round} (counts={counts:?})"
+    );
+    let expected_plan = counts[expected_round + 1];
+    assert!(
+        e.contains(&format!(
+            "the plan has {expected_plan} cells, above max_allowed_nz {limit}"
+        )),
+        "{e}"
+    );
     // One plan asking for more than the limit, by either planner.
     for mesa in [false, true] {
         let mut m = mesh(nz + 1, mesa);

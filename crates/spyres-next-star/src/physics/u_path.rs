@@ -898,9 +898,7 @@ fn u_zone_rows<R: Real, E: Extras>(
         radius_row(u_face, z.dt, uz.r_start, dr_div_r0)
     };
     // Volume row, as without `u`.
-    let r3_in = inn.map_or(c(z.r3_center), |i| (c(3.0) * i.c.ln_r).exp());
-    let volume =
-        cell.ln_r - c(1.0 / 3.0) * (r3_in + c(3.0 * z.dm / FOUR_PI) / rho).ln();
+    let volume = super::volume_row(z, cell.ln_r, inn.map(|i| i.c.ln_r), rho);
     // Energy row: de/dt, the kinetic and potential energies and the work.
     let l_in = inn.map_or(c(z.l_center), |i| i.c.lum);
     let de_dt = (c(z.e_start) - cell.e) / c(z.dt);
@@ -1082,6 +1080,9 @@ mod tests {
             mass: 1.0,
             r3_center: 0.0,
             l_center: 0.0,
+            ln_r_center_hi: 0.0,
+            ln_r_lo_own: 0.0,
+            ln_r_lo_in: 0.0,
             inner_work: 0.0,
             e_start: 1.0,
             rho_start: 1.0,

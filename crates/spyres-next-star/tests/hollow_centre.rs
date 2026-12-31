@@ -18,6 +18,7 @@ use spyres_next_engine::state::{
     InnerBoundary, Layout, LayoutBuilder, SpeciesMajor, State,
 };
 use spyres_next_engine::time::StageCoefficients;
+use spyres_next_num::dd::Dd;
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 use spyres_next_star::consts::{FOUR_PI, YEAR};
 use spyres_next_star::physics::{StarStructure, StructureScratch};
@@ -122,12 +123,55 @@ fn residual(
     (f, nb)
 }
 
-/// The radius row of zone `k` of `s` with the cube `r3` of the radius
-/// below it, `ln r - ln(r3 + 3 dm / (4 pi rho)) / 3`, in the order of the
-/// engine's row.
-fn radius_row(s: &State, k: usize, r3: f64) -> f64 {
+/// Matches `volume_row`'s `log1p_ad` helper in `physics.rs`.
+fn log1p_f64(x: f64) -> f64 {
+    if x.abs() < 1.0e-4 {
+        x * (1.0
+            - x * (0.5 - x * (1.0 / 3.0 - x * (0.25 - x * (0.2 - x / 6.0)))))
+    } else {
+        Exact::ln(1.0 + x)
+    }
+}
+
+/// Matches `wind_mesh::ln_dd` for a double-double radius (zero library edits).
+fn ln_dd_f64(y: f64) -> Dd {
+    const LN2_DD: Dd = Dd {
+        hi: std::f64::consts::LN_2,
+        lo: 2.319_046_813_846_299_6e-17,
+    };
+    let y_dd = Dd::from_f64(y);
+    let x0 = Dd::from_f64(Exact::ln(y));
+    let k = (x0.to_f64() / std::f64::consts::LN_2).round();
+    #[allow(clippy::cast_possible_truncation)]
+    let ki = k as i32;
+    let r = x0 - Dd::from_f64(k) * LN2_DD;
+    let mut s = Dd::ONE;
+    for n in (1..=18).rev() {
+        s = Dd::ONE + r * s / Dd::from_f64(f64::from(n));
+    }
+    let scale = f64::from_bits(
+        u64::try_from(ki + 1023).expect("exp_dd exponent in range") << 52,
+    );
+    let e0 = Dd {
+        hi: s.hi * scale,
+        lo: s.lo * scale,
+    };
+    x0 + (y_dd - e0) / e0
+}
+
+/// The radius row of zone `k` of `s` with inner radius `(hi, lo)` and its
+/// cube `r3`, matching `physics.rs::volume_row` bit-for-bit.
+fn radius_row(
+    s: &State,
+    k: usize,
+    ln_r_in_hi: f64,
+    ln_r_in_lo: f64,
+    r3: f64,
+) -> f64 {
     let rho = Exact::exp(s.ln_rho[k]);
-    s.ln_r[k] - 1.0 / 3.0 * Exact::ln(r3 + 3.0 * s.dm[k] / FOUR_PI / rho)
+    let dv = (3.0 * s.dm[k] / FOUR_PI) / rho;
+    (s.ln_r[k] - ln_r_in_hi) + (0.0 - ln_r_in_lo)
+        - (1.0 / 3.0) * log1p_f64(dv / r3)
 }
 
 /// Largest `|a - b|` over the first `n` entries, and where.
@@ -180,9 +224,16 @@ fn a_cut_out_envelope_has_the_full_stars_rows_in_every_kept_cell() {
         // cut's is replaced by the full star's, so what is left is every
         // other difference.
         let (last, r_c) = (k - 1, env_trial.inner.r);
-        let with_cut = radius_row(&trial, last, r_c * r_c * r_c);
-        let with_full =
-            radius_row(&trial, last, Exact::exp(3.0 * trial.ln_r[k]));
+        let ln_rc = ln_dd_f64(r_c);
+        let with_cut =
+            radius_row(&trial, last, ln_rc.hi, ln_rc.lo, r_c * r_c * r_c);
+        let with_full = radius_row(
+            &trial,
+            last,
+            trial.ln_r[k],
+            0.0,
+            Exact::exp(3.0 * trial.ln_r[k]),
+        );
         let row = last * nb + RADIUS_ROW;
         assert_eq!(env[row], with_cut, "cut at {k}: the cut's radius row");
         assert_eq!(full[row], with_full, "cut at {k}: the full radius row");

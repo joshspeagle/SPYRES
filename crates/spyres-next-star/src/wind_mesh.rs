@@ -31,7 +31,7 @@ use spyres_next_engine::Component;
 use spyres_next_num::dd::Dd;
 use spyres_next_num::{CostCounters, MathPolicy};
 
-use crate::consts::{FOUR_PI, LN10};
+use crate::consts::LN10;
 
 const COMPONENT_NAME: &str = "fixed-mesh-thick-layer-wind";
 
@@ -51,10 +51,257 @@ pub struct AdjustMassStepRecord {
     pub mdot: f64,
     /// Whether `ln_r` was recomputed center-outward via [`update_radius`].
     pub radius_updated: bool,
+    /// Trailing double-double parts of `ln_r` from [`update_radius_dd`]
+    /// (length `nz` when `radius_updated`, empty otherwise).
+    pub ln_r_lo0: Vec<f64>,
     /// Mass fractions right after the adjustment (the start composition
     /// remapped, before the try's burn and mixing), at which `eps_mdot`
     /// takes the post-adjust energy (`#2398`).
     pub x_after: spyres_next_engine::state::SpeciesMajor,
+}
+
+/// `pi` in double-double precision (~106 bits).
+const PI_DD: Dd = Dd {
+    hi: std::f64::consts::PI,
+    lo: 1.224_646_799_147_353_2e-16,
+};
+
+/// `ln 2` in double-double precision (~106 bits).
+const LN2_DD: Dd = Dd {
+    hi: std::f64::consts::LN_2,
+    lo: 2.319_046_813_846_299_6e-17,
+};
+
+/// Computes `exp(x)` in double-double precision (~100 bits) via range
+/// reduction `x = k * ln(2) + r` (`|r| <= ln(2)/2`) and an 18-term Horner
+/// Taylor series for `exp(r)` (no FMA, deterministic across architectures).
+#[must_use]
+pub(crate) fn exp_dd(x: Dd) -> Dd {
+    let k = (x.to_f64() / std::f64::consts::LN_2).round();
+    #[allow(clippy::cast_possible_truncation)]
+    let ki = k as i32;
+    let r = x - Dd::from_f64(k) * LN2_DD;
+    let mut s = Dd::ONE;
+    for n in (1..=18).rev() {
+        s = Dd::ONE + r * s / Dd::from_f64(f64::from(n));
+    }
+    let scale = f64::from_bits(
+        u64::try_from(ki + 1023).expect("exp_dd exponent in range") << 52,
+    );
+    Dd {
+        hi: s.hi * scale,
+        lo: s.lo * scale,
+    }
+}
+
+/// Computes `ln(y)` for `y > 0` in double-double precision (~100 bits) via
+/// one Newton step on `exp_dd(x) = y` from `Exact::ln(y.to_f64())`.
+#[must_use]
+pub(crate) fn ln_dd(y: Dd) -> Dd {
+    let x0 = Dd::from_f64(spyres_next_num::Exact::ln(y.to_f64()));
+    let e0 = exp_dd(x0);
+    x0 + (y - e0) / e0
+}
+
+/// Computes `ln(1 + x)` in double-double precision (~100 bits): 16-term
+/// Horner Taylor for `|x| < 1e-2` (`|err| < 1e-33`) and `ln_dd(1 + x)`
+/// otherwise.
+#[must_use]
+pub(crate) fn log1p_dd(x: Dd) -> Dd {
+    if x.to_f64().abs() < 1.0e-2 {
+        let mut s = Dd::ZERO;
+        for n in (1..=16).rev() {
+            let term = Dd::ONE / Dd::from_f64(f64::from(n));
+            s = term - x * s;
+        }
+        x * s
+    } else {
+        ln_dd(Dd::ONE + x)
+    }
+}
+
+/// Moves outer face radii `ln_r` by the **volume change only** caused by a
+/// mass adjustment (`#2450` Fix 3', departure from MESA's
+/// `adjust_mass.f90:137-167` center-outward re-sum):
+///
+/// - `dV_k = sum_{j >= k} (dm_new[j]/rho_new[j] - dm_old[j]/rho_old[j])`
+///   (exact zero whenever `dm` and `ln_rho` are bit-identical)
+/// - `dln_k = ln(1 + dV_k / V_k) / 3` with `V_k = (4/3) pi exp(ln_r_old[k])^3`
+/// - `ln_r_out[k] + lo0[k] = ln_r_old[k] + dln_k`
+///
+/// Every face below `k_const_mass` has `dV_k == 0`, so `ln_r_out[k]` stays
+/// **bit-for-bit identical** to `ln_r_old[k]` with `lo0[k] == 0.0`.
+///
+/// If `dm_old.len() != dm_new.len()`, resets `dV` at any unmatched face from
+/// the nearest matched face below (matched by face mass from the centre)
+/// rather than re-summing from the centre.
+/// # Errors
+///
+/// Returns [`EngineError`] if the implied volume factor `1 + dV / V_old` is
+/// non-positive (or non-finite) at any face, or if `v_base <= 0` at an
+/// unmatched face.
+#[allow(clippy::too_many_arguments)]
+pub fn update_radius_move_dd(
+    dm_old: &[f64],
+    dm_new: &[f64],
+    ln_rho_old: &[f64],
+    ln_rho_new: &[f64],
+    ln_r_old: &[f64],
+    ln_r_out: &mut [f64],
+    _r_center: f64,
+) -> Result<Vec<f64>, EngineError> {
+    let nz = dm_new.len();
+    let mut lo0 = vec![0.0_f64; nz];
+    let four_thirds_pi = Dd::from_f64(4.0) * PI_DD / Dd::from_f64(3.0);
+    let three = Dd::from_f64(3.0);
+    let mut dv = Dd::ZERO;
+
+    if dm_old.len() == nz
+        && ln_rho_old.len() == nz
+        && ln_rho_new.len() == nz
+        && ln_r_old.len() == nz
+    {
+        for j in (0..nz).rev() {
+            if dm_new[j].to_bits() != dm_old[j].to_bits()
+                || ln_rho_new[j].to_bits() != ln_rho_old[j].to_bits()
+            {
+                let rho_n = spyres_next_num::Exact::exp(ln_rho_new[j]);
+                if ln_rho_new[j].to_bits() == ln_rho_old[j].to_bits() {
+                    dv += Dd::from_f64(dm_new[j] - dm_old[j])
+                        / Dd::from_f64(rho_n);
+                } else {
+                    let rho_o = spyres_next_num::Exact::exp(ln_rho_old[j]);
+                    dv += Dd::from_f64(dm_new[j]) / Dd::from_f64(rho_n)
+                        - Dd::from_f64(dm_old[j]) / Dd::from_f64(rho_o);
+                }
+            }
+            if dv == Dd::ZERO {
+                ln_r_out[j] = ln_r_old[j];
+                lo0[j] = 0.0;
+            } else {
+                let r_old = exp_dd(Dd::from_f64(ln_r_old[j]));
+                let v_old = four_thirds_pi * r_old * r_old * r_old;
+                let ratio = dv / v_old;
+                let ratio_f = ratio.to_f64();
+                if !(ratio_f > -1.0) {
+                    return Err(bad_mesh(format!(
+                        "update_radius_move_dd: non-positive volume factor 1+dV/V={:.6e} at face j={j} (dV={:.6e}, V_old={:.6e}, ln_r_old={:.8e})",
+                        1.0 + ratio_f,
+                        dv.to_f64(),
+                        v_old.to_f64(),
+                        ln_r_old[j],
+                    )));
+                }
+                let dln = log1p_dd(ratio) / three;
+                let lnr = Dd::from_f64(ln_r_old[j]) + dln;
+                ln_r_out[j] = lnr.hi;
+                lo0[j] = lnr.lo;
+            }
+        }
+    } else {
+        // Fallback when face counts differ: sum volume changes above the
+        // nearest matched old face below (by enclosed mass).
+        let m_old = crate::physics::face_masses(dm_old);
+        let m_new = crate::physics::face_masses(dm_new);
+        let mut last_matched = 0usize;
+        let mut matched_found = false;
+        let mut v_acc = Dd::ZERO;
+        for j in (0..nz).rev() {
+            let rho_n = spyres_next_num::Exact::exp(ln_rho_new[j]);
+            v_acc += Dd::from_f64(dm_new[j]) / Dd::from_f64(rho_n);
+            let mk = m_new[j];
+            let p = m_old.partition_point(|&x| x > mk);
+            let hit = (p > 0)
+                .then(|| p - 1)
+                .filter(|&i| m_old[i].to_bits() == mk.to_bits())
+                .or_else(|| {
+                    (p < m_old.len() && m_old[p].to_bits() == mk.to_bits())
+                        .then_some(p)
+                });
+            if let Some(jo) = hit {
+                if matched_found {
+                    // Compute old volume between last_matched and jo.
+                    let mut v_old_seg = Dd::ZERO;
+                    for i in jo..last_matched {
+                        let rho_o = spyres_next_num::Exact::exp(ln_rho_old[i]);
+                        v_old_seg +=
+                            Dd::from_f64(dm_old[i]) / Dd::from_f64(rho_o);
+                    }
+                    dv += v_acc - v_old_seg;
+                }
+                v_acc = Dd::ZERO;
+                last_matched = jo;
+                matched_found = true;
+                if dv == Dd::ZERO {
+                    ln_r_out[j] = ln_r_old[jo];
+                    lo0[j] = 0.0;
+                } else {
+                    let r_old = exp_dd(Dd::from_f64(ln_r_old[jo]));
+                    let v_old = four_thirds_pi * r_old * r_old * r_old;
+                    let ratio = dv / v_old;
+                    let ratio_f = ratio.to_f64();
+                    if !(ratio_f > -1.0) {
+                        return Err(bad_mesh(format!(
+                            "update_radius_move_dd: non-positive volume factor 1+dV/V={:.6e} at matched face j={j} (jo={jo}, dV={:.6e}, V_old={:.6e}, ln_r_old={:.8e})",
+                            1.0 + ratio_f,
+                            dv.to_f64(),
+                            v_old.to_f64(),
+                            ln_r_old[jo],
+                        )));
+                    }
+                    let dln = log1p_dd(ratio) / three;
+                    let lnr = Dd::from_f64(ln_r_old[jo]) + dln;
+                    ln_r_out[j] = lnr.hi;
+                    lo0[j] = lnr.lo;
+                }
+            } else if matched_found {
+                let r_base = exp_dd(Dd::from_f64(ln_r_old[last_matched]));
+                let v_base =
+                    four_thirds_pi * r_base * r_base * r_base + dv + v_acc;
+                let v_base_f = v_base.to_f64();
+                if !(v_base_f > 0.0) {
+                    return Err(bad_mesh(format!(
+                        "update_radius_move_dd: non-positive v_base={v_base_f:.6e} at unmatched face j={j} (last_matched={last_matched}, dV={:.6e}, v_acc={:.6e})",
+                        dv.to_f64(),
+                        v_acc.to_f64(),
+                    )));
+                }
+                let lnr = ln_dd(v_base / four_thirds_pi) / three;
+                ln_r_out[j] = lnr.hi;
+                lo0[j] = lnr.lo;
+            }
+        }
+    }
+    Ok(lo0)
+}
+
+/// Recomputes outer face radii `ln_r` center-outward from `dm` and `ln_rho`
+/// above the inner boundary's radius `r_center` (cm; 0 at a true centre) in
+/// double-double precision (`Dd`), writing the leading `f64` into `ln_r` and
+/// returning the trailing low parts `lo0` (`ln_r_true = ln_r[j] + lo0[j]`).
+///
+/// Matches `adjust_mass::update_radius` (`star/private/adjust_mass.f90:
+/// 148-160`, `#2225` G18) without losing volume precision inside tiny shells
+/// resting on a large inner core (`vol_cell / vol_core ~ 1e-13`).
+pub fn update_radius_dd(
+    dm: &[f64],
+    ln_rho: &[f64],
+    ln_r: &mut [f64],
+    r_center: f64,
+) -> Vec<f64> {
+    let four_thirds_pi = Dd::from_f64(4.0) * PI_DD / Dd::from_f64(3.0);
+    let three = Dd::from_f64(3.0);
+    let rc = Dd::from_f64(r_center);
+    let mut vol = four_thirds_pi * rc * rc * rc;
+    let mut lo0 = vec![0.0_f64; dm.len()];
+    for j in (0..dm.len()).rev() {
+        let rho = spyres_next_num::Exact::exp(ln_rho[j]);
+        vol += Dd::from_f64(dm[j]) / Dd::from_f64(rho);
+        let lnr = ln_dd(vol / four_thirds_pi) / three;
+        ln_r[j] = lnr.hi;
+        lo0[j] = lnr.lo;
+    }
+    lo0
 }
 
 /// Recomputes outer face radii `ln_r` center-outward from `dm` and `ln_rho`
@@ -67,17 +314,7 @@ pub fn update_radius(
     ln_r: &mut [f64],
     r_center: f64,
 ) {
-    let four_thirds_pi = FOUR_PI / 3.0;
-    let one_third = 1.0 / 3.0;
-    let mut vol = four_thirds_pi * r_center * r_center * r_center;
-    for j in (0..dm.len()).rev() {
-        let rho = spyres_next_num::Exact::exp(ln_rho[j]);
-        vol += dm[j] / rho;
-        let r_new = spyres_next_num::Exact::exp(
-            spyres_next_num::Exact::ln(vol / four_thirds_pi) * one_third,
-        );
-        ln_r[j] = spyres_next_num::Exact::ln(r_new);
-    }
+    let _ = update_radius_dd(dm, ln_rho, ln_r, r_center);
 }
 
 /// Mass-adjustment mesh rule used by [`WindMesh`].
@@ -793,10 +1030,17 @@ impl WindMesh {
         if dm > 0.0 {
             rate.validate(state.x.n_species())?;
         }
-        let dm_before = if self.adjust_record.is_some() {
+        let dm_before = if self.adjust_record.is_some()
+            || self.update_radius_for_eps_mdot
+        {
             state.dm.clone()
         } else {
             Vec::new()
+        };
+        let (ln_rho_before, ln_r_before) = if self.update_radius_for_eps_mdot {
+            (state.ln_rho.clone(), state.ln_r.clone())
+        } else {
+            (Vec::new(), Vec::new())
         };
         let dom: Vec<usize> = (0..state.n_zones())
             .map(|k| dominant_species_cell(state, k))
@@ -823,14 +1067,19 @@ impl WindMesh {
             dm,
             rate,
         )?;
-        if self.update_radius_for_eps_mdot {
-            update_radius(
+        let ln_r_lo0 = if self.update_radius_for_eps_mdot {
+            update_radius_move_dd(
+                &dm_before,
                 &state.dm,
+                &ln_rho_before,
                 &state.ln_rho,
+                &ln_r_before,
                 &mut state.ln_r,
                 state.inner.r,
-            );
-        }
+            )?
+        } else {
+            Vec::new()
+        };
         if let Some(slot) = &self.adjust_record {
             if let Ok(mut g) = slot.lock() {
                 *g = Some(AdjustMassStepRecord {
@@ -840,6 +1089,7 @@ impl WindMesh {
                     frac_sub1: revised.frac_sub1,
                     mdot: rate.mdot,
                     radius_updated: self.update_radius_for_eps_mdot,
+                    ln_r_lo0,
                     x_after: state.x.clone(),
                 });
             }
@@ -924,5 +1174,167 @@ impl<P: MathPolicy> Mesh<P> for WindMesh {
             *v *= f;
         }
         Ok(EstimatorTerm::zero(ErrorSource::Remap))
+    }
+}
+
+#[cfg(test)]
+mod fix3_prime_tests {
+    use super::*;
+    use spyres_next_num::{Exact, MathPolicy};
+
+    #[test]
+    fn update_radius_move_dd_leaves_untouched_iron_cells_bit_exact_and_matches_outer()
+    {
+        // Inner 5 cells are untouched pure Fe on a large R_center core;
+        // outer cell gains mass (accretion).
+        let r_center = 3.158_511_108_891_399_6e6_f64;
+        let dm_old = [1.0e22, 5.0e21, 1.0e18, 1.0e17, 1.0e16, 4.3e15];
+        let dm_new = [1.2e22, 5.0e21, 1.0e18, 1.0e17, 1.0e16, 4.3e15];
+        let ln_rho = [
+            Exact::ln(1.0e6),
+            Exact::ln(5.0e6),
+            Exact::ln(6.36e8),
+            Exact::ln(6.36e8),
+            Exact::ln(6.36e8),
+            Exact::ln(6.36e8),
+        ];
+        // Intentionally seed ln_r_old with a solver-like +5 ulp offset from
+        // the center-outward sum so we prove Fix 3' does NOT re-sum!
+        let mut ln_r_old = [0.0_f64; 6];
+        let _ = update_radius_dd(&dm_old, &ln_rho, &mut ln_r_old, r_center);
+        for v in &mut ln_r_old {
+            *v += 5.0 * 1.776_356_839_400_250_5e-15;
+        }
+        let mut ln_r_move = ln_r_old;
+        let lo0 = update_radius_move_dd(
+            &dm_old,
+            &dm_new,
+            &ln_rho,
+            &ln_rho,
+            &ln_r_old,
+            &mut ln_r_move,
+            r_center,
+        )
+        .expect("valid mass gain");
+        // Untouched inner cells (j = 1..6) must be bit-for-bit identical.
+        for j in 1..6 {
+            assert_eq!(
+                ln_r_move[j].to_bits(),
+                ln_r_old[j].to_bits(),
+                "untouched cell {j} moved under update_radius_move_dd"
+            );
+            assert_eq!(lo0[j], 0.0, "untouched cell {j} has nonzero lo0");
+        }
+        // Outer cell (j = 0) must agree with full re-sum to well under 1e-13.
+        let mut ln_r_resum = [0.0_f64; 6];
+        let lo_resum =
+            update_radius_dd(&dm_new, &ln_rho, &mut ln_r_resum, r_center);
+        let err =
+            ((ln_r_move[0] + lo0[0]) - (ln_r_resum[0] + lo_resum[0])).abs();
+        assert!(
+            err < 1.0e-13,
+            "outer cell diverged from re-sum by {err:e}"
+        );
+    }
+
+    #[test]
+    fn update_radius_move_dd_errors_when_volume_factor_non_positive_equal_counts()
+    {
+        let r_center = 0.0_f64;
+        let dm_old = [2.0e20, 1.0e20];
+        let dm_new = [1.0e20, 0.0];
+        let ln_rho = [Exact::ln(1.0), Exact::ln(1.0)];
+        let mut ln_r_old = [0.0_f64; 2];
+        let _ = update_radius_dd(&dm_old, &ln_rho, &mut ln_r_old, r_center);
+        let mut ln_r_out = ln_r_old;
+        let err = update_radius_move_dd(
+            &dm_old,
+            &dm_new,
+            &ln_rho,
+            &ln_rho,
+            &ln_r_old,
+            &mut ln_r_out,
+            r_center,
+        )
+        .expect_err("must error when 1 + dV/V <= 0")
+        .to_string();
+        assert!(err.contains("j=1"), "missing face index: {err}");
+        assert!(err.contains("1+dV/V="), "missing volume factor: {err}");
+        assert!(err.contains("dV="), "missing dV: {err}");
+        assert!(err.contains("V_old="), "missing V_old: {err}");
+        assert!(err.contains("ln_r_old="), "missing ln_r_old: {err}");
+    }
+
+    #[test]
+    fn update_radius_move_dd_errors_when_volume_factor_non_positive_unequal_counts()
+    {
+        let r_center = 0.0_f64;
+        let dm_old = [1.0e20, 2.0e20, 1.0e20];
+        let ln_rho_old = [Exact::ln(1.0); 3];
+        let mut ln_r_old = [0.0_f64; 3];
+        let _ =
+            update_radius_dd(&dm_old, &ln_rho_old, &mut ln_r_old, r_center);
+
+        // Matched face j=0 (jo=0) sees huge negative dV from segment (1..3 -> 1..2):
+        // m_old = [4e20, 3e20, 1e20], m_new = [4e20, 1e20] — split/merge segment shrinks
+        // enormously via higher density.
+        // Set ln_r_old[0] = ln(1.0) so V_old[0] < |dV| cleanly triggers
+        // 1 + dV/V <= 0 at matched face j=0 (jo=0).
+        ln_r_old[0] = 0.0;
+        let dm_new = [3.0e20, 1.0e20];
+        let ln_rho_new = [Exact::ln(1.0e10), Exact::ln(1.0)];
+        let mut ln_r_out = [0.0_f64; 2];
+        let err_matched = update_radius_move_dd(
+            &dm_old,
+            &dm_new,
+            &ln_rho_old,
+            &ln_rho_new,
+            &ln_r_old,
+            &mut ln_r_out,
+            r_center,
+        )
+        .expect_err("must error on matched face with 1 + dV/V <= 0")
+        .to_string();
+        assert!(
+            err_matched.contains("j=0") && err_matched.contains("jo=0"),
+            "missing matched face indices: {err_matched}"
+        );
+        assert!(
+            err_matched.contains("1+dV/V=")
+                && err_matched.contains("dV=")
+                && err_matched.contains("V_old=")
+                && err_matched.contains("ln_r_old="),
+            "missing values in matched error: {err_matched}"
+        );
+        // Explicitly trigger the unmatched-face `v_base <= 0` guard:
+        // m_old = [4e20, 3e20, 2e20, 1e20], m_new = [4e20, 2.5e20, 1e20]
+        // (j=2 matches jo=3 with dv=0; j=1 is unmatched above last_matched=3).
+        let dm_old_u = [1.0e20, 1.0e20, 1.0e20, 1.0e20];
+        let ln_rho_old_u = [Exact::ln(1.0); 4];
+        let mut ln_r_old_u = [0.0_f64; 4];
+        let _ =
+            update_radius_dd(&dm_old_u, &ln_rho_old_u, &mut ln_r_old_u, 0.0);
+        let dm_new_u = [1.5e20, -2.0e20, 1.0e20];
+        let ln_rho_new_u = [Exact::ln(1.0); 3];
+        let mut ln_r_out_u = [0.0_f64; 3];
+        let err_unmatched = update_radius_move_dd(
+            &dm_old_u,
+            &dm_new_u,
+            &ln_rho_old_u,
+            &ln_rho_new_u,
+            &ln_r_old_u,
+            &mut ln_r_out_u,
+            0.0,
+        )
+        .expect_err("must error on unmatched face with v_base <= 0")
+        .to_string();
+        assert!(
+            err_unmatched.contains("j=1")
+                && err_unmatched.contains("last_matched=3")
+                && err_unmatched.contains("v_base=")
+                && err_unmatched.contains("dV=")
+                && err_unmatched.contains("v_acc="),
+            "missing values in unmatched error: {err_unmatched}"
+        );
     }
 }

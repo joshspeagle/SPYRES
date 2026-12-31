@@ -1602,35 +1602,43 @@ impl StarMesh {
             cats,
             self.delta_max(state, ln_p, eps, cats),
         )?;
-        // The slopes below divide by differences of cell-centre masses
-        // counted from the centre, which lose all digits in a cell below
-        // about 1e-16 of the star (one rounding of `mf`); MESA's `xq` counts
-        // from the surface. The `min_dq` floor on the targets keeps cells far
-        // above that.
+        // Compute exact cell-centre mass separations directly from `state.dm`
+        // rather than subtracting cumulative `mf` values counted from the
+        // centre, which cancels to zero when a cell drops below `f64::EPSILON`
+        // of the star (turning `slope` into `+inf` and `t[k]` into `0.0`).
         let mf = face_masses(&state.dm);
         let mass = mf[0];
-        let mc: Vec<f64> = (0..nz).map(|k| mf[k] - 0.5 * state.dm[k]).collect();
         // MESA's cap scales with mesh_delta_coeff (adjust_mesh.f90:280);
         // the steps of the mesh functions with the coefficient blended at
         // high central temperature (adjust_mesh.f90:143-152, 274).
         let cap = c.max_dq * c.delta_coeff * mass;
+        let floor = c.min_dq * mass;
         let gval_coeff = c.gval_delta_coeff(state.ln_t[nz - 1]);
         let mut t: Vec<f64> = (0..nz)
             .map(|k| {
                 let (a, b) = (k.saturating_sub(1), (k + 1).min(nz - 1));
+                let dmc = if a == b {
+                    0.0
+                } else {
+                    0.5 * state.dm[a]
+                        + state.dm[a + 1..b].iter().sum::<f64>()
+                        + 0.5 * state.dm[b]
+                };
                 let dk = delta[k] * gval_coeff;
                 let mut tk = cap;
-                for (i, g) in funcs.iter().enumerate() {
-                    let slope = ((g[a] - g[b]) / (mc[a] - mc[b])).abs();
-                    if slope > 0.0 {
-                        let mut ti = dk / slope;
-                        if i >= first_xa {
-                            ti = ti.max(c.min_dq_for_xa * mass);
+                if dmc > 0.0 {
+                    for (i, g) in funcs.iter().enumerate() {
+                        let slope = ((g[a] - g[b]) / dmc).abs();
+                        if slope > 0.0 {
+                            let mut ti = dk / slope;
+                            if i >= first_xa {
+                                ti = ti.max(c.min_dq_for_xa * mass);
+                            }
+                            tk = tk.min(ti.max(floor));
                         }
-                        tk = tk.min(ti);
                     }
                 }
-                tk
+                tk.max(floor)
             })
             .collect();
         if c.boundary_dq > 0.0 {
@@ -1663,6 +1671,11 @@ impl StarMesh {
                 .max(0.75 * state.dm[nz - 1]);
             t[nz - 1] = t[nz - 1].min(cntr);
         }
+        // Floor before the ratio sweep so no single tiny/zero limit can
+        // propagate `0.0` across the whole star.
+        for tk in &mut t {
+            *tk = tk.max(floor);
+        }
         for k in 1..nz {
             t[k] = t[k].min(c.max_ratio * t[k - 1]);
         }
@@ -1686,7 +1699,6 @@ impl StarMesh {
         // `adjust_mesh.f90:279`). Without the floor a target that shrinks
         // with its cell (the outermost one, whose function step stays as
         // the cell halves) would keep splitting it (`#2225`).
-        let floor = c.min_dq * mass;
         for tk in &mut t {
             *tk = tk.max(floor);
         }
@@ -1792,12 +1804,10 @@ impl StarMesh {
         let dq: Vec<f64> = state.dm.iter().map(|d| d / mass).collect();
         let r: Vec<f64> = state.ln_r.iter().map(|l| Exact::exp(*l)).collect();
         let r_center = state.inner.r;
-        // adjust_mesh.f90:231-236, with mesh_min_dr_div_cs off (-1).
+        // adjust_mesh.f90:231-236, mesh_plan.f90:511-516 (including the
+        // innermost cell above `R_center > 0`).
         let do_not_split = (0..nz)
-            .map(|k| {
-                k + 1 < nz
-                    && state.ln_r[k] - state.ln_r[k + 1] < 2.0 * c.min_dlnr
-            })
+            .map(|k| cell_dlnr(state, k) < 2.0 * c.min_dlnr)
             .collect();
         let mut xa = Vec::with_capacity(nz * ns);
         for k in 0..nz {
@@ -1959,17 +1969,20 @@ impl StarMesh {
         // (`#2225`).
         let mass: f64 = state.dm.iter().sum();
         let smallest = c.min_dq_for_split.max(2.0 * c.min_dq) * mass;
-        // `adjust_mesh.f90:231-234`, when asked for.
+        // `adjust_mesh.f90:231-234`, `mesh_plan.f90:511-516` (including the
+        // innermost cell above `R_center > 0`).
         let thin = |k: usize| {
-            c.no_split_thin
-                && k + 1 < nz
-                && state.ln_r[k] - state.ln_r[k + 1] < 2.0 * c.min_dlnr
+            c.no_split_thin && cell_dlnr(state, k) < 2.0 * c.min_dlnr
+        };
+        let thin_end = |k: usize| {
+            (c.no_split_thin || c.merge_if_dlnr_too_small)
+                && cell_dlnr(state, k) < 2.0 * c.min_dlnr
         };
         let end_cell = |k: usize| {
             ((k == 0 && c.max_surface_cell_dq.is_some())
                 || (k + 1 == nz && c.max_center_cell_dq.is_some()))
                 && state.dm[k] > smallest
-                && !thin(k)
+                && !thin_end(k)
         };
         let mut ops = Vec::with_capacity(nz);
         // MESA's merge decision reads the new cell above (its fraction of
@@ -1997,6 +2010,13 @@ impl StarMesh {
                 check_nz(c, planned)?;
                 ops.push(CellOp::Split(k, 2));
                 k += 1;
+                continue;
+            }
+            if c.allow_merge && too_thin(c, state, k) && k + 1 < nz {
+                // `mesh_plan.f90:831-837`: merge below `mesh_min_dlnR` even if
+                // `protect_inner` covers `k` or `k + 1`.
+                ops.push(CellOp::Merge(k, 2));
+                k += 2;
                 continue;
             }
             if !free(k) {
@@ -2029,11 +2049,6 @@ impl StarMesh {
                 continue;
             }
             let j = k + 1;
-            if c.allow_merge && too_thin(c, state, k) && free(j) {
-                ops.push(CellOp::Merge(k, 2));
-                k += 2;
-                continue;
-            }
             if j < nz
                 && c.allow_merge
                 && free(j)
@@ -2056,14 +2071,27 @@ impl StarMesh {
 /// `merge_if_dlnR_too_small` (`mesh_plan.f90:831-837`): cell `k` of `state`
 /// is thinner than `mesh_min_dlnR` in `ln r`, or the cell below it is the
 /// innermost and that close to the centre, so the two merge.
+/// Radial log thickness `dlnR` of cell `k` (including the innermost cell
+/// above `R_center > 0`, matching `mesh_plan.f90:511-516, 831-837`).
+fn cell_dlnr(state: &State, k: usize) -> f64 {
+    let nz = state.n_zones();
+    if k + 1 < nz {
+        state.ln_r[k] - state.ln_r[k + 1]
+    } else if state.inner.r > 0.0 {
+        state.ln_r[k] - Exact::ln(state.inner.r)
+    } else {
+        f64::INFINITY
+    }
+}
+
 fn too_thin(c: &MeshControls, state: &State, k: usize) -> bool {
     let (nz, j) = (state.n_zones(), k + 1);
     c.merge_if_dlnr_too_small
         && j < nz
-        && (state.ln_r[k] - state.ln_r[j] < c.min_dlnr
+        && (cell_dlnr(state, k) < c.min_dlnr
             || (j + 1 == nz
                 && state.inner.r > 0.0
-                && state.ln_r[j] - Exact::ln(state.inner.r) < c.min_dlnr))
+                && cell_dlnr(state, j) < c.min_dlnr))
 }
 
 /// The error of a plan with `n` cells above
@@ -2405,6 +2433,11 @@ fn cut_smooth_segment(
             t_s[i] = t_s[i].max(old_dm[i] / max_parts);
         }
     }
+    if min_dm > 0.0 {
+        for v in &mut t_s {
+            *v = v.max(min_dm);
+        }
+    }
     // Face targets `t_face[0..=m]` for continuous piecewise-linear `t(s)`.
     let mut t_face = Vec::with_capacity(m + 1);
     t_face.push(edge_targets.0.map_or(t_s[0], |e| t_s[0].min(e)));
@@ -2424,6 +2457,11 @@ fn cut_smooth_segment(
         }
         for i in (0..m).rev() {
             t_face[i] = t_face[i].min(t_face[i + 1] + slope * old_dm[i]);
+        }
+    }
+    if min_dm > 0.0 {
+        for v in &mut t_face {
+            *v = v.max(min_dm);
         }
     }
     let mut fo = Vec::with_capacity(m + 1);
@@ -2468,11 +2506,19 @@ fn cut_smooth_segment(
         n = n.min(cap_n);
     }
     if min_dm > 0.0 {
+        if total < min_dm {
+            return None;
+        }
         let n_max = (total / min_dm).floor();
         if n_max.is_finite() && n_max >= 1.0 {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let cap = n_max as usize;
             n = n.min(cap);
+        }
+        if t_face.iter().any(|&v| v <= min_dm * (1.0 + 1e-12)) {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let i_floor = (total_i.floor() as usize).max(1);
+            n = n.min(i_floor);
         }
     }
     if n == 0 {
@@ -2515,6 +2561,9 @@ fn cut_smooth_segment(
         return None;
     }
     new_dm[n - 1] = last;
+    if min_dm > 0.0 && new_dm.iter().any(|&d| d < min_dm) {
+        return None;
+    }
     if n == m {
         if m == 1 {
             return None;
@@ -2551,15 +2600,17 @@ impl StarMesh {
         let smallest = c.min_dq_for_split.max(2.0 * c.min_dq) * mass;
         let min_dm = c.min_dq * mass;
         let thin = |k: usize| {
-            c.no_split_thin
-                && k + 1 < nz
-                && state.ln_r[k] - state.ln_r[k + 1] < 2.0 * c.min_dlnr
+            c.no_split_thin && cell_dlnr(state, k) < 2.0 * c.min_dlnr
+        };
+        let thin_end = |k: usize| {
+            (c.no_split_thin || c.merge_if_dlnr_too_small)
+                && cell_dlnr(state, k) < 2.0 * c.min_dlnr
         };
         let end_cell = |k: usize| {
             ((k == 0 && c.max_surface_cell_dq.is_some())
                 || (k + 1 == nz && c.max_center_cell_dq.is_some()))
                 && state.dm[k] > smallest
-                && !thin(k)
+                && !thin_end(k)
         };
         let mixed = self.mixed(nz)?;
         let mesa_conv = self.mesa_conv(nz)?;
@@ -2626,6 +2677,11 @@ impl StarMesh {
         if self.smooth_delta_scale != 1.0 {
             for v in &mut t_eff {
                 *v *= self.smooth_delta_scale;
+            }
+        }
+        if min_dm > 0.0 {
+            for v in &mut t_eff {
+                *v = v.max(min_dm);
             }
         }
         for k in 0..nz {
@@ -2762,8 +2818,17 @@ impl StarMesh {
             a = b;
         }
 
-        // Handle protected inner band.
-        for k in body_end..nz {
+        // Handle protected inner band; do not let `protect_inner` pin a cell
+        // thinner than `min_dlnr` (`mesh_plan.f90:831-837`).
+        let mut k = body_end;
+        while k < nz {
+            if c.allow_merge && too_thin(c, state, k) && k + 1 < nz {
+                planned += 1;
+                check_nz(c, planned)?;
+                ops.push(CellOp::Merge(k, 2));
+                k += 2;
+                continue;
+            }
             if k + 1 == nz
                 && c.allow_split
                 && end_cell(nz - 1)
@@ -2776,6 +2841,7 @@ impl StarMesh {
                 planned += 1;
                 ops.push(CellOp::Keep(k));
             }
+            k += 1;
         }
         check_nz(c, planned)?;
         Ok((ops, rezone_dm))
@@ -5908,9 +5974,73 @@ impl StarMesh {
             .iter()
             .zip(&done)
             .find(|(_, d)| !**d)
-            .map(|(g, _)| (g.0, g.1));
+            .map(|(g, _)| *g);
+        let detail =
+            first_left.map_or_else(String::new, |(first, n, target)| {
+                let dm: f64 = out.dm[first..first + n].iter().sum();
+                let rho = Exact::exp(out.ln_rho[first]);
+                let t_guess = Exact::exp(out.ln_t[first]);
+                let e_target = target / dm;
+                let (mut new_pos, mut old_pos) = (0usize, 0usize);
+                let mut parents: Option<(usize, usize)> = None;
+                for op in &self.ops {
+                    let (old_n, new_n) = match *op {
+                        CellOp::Keep(_) => (1, 1),
+                        CellOp::Split(_, k) => (1, k),
+                        CellOp::Merge(_, k) => (k, 1),
+                        CellOp::Rezone(_, m, k) => (m, k),
+                    };
+                    if new_pos < first + n && new_pos + new_n > first {
+                        let (lo, hi) = (old_pos, old_pos + old_n);
+                        parents = Some(match parents {
+                            Some((p0, p1)) => (p0.min(lo), p1.max(hi)),
+                            None => (lo, hi),
+                        });
+                    }
+                    old_pos += old_n;
+                    new_pos += new_n;
+                }
+                let (p_str, pe_str, seam_dx) = if let Some((p0, p1)) = parents {
+                    let (mut emin, mut emax) =
+                        (f64::INFINITY, f64::NEG_INFINITY);
+                    for &ev in &self.old_e
+                        [p0.min(self.old_e.len())..p1.min(self.old_e.len())]
+                    {
+                        if ev.is_finite() {
+                            emin = emin.min(ev);
+                            emax = emax.max(ev);
+                        }
+                    }
+                    let pe = if emin.is_finite() {
+                        format!("{emin:.6e}..{emax:.6e}")
+                    } else {
+                        "n/a".to_owned()
+                    };
+                    let (xs, hi_lim, q0, q1) = match &self.old_state {
+                        Some(st) => (&st.x, st.n_zones(), p0, p1),
+                        None => (&out.x, out.n_zones(), first, first + n),
+                    };
+                    let mut mdx = 0.0_f64;
+                    if hi_lim >= 2 {
+                        let s0 = q0.saturating_sub(1);
+                        let s1 = (q1 + 1).min(hi_lim);
+                        for k in s0 + 1..s1 {
+                            mdx = mdx.max(max_dx_between(xs, k - 1, k));
+                        }
+                    }
+                    (format!("{p0}..{p1}"), pe, mdx)
+                } else {
+                    ("none".to_owned(), "n/a".to_owned(), f64::NAN)
+                };
+                format!(
+                    " dm={dm:.6e} rho={rho:.6e} t_guess={t_guess:.6e} \
+                 e_target={e_target:.6e} parent_cells={p_str} \
+                 parent_e={pe_str} seam_max_dx={seam_dx:.6e}"
+                )
+            });
+        let first_pair = first_left.map(|(f, n, _)| (f, n));
         Err(err(format!(
-            "energy solve did not converge in {left} groups (first: cell, cells {first_left:?} of {})",
+            "energy solve did not converge in {left} groups (first: cell, cells {first_pair:?} of {}){detail}",
             out.n_zones()
         )))
     }
@@ -8375,5 +8505,199 @@ mod tests {
             .expect("plan held")
             .is_none());
         assert_eq!(hold.load(std::sync::atomic::Ordering::Relaxed), 15);
+    }
+
+    #[test]
+    fn targets_with_sub_epsilon_cell_does_not_poison_star_to_min_dq() {
+        let mesh = test_mesh();
+        let nz = 80usize;
+        let mass = 1.0e33_f64;
+        let make_state = |with_tiny: bool| {
+            let mut st = minimal_state(nz);
+            let mut dm = vec![mass / nz as f64; nz];
+            if with_tiny {
+                dm[5] = 3.0e-17 * mass;
+                // Keep total mass identical across both states.
+                let delta = (mass / nz as f64) - dm[5];
+                dm[4] += 0.5 * delta;
+                dm[6] += 0.5 * delta;
+            }
+            st.dm = dm;
+            st.ln_t = (0..nz).map(|k| 12.0 + 0.08 * k as f64).collect();
+            st.ln_rho = (0..nz).map(|k| -15.0 + 0.3 * k as f64).collect();
+            let ns = mesh.net.species.n();
+            st.x = SpeciesMajor::zeros(ns, nz);
+            for k in 0..nz {
+                st.x.set(0, k, 0.7);
+                st.x.set(1, k, 0.3);
+            }
+            st
+        };
+        let st_ref = make_state(false);
+        let st_tiny = make_state(true);
+        let ln_p: Vec<f64> = (0..nz).map(|k| 15.0 + 0.4 * k as f64).collect();
+        let eps = vec![0.0; nz];
+        let t_ref = mesh.targets(&st_ref, &ln_p, &eps, &[]).expect("ref");
+        let t_tiny = mesh.targets(&st_tiny, &ln_p, &eps, &[]).expect("tiny");
+        let floor = mesh.controls.min_dq * mass;
+        for k in 26..nz {
+            assert!(
+                t_tiny[k] > 10.0 * floor,
+                "cell {k} poisoned to floor: {} vs {}",
+                t_tiny[k],
+                floor
+            );
+            let rel = (t_tiny[k] - t_ref[k]).abs() / t_ref[k];
+            assert!(
+                rel <= 1e-12,
+                "cell {k} drifted: tiny={} ref={} rel={rel:.3e}",
+                t_tiny[k],
+                t_ref[k]
+            );
+        }
+    }
+
+    #[test]
+    fn smooth_ops_respects_min_dm_with_delta_scale_below_one() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.smooth_delta_scale = 0.72;
+        mesh.smooth_target_ratio_cap = Some(1.25);
+        mesh.controls.min_dq = 1e-14;
+        mesh.controls.min_dq_for_split = 1e-14;
+        let nz = 32usize;
+        let mass = 1.0e33_f64;
+        let min_dm = mesh.controls.min_dq * mass;
+        let mut st = minimal_state(nz);
+        let mut dm = vec![0.0; nz];
+        // Put cells just above `min_dm` beside a coarse interior so `0.72`
+        // scaling and geometric ladders try to push new cells below `min_dm`.
+        for (k, d) in dm.iter_mut().enumerate() {
+            *d = if k < 6 {
+                1.5 * min_dm
+            } else {
+                mass * (1.25_f64).powi(k as i32 - 6)
+            };
+        }
+        let sum_tail: f64 = dm[6..].iter().sum();
+        let sum_head: f64 = dm[..6].iter().sum();
+        let scale_tail = (mass - sum_head) / sum_tail;
+        for d in &mut dm[6..] {
+            *d *= scale_tail;
+        }
+        st.dm = dm;
+        let ns = mesh.net.species.n();
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            st.x.set(0, k, 0.7);
+            st.x.set(1, k, 0.3);
+        }
+        let t = vec![min_dm; nz];
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("smooth_ops");
+        let mut rz = 0usize;
+        for op in &ops {
+            match *op {
+                CellOp::Split(k, n) => {
+                    let child = st.dm[k] / n as f64;
+                    assert!(
+                        child >= min_dm,
+                        "split of cell {k} made child {child:.3e} < {min_dm:.3e}"
+                    );
+                }
+                CellOp::Rezone(..) => {
+                    for &d in &rdm[rz] {
+                        assert!(
+                            d >= min_dm,
+                            "rezone emitted cell {d:.3e} < {min_dm:.3e}"
+                        );
+                    }
+                    rz += 1;
+                }
+                CellOp::Keep(_) | CellOp::Merge(..) => {}
+            }
+        }
+    }
+
+    #[test]
+    fn fix4_end_cell_below_min_dlnr_not_split_and_protect_inner_merges_thin_pair(
+    ) {
+        use spyres_next_num::MathPolicy;
+        let mut mesh = test_mesh();
+        mesh.controls.merge_if_dlnr_too_small = true;
+        mesh.controls.min_dlnr = 1.0e-9;
+        mesh.controls.max_center_cell_dq = Some(1.0e-6);
+        mesh.controls.protect_inner = 2;
+        mesh.controls.protect_outer = 1;
+        mesh.controls.allow_split = true;
+        mesh.controls.allow_merge = true;
+
+        let nz = 6usize;
+        let mass = 1.0e27_f64;
+        let mut st = minimal_state(nz);
+        st.dm = vec![mass / nz as f64; nz];
+        st.inner.r = 3.16e6;
+        let ln_rc = Exact::ln(st.inner.r);
+        // Bottom cell dlnr = 1e-12 (< min_dlnr = 1e-9), others generous.
+        st.ln_r = vec![
+            ln_rc + 5.0e-5,
+            ln_rc + 4.0e-5,
+            ln_rc + 3.0e-5,
+            ln_rc + 2.0e-5,
+            ln_rc + 1.0e-5,
+            ln_rc + 1.0e-12,
+        ];
+        // Target forces splitting nz-1 if end_cell guard were absent.
+        let t = vec![mass; nz];
+        let t_split = {
+            let mut v = t.clone();
+            v[nz - 1] = 1.0e-10 * mass;
+            v
+        };
+
+        // 1. Both plan_ops and smooth_ops must merge (nz-2, nz-1) despite
+        // protect_inner = 2, and must NOT split nz-1.
+        mesh.smooth_planner = false;
+        let ops_old = mesh
+            .plan_ops(&st, &t_split, None)
+            .expect("plan_ops thin inner");
+        assert!(
+            ops_old.contains(&CellOp::Merge(nz - 2, 2)),
+            "plan_ops failed to merge thin protected inner pair: {ops_old:?}"
+        );
+        assert!(
+            !ops_old
+                .iter()
+                .any(|op| matches!(op, CellOp::Split(k, _) if *k == nz - 1)),
+            "plan_ops split thin end cell: {ops_old:?}"
+        );
+
+        mesh.smooth_planner = true;
+        let (ops_sm, _) = mesh
+            .smooth_ops(&st, &t_split)
+            .expect("smooth_ops thin inner");
+        assert!(
+            ops_sm.contains(&CellOp::Merge(nz - 2, 2)),
+            "smooth_ops failed to merge thin protected inner pair: {ops_sm:?}"
+        );
+        assert!(
+            !ops_sm
+                .iter()
+                .any(|op| matches!(op, CellOp::Split(k, _) if *k == nz - 1)),
+            "smooth_ops split thin end cell: {ops_sm:?}"
+        );
+
+        // 2. When the bottom cell has dlnr = 1e-8 (>= 2 * min_dlnr = 2e-9),
+        // it must NOT be merged and may still split under max_center_cell_dq.
+        st.ln_r[nz - 1] = ln_rc + 1.0e-8;
+        mesh.smooth_planner = false;
+        let ops_thick = mesh
+            .plan_ops(&st, &t_split, None)
+            .expect("plan_ops thick inner");
+        assert!(
+            ops_thick
+                .iter()
+                .any(|op| matches!(op, CellOp::Split(k, _) if *k == nz - 1)),
+            "plan_ops refused to split thick end cell: {ops_thick:?}"
+        );
     }
 }

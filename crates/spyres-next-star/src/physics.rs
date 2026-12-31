@@ -858,6 +858,15 @@ struct ZoneConst {
     /// a true centre and unread elsewhere (`#2225` G18).
     r3_center: f64,
     l_center: f64,
+    /// Leading double-double `ln(R_center)` (`hi`) when `r3_center > 0.0`,
+    /// for cancellation-free `volume_row` at the innermost cell; `0.0`
+    /// otherwise (its `lo` sits in `ln_r_lo_in`).
+    ln_r_center_hi: f64,
+    /// Trailing double-double part of `ln r` (start `lo0` + Newton `ctx.low`)
+    /// at the zone's outer and inner faces (`ln_r_center_lo` at an inner
+    /// boundary with `r3_center > 0.0`).
+    ln_r_lo_own: f64,
+    ln_r_lo_in: f64,
     /// Moving inner-boundary work `4 pi R_center^2 Peos_start(nz) v_center`
     /// (`erg s^-1`, `hydro_energy.f90:643`), `0.0` at a fixed centre or
     /// outside the innermost zone.
@@ -1043,6 +1052,12 @@ struct TotalConst {
     /// (dyn cm^-2) at the outer and inner face for
     /// [`TotalWork::TimeCentred`]; `None`: the end pressure.
     p_face_start: Option<(f64, f64, f64)>,
+    /// Inside a Newton solve, the change of `ln r` over the step at the
+    /// outer and inner faces (0 at the centre), from the iterate and its
+    /// low parts ([`AssemblyCtx::low`]) so that `r - r_start` in `face_work`
+    /// and `dpe` is resolved below the rounding of `ln r` (`#2450`); `None`
+    /// outside a solve, where `r - r_start` is formed directly.
+    dln: Option<(f64, f64)>,
     /// Whether the work is over the volume swept (any [`TotalWork`] but
     /// [`TotalWork::EndPressure`]).
     swept: bool,
@@ -1341,6 +1356,50 @@ fn surface_face_in<R: Real>(
 // Inlined at every call site: with the pool path a second call site for
 // the same instantiation stopped the compiler inlining it and cost 5 to 8%
 // on one thread (`#2225`).
+/// `ln(1 + x)` without cancellation near `0`: uses a 6-term Horner Taylor
+/// polynomial for `|x| < 1e-4` (error `<= 1.4e-29` in value and `<= 1e-24` in
+/// AD derivative; pure `+ - *`, bit-identical across architectures) and
+/// `(1 + x).ln()` otherwise.
+#[inline]
+fn log1p_ad<R: Real>(x: R) -> R {
+    let c = R::cst;
+    if x.val().abs() < 1.0e-4 {
+        x * (c(1.0)
+            - x * (c(0.5)
+                - x * (c(1.0 / 3.0)
+                    - x * (c(0.25) - x * (c(0.2) - x / c(6.0))))))
+    } else {
+        (c(1.0) + x).ln()
+    }
+}
+
+/// Mass-conservation (`ln r`) residual using `log1p_ad` and `(hi, lo)` face
+/// radii when `inn_ln_r` is present or `z.r3_center > 0.0`, so tiny shells on
+/// a large inner core retain full precision (`#2450` Fix 3). Falls back to
+/// `own_ln_r - ln(3 dm / (4 pi rho)) / 3` at a true centre (`r = 0`).
+#[inline]
+fn volume_row<R: Real>(
+    z: &ZoneConst,
+    own_ln_r: R,
+    inn_ln_r: Option<R>,
+    rho: R,
+) -> R {
+    let c = R::cst;
+    let dv = c(3.0 * z.dm / FOUR_PI) / rho;
+    match inn_ln_r {
+        Some(i) => {
+            let r3_in = (c(3.0) * i).exp();
+            (own_ln_r - i) + c(z.ln_r_lo_own - z.ln_r_lo_in)
+                - c(1.0 / 3.0) * log1p_ad(dv / r3_in)
+        }
+        None if z.r3_center > 0.0 => {
+            (own_ln_r - c(z.ln_r_center_hi)) + c(z.ln_r_lo_own - z.ln_r_lo_in)
+                - c(1.0 / 3.0) * log1p_ad(dv / c(z.r3_center))
+        }
+        None => own_ln_r - c(1.0 / 3.0) * dv.ln(),
+    }
+}
+
 #[allow(clippy::inline_always)]
 #[inline(always)]
 fn zone_rows<R: Real, E: Extras>(
@@ -1354,9 +1413,7 @@ fn zone_rows<R: Real, E: Extras>(
     let rho = own.ln_rho.exp();
     let p = own.ln_p.exp();
     // Radius.
-    let r3_in = inn.map_or(c(z.r3_center), |i| (c(3.0) * i.ln_r).exp());
-    let radius =
-        own.ln_r - c(1.0 / 3.0) * (r3_in + c(3.0 * z.dm / FOUR_PI) / rho).ln();
+    let radius = volume_row(z, own.ln_r, inn.map(|i| i.ln_r), rho);
     // Luminosity.
     let l_in = inn.map_or(c(z.l_center), |i| i.lum);
     let eps_grav = cell_eps_grav(z, out, own, inn, rho, p);
@@ -1782,7 +1839,7 @@ fn total_energy_terms<R: Real>(
     let p = ln_p.exp();
     let r = ln_r.exp();
     // Face k (outer face of the zone).
-    let dr = r - c(z.r_start);
+    let dr = face_dr(ln_r, r, z.r_start, z.dln.map(|d| d.0));
     let p_face = match ln_p_out {
         None => p,
         Some(lp) => {
@@ -1799,13 +1856,14 @@ fn total_energy_terms<R: Real>(
         p_face,
         r,
         z.r_start,
+        dr,
         (z.swept, z.p_face_start.map(|p| (p.0, p.1))),
     ) / c(z.dt);
     let mut dpe = c(0.5 * z.g_face * z.m_face) * dr / (r * c(z.r_start));
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
         let r_in = lr_in.exp();
-        let dr_in = r_in - c(z.r_start_in);
+        let dr_in = face_dr(lr_in, r_in, z.r_start_in, z.dln.map(|d| d.1));
         let alfa = z.dm / (z.dm + z.dm_in);
         let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
         let p_face_in = match pturb_in {
@@ -1816,6 +1874,7 @@ fn total_energy_terms<R: Real>(
             p_face_in,
             r_in,
             z.r_start_in,
+            dr_in,
             (z.swept, z.p_face_start.map(|p| (p.0, p.2))),
         ) / c(z.dt);
         dpe = dpe + c(0.5 * z.g_in * z.m_in) * dr_in / (r_in * c(z.r_start_in));
@@ -1823,21 +1882,40 @@ fn total_energy_terms<R: Real>(
     dpe / c(z.dt) + (w_out - w_in) / c(z.dm)
 }
 
+/// Face displacement `r - r_start` (cm) from its `ln r` carrier, its radius
+/// `r = exp(ln r)`, its start radius `r_start` (cm) and, inside a Newton
+/// solve, the change `dln = (ln r - ln r0) + lo` from the iterate's low
+/// parts ([`TotalConst::dln`]). When `dln` is present, evaluates
+/// `r_start * expm1(dln)` with the carrier's exact `ln r` partials so tiny
+/// steps do not cancel `r` against `r_start` (eliminating the `4 pi R^3 P *
+/// ulp(ln r)` energy quantum in `TotalEnergy`!).
+#[inline]
+fn face_dr<R: Real>(ln_r: R, r: R, r_start: f64, dln: Option<f64>) -> R {
+    let c = R::cst;
+    match dln {
+        Some(d) => {
+            let d_ad = ln_r - c(ln_r.val()) + c(d);
+            c(r_start) * crate::velocity::expm1(d_ad)
+        }
+        None => r - c(r_start),
+    }
+}
+
 /// The work (erg) done through a face of end pressure `p` (dyn cm^-2)
-/// moving from `r_start` to `r` (cm): `p 4 pi r^2 (r - r_start)` (backward
-/// Euler, MESA); with `swept`, over the volume swept,
-/// `4 pi (r^2 + r r_start + r_start^2) (r - r_start) / 3`, at `p` or, with
-/// the start pressure's weight `s` and the start pressure in `p_start`, at
+/// moving from `r_start` to `r` (cm) by `dr = r - r_start`:
+/// `p 4 pi r^2 dr` (backward Euler, MESA); with `swept`, over the volume
+/// swept, `4 pi (r^2 + r r_start + r_start^2) dr / 3`, at `p` or, with the
+/// start pressure's weight `s` and the start pressure in `p_start`, at
 /// `(1 - s) p + s p_start` ([`TotalWork`]).
 #[inline]
 fn face_work<R: Real>(
     p: R,
     r: R,
     r_start: f64,
+    dr: R,
     (swept, p_start): (bool, Option<(f64, f64)>),
 ) -> R {
     let c = R::cst;
-    let dr = r - c(r_start);
     if !swept {
         return p * c(FOUR_PI) * r * r * dr;
     }
@@ -1865,16 +1943,29 @@ fn total_energy_terms_bdf<R: Real>(
     let c = R::cst;
     let p = ln_p.exp();
     let r = ln_r.exp();
-    let face = |(m, g): (f64, f64), r: R, rs: f64, rp: f64| -> (R, R) {
+    let face = |(m, g): (f64, f64),
+                lr: R,
+                r: R,
+                rs: f64,
+                rp: f64,
+                dln: Option<f64>|
+     -> (R, R) {
         // (displacement a dr - b dr_prev (cm), a dpe - b dpe_prev (erg g^-1)).
-        let dr = r - c(rs);
+        let dr = face_dr(lr, r, rs, dln);
         let dr_prev = rs - rp;
         let disp = c(b.a) * dr - c(b.b * dr_prev);
         let dpe = c(b.a * 0.5 * g * m) * dr / (r * c(rs))
             - c(b.b * 0.5 * g * m * dr_prev / (rs * rp));
         (disp, dpe)
     };
-    let (disp, mut dpe) = face((z.m_face, z.g_face), r, z.r_start, b.r_prev);
+    let (disp, mut dpe) = face(
+        (z.m_face, z.g_face),
+        ln_r,
+        r,
+        z.r_start,
+        b.r_prev,
+        z.dln.map(|d| d.0),
+    );
     let p_face = match ln_p_out {
         None => p,
         Some(lp) => {
@@ -1890,8 +1981,14 @@ fn total_energy_terms_bdf<R: Real>(
     let mut w_in = c(0.0);
     if let Some((lp_in, lr_in)) = inn {
         let r_in = lr_in.exp();
-        let (disp_in, dpe_in) =
-            face((z.m_in, z.g_in), r_in, z.r_start_in, b.r_prev_in);
+        let (disp_in, dpe_in) = face(
+            (z.m_in, z.g_in),
+            lr_in,
+            r_in,
+            z.r_start_in,
+            b.r_prev_in,
+            z.dln.map(|d| d.1),
+        );
         let alfa = z.dm / (z.dm + z.dm_in);
         let p_face_in = c(alfa) * lp_in.exp() + c(1.0 - alfa) * p;
         let p_face_in = match pturb_in {
@@ -1926,10 +2023,12 @@ pub fn surface_work_with(
     if work == TotalWork::EndPressure {
         return surface_work(p0, r0, r0_start, dt);
     }
+    let r0 = Plain::new(r0);
     face_work::<Plain<Exact>>(
         Plain::new(p0),
-        Plain::new(r0),
+        r0,
         r0_start,
+        r0 - Plain::new(r0_start),
         (true, work.start_share().map(|s| (s, p0_start))),
     )
     .val()
@@ -2121,6 +2220,7 @@ fn total_zone(
         r_start: r_start[k],
         r_start_in: if k + 1 < nz { r_start[k + 1] } else { 0.0 },
         dt,
+        dln: None,
     }
 }
 
@@ -2627,6 +2727,10 @@ pub struct StarStructure {
     /// origin of the change of `ln r` from which the face velocity is
     /// formed ([`velocity::from_change`]).
     ln_r0: Vec<f64>,
+    /// Trailing double-double parts of `ln_r` produced by
+    /// `wind_mesh::update_radius_dd` (length `nz` when active, empty
+    /// otherwise), paired with `ctx.low` in [`volume_row`].
+    ln_r_lo0: Vec<f64>,
     /// Face velocities of the step's start state (cm s^-1; empty when the
     /// state has none, [`crate::velocity`]), and the start sound speed of
     /// each cell (cm s^-1) for the eliminated velocity's Newton weight.
@@ -2776,6 +2880,8 @@ struct TryEpsMdot {
     eps_mdot: Vec<f64>,
     e_start: Vec<f64>,
     r_start: Vec<f64>,
+    ln_r0: Vec<f64>,
+    ln_r_lo0: Vec<f64>,
     rho_start: Vec<f64>,
     p_start: Vec<f64>,
 }
@@ -3115,6 +3221,7 @@ impl StarStructure {
             m_face_start: Vec::new(),
             r_start: Vec::new(),
             ln_r0: Vec::new(),
+            ln_r_lo0: Vec::new(),
             v_start: Vec::new(),
             cs_start: Vec::new(),
             tdc_start: None,
@@ -3384,6 +3491,46 @@ impl StarStructure {
         z
     }
 
+    /// Populates `self.ln_r0` for sub-rounding `dln` tracking in
+    /// `face_velocity`, `face_work`, and `dpe`. When the mass coordinates
+    /// match `m_face_start` bit-for-bit (and `eps_mdot` did not rewrite
+    /// `r_start`), keeps `ln_r_start` directly so `dln = 0` at the start
+    /// state with zero `exp -> ln` round-trip error.
+    fn refresh_ln_r0(&mut self, same_mass: bool) {
+        self.ln_r0.clear();
+        if self.energy_form == EnergyForm::TotalEnergy
+            || !self.v_start.is_empty()
+            || self.riemann.is_some()
+        {
+            if same_mass && self.ln_r_start.len() == self.r_start.len() {
+                self.ln_r0.clone_from(&self.ln_r_start);
+            } else {
+                let n0 = self.m_face_start.len();
+                let have_m = n0 > 0
+                    && self.ln_r_start.len() == n0
+                    && self.m_face.len() == self.r_start.len();
+                self.ln_r0.extend((0..self.r_start.len()).map(|k| {
+                    if have_m {
+                        let mk = self.m_face[k];
+                        let j = self.m_face_start.partition_point(|&x| x > mk);
+                        if j > 0
+                            && self.m_face_start[j - 1].to_bits()
+                                == mk.to_bits()
+                        {
+                            return self.ln_r_start[j - 1];
+                        }
+                        if j < n0
+                            && self.m_face_start[j].to_bits() == mk.to_bits()
+                        {
+                            return self.ln_r_start[j];
+                        }
+                    }
+                    Exact::ln(self.r_start[k])
+                }));
+            }
+        }
+    }
+
     /// Whether the photosphere lies inside the model: a `T_tau` boundary
     /// (not a table's) with `tau_factor < 1`.
     fn phot_inside(&self) -> bool {
@@ -3406,21 +3553,37 @@ impl StarStructure {
             let gm = ctx.derived.eos.gamma1.val[k - 1];
             z.gamma1_face = alfa * g0 + (1.0 - alfa) * gm;
         }
-        if let Some(vz) = z.vel.as_mut() {
-            let nb = ctx.layout.block_size();
-            let off = ctx.layout.offset(VarClass::Structure(StructVar::LnR));
-            let change = |j: usize| {
-                let lo = off
-                    .map(|o| j * nb + o)
-                    .and_then(|i| ctx.low.get(i))
-                    .copied()
-                    .unwrap_or(0.0);
-                (ctx.trial.ln_r[j] - self.ln_r0[j]) + lo
-            };
-            if self.ln_r0.len() == ctx.trial.n_zones() {
-                let inner = k + 1 < ctx.trial.n_zones();
-                vz.dln =
-                    Some((change(k), if inner { change(k + 1) } else { 0.0 }));
+        let nz = ctx.trial.n_zones();
+        let nb = ctx.layout.block_size();
+        let ln_r_off = ctx.layout.offset(VarClass::Structure(StructVar::LnR));
+        let lo_at = |j: usize| {
+            ln_r_off
+                .map(|o| j * nb + o)
+                .and_then(|i| ctx.low.get(i))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        let lo0_at = |j: usize| {
+            if self.ln_r_lo0.len() == nz {
+                self.ln_r_lo0[j]
+            } else {
+                0.0
+            }
+        };
+        let inner = k + 1 < nz;
+        z.ln_r_lo_own = lo0_at(k) + lo_at(k);
+        if inner {
+            z.ln_r_lo_in = lo0_at(k + 1) + lo_at(k + 1);
+        }
+        if (z.vel.is_some() || z.total.is_some()) && self.ln_r0.len() == nz {
+            let change =
+                |j: usize| (ctx.trial.ln_r[j] - self.ln_r0[j]) + lo_at(j);
+            let pair = (change(k), if inner { change(k + 1) } else { 0.0 });
+            if let Some(vz) = z.vel.as_mut() {
+                vz.dln = Some(pair);
+            }
+            if let Some(t) = z.total.as_mut() {
+                t.dln = Some(pair);
             }
         }
         z
@@ -3488,6 +3651,33 @@ impl StarStructure {
             mass: self.m_face[0] + trial.inner.m,
             r3_center: trial.inner.r * trial.inner.r * trial.inner.r,
             l_center: trial.inner.l,
+            ln_r_center_hi: if trial.inner.r > 0.0 && k + 1 == trial.n_zones() {
+                crate::wind_mesh::ln_dd(spyres_next_num::dd::Dd::from_f64(
+                    trial.inner.r,
+                ))
+                .hi
+            } else {
+                0.0
+            },
+            ln_r_lo_own: if self.ln_r_lo0.len() == trial.n_zones() {
+                self.ln_r_lo0[k]
+            } else {
+                0.0
+            },
+            ln_r_lo_in: if k + 1 < trial.n_zones() {
+                if self.ln_r_lo0.len() == trial.n_zones() {
+                    self.ln_r_lo0[k + 1]
+                } else {
+                    0.0
+                }
+            } else if trial.inner.r > 0.0 {
+                crate::wind_mesh::ln_dd(spyres_next_num::dd::Dd::from_f64(
+                    trial.inner.r,
+                ))
+                .lo
+            } else {
+                0.0
+            },
             inner_work: if k + 1 == trial.n_zones() && self.v_center != 0.0 {
                 FOUR_PI
                     * trial.inner.r
@@ -4625,6 +4815,7 @@ impl StarStructure {
 
     fn clear_eps_mdot(&mut self) {
         self.eps_mdot.clear();
+        self.ln_r_lo0.clear();
         self.try_eps_mdot = None;
         if let Some(slot) = &self.eps_mdot_out {
             if let Ok(mut g) = slot.lock() {
@@ -5079,6 +5270,12 @@ impl StarStructure {
             self.post_adjust_start_at_try_x(trial, need_p, work)?;
         }
         self.r_start.clone_from(&r_post_adjust);
+        self.ln_r0.clone_from(&trial.ln_r);
+        if rec.radius_updated && rec.ln_r_lo0.len() == nz {
+            self.ln_r_lo0.clone_from(&rec.ln_r_lo0);
+        } else {
+            self.ln_r_lo0.clear();
+        }
         self.rho_start.clone_from(&rho);
         self.eps_mdot.clone_from(&out.eps_mdot);
         if let Some(slot) = &self.eps_mdot_out {
@@ -5484,6 +5681,12 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         }
         // The face start radii at this try's mass coordinates: the
         // total-energy form's work and the velocities' `r0` read them.
+        let same_mass = self.m_face.len() == self.m_face_start.len()
+            && self
+                .m_face
+                .iter()
+                .zip(&self.m_face_start)
+                .all(|(a, b)| a.to_bits() == b.to_bits());
         if self.energy_form == EnergyForm::TotalEnergy
             || !self.v_start.is_empty()
             || self.riemann.is_some()
@@ -5491,11 +5694,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             self.r_start =
                 start_radii(&self.m_face, &self.m_face_start, &self.ln_r_start);
         }
-        self.ln_r0.clear();
-        if !self.v_start.is_empty() || self.riemann.is_some() {
-            self.ln_r0
-                .extend(self.r_start.iter().map(|r| Exact::ln(*r)));
-        }
+        self.ln_r_lo0.clear();
+        self.refresh_ln_r0(same_mass);
         self.rho_start =
             self.ln_rho_start.iter().map(|v| Exact::exp(*v)).collect();
         if self.record_budget {
@@ -5516,6 +5716,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         eps_mdot: self.eps_mdot.clone(),
                         e_start: self.e_start.clone(),
                         r_start: self.r_start.clone(),
+                        ln_r0: self.ln_r0.clone(),
+                        ln_r_lo0: self.ln_r_lo0.clone(),
                         rho_start: self.rho_start.clone(),
                         p_start: self.p_start.clone(),
                     });
@@ -5534,6 +5736,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     self.eps_mdot.clone_from(&cached.eps_mdot);
                     self.e_start.clone_from(&cached.e_start);
                     self.r_start.clone_from(&cached.r_start);
+                    self.ln_r0.clone_from(&cached.ln_r0);
+                    self.ln_r_lo0.clone_from(&cached.ln_r_lo0);
                     self.rho_start.clone_from(&cached.rho_start);
                     if self.need_p_start() {
                         self.p_start.clone_from(&cached.p_start);
@@ -7791,5 +7995,344 @@ mod eps_mdot_corrector_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn total_energy_face_work_and_dpe_use_dln_without_ulp_quantum_at_tiny_dt() {
+        use super::{
+            total_energy_terms, total_zone, Bdf2Terms, Dual, TotalWork,
+            FOUR_PI, G,
+        };
+        use spyres_next_num::{MathPolicy, Plain, Real};
+        type D5 = Dual<Exact, 5>;
+        // Neutron-star carbon-burning / iron-core edge geometry:
+        // cell 1120/1121: ln_r = 14.9656, Chandrasekhar P_e ~ 2.4e26 dyn/cm^2,
+        // dt = 1e-6 s, l_scale = 3.4e36 erg/s. Without `dln`, a single ULP of
+        // `ln_r` (1.776e-15) shifts `r - r_start` by 5.61e-9 cm and produces a
+        // dm-independent ~1.69e32 erg/dt (~5e-5 / dt = ~50 in Structure(Lum))
+        // cancellation jump. With `dln` + `r_start * expm1(dln)`, both zero
+        // and sub-rounding displacements are resolved cleanly on outer AND
+        // inner faces (backward Euler and BDF2 alike).
+        let ln_r_out = 14.9656114194_f64;
+        let ln_r_in = 14.9656114173_f64;
+        let r_out = Exact::exp(ln_r_out);
+        let r_in = Exact::exp(ln_r_in);
+        let dm = [4.9083e20_f64, 3.4471e20_f64];
+        let m_face = [2.78377381894943e33_f64, 2.78377381894943e33_f64 - dm[0]];
+        let ln_p = 2.4e26_f64.ln();
+        let dt = 1.0e-6_f64;
+        let l_scale = 3.40212e36_f64;
+        let g = [G, G];
+        let r_start = [r_out, r_in];
+        let p_start = [2.4e26_f64, 2.4e26_f64];
+
+        // At zero displacement, both backward Euler and BDF2 (with zero prev
+        // displacement) produce exactly zero work/dpe even at dt = 1e-6 s.
+        let mut z = total_zone(
+            0,
+            &dm,
+            (&m_face, 0.0, &g),
+            (&r_start, TotalWork::EndPressure, &p_start),
+            dt,
+            None,
+        );
+        z.dln = Some((0.0, 0.0));
+        let got_zero = total_energy_terms::<Plain<Exact>>(
+            &z,
+            Some(Plain::new(ln_p)),
+            Plain::new(ln_p),
+            Plain::new(ln_r_out),
+            Some((Plain::new(ln_p), Plain::new(ln_r_in))),
+            (None, None),
+        )
+        .val();
+        assert_eq!(got_zero, 0.0);
+
+        // With sub-rounding outer/inner displacements (`1e-18`, 1776x smaller
+        // than `ulp(ln_r)`), the naive `r - r_start` formula collapses to 0,
+        // while `dln` resolves both `w_out`, `w_in`, and `dpe` accurately.
+        let dln_out = 2.0e-18_f64;
+        let dln_in = 1.0e-18_f64;
+        z.dln = Some((dln_out, dln_in));
+        let got_sub = total_energy_terms::<Plain<Exact>>(
+            &z,
+            Some(Plain::new(ln_p)),
+            Plain::new(ln_p),
+            Plain::new(ln_r_out),
+            Some((Plain::new(ln_p), Plain::new(ln_r_in))),
+            (None, None),
+        )
+        .val();
+        let p = Exact::exp(ln_p);
+        let exp_w_out = p * FOUR_PI * r_out * r_out * (r_out * dln_out) / dt;
+        let exp_w_in = p * FOUR_PI * r_in * r_in * (r_in * dln_in) / dt;
+        let exp_dpe = 0.5 * G * m_face[0] * dln_out / r_out
+            + 0.5 * G * m_face[1] * dln_in / r_in;
+        let want_sub = exp_dpe / dt + (exp_w_out - exp_w_in) / dm[0];
+        let rel_lum = (dm[0] * (got_sub - want_sub)).abs() / l_scale;
+        assert!(
+            rel_lum < 1.0e-10,
+            "BE sub-rounding dln mismatch: got={got_sub:e} want={want_sub:e} rel_lum={rel_lum:e}"
+        );
+        // Naive (dln = None) misses the displacement completely and stays 0;
+        // check the `dln` value is strictly non-zero and matches `want_sub`.
+        assert!(dm[0] * got_sub.abs() / l_scale > 1.0e-2);
+
+        // Same check for the BDF2 path with zero prior displacement.
+        let bdf = Bdf2Terms {
+            a: 1.5,
+            b: 0.5,
+            de: vec![0.0, 0.0],
+            r_prev: vec![r_out, r_in],
+        };
+        let mut z_bdf = total_zone(
+            0,
+            &dm,
+            (&m_face, 0.0, &g),
+            (&r_start, TotalWork::EndPressure, &p_start),
+            dt,
+            Some(&bdf),
+        );
+        z_bdf.dln = Some((dln_out, dln_in));
+        let got_bdf = total_energy_terms::<Plain<Exact>>(
+            &z_bdf,
+            Some(Plain::new(ln_p)),
+            Plain::new(ln_p),
+            Plain::new(ln_r_out),
+            Some((Plain::new(ln_p), Plain::new(ln_r_in))),
+            (None, None),
+        )
+        .val();
+        let want_bdf = 1.5 * want_sub;
+        let rel_lum_bdf = (dm[0] * (got_bdf - want_bdf)).abs() / l_scale;
+        assert!(
+            rel_lum_bdf < 1.0e-10,
+            "BDF2 sub-rounding dln mismatch: got={got_bdf:e} want={want_bdf:e} rel_lum={rel_lum_bdf:e}"
+        );
+
+        // Check `dln_out` autodiff derivative through `face_dr`: equals `r`.
+        let d_out = total_energy_terms::<D5>(
+            &z,
+            Some(D5::cst(ln_p)),
+            D5::cst(ln_p),
+            D5::var(ln_r_out, 0),
+            Some((D5::cst(ln_p), D5::cst(ln_r_in))),
+            (None, None),
+        );
+        let h = 1.0e-10_f64;
+        z.dln = Some((dln_out + h, dln_in));
+        let vp = total_energy_terms::<Plain<Exact>>(
+            &z,
+            Some(Plain::new(ln_p)),
+            Plain::new(ln_p),
+            Plain::new(ln_r_out),
+            Some((Plain::new(ln_p), Plain::new(ln_r_in))),
+            (None, None),
+        )
+        .val();
+        z.dln = Some((dln_out - h, dln_in));
+        let vm = total_energy_terms::<Plain<Exact>>(
+            &z,
+            Some(Plain::new(ln_p)),
+            Plain::new(ln_p),
+            Plain::new(ln_r_out),
+            Some((Plain::new(ln_p), Plain::new(ln_r_in))),
+            (None, None),
+        )
+        .val();
+        let fd = (vp - vm) / (2.0 * h);
+        assert!(
+            (d_out.d[0] - fd).abs() <= 1.0e-6 * fd.abs(),
+            "AD d/d(ln_r) mismatch: ad={:e} fd={fd:e}",
+            d_out.d[0]
+        );
+
+        // Also check inner-face `ln_r_in` when `dln = Some((0, 0))` matches
+        // `r - r_start` derivative at the exact start state.
+        z.dln = Some((0.0, 0.0));
+        let d_in = total_energy_terms::<D5>(
+            &z,
+            Some(D5::cst(ln_p)),
+            D5::cst(ln_p),
+            D5::cst(ln_r_out),
+            Some((D5::cst(ln_p), D5::var(ln_r_in, 1))),
+            (None, None),
+        );
+        assert!(
+            d_in.d[1].is_finite() && d_in.d[1] != 0.0,
+            "inner face AD derivative must be nonzero and finite: {}",
+            d_in.d[1]
+        );
+    }
+
+    #[test]
+    fn update_radius_dd_and_volume_row_eliminate_ulp_quantum_in_thin_shell() {
+        use super::*;
+        use spyres_next_num::dd::Dd;
+        // Pure-Fe bottom shells on a huge rigid-core radius.
+        let r_center = 3.158_511_108_891_399_6e6_f64;
+        let rho = 6.361_88e8_f64;
+        let ln_rho = Exact::ln(rho);
+        let dm = vec![
+            1.14e18, 8.86e17, 6.89e17, 5.35e17, 4.15e17, 3.23e17, 2.51e17,
+            1.95e17, 1.51e17, 1.17e17, 9.12e16, 7.08e16, 5.50e16, 4.27e16,
+            3.32e16, 2.58e16, 2.00e16, 1.56e16, 1.21e16, 9.39e15, 7.29e15,
+            5.90e15, 4.30e15, 4.30e15,
+        ];
+        let nz = dm.len();
+        let ln_rhos = vec![ln_rho; nz];
+        let mut ln_r = vec![0.0_f64; nz];
+        let lo0 = crate::wind_mesh::update_radius_dd(
+            &dm, &ln_rhos, &mut ln_r, r_center,
+        );
+        assert_eq!(lo0.len(), nz);
+
+        let ln_rc = crate::wind_mesh::ln_dd(Dd::from_f64(r_center));
+        let p = 2.3e26_f64;
+        let ln_p = Exact::ln(p);
+        let dt = 4.0e-4_f64;
+        let l_center = 1.0e35_f64;
+        let m_core = 2.783_773_818_949_432_3e33_f64;
+        let m_face = face_masses(&dm);
+
+        // Every shell's volume_row residual at the update_radius_dd state
+        // must vanish to ~1e-28 (far below ulp(ln_r) ~ 1.8e-15).
+        let mut z = ZoneConst {
+            k: 0,
+            dm: 0.0,
+            dm_out: 0.0,
+            m_face: 0.0,
+            mass: m_core + dm.iter().sum::<f64>(),
+            r3_center: r_center * r_center * r_center,
+            l_center,
+            ln_r_center_hi: ln_rc.hi,
+            ln_r_lo_own: 0.0,
+            ln_r_lo_in: 0.0,
+            inner_work: 0.0,
+            e_start: 0.0,
+            rho_start: rho,
+            p_start: None,
+            total: None,
+            eps_grav_start: None,
+            vel: None,
+            dt,
+            l_scale: l_center,
+            eps_mdot: 0.0,
+            conv: crate::mlt::Convection {
+                alpha: 2.0,
+                criterion: crate::mlt::Criterion::Schwarzschild,
+                schwarzschild_small_d_limit: None,
+                henyey_y: crate::mlt::HENYEY_Y,
+                henyey_nu: crate::mlt::HENYEY_NU,
+                option: crate::mlt::MltOption::Henyey,
+                zeta_form: crate::mlt::ZetaForm::Identity,
+            },
+            glc: 0.0,
+            eps_diffusion: 0.0,
+            cgrav: G,
+            irradiation_heat: 0.0,
+            entropy_heat: 0.0,
+            relax_extra_heat: 0.0,
+            kap_start_surface: 1.0,
+            surface_half_cell: false,
+            momentum_outer_bc: false,
+            surface: Surface::ConstantPt {
+                ln_p: 0.0,
+                ln_t: 0.0,
+            },
+            atm: ZoneAtm::default(),
+            tdc: None,
+            sticky: false,
+            masked: None,
+            fp: None,
+            fp_dlnr: 0.0,
+            gradr_factor: 1.0,
+            gradr_dlnr: 0.0,
+            ln_r_ref: 0.0,
+            w_div_wc_bad: false,
+            starspots: None,
+            starspot_face: None,
+            phot: 1.0,
+            excess: None,
+            gradt_fraction: None,
+            mlt_pturb_factor: 0.0,
+            mlt_vc_old: 0.0,
+            mlt_vc_old_in: 0.0,
+            include_mlt_pturb_in_thermo: false,
+            gamma1_face: 1.0,
+        };
+
+        let mut max_vol_res = 0.0_f64;
+        let mut l_k = l_center;
+        let r_start: Vec<f64> = ln_r.iter().map(|v| Exact::exp(*v)).collect();
+        for k in (0..nz).rev() {
+            z.k = k;
+            z.dm = dm[k];
+            z.ln_r_lo_own = lo0[k];
+            z.ln_r_lo_in = if k + 1 < nz { lo0[k + 1] } else { ln_rc.lo };
+            let inn_ln_r =
+                (k + 1 < nz).then(|| Plain::<Exact>::new(ln_r[k + 1]));
+            let res = volume_row(
+                &z,
+                Plain::<Exact>::new(ln_r[k]),
+                inn_ln_r,
+                Plain::<Exact>::new(rho),
+            )
+            .val();
+            max_vol_res = max_vol_res.max(res.abs());
+
+            // Exact dln = 0 when ln_r0 == ln_r (no ln(exp()) round-trip).
+            let mut tc = total_zone(
+                k,
+                &dm,
+                (&m_face, m_core, &[]),
+                (&r_start, TotalWork::EndPressure, &[]),
+                dt,
+                None,
+            );
+            tc.dln = Some((0.0, 0.0));
+            let eps_grav = -total_energy_terms::<Plain<Exact>>(
+                &tc,
+                (k > 0).then(|| Plain::<Exact>::new(ln_p)),
+                Plain::<Exact>::new(ln_p),
+                Plain::<Exact>::new(ln_r[k]),
+                (k + 1 < nz).then(|| {
+                    (
+                        Plain::<Exact>::new(ln_p),
+                        Plain::<Exact>::new(ln_r[k + 1]),
+                    )
+                }),
+                (None, None),
+            )
+            .val();
+            l_k += dm[k] * eps_grav;
+            assert!(
+                (l_k - l_center).abs() < 1.0e-6 * l_center,
+                "k={k}: L={l_k:e} drifted from L_center={l_center:e}"
+            );
+        }
+        // Analytical bound: `r3_in = exp(3 * i.ln_r)` uses `hi` only, so
+        // `dv / r3_in * 3 * ulp(ln_r) ~ 1.4e-11 * 2e-15 ~ 3e-26` (10^11x below
+        // `ulp(ln_r) ~ 1.8e-15`).
+        assert!(
+            max_vol_res < 1.0e-25,
+            "volume_row residual too large with update_radius_dd: {max_vol_res:e}"
+        );
+
+        // True centre (r_center = 0.0) fallback must match ln(3 dm / (4 pi rho))/3.
+        z.r3_center = 0.0;
+        z.dm = 1.0e25;
+        let ln_r_zero = Exact::ln(3.0 * z.dm / (FOUR_PI * rho)) / 3.0;
+        let res_zero = volume_row(
+            &z,
+            Plain::<Exact>::new(ln_r_zero),
+            None,
+            Plain::<Exact>::new(rho),
+        )
+        .val();
+        assert!(
+            res_zero.abs() < 1.0e-14,
+            "r_center=0 volume_row fallback failed: {res_zero:e}"
+        );
     }
 }
