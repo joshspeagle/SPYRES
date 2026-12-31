@@ -193,6 +193,34 @@ evaluation method are in
 3. Apply those to the rest of the codebase.
 4. Calibrate the speed presets on the cases that run.
 
+*Phases: the order of the work (project lead, 2026-12-31).* They may overlap,
+and one change may serve all three, but an earlier phase has the first claim.
+
+1. **Complete.** Every test-suite case runs to its end and is judged. The
+   clear errors that these runs show, ours or MESA's, are fixed, and missing
+   physics is added.
+2. **Fast.** More speed at a given accuracy. The speedup counts against the
+   full-fidelity, fully accurate solution, and never comes from giving up
+   accuracy.
+3. **Steady.** The accuracy and fidelity settings give a user more speed for
+   less accuracy, for example in a pilot study. Turning them down makes the
+   answer gradually worse. A star that ran must not fail, and its result must
+   not become a different one. This takes both the right settings and an
+   engine built so that they work, which may mean leaving MESA where MESA
+   itself is unstable. Each step down must also save real time.
+
+*The from-scratch track.* MESA solves stellar evolution through a few
+fundamental choices, such as layers, time steps and the way the equations are
+solved, and its physics is built on them. Beside the `spyres` engine, a
+separate solver tries very different choices: what a star is made of (smooth
+zones, moving points, particles), what it is marched in (fuel burned or
+energy instead of time), and how its physics is coupled. It is meant as a
+foundation that all of `SPYRES` could be built on, not as solutions for
+single stars. One unchanged program must show on unlike stars that it is
+accurate at full fidelity, faster there, and gradually worse when given less.
+If it does, development moves to it. Until then the `spyres` engine carries
+all cases.
+
 Short-term goals are the open sub-issues of #2205 and the maintainers' local
 plan. They serve a goal listed here, or they are not started.
 
