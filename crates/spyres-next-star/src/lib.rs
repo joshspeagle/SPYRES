@@ -64,6 +64,7 @@ pub mod ledoux_term;
 pub mod linear;
 pub mod mesa_limits;
 pub mod mesa_plan;
+pub mod mix_heat;
 pub mod mixinfo;
 pub mod mixing;
 pub mod mixstages;

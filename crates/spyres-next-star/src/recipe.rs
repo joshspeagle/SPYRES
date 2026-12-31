@@ -624,6 +624,10 @@ pub struct StarConfig {
     /// [`crate::remesh::StarMesh::smooth_planner`] (`STAR_MESH_SMOOTH_CAP`);
     /// `None` (default) uses `targets()` verbatim.
     pub mesh_smooth_target_ratio_cap: Option<f64>,
+    /// Lab (`STAR_MIX_CARRIES_HEAT=1`): block-conserving enthalpy flux carried
+    /// by convective/turbulent composition mixing on the heat row; `false` by
+    /// default.
+    pub mix_carries_heat: bool,
     /// The remap of split and merged cells whose old cell is degenerate
     /// ([`crate::remesh::DegenerateRemap`]); `Pe` by default (`#2383`).
     pub mesh_degenerate: crate::remesh::DegenerateRemap,
@@ -1362,6 +1366,7 @@ impl StarConfig {
             mesh_smooth_planner: false,
             mesh_smooth_delta_scale: 1.0,
             mesh_smooth_target_ratio_cap: None,
+            mix_carries_heat: false,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
             mesh_mesa_min_dq_for_xa: 1e-14,
@@ -2501,6 +2506,10 @@ impl StarConfig {
         mesh.init_accepted_mesa_faces();
         net.attach_eos(&eos);
         let mut composer = self.composer(&net, &mesh.generation);
+        let mix_flux: Option<crate::mix_heat::SharedMixBlocks> = self
+            .mix_carries_heat
+            .then(|| Arc::new(std::sync::Mutex::new(None)));
+        composer.mix_flux.clone_from(&mix_flux);
         let sticky = crate::sticky::GradrSticky::new(
             self.gradr_sticky.0,
             self.gradr_sticky.1,
@@ -2588,6 +2597,8 @@ impl StarConfig {
                     eos.clone(),
                 );
                 s.surface_half_cell = self.surface_half_cell;
+                s.mix_carries_heat = self.mix_carries_heat;
+                s.mix_flux.clone_from(&mix_flux);
                 s.momentum_outer_bc = self.momentum_outer_bc;
                 if let Some(rc) = &self.receipts {
                     rc.take(
@@ -3275,6 +3286,7 @@ impl StarConfig {
                 t.mesa_faces = mesa_faces;
                 t.conv_bdys = conv_bdys;
                 t.face_sig = face_sig;
+                t.mix_flux.clone_from(&mix_flux);
                 (t.face_d, t.face_floor_only) = floor_faces.unzip();
                 t.face_log.clone_from(&self.face_log);
                 t.conv_core_gap_dq_limit = self.conv_core_gap_dq_limit;
@@ -3569,6 +3581,7 @@ impl StarConfig {
             mesh_smooth_planner,
             mesh_smooth_delta_scale,
             mesh_smooth_target_ratio_cap,
+            mix_carries_heat,
             mesh_degenerate,
             relax_eps_grav_form,
             mesh_mesa_min_dq_for_xa,
@@ -3849,6 +3862,7 @@ impl StarConfig {
                 "mesh_smooth_target_ratio_cap",
                 d(mesh_smooth_target_ratio_cap),
             ),
+            ("mix_carries_heat", d(mix_carries_heat)),
             ("mesh_degenerate", d(mesh_degenerate)),
             ("relax_eps_grav_form", d(relax_eps_grav_form)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),

@@ -1357,6 +1357,7 @@ impl RelaxComposition {
         let xq = cell_center_xq(dm)?;
         let lam = self.lambda(model, dt);
         for (k, &q) in xq.iter().enumerate() {
+            let mut sum = 0.0_f64;
             for (j, prof) in self.profiles.iter().enumerate() {
                 let mut target = prof.eval_at(q);
                 // Enforce non-negative mass fractions against tiny cubic
@@ -1365,7 +1366,17 @@ impl RelaxComposition {
                     target = 0.0;
                 }
                 let cur = x.get(j, k);
-                x.set(j, k, (1.0 - lam) * cur + lam * target);
+                let v = (1.0 - lam) * cur + lam * target;
+                x.set(j, k, v);
+                sum += v;
+            }
+            // MESA `adjust_xa` (`relax.f90:478-509`) relies on
+            // `adjust_mesh.f90:109` (`clean_up_fractions`); normalizing per
+            // cell keeps `sum(X) == 1` even when remesh is deferred.
+            if sum > 0.0 {
+                for j in 0..self.profiles.len() {
+                    x.set(j, k, x.get(j, k) / sum);
+                }
             }
         }
         Ok(lam)
@@ -2233,5 +2244,39 @@ impl RelaxOp for RelaxY {
         }
         edit.max_dt = Some(view.state.dt);
         Ok(RelaxAction::KeepGoing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relax_composition_blend_normalizes_each_cell_onto_simplex() {
+        // Target profiles whose values sum to 1 + 3.4e-5 across the grid.
+        let xq = vec![0.0, 0.5, 1.0];
+        let p0 = PmProfile::new(xq.clone(), vec![0.6, 0.6, 0.6]).unwrap();
+        let p1 =
+            PmProfile::new(xq, vec![0.4 + 3.4e-5, 0.4 + 3.4e-5, 0.4 + 3.4e-5])
+                .unwrap();
+        let op = RelaxComposition::new(10, 0.0, vec![p0, p1]).unwrap();
+        let dm = vec![1.0e30; 4];
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(2, 4);
+        for k in 0..4 {
+            x.set(0, k, 0.5);
+            x.set(1, k, 0.5);
+        }
+        let lam = op.blend(1, 1.0, &dm, &mut x).expect("blend");
+        assert!((lam - 1.0).abs() <= 1.0e-15);
+        for k in 0..4 {
+            let x0 = x.get(0, k);
+            let x1 = x.get(1, k);
+            assert!(x0 >= 0.0 && x1 >= 0.0, "cell {k} negative: {x0}, {x1}");
+            assert!(
+                (x0 + x1 - 1.0).abs() <= 1.0e-14,
+                "cell {k} sum = {}",
+                x0 + x1
+            );
+        }
     }
 }

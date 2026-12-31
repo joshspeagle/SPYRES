@@ -416,6 +416,8 @@ pub struct ConvectiveMixing {
     /// MESA's `use_T_tau_gradr_factor` ([`crate::photosphere`]): its
     /// factor joins [`Self::gradr_face`]; `None`: off.
     pub t_tau_gradr: Option<crate::photosphere::TTauGradr>,
+    /// Optional shared realized mixing blocks for `STAR_MIX_CARRIES_HEAT` (D2).
+    pub mix_flux: Option<crate::mix_heat::SharedMixBlocks>,
     /// `(age, dt, a)` of the last first pass.
     first_pass: Option<(f64, f64, Vec<f64>, Vec<MixClass>)>,
     /// Lab diagnostic: the face table of the last call.
@@ -1353,6 +1355,11 @@ impl ConvectiveMixing {
             return Ok(());
         }
         if a.iter().all(|v| *v == 0.0) {
+            if let Some(slot) = &self.mix_flux {
+                if let Ok(mut g) = slot.lock() {
+                    *g = None;
+                }
+            }
             return Ok(());
         }
         let (mut lo, mut up) = (vec![0.0; nz], vec![0.0; nz]);
@@ -1361,9 +1368,18 @@ impl ConvectiveMixing {
             lo[k] = a[k] * f;
             up[k] = a[k + 1] * f;
         }
-        let mut cols: Vec<Vec<f64>> = (0..state.x.n_species())
-            .map(|s| state.x.species(s).to_vec())
-            .collect();
+        let x_before: Option<Vec<Vec<f64>>> =
+            self.mix_flux.as_ref().map(|_| {
+                (0..state.x.n_species())
+                    .map(|s| state.x.species(s).to_vec())
+                    .collect()
+            });
+        let mut cols: Vec<Vec<f64>> = match &x_before {
+            Some(xb) => xb.clone(),
+            None => (0..state.x.n_species())
+                .map(|s| state.x.species(s).to_vec())
+                .collect(),
+        };
         let mut views: Vec<&mut [f64]> =
             cols.iter_mut().map(Vec::as_mut_slice).collect();
         thomas(&lo, &up, &mut views);
@@ -1375,6 +1391,13 @@ impl ConvectiveMixing {
                 });
             }
             state.x.species_mut(s).copy_from_slice(col);
+        }
+        if let (Some(slot), Some(xb)) = (&self.mix_flux, &x_before) {
+            let blocks =
+                crate::mix_heat::build_mix_blocks_pure(a, nz, xb, &cols);
+            if let Ok(mut g) = slot.lock() {
+                *g = Some(blocks);
+            }
         }
         Ok(())
     }
@@ -1420,6 +1443,7 @@ impl ConvectiveMixing {
             rotation_record: None,
             gradr_face: Vec::new(),
             t_tau_gradr: None,
+            mix_flux: None,
             first_pass: None,
             face_log: None,
             core_mass: None,
@@ -1485,6 +1509,7 @@ impl ConvectiveMixing {
             rotation_record: None,
             gradr_face: Vec::new(),
             t_tau_gradr: None,
+            mix_flux: None,
             first_pass: None,
             face_log: None,
             core_mass: None,

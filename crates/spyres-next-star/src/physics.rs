@@ -886,6 +886,9 @@ struct ZoneConst {
     l_scale: f64,
     /// Per-cell mass-change heating rate (`erg g^-1 s^-1`; `0.0` when off).
     eps_mdot: f64,
+    /// Net anti-symmetric enthalpy rate carried by convective/turbulent
+    /// composition mixing (`erg s^-1`, `H_k - H_{k+1}`; `0.0` when off).
+    mix_heat: f64,
     conv: Convection,
     /// Held composition term of the Ledoux criterion at the zone's outer
     /// face (0 without one).
@@ -1505,6 +1508,7 @@ fn zone_rows<R: Real, E: Extras>(
     };
     let lumin = (own.lum
         - l_in
+        - c(z.mix_heat)
         - c(z.dm) * (own.eps + extra + eps_grav + c(z.eps_mdot)))
         / c(z.l_scale);
     let (hydro, tgrad) = match (out, z.surface) {
@@ -2870,11 +2874,41 @@ pub struct StarStructure {
     /// (`velocity_logT_lower_bound`,
     /// `max_dt_yrs_for_velocity_logT_lower_bound`).
     pub velocity_bounds: velocity::VelocityBounds,
+    /// Lab (`STAR_MIX_CARRIES_HEAT=1`, D2, off by default): block-conserving
+    /// cell-enthalpy redistribution across connected mixed blocks.
+    pub mix_carries_heat: bool,
+    /// Shared realized mixing blocks from `ConvectiveMixing` / `Composer`.
+    pub mix_flux: Option<crate::mix_heat::SharedMixBlocks>,
+    /// Start-of-step `ln P` and `cp` saved in `prepare()` when `mix_carries_heat`.
+    ln_p_start: Vec<f64>,
+    cp_start: Vec<f64>,
+    /// Start-of-step EOS `e`, cache-kept flags, and composition (populated
+    /// only when `mix_carries_heat` is true) so D2 skips `eval_h_at_pt` on
+    /// `s_before` when `!has_mass_map && !kept_eos_start[k] && xb == x_start`.
+    e_eos_start: Vec<f64>,
+    kept_eos_start: Vec<bool>,
+    x_eos_start: Option<spyres_next_engine::state::SpeciesMajor>,
+    /// Try-scoped cache of D2 `compute_mix_heat` outputs (reused across
+    /// unchanged corrector passes; recorded into the run summary in
+    /// `on_accept` only).
+    try_mix_heat: Option<TryMixHeat>,
+    /// Per-try net D2 mixing enthalpy rates `(q_k - w_k S) / dt` (erg s^-1).
+    mix_heat: Vec<f64>,
 }
 
 /// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
 /// pass reuses the exact Pass-1 `eps_mdot` and post-adjust start arrays
 /// without re-consuming `adjust_record`.
+#[derive(Debug, Clone)]
+struct TryMixHeat {
+    model: u64,
+    dt_bits: u64,
+    l_scale: f64,
+    blocks: crate::mix_heat::MixBlocks,
+    mh: Vec<f64>,
+    stats: crate::mix_heat::MixHeatStats,
+}
+
 #[derive(Debug, Clone)]
 struct TryEpsMdot {
     eps_mdot: Vec<f64>,
@@ -3070,13 +3104,128 @@ pub fn grav_energy_cgrav(
 }
 
 impl StarStructure {
+    /// Computes per-cell net mixing enthalpy rates `H_k - H_{k+1}` when
+    /// `STAR_MIX_CARRIES_HEAT=1` and `held_start_energy` is active.
+    fn apply_mix_heat(
+        &mut self,
+        trial: &State,
+        dt: f64,
+        has_mass_map: bool,
+    ) -> Result<(), EngineError> {
+        if !self.mix_carries_heat || !self.held_start_energy {
+            self.mix_heat.clear();
+            self.try_mix_heat = None;
+            return Ok(());
+        }
+        let nz = trial.n_zones();
+        let Some(slot) = &self.mix_flux else {
+            self.mix_heat.clear();
+            self.try_mix_heat = None;
+            return Ok(());
+        };
+        let blocks_opt = slot
+            .lock()
+            .map_err(|_| EngineError::Component {
+                component: "star-structure",
+                message: "poisoned mix_flux mutex".to_owned(),
+            })?
+            .clone();
+        let Some(blocks) = blocks_opt else {
+            self.mix_heat.clear();
+            self.try_mix_heat = None;
+            return Ok(());
+        };
+        if blocks.blocks.is_empty()
+            || blocks.nz != nz
+            || self.ln_p_start.len() != nz
+            || self.ln_t_start.len() != nz
+            || self.ln_rho_start.len() != nz
+        {
+            self.mix_heat.clear();
+            self.try_mix_heat = None;
+            return Ok(());
+        }
+        let dt_bits = dt.to_bits();
+        if let Some(cached) = &self.try_mix_heat {
+            if cached.dt_bits == dt_bits && cached.blocks == blocks {
+                crate::mix_heat::record_mix_heat_cache_hit();
+                self.mix_heat.clone_from(&cached.mh);
+                return Ok(());
+            }
+        }
+        // Build optional pre-evaluated `s_before` `(h, cp)` entries when the
+        // start EOS matches `x_before` bit-for-bit without mass adjustment or
+        // cache reuse.
+        let start_h = if !has_mass_map
+            && self.e_eos_start.len() == nz
+            && self.kept_eos_start.len() == nz
+            && self.cp_start.len() == nz
+        {
+            self.x_eos_start.as_ref().map(|xs| {
+                let mut v = vec![None; nz];
+                let ns = xs.n_species();
+                for b in &blocks.blocks {
+                    if b.r <= b.l || b.r >= nz {
+                        continue;
+                    }
+                    for (j, xb) in b.x_before.iter().enumerate() {
+                        let k = b.l + j;
+                        if k < nz
+                            && !self.kept_eos_start[k]
+                            && xb.len() == ns
+                            && (0..ns).all(|s| {
+                                xb[s].to_bits() == xs.get(s, k).to_bits()
+                            })
+                        {
+                            let hb = self.e_eos_start[k]
+                                + Exact::exp(
+                                    self.ln_p_start[k] - self.ln_rho_start[k],
+                                );
+                            v[k] = Some((hb, self.cp_start[k]));
+                        }
+                    }
+                }
+                v
+            })
+        } else {
+            None
+        };
+        let (mh, stats) = crate::mix_heat::compute_mix_heat_with_start(
+            &self.eos,
+            &trial.dm,
+            dt,
+            &self.ln_p_start,
+            &self.ln_t_start,
+            &self.ln_rho_start,
+            &self.cp_start,
+            start_h.as_deref(),
+            &blocks,
+        )
+        .map_err(|e| EngineError::Component {
+            component: "star-structure",
+            message: format!("mix_carries_heat: {e}"),
+        })?;
+        self.try_mix_heat = Some(TryMixHeat {
+            model: trial.model_number.saturating_add(1),
+            dt_bits,
+            l_scale: self.l_scale,
+            blocks,
+            mh: mh.clone(),
+            stats,
+        });
+        self.mix_heat = mh;
+        Ok(())
+    }
+
     /// Evaluates `check_for_extra_heat` after `e_start`, `ln_r_start`, and
     /// `u_start` / `v_start` are populated on the trial's mesh.
     fn apply_extra_heat(
         &mut self,
         trial: &State,
         dt: f64,
+        has_mass_map: bool,
     ) -> Result<(), EngineError> {
+        self.apply_mix_heat(trial, dt, has_mass_map)?;
         if !self.extra_heat_cfg.is_active() {
             return Ok(());
         }
@@ -3275,6 +3424,15 @@ impl StarStructure {
             rti_eta: Vec::new(),
             rti_alpha: Vec::new(),
             velocity_bounds: velocity::VelocityBounds::default(),
+            mix_carries_heat: false,
+            mix_flux: None,
+            ln_p_start: Vec::new(),
+            cp_start: Vec::new(),
+            e_eos_start: Vec::new(),
+            kept_eos_start: Vec::new(),
+            x_eos_start: None,
+            try_mix_heat: None,
+            mix_heat: Vec::new(),
         }
     }
 
@@ -3746,6 +3904,7 @@ impl StarStructure {
             } else {
                 self.eps_mdot[k]
             },
+            mix_heat: self.mix_heat.get(k).copied().unwrap_or(0.0),
             conv: self.conv,
             glc: if self.glc.is_empty() {
                 0.0
@@ -4835,6 +4994,14 @@ impl Component for StarStructure {
         // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
+        if let Some(t) = self.try_mix_heat.take() {
+            crate::mix_heat::record_mix_heat_summary(
+                t.model,
+                f64::from_bits(t.dt_bits),
+                t.l_scale,
+                &t.stats,
+            );
+        }
         if self.gradt_excess.is_some() {
             self.excess_state.accept();
             self.excess_gates.end_try(true);
@@ -4873,6 +5040,7 @@ impl Component for StarStructure {
 
     fn on_reject(&mut self) {
         self.clear_eps_mdot();
+        self.try_mix_heat = None;
         if self.gradt_excess.is_some() {
             self.excess_gates.end_try(false);
         }
@@ -5727,7 +5895,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     }
                     self.set_bdf_try(products, dt)?;
                     self.prepare_u::<P>(start)?;
-                    return self.apply_extra_heat(trial, dt);
+                    return self.apply_extra_heat(
+                        trial,
+                        dt,
+                        products.mass_map.is_some(),
+                    );
                 }
             } else if products.mass_map.is_some() {
                 if let Some(cached) = &self.try_eps_mdot {
@@ -5748,7 +5920,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     }
                     self.set_bdf_try(products, dt)?;
                     self.prepare_u::<P>(start)?;
-                    return self.apply_extra_heat(trial, dt);
+                    return self.apply_extra_heat(
+                        trial,
+                        dt,
+                        products.mass_map.is_some(),
+                    );
                 }
                 self.clear_eps_mdot();
                 return Err(EngineError::Component {
@@ -5782,7 +5958,11 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             // overwriting it with `e(rho0, T0, X_burned)`.
             self.set_bdf_try(products, dt)?;
             self.prepare_u::<P>(start)?;
-            return self.apply_extra_heat(trial, dt);
+            return self.apply_extra_heat(
+                trial,
+                dt,
+                products.mass_map.is_some(),
+            );
         }
         if self.op_split.is_some() {
             return Err(EngineError::Component {
@@ -5828,7 +6008,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             self.remapped_start(map, trial, work)?;
         }
         self.prepare_u::<P>(start)?;
-        self.apply_extra_heat(trial, dt)
+        self.apply_extra_heat(trial, dt, products.mass_map.is_some())
     }
 
     /// Evaluates the network once per iterate, for the residual and the
@@ -6233,6 +6413,27 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.ln_rho_start.clone_from(&state.ln_rho);
         self.clear_eps_mdot();
         self.ln_t_start.clone_from(&state.ln_t);
+        if self.mix_carries_heat {
+            self.ln_p_start.clone_from(&derived.eos.ln_p.val);
+            self.cp_start.clone_from(&derived.eos.cp.val);
+            self.e_eos_start.clone_from(&derived.eos.e.val);
+            self.kept_eos_start = (0..nz)
+                .map(|k| {
+                    derived.kept_inputs.get(k).is_some_and(|ki| {
+                        ki[0].is_finite() && ki[1].is_finite()
+                    })
+                })
+                .collect();
+            self.x_eos_start = Some(state.x.clone());
+        } else {
+            self.ln_p_start.clear();
+            self.cp_start.clear();
+            self.e_eos_start.clear();
+            self.kept_eos_start.clear();
+            self.x_eos_start = None;
+        }
+        self.try_mix_heat = None;
+        self.mix_heat.clear();
         self.kap_start_surface =
             derived.kap.kap.val.first().copied().unwrap_or(f64::NAN);
         self.rho_start = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
@@ -7410,6 +7611,137 @@ mod eps_mdot_corrector_tests {
     }
 
     #[test]
+    fn try_mix_heat_survives_clear_eps_mdot_and_records_only_on_accept() {
+        let dt = 1.0e-4 * YEAR;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.energy_form = EnergyForm::LocalWork;
+        cfg.time_centered_local_work = true;
+        cfg.eps_mdot_factor = 0.0;
+        cfg.mix_carries_heat = true;
+
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+        start.dt = dt;
+        let nz = start.n_zones();
+        let ns = start.x.n_species();
+        let (derived, _) = micro.evaluate(&start).expect("eval start");
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut phys = comps.physics;
+        let mix_slot = phys.mix_flux.clone().expect("mix_flux slot");
+        let mut work = CostCounters::default();
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut phys, &start, &derived, &mut work,
+        )
+        .expect("prepare");
+        assert!(phys.held_start_energy);
+        assert!(phys.mix_carries_heat);
+
+        // Two-zone mass-conserving active block anchored to `start`'s
+        // composition (note: equal mix of cells 0 and 1 conserves every
+        // species exactly when weighted by `dm[0]` and `dm[1]`).
+        let mut xb0: Vec<f64> = (0..ns).map(|s| start.x.get(s, 0)).collect();
+        let mut xb1: Vec<f64> = (0..ns).map(|s| start.x.get(s, 1)).collect();
+        let mut xa0 = xb0.clone();
+        let mut xa1 = xb1.clone();
+        let dm0 = start.dm[0];
+        let dm1 = start.dm[1];
+        let dm_tot = dm0 + dm1;
+        let max_diff = xb0
+            .iter()
+            .zip(&xb1)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        if max_diff <= 1.0e-12 {
+            xb0[0] = 0.7;
+            xb0[1] = 0.3;
+            xb1[0] = 0.5;
+            xb1[1] = 0.5;
+            xa0 = xb0.clone();
+            xa1 = xb1.clone();
+        }
+        for s in 0..ns {
+            let x_mix = (dm0 * xb0[s] + dm1 * xb1[s]) / dm_tot;
+            xa0[s] = x_mix;
+            xa1[s] = x_mix;
+        }
+        let blocks = crate::mix_heat::MixBlocks {
+            nz,
+            blocks: vec![crate::mix_heat::MixBlock {
+                l: 0,
+                r: 1,
+                x_before: vec![xb0, xb1],
+                x_after: vec![xa0, xa1],
+                dx_mix: Vec::new(),
+                dx_raw: Vec::new(),
+                m_coupled: Vec::new(),
+                gross_flow: Vec::new(),
+            }],
+        };
+        *mix_slot.lock().expect("lock") = Some(blocks);
+
+        // Pass 1 populates `try_mix_heat`.
+        let _ = crate::mix_heat::take_mix_heat_summary();
+        let products = StepProducts::default();
+        let trial = start.clone();
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("pass 1");
+        assert!(phys.try_mix_heat.is_some());
+        let pass1_mh = phys.mix_heat.clone();
+        let stats1 = phys.try_mix_heat.as_ref().expect("cached").stats.clone();
+        assert_eq!(stats1.active_blocks, 1);
+
+        // Pass 2 calls `clear_eps_mdot()` (since `eps_mdot_factor == 0.0` and
+        // `mass_map` is `None`); `try_mix_heat` MUST survive and be reused
+        // without recording into the run-level summary.
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("pass 2");
+        assert!(phys.try_mix_heat.is_some());
+        bits_eq(&phys.mix_heat, &pass1_mh, "mix_heat");
+        let mid_summary = crate::mix_heat::take_mix_heat_summary();
+        assert_eq!(
+            mid_summary.active_steps, 0,
+            "prepare_structure/clear_eps_mdot must not record summary"
+        );
+        assert_eq!(
+            mid_summary.cache_hits, 1,
+            "pass 2 must hit try_mix_heat cache once"
+        );
+
+        // `on_reject` must clear `try_mix_heat` WITHOUT recording summary.
+        phys.on_reject();
+        assert!(phys.try_mix_heat.is_none());
+        let rej_summary = crate::mix_heat::take_mix_heat_summary();
+        assert_eq!(
+            rej_summary.active_steps, 0,
+            "on_reject must not record mix_heat summary"
+        );
+
+        // Re-populate on a fresh try and verify `on_accept` clears it AND
+        // records summary exactly once.
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("pass 1 after reject");
+        assert!(phys.try_mix_heat.is_some());
+        phys.on_accept(&trial);
+        assert!(phys.try_mix_heat.is_none());
+        let acc_summary = crate::mix_heat::take_mix_heat_summary();
+        assert_eq!(
+            acc_summary.active_steps, 1,
+            "on_accept must record mix_heat summary exactly once"
+        );
+    }
+
+    #[test]
     fn eps_grav_allows_mass_map_without_eps_mdot_and_uses_unremapped_start() {
         use crate::dual::Dual;
         use crate::physics::{std_eps_grav, Cell};
@@ -8218,6 +8550,7 @@ mod eps_mdot_corrector_tests {
             dt,
             l_scale: l_center,
             eps_mdot: 0.0,
+            mix_heat: 0.0,
             conv: crate::mlt::Convection {
                 alpha: 2.0,
                 criterion: crate::mlt::Criterion::Schwarzschild,

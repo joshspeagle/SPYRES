@@ -1093,6 +1093,7 @@ mod tests {
             dt: 1.0,
             l_scale: 1.0,
             eps_mdot: 0.0,
+            mix_heat: 0.0,
             conv: crate::mlt::Convection {
                 alpha: 2.0,
                 criterion: crate::mlt::Criterion::Schwarzschild,

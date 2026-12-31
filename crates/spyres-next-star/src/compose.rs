@@ -337,6 +337,8 @@ pub struct Composer {
     /// limits. With [`Composer::burn_composition`] off too, the solve is
     /// skipped and the composition left as it is.
     pub mix_composition: bool,
+    /// Optional shared realized mixing blocks for `STAR_MIX_CARRIES_HEAT` (D2).
+    pub mix_flux: Option<crate::mix_heat::SharedMixBlocks>,
     /// The gate's memory within a try: `(burn energy of the first pass
     /// (erg), its step (s), waiting for the structure)`.
     gate_try: Mutex<(f64, f64, bool)>,
@@ -742,9 +744,10 @@ fn err(message: String) -> EngineError {
     }
 }
 
-/// The audit's stopped iterate, its burn rates, the stopping correction
-/// and the iterations added so far.
-type AuditStart = (Vec<f64>, Vec<f64>, f64, u32);
+/// The audit's stopped iterate, its burn rates, final step, network memo,
+/// the stopping correction, and the iterations added so far.
+type AuditStart =
+    (Vec<f64>, Vec<f64>, Vec<f64>, Option<Arc<NetMemo>>, f64, u32);
 
 /// Correction at which the audit takes an iterate as converged.
 pub const AUDIT_STOP: f64 = 1e-12;
@@ -896,6 +899,7 @@ impl Composer {
             neg_xa_retry: None,
             burn_composition: true,
             mix_composition: true,
+            mix_flux: None,
             gate_try: Mutex::new((0.0, 0.0, false)),
         }
     }
@@ -1506,6 +1510,11 @@ impl Composer {
         // solve (`do_chem = do_burn .or. do_mix`, `struct_burn_mix.f90:
         // 139-144`), so no mass fraction moves, not even by the clean-up.
         if !self.burn_composition && !self.mix_composition {
+            if let Some(slot) = &self.mix_flux {
+                if let Ok(mut g) = slot.lock() {
+                    *g = None;
+                }
+            }
             self.keep_first_structure_if_still(state, dt)?;
             return Ok(0.0);
         }
@@ -1514,6 +1523,11 @@ impl Composer {
         let a = if self.mix_composition {
             a
         } else {
+            if let Some(slot) = &self.mix_flux {
+                if let Ok(mut g) = slot.lock() {
+                    *g = None;
+                }
+            }
             still = vec![0.0; a.len()];
             &still
         };
@@ -1995,6 +2009,7 @@ impl Composer {
         let eta_a = Arc::new(self.eta_at(state, &ln_rho, &ln_t)?);
         let mut sblk: Arc<BlockSystem>;
         let keep_jac = self.response.is_some();
+        let save_jac = keep_jac || self.mix_flux.is_some();
         let burn_row = self.burn_row_compose;
         let split: Option<Arc<Vec<bool>>> = match &self.op_split {
             Some(os) => {
@@ -2078,7 +2093,7 @@ impl Composer {
                         let mut fb = vec![0.0_f64; cnt * n];
                         let mut rr = vec![0.0_f64; cnt * n];
                         let mut dd = Vec::with_capacity(cnt * nn);
-                        let mut jj = Vec::with_capacity(if keep_jac {
+                        let mut jj = Vec::with_capacity(if save_jac {
                             cnt * nn
                         } else {
                             0
@@ -2114,7 +2129,7 @@ impl Composer {
                                         dd.push(if i == j { 1.0 } else { 0.0 });
                                     }
                                 }
-                                if keep_jac {
+                                if save_jac {
                                     jj.extend(std::iter::repeat_n(0.0, nn));
                                 }
                                 if burn_row {
@@ -2125,7 +2140,7 @@ impl Composer {
                                 dd.extend_from_slice(
                                     &m.blk.b[k * nn..(k + 1) * nn],
                                 );
-                                if keep_jac {
+                                if save_jac {
                                     jj.extend_from_slice(
                                         &m.jac[k * nn..(k + 1) * nn],
                                     );
@@ -2196,7 +2211,7 @@ impl Composer {
                                         dd.push(v);
                                     }
                                 }
-                                if keep_jac {
+                                if save_jac {
                                     jj.extend_from_slice(jac);
                                 }
                                 epsk = [zn.eps_nuc, 0.0, 0.0, zn.eps_neu_total];
@@ -2232,12 +2247,12 @@ impl Composer {
                                     dydt_src[i]
                                 };
                                 let mix_lo = if k > 0 {
-                                    lo[k] * (y[off - n + i] - y[off + i])
+                                    lo[k] * (yr[off - n + i] - yr[off + i])
                                 } else {
                                     0.0
                                 };
                                 let mix_up = if k + 1 < nz {
-                                    up[k] * (y[off + n + i] - y[off + i])
+                                    up[k] * (yr[off + n + i] - yr[off + i])
                                 } else {
                                     0.0
                                 };
@@ -2258,7 +2273,7 @@ impl Composer {
                 );
                 let mut parts = Vec::with_capacity(chunks.len());
                 let mut jac_all =
-                    Vec::with_capacity(if keep_jac { nz * nn } else { 0 });
+                    Vec::with_capacity(if save_jac { nz * nn } else { 0 });
                 let mut eps_all = vec![[0.0; 4]; nz];
                 let mut pp_all = vec![0.0_f64; nz * n3];
                 let mut eg_all =
@@ -2375,12 +2390,14 @@ impl Composer {
                 && lambda == 1.0
                 && (!self.quiet_rule || quiet_err <= self.stop * self.stop);
             if let Some(a) = audit.as_mut() {
-                if change > AUDIT_STOP && a.3 < AUDIT_ITERATIONS {
-                    a.3 += 1;
+                if change > AUDIT_STOP && a.5 < AUDIT_ITERATIONS {
+                    a.5 += 1;
                     continue;
                 }
             }
-            if let Some((ys, fs, c_at_stop, added)) = audit.take() {
+            if let Some((ys, fs, step_s, memo_s, c_at_stop, added)) =
+                audit.take()
+            {
                 let mut real: f64 = 0.0;
                 let mut at = (0, 0);
                 for k in 0..nz {
@@ -2412,7 +2429,8 @@ impl Composer {
                 }
                 y = ys;
                 f_burn = fs;
-                step = vec![0.0_f64; nz * n];
+                step = step_s;
+                memo = memo_s;
                 stopped = true;
                 self.safeguards.record(|t| {
                     t.audit_solves += 1;
@@ -2428,7 +2446,14 @@ impl Composer {
                 });
             } else if stopped && self.audit {
                 c_stop = (c_prev, c_last);
-                audit = Some((y.clone(), f_burn.clone(), change, 0));
+                audit = Some((
+                    y.clone(),
+                    f_burn.clone(),
+                    step.clone(),
+                    memo.clone(),
+                    change,
+                    0,
+                ));
                 continue;
             }
             if stopped && prev.is_some() {
@@ -2483,6 +2508,55 @@ impl Composer {
                             || split.as_ref().is_some_and(|c| c[k])
                     })
                     .collect();
+                if let Some(slot) = &self.mix_flux {
+                    let blocks = if a.iter().all(|&v| v <= 0.0) {
+                        None
+                    } else {
+                        let m = memo.as_ref().ok_or_else(|| {
+                            err("mix_carries_heat: missing network memo".into())
+                        })?;
+                        let fi_burn = linearized_burn_rates(
+                            n, &m.dydt, &m.jac, &step, &alone,
+                        )?;
+                        let mut g_jac = vec![0.0_f64; nz];
+                        for k in 0..nz {
+                            if alone[k] {
+                                continue;
+                            }
+                            let off = k * n;
+                            let mut max_row = 0.0_f64;
+                            for i in 0..n {
+                                let am = mass_number[i];
+                                let mut s_row = 0.0_f64;
+                                for j in 0..n {
+                                    s_row += m.jac[k * nn + j * n + i].abs()
+                                        * m.y[off + j].abs();
+                                }
+                                let v = am * dt_r[k] * s_row;
+                                if v > max_row {
+                                    max_row = v;
+                                }
+                            }
+                            g_jac[k] = max_row;
+                        }
+                        Some(crate::mix_heat::build_mix_blocks_coupled(
+                            a,
+                            nz,
+                            n,
+                            &y0,
+                            &y0a,
+                            &y,
+                            &dt_r,
+                            &fi_burn,
+                            &alone,
+                            &mass_number,
+                            &g_jac,
+                        ))
+                    };
+                    if let Ok(mut g) = slot.lock() {
+                        *g = blocks;
+                    }
+                }
                 let eps_fac = self.net.network().output_factors()[0];
                 let eps_bind: Option<Vec<f64>> = if self.burn_row_compose {
                     if eps_fac == 0.0 {
@@ -4103,6 +4177,69 @@ fn same_bits(a: &SpeciesMajor, b: &SpeciesMajor) -> bool {
         })
 }
 
+/// Linearized backward-Euler burn rate for zone `k`, species `i`
+/// (`dydt[k][i] + sum_j jac_k[j * n + i] * step[k][j]`), in the exact
+/// summation order shared by `rate_eps_bind` and `mix_carries_heat`.
+#[inline]
+pub(crate) fn cell_linearized_rate(
+    n: usize,
+    dydt: &[f64],
+    jac: &[f64],
+    step: &[f64],
+    k: usize,
+    i: usize,
+) -> f64 {
+    let off = k * n;
+    let mut fi = dydt[off + i];
+    if !jac.is_empty() {
+        let nn = n * n;
+        let jk = &jac[k * nn..(k + 1) * nn];
+        for j in 0..n {
+            fi += jk[j * n + i] * step[off + j];
+        }
+    }
+    fi
+}
+
+/// Computes linearized backward-Euler burn rates `fi = dydt + J * step`
+/// (mol g^-1 s^-1) for all non-`alone` zones (`0.0` where `alone[k]`).
+pub(crate) fn linearized_burn_rates(
+    n: usize,
+    dydt: &[f64],
+    jac: &[f64],
+    step: &[f64],
+    alone: &[bool],
+) -> Result<Vec<f64>, EngineError> {
+    let nz = alone.len();
+    let nn = n * n;
+    if dydt.len() != nz * n || step.len() != nz * n {
+        return Err(err(format!(
+            "linearized_burn_rates: dydt/step len {}/{} != nz*{n} ({})",
+            dydt.len(),
+            step.len(),
+            nz * n
+        )));
+    }
+    if !jac.is_empty() && jac.len() != nz * nn {
+        return Err(err(format!(
+            "linearized_burn_rates: jac len {} != {} (or empty)",
+            jac.len(),
+            nz * nn
+        )));
+    }
+    let mut out = vec![0.0_f64; nz * n];
+    for (k, &is_alone) in alone.iter().enumerate() {
+        if is_alone {
+            continue;
+        }
+        let off = k * n;
+        for i in 0..n {
+            out[off + i] = cell_linearized_rate(n, dydt, jac, step, k, i);
+        }
+    }
+    Ok(out)
+}
+
 /// Converged backward-Euler binding-energy heating rate (erg g^-1 s^-1)
 /// evaluated directly from `m.dydt` linearized over the final Newton step
 /// `step` using column-major `m.jac` (`N x N`) and `m.d_eps_neu_dy`:
@@ -4153,7 +4290,6 @@ pub(crate) fn rate_eps_bind(
             nz * n
         )));
     }
-    let has_jac = !jac.is_empty();
     let has_dneu = !d_eps_neu_dy.is_empty();
     Ok((0..nz)
         .map(|k| {
@@ -4163,13 +4299,7 @@ pub(crate) fn rate_eps_bind(
             let off = k * n;
             let b_rate: f64 = (0..n)
                 .map(|i| {
-                    let mut fi = dydt[off + i];
-                    if has_jac {
-                        let jk = &jac[k * nn..(k + 1) * nn];
-                        for j in 0..n {
-                            fi += jk[j * n + i] * step[off + j];
-                        }
-                    }
+                    let fi = cell_linearized_rate(n, dydt, jac, step, k, i);
                     q_per_mol[i] * fi
                 })
                 .sum();
@@ -6260,5 +6390,368 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn linearized_burn_rates_matches_rate_eps_bind_bit_for_bit() {
+        let n = 3usize;
+        let alone = [false, true, false];
+        let q = [1.5e18_f64, -2.1e18, 0.7e18];
+        let dydt = [
+            1.2e-3, -0.7e-3, -0.5e-3, 9.9, -9.9, 0.0, -2.3e-2, 1.1e-2, 1.2e-2,
+        ];
+        // Column-major N x N per zone.
+        let jac = [
+            -1.0e8, 0.6e8, 0.4e8, 0.3e8, -0.9e8, 0.6e8, 0.2e8, 0.5e8, -0.7e8,
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -2.0e8, 1.2e8, 0.8e8,
+            0.5e8, -1.5e8, 1.0e8, 0.1e8, 0.4e8, -0.5e8,
+        ];
+        let step = [
+            1.0e-10, -0.4e-10, -0.6e-10, 1.0, -1.0, 0.0, -0.8e-10, 0.3e-10,
+            0.5e-10,
+        ];
+        let eps_neu = [[0.0; 4]; 3];
+        let fi = linearized_burn_rates(n, &dydt, &jac, &step, &alone).unwrap();
+        let bind =
+            rate_eps_bind(n, &q, &dydt, &jac, &eps_neu, &[], &step, &alone)
+                .unwrap();
+        for k in 0..3 {
+            let expected = if alone[k] {
+                0.0
+            } else {
+                (0..n).map(|i| q[i] * fi[k * n + i]).sum()
+            };
+            assert_eq!(bind[k].to_bits(), expected.to_bits(), "zone {k}");
+        }
+    }
+
+    #[test]
+    fn stiff_two_cell_coupled_mix_conserves_with_linearized_rate() {
+        // Stiff 2-cell system: dt * J ~ 1e8, step ~ 1e-10, pure mixing mass
+        // transfer dx_mix[0] = [-0.01, +0.01], dx_mix[1] = [+0.01, -0.01].
+        let n = 2usize;
+        let dt = 1.0_f64;
+        let dm = [1.0e30_f64, 1.0e30];
+        let mass_number = [1.0_f64, 1.0];
+        let y0 = [0.5_f64, 0.5, 0.5, 0.5];
+        let y_exact = [0.49_f64, 0.51, 0.51, 0.49];
+        let step = [1.0e-10_f64, -1.0e-10, -1.0e-10, 1.0e-10];
+        let j_mag = 1.0e8_f64;
+        // Column-major 2x2 per zone with zero column sums (mass conserving).
+        let jac = [-j_mag, j_mag, j_mag, -j_mag, -j_mag, j_mag, j_mag, -j_mag];
+        // Lagged dydt differs from exact converged fi by -J * step (O(1e-2)).
+        let fi_exact = [0.0_f64; 4];
+        let mut dydt = [0.0_f64; 4];
+        for k in 0..2 {
+            let off = k * n;
+            for i in 0..n {
+                let mut js = 0.0;
+                for j in 0..n {
+                    js += jac[k * 4 + j * n + i] * step[off + j];
+                }
+                dydt[off + i] = fi_exact[off + i] - js;
+            }
+        }
+        let fi_lin =
+            linearized_burn_rates(n, &dydt, &jac, &step, &[false, false])
+                .unwrap();
+        let blk_lin = crate::mix_heat::build_mix_blocks_coupled(
+            &[0.0, 1.0e30, 0.0],
+            2,
+            n,
+            &y0,
+            &y0,
+            &y_exact,
+            &[dt, dt],
+            &fi_lin,
+            &[false, false],
+            &mass_number,
+            &[0.0, 0.0],
+        );
+        let blk_lag = crate::mix_heat::build_mix_blocks_coupled(
+            &[0.0, 1.0e30, 0.0],
+            2,
+            n,
+            &y0,
+            &y0,
+            &y_exact,
+            &[dt, dt],
+            &dydt,
+            &[false, false],
+            &mass_number,
+            &[0.0, 0.0],
+        );
+        let sum_sp = |b: &crate::mix_heat::MixBlocks, sp: usize| -> f64 {
+            let bl = &b.blocks[0];
+            let mut s = 0.0;
+            for j in 0..2 {
+                let dx_i = match bl.dx_mix[j].as_deref() {
+                    Some(d) => d[sp],
+                    None => bl.x_after[j][sp] - bl.x_before[j][sp],
+                };
+                s += dm[j] * dx_i;
+            }
+            s / (dm[0] + dm[1])
+        };
+        assert!(
+            sum_sp(&blk_lin, 0).abs() <= 1.0e-12
+                && sum_sp(&blk_lin, 1).abs() <= 1.0e-12,
+            "linearized rate failed conservation: {} {}",
+            sum_sp(&blk_lin, 0),
+            sum_sp(&blk_lin, 1)
+        );
+        // Lagged dydt injects O(1e-2) fake mixing error on cell 0 (and trips
+        // Form 2 or large cell-wise error).
+        let err_lag_cell0 = {
+            let bl = &blk_lag.blocks[0];
+            let dx_i = match bl.dx_mix[0].as_deref() {
+                Some(d) => d[0],
+                None => bl.x_after[0][0] - bl.x_before[0][0],
+            };
+            (dx_i - (y_exact[0] - y0[0])).abs()
+        };
+        assert!(
+            err_lag_cell0 >= 1.0e-2,
+            "expected O(1e-2) lagged error, got {err_lag_cell0:e}"
+        );
+    }
+
+    #[test]
+    fn block_mass_conservation_guard_fails_lagged_passes_linearized() {
+        use spyres_chem::NuclideCatalog;
+        let cat = NuclideCatalog::builtin_ref();
+        let ids = vec![
+            cat.get_by_name("c12").expect("c12").chem_id,
+            cat.get_by_name("fe56").expect("fe56").chem_id,
+        ];
+        let eos = spyres_next_micro::OracleEos::new(ids);
+        let ln_t = 20.203_223_054_368;
+        let ln_rho = 20.172_572_101_862;
+        let (ln_p, _, _, cp0) = crate::mix_heat::eval_zone_pt_raw(
+            &eos,
+            ln_rho,
+            ln_t,
+            &[0.5, 0.5],
+            0,
+        )
+        .expect("eos");
+
+        let n = 2usize;
+        let dt = 1.0_f64;
+        let dm = [1.0e30_f64, 1.0e30];
+        let mass_number = [12.0_f64, 56.0];
+        let y0 = [0.5 / 12.0, 0.5 / 56.0, 0.5 / 12.0, 0.5 / 56.0];
+        let y_exact = [0.49 / 12.0, 0.51 / 56.0, 0.51 / 12.0, 0.49 / 56.0];
+        // Asymmetric step across cells so lagged f_burn violates block mass
+        // conservation by O(1e-2) >> 1e-9 while linearized fi = dydt + J*step
+        // conserves to round-off.
+        let step = [1.0e-10_f64 / 12.0, -1.0e-10 / 56.0, 0.0, 0.0];
+        let j_mag = 1.0e8_f64;
+        // Column-major 2x2 per zone with zero mass-weighted column sums:
+        // A_0 * J[j,0] + A_1 * J[j,1] == 0.
+        let jac = [
+            -j_mag,
+            j_mag * (12.0 / 56.0),
+            j_mag * (56.0 / 12.0),
+            -j_mag,
+            -j_mag,
+            j_mag * (12.0 / 56.0),
+            j_mag * (56.0 / 12.0),
+            -j_mag,
+        ];
+        let mut dydt = [0.0_f64; 4];
+        for k in 0..2 {
+            let off = k * n;
+            for i in 0..n {
+                let mut js = 0.0;
+                for j in 0..n {
+                    js += jac[k * 4 + j * n + i] * step[off + j];
+                }
+                dydt[off + i] = -js;
+            }
+        }
+        let fi_lin =
+            linearized_burn_rates(n, &dydt, &jac, &step, &[false, false])
+                .expect("linearized_burn_rates");
+        let blk_lin = crate::mix_heat::build_mix_blocks_coupled(
+            &[0.0, 1.0e30, 0.0],
+            2,
+            n,
+            &y0,
+            &y0,
+            &y_exact,
+            &[dt, dt],
+            &fi_lin,
+            &[false, false],
+            &mass_number,
+            &[0.0, 0.0],
+        );
+        let blk_lag = crate::mix_heat::build_mix_blocks_coupled(
+            &[0.0, 1.0e30, 0.0],
+            2,
+            n,
+            &y0,
+            &y0,
+            &y_exact,
+            &[dt, dt],
+            &dydt,
+            &[false, false],
+            &mass_number,
+            &[0.0, 0.0],
+        );
+        // Linearized fi passes the 1e-9 * block_mass hard guard.
+        crate::mix_heat::compute_mix_heat(
+            &eos,
+            &dm,
+            dt,
+            &[ln_p, ln_p],
+            &[ln_t, ln_t],
+            &[ln_rho, ln_rho],
+            &[cp0, cp0],
+            &blk_lin,
+        )
+        .expect("linearized fi must pass block matter-conservation guard");
+        // Lagged dydt (without J*step) fails loudly.
+        let err = crate::mix_heat::compute_mix_heat(
+            &eos,
+            &dm,
+            dt,
+            &[ln_p, ln_p],
+            &[ln_t, ln_t],
+            &[ln_rho, ln_rho],
+            &[cp0, cp0],
+            &blk_lag,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("block matter-conservation violation")
+                && err.contains("[0..=1]")
+                && err.contains("rel="),
+            "expected block matter-conservation violation, got: {err}"
+        );
+    }
+
+    #[test]
+    fn audit_restores_step_and_memo_matching_stopped_iterate() {
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let sp = crate::species::Species::of_net_name("basic.net")
+            .expect("basic.net");
+        let make_state = || {
+            let mut x = SpeciesMajor::zeros(8, 2);
+            for k in 0..2 {
+                x.set(sp.h1, k, 0.70 - 0.05 * k as f64);
+                x.set(sp.he4, k, 0.28 + 0.05 * k as f64);
+                x.set(sp.index("c12").expect("c12"), k, 0.005);
+                x.set(sp.index("n14").expect("n14"), k, 0.01);
+                x.set(sp.index("o16").expect("o16"), k, 0.005);
+            }
+            State {
+                dm: vec![1.0e32; 2],
+                ln_rho: vec![4.5; 2],
+                ln_t: vec![2.0e7_f64.ln(); 2],
+                x,
+                ..State::default()
+            }
+        };
+        let run = |audit: bool| -> crate::mix_heat::MixBlocks {
+            let slot: crate::mix_heat::SharedMixBlocks =
+                Arc::new(Mutex::new(None));
+            let mut c = Composer::new(Arc::clone(&net), 1.0e-10);
+            c.audit = audit;
+            c.mix_flux = Some(Arc::clone(&slot));
+            let mut st = make_state();
+            c.solve_n::<Exact>(
+                &mut st,
+                &[0.0, 1.0e18, 0.0],
+                1.0e12,
+                &mut CostCounters::default(),
+            )
+            .expect("compose");
+            let out = slot.lock().expect("lock").clone().expect("blocks");
+            out
+        };
+        let b_no_audit = run(false);
+        let b_audit = run(true);
+        assert_eq!(
+            b_no_audit, b_audit,
+            "audit mode must restore step & memo to exact stopped iterate"
+        );
+    }
+
+    #[test]
+    fn coupled_mix_residual_uses_raw_iterate_conserving_mass() {
+        let net =
+            Arc::new(StarNetwork::from_name("basic.net").expect("basic.net"));
+        let sp = crate::species::Species::of_net_name("basic.net")
+            .expect("basic.net");
+        let n = sp.n();
+        let dm = vec![1.0e30_f64; 3];
+        let dt = 1.0e15_f64;
+        let a = [0.0, 10.0 * dm[0] / dt, 1.0e12 * dm[1] / dt, 0.0];
+        let mut x = SpeciesMajor::zeros(n, 3);
+        let c12 = sp.index("c12").expect("c12");
+        let n14 = sp.index("n14").expect("n14");
+        let o16 = sp.index("o16").expect("o16");
+        // Cell 0 starts with sum(X) = 1 + 1e-5 (inside sum_xa_hard_limit = 5e-4).
+        // With `mix_lo`/`mix_up` evaluated on raw `yr` (matching the leading
+        // `yr` term), the mixing operator sees the real excess mass and
+        // diffuses it conservatively across the block (`cell 0` moves by
+        // ~6.25e-6 while the block sum stays 0 to round-off). With the old
+        // `mix(yc)` line, `cell 0`'s excess was silently masked (`~1e-16`),
+        // which broke conservation whenever `yr` drifted during Newton iters.
+        x.set(sp.h1, 0, 1.0e-6);
+        x.set(sp.he4, 0, 0.99 - 1.0e-6 + 1.0e-5);
+        x.set(c12, 0, 0.005);
+        x.set(o16, 0, 0.005);
+        for k in 1..3 {
+            x.set(sp.h1, k, 0.50);
+            x.set(sp.he4, k, 0.45);
+            x.set(c12, k, 0.005);
+            x.set(n14, k, 0.04);
+            x.set(o16, k, 0.005);
+        }
+        let mut st = State {
+            dm: dm.clone(),
+            ln_rho: vec![4.5; 3],
+            ln_t: vec![1.8e7_f64.ln(); 3],
+            x,
+            ..State::default()
+        };
+        let slot: crate::mix_heat::SharedMixBlocks = Arc::new(Mutex::new(None));
+        let mut c = Composer::new(Arc::clone(&net), 1.0e-7);
+        c.mix_flux = Some(Arc::clone(&slot));
+        c.solve_n::<Exact>(&mut st, &a, dt, &mut CostCounters::default())
+            .expect("compose");
+        let blocks = slot.lock().expect("lock").clone().expect("blocks");
+        let bl = &blocks.blocks[0];
+        let mut cell0_sum = 0.0_f64;
+        let mut block_sum = 0.0_f64;
+        let mut block_mass = 0.0_f64;
+        let mut saw_form2 = false;
+        for j in 0..3 {
+            let s = if let Some(dx) = bl.dx_mix[j].as_deref() {
+                saw_form2 = true;
+                dx.iter().sum::<f64>()
+            } else {
+                bl.dx_raw[j].as_deref().expect("dx_raw").iter().sum::<f64>()
+            };
+            if j == 0 {
+                cell0_sum = s;
+            }
+            block_sum += dm[bl.l + j] * s;
+            block_mass += dm[bl.l + j];
+        }
+        assert!(saw_form2, "expected at least one Form 2 cell");
+        assert!(
+            cell0_sum.abs() >= 1.0e-6,
+            "expected mix(yr) to diffuse cell 0's +1e-5 excess, got {cell0_sum:.3e}"
+        );
+        assert!(
+            (block_sum / block_mass).abs() <= 1.0e-14,
+            "block-integrated mass error {:.3e} > 1e-14",
+            block_sum / block_mass
+        );
     }
 }
