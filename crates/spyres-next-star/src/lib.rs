@@ -31,6 +31,7 @@
 #![allow(clippy::manual_midpoint)]
 
 pub mod accretion;
+pub mod accuracy;
 pub mod adjust_net;
 pub mod alpha_mlt;
 pub mod amr;

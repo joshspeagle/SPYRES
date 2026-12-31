@@ -578,12 +578,40 @@ const BINARY_ALLOWED_STAR_ENV: &[&str] = &[
     "STAR_MIX_CARRIES_HEAT",
     "STAR_MIX_HEAT_CHECK_HALF_E",
     "STAR_SPECIES_D",
+    "STAR_ACCURACY",
+    "STAR_ACCURACY_STEPS",
+    "STAR_ACCURACY_LAYERS",
+    "STAR_ACCURACY_SOLVER",
     "STAR_CASE_NAME",
     "STAR_ALLOW_MISSING",
     "STAR_LIVE_DANGEROUSLY",
     "STAR_REPLACEMENTS_FILE",
     "STAR_REPLACEMENTS_DIR",
 ];
+
+fn reject_non_identity_accuracy(
+    primary: spyres_next_engine::dial::Accuracy,
+    factors: spyres_next_star::accuracy::AccuracyFactors,
+) -> Result<(), String> {
+    if factors.is_identity() {
+        return Ok(());
+    }
+    Err(format!(
+        "accuracy dial (A={} steps={} layers={} solver={}) is refused in \
+         binary_run until binary limits (fr, fj, fm, fe, hard limits, pair \
+         growth) are scaled",
+        primary.factor(),
+        factors.steps.factor(),
+        factors.layers.factor(),
+        factors.solver.factor(),
+    ))
+}
+
+fn reject_non_identity_accuracy_from_process() -> Result<(), String> {
+    let (primary, factors) =
+        crate::star_run::parse_accuracy_env_from_process()?;
+    reject_non_identity_accuracy(primary, factors)
+}
 
 fn load_star(
     opts: &BinaryRunOptions,
@@ -605,6 +633,7 @@ fn load_star(
     crate::star_run::apply_mix_carries_heat_env_from_process(&mut cfg)?;
     crate::star_run::apply_species_d_env_from_process(&mut cfg)?;
     cfg.mesa_controls = MesaLimitControls::default();
+    reject_non_identity_accuracy_from_process()?;
     cfg.schedule = Vec::new();
     cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
     if opts.do_rlof {
@@ -1211,6 +1240,7 @@ pub fn prepare_binary_star_config_with_decl(
     crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
     crate::star_run::apply_mix_carries_heat_env_from_process(&mut cfg)?;
     crate::star_run::apply_species_d_env_from_process(&mut cfg)?;
+    reject_non_identity_accuracy_from_process()?;
     let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
@@ -3252,6 +3282,51 @@ mod tests {
                 BINARY_ALLOWED_STAR_ENV.contains(&key),
                 "missing {key} in BINARY_ALLOWED_STAR_ENV"
             );
+        }
+    }
+
+    #[test]
+    fn binary_refuses_non_identity_accuracy_dial() {
+        use spyres_next_engine::dial::Accuracy;
+        use spyres_next_star::accuracy::AccuracyFactors;
+
+        assert!(super::reject_non_identity_accuracy(
+            Accuracy::One,
+            AccuracyFactors::default()
+        )
+        .is_ok());
+
+        for (primary, factors) in [
+            (Accuracy::Four, AccuracyFactors::uniform(Accuracy::Four)),
+            (
+                Accuracy::One,
+                AccuracyFactors {
+                    steps: Accuracy::Two,
+                    layers: Accuracy::One,
+                    solver: Accuracy::One,
+                },
+            ),
+            (
+                Accuracy::One,
+                AccuracyFactors {
+                    steps: Accuracy::One,
+                    layers: Accuracy::Half,
+                    solver: Accuracy::One,
+                },
+            ),
+            (
+                Accuracy::One,
+                AccuracyFactors {
+                    steps: Accuracy::One,
+                    layers: Accuracy::One,
+                    solver: Accuracy::Half,
+                },
+            ),
+        ] {
+            let err = super::reject_non_identity_accuracy(primary, factors)
+                .unwrap_err();
+            assert!(err.contains("refused in binary_run"), "{err}");
+            assert!(err.contains("fr, fj, fm, fe"), "{err}");
         }
     }
 }

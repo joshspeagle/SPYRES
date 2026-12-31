@@ -2480,6 +2480,106 @@ pub fn format_species_d_settings(cfg: &StarConfig) -> String {
     format!("species_d_follow: {mode}")
 }
 
+/// The accuracy-dial `STAR_*` switches shared across `star_run`, `binary_run`,
+/// `astero_run`, and `multi_stars_run`.
+pub const ACCURACY_STAR_ENV: &[&str] = &[
+    "STAR_ACCURACY",
+    "STAR_ACCURACY_STEPS",
+    "STAR_ACCURACY_LAYERS",
+    "STAR_ACCURACY_SOLVER",
+];
+
+fn parse_accuracy_env_val(
+    name: &str,
+    raw: &str,
+) -> Result<spyres_next_engine::dial::Accuracy, String> {
+    let v: f64 = raw.parse().map_err(|_| {
+        format!("{name}: expected 0.5, 1, 2, 4, or 8, got '{raw}'")
+    })?;
+    spyres_next_engine::dial::Accuracy::from_factor(v)
+        .map_err(|e| format!("{name}: {e}"))
+}
+
+fn parse_accuracy_env_pairs(
+    pairs: &[(&str, &str)],
+) -> Result<
+    (
+        spyres_next_engine::dial::Accuracy,
+        spyres_next_star::accuracy::AccuracyFactors,
+    ),
+    String,
+> {
+    let find = |key: &str| {
+        pairs.iter().rev().find(|(k, _)| *k == key).map(|(_, v)| *v)
+    };
+    let primary = match find("STAR_ACCURACY") {
+        Some(raw) => parse_accuracy_env_val("STAR_ACCURACY", raw)?,
+        None => spyres_next_engine::dial::Accuracy::One,
+    };
+    let mut factors =
+        spyres_next_star::accuracy::AccuracyFactors::uniform(primary);
+    if let Some(raw) = find("STAR_ACCURACY_STEPS") {
+        factors.steps = parse_accuracy_env_val("STAR_ACCURACY_STEPS", raw)?;
+    }
+    if let Some(raw) = find("STAR_ACCURACY_LAYERS") {
+        factors.layers = parse_accuracy_env_val("STAR_ACCURACY_LAYERS", raw)?;
+    }
+    if let Some(raw) = find("STAR_ACCURACY_SOLVER") {
+        factors.solver = parse_accuracy_env_val("STAR_ACCURACY_SOLVER", raw)?;
+    }
+    Ok((primary, factors))
+}
+
+fn apply_accuracy_env_pairs(
+    pairs: &[(&str, &str)],
+    cfg: &mut StarConfig,
+) -> Result<Option<spyres_next_star::accuracy::AccuracyReport>, String> {
+    let (primary, factors) = parse_accuracy_env_pairs(pairs)?;
+    cfg.accuracy = factors;
+    spyres_next_star::accuracy::apply_accuracy_dial_with_primary(cfg, primary)
+        .map_err(|e| e.to_string())
+}
+
+/// Reads [`ACCURACY_STAR_ENV`] from the process environment and returns
+/// `(asked_primary, factors)` without mutating a [`StarConfig`].
+///
+/// # Errors
+/// Returns a string describing any non-UTF-8 or invalid accuracy factor.
+pub fn parse_accuracy_env_from_process() -> Result<
+    (
+        spyres_next_engine::dial::Accuracy,
+        spyres_next_star::accuracy::AccuracyFactors,
+    ),
+    String,
+> {
+    let mut owned: Vec<(&'static str, String)> = Vec::new();
+    for &key in ACCURACY_STAR_ENV {
+        if let Some(val) = std::env::var_os(key) {
+            let s = val
+                .into_string()
+                .map_err(|_| format!("{key}: value is not UTF-8"))?;
+            owned.push((key, s));
+        }
+    }
+    let pairs: Vec<(&str, &str)> =
+        owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    parse_accuracy_env_pairs(&pairs)
+}
+
+/// Reads [`ACCURACY_STAR_ENV`] from the process environment, sets
+/// `cfg.accuracy`, and applies the dial once to `cfg`.
+///
+/// # Errors
+/// Returns a string describing any invalid factor or refused control.
+pub fn apply_accuracy_env_from_process(
+    cfg: &mut StarConfig,
+) -> Result<Option<spyres_next_star::accuracy::AccuracyReport>, String> {
+    let (primary, factors) = parse_accuracy_env_from_process()?;
+    cfg.accuracy = factors;
+    spyres_next_star::accuracy::apply_accuracy_dial_with_primary(cfg, primary)
+        .map_err(|e| e.to_string())
+}
+
 /// Formats the active mix-heat setting for inclusion in `run.txt`.
 #[must_use]
 pub fn format_mix_carries_heat_settings(cfg: &StarConfig) -> String {
@@ -4603,6 +4703,14 @@ fn run_inner(
         }
         _ => None,
     };
+    // Apply the Accuracy dial once after all intake/env/rotation setup and
+    // before cloning `first_cfg` for near-ZAMS rotation starts or borrowing
+    // `cfg` inside closures.
+    let accuracy_pairs: Vec<(&str, &str)> = ACCURACY_STAR_ENV
+        .iter()
+        .filter_map(|&k| env.vars.get(k).map(|v| (k, v.as_str())))
+        .collect();
+    let accuracy_report = apply_accuracy_env_pairs(&accuracy_pairs, &mut cfg)?;
     let net_now = std::cell::RefCell::new(cfg.net_name.clone());
     let mut net_err: Option<String> = None;
     let mut follow_net = |rec: &spyres_next_star::run::StepRecord| {
@@ -4807,7 +4915,9 @@ fn run_inner(
                     f,
                 );
             }
-            if profile_interval.is_some_and(|n| st.model_number.is_multiple_of(n)) {
+            if profile_interval
+                .is_some_and(|n| st.model_number.is_multiple_of(n))
+            {
                 let _ = write_profile(st, false, None);
             }
             let w = &rec.work;
@@ -6294,6 +6404,13 @@ fn run_inner(
         fmt_opt_u64(dcs.first_model),
         fmt_opt_u64(dcs.last_model),
     );
+    if let Some(rep) = &accuracy_report {
+        let _ = write!(
+            txt,
+            "{}",
+            format_accuracy_run_lines(rep, cfg.amr.use_split_merge_amr)
+        );
+    }
     let _ = writeln!(
         txt,
         "plans_without_face_maps: {}",
@@ -6914,6 +7031,10 @@ const KNOWN_ENV: &[(&str, Form)] = &[
         Form::Words(&["0", "1", "where_it_applies"]),
     ),
     ("STAR_BDF_FLIP", Form::Real),
+    ("STAR_ACCURACY", Form::Real),
+    ("STAR_ACCURACY_LAYERS", Form::Real),
+    ("STAR_ACCURACY_SOLVER", Form::Real),
+    ("STAR_ACCURACY_STEPS", Form::Real),
     ("STAR_DYNAMICAL_DT", Form::Real),
     ("STAR_DYNAMICAL_DT_GAMMA", Form::Real),
     ("STAR_DIFF_CALLS", Form::Count),
@@ -7831,6 +7952,65 @@ mod tests {
             .unwrap();
         assert!(cfg.rotation_run.as_ref().unwrap().species_d_follow);
         assert_eq!(format_species_d_settings(&cfg), "species_d_follow: follow");
+    }
+
+    #[test]
+    fn apply_accuracy_env_pairs_validates_defaults_and_formats() {
+        use super::{apply_accuracy_env_pairs, format_accuracy_run_lines};
+        use spyres_next_engine::dial::Accuracy;
+        use spyres_next_star::recipe::StarConfig;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        assert!(apply_accuracy_env_pairs(&[], &mut cfg).unwrap().is_none());
+        assert!(cfg.accuracy.is_identity());
+
+        let rep = apply_accuracy_env_pairs(&[("STAR_ACCURACY", "4")], &mut cfg)
+            .unwrap()
+            .expect("report");
+        assert_eq!(cfg.accuracy.steps, Accuracy::Four);
+        assert_eq!(cfg.accuracy.layers, Accuracy::Four);
+        assert_eq!(cfg.accuracy.solver, Accuracy::One);
+        let text = rep.format_lines();
+        assert!(text.contains("accuracy_dial: A=4 steps=4 layers=4 solver=1"));
+        assert!(text.contains("accuracy_scale: star.varcontrol_target"));
+
+        let mut cfg2 = StarConfig::new("basic.net", 0.02, 1.89);
+        let _ =
+            apply_accuracy_env_pairs(&[("STAR_ACCURACY", "0.5")], &mut cfg2)
+                .unwrap()
+                .expect("report");
+        assert_eq!(cfg2.accuracy.solver, Accuracy::Half);
+
+        let mut cfg3 = StarConfig::new("basic.net", 0.02, 1.89);
+        let rep3 = apply_accuracy_env_pairs(
+            &[
+                ("STAR_ACCURACY", "4"),
+                ("STAR_ACCURACY_STEPS", "2"),
+                ("STAR_ACCURACY_SOLVER", "2"),
+            ],
+            &mut cfg3,
+        )
+        .unwrap()
+        .expect("report");
+        assert_eq!(cfg3.accuracy.steps, Accuracy::Two);
+        assert_eq!(cfg3.accuracy.layers, Accuracy::Four);
+        assert_eq!(cfg3.accuracy.solver, Accuracy::Two);
+        assert!(rep3
+            .format_lines()
+            .contains("accuracy_dial: A=4 steps=2 layers=4 solver=2"));
+
+        let mut cfg4 = StarConfig::new("basic.net", 0.02, 1.89);
+        assert!(
+            apply_accuracy_env_pairs(&[("STAR_ACCURACY", "3")], &mut cfg4)
+                .unwrap_err()
+                .contains("accuracy")
+        );
+
+        let no_amr = format_accuracy_run_lines(&rep, false);
+        assert!(!no_amr.contains("accuracy_note: split-merge AMR"));
+        let with_amr = format_accuracy_run_lines(&rep, true);
+        assert!(with_amr.contains(
+            "accuracy_note: split-merge AMR is active; layers are not scaled by the accuracy dial (steps only)"
+        ));
     }
 
     #[test]
@@ -8758,6 +8938,20 @@ pub const OUTPUT_ONLY_NAMELIST_GROUPS: [(&str, &str); 2] = [
 /// # Errors
 /// When any `inlist*` file cannot be read or contains an undeclared extra
 /// `&namelist` group.
+fn format_accuracy_run_lines(
+    rep: &spyres_next_star::accuracy::AccuracyReport,
+    use_split_merge_amr: bool,
+) -> String {
+    let mut out = rep.format_lines();
+    if use_split_merge_amr {
+        out.push_str(
+            "accuracy_note: split-merge AMR is active; layers are not scaled \
+             by the accuracy dial (steps only)\n",
+        );
+    }
+    out
+}
+
 pub fn scan_extra_namelists(
     case_dir: &Path,
     declared_by_hook: &[&str],

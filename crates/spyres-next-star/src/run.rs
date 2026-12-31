@@ -5357,13 +5357,24 @@ fn apply_hydro_mode_edit(
             changed = true;
         }
     }
-    if let Some(mt) = h.max_timestep {
+    let f_guard = if cfg.accuracy.is_identity() {
+        1.0
+    } else {
+        cfg.accuracy.steps.factor().min(1.0)
+    };
+    if let Some(mut mt) = h.max_timestep {
+        if f_guard < 1.0 && mt.is_finite() && mt > 0.0 && mt < 1.0e90 {
+            mt *= f_guard;
+        }
         if cfg.mesa_controls.max_timestep != mt {
             cfg.mesa_controls.max_timestep = mt;
             changed = true;
         }
     }
-    if let Some(my) = h.max_years_for_timestep {
+    if let Some(mut my) = h.max_years_for_timestep {
+        if f_guard < 1.0 && my.is_finite() && my > 0.0 && my < 1.0e90 {
+            my *= f_guard;
+        }
         if cfg.mesa_controls.max_years_for_timestep != my {
             cfg.mesa_controls.max_years_for_timestep = my;
             changed = true;
@@ -8687,5 +8698,30 @@ mod mdot_redo_fix_tests {
         ));
         assert!(kept.is_some());
         assert!(slot2.lock().expect("lock").is_none());
+    }
+
+    #[test]
+    fn apply_hydro_mode_edit_scales_active_guards_with_accuracy() {
+        use crate::accuracy::AccuracyFactors;
+        use crate::hooks::HydroModeEdit;
+        use spyres_next_engine::dial::Accuracy;
+
+        let edit = HydroModeEdit {
+            max_timestep: Some(1.0e6),
+            max_years_for_timestep: Some(2.0e3),
+            ..HydroModeEdit::default()
+        };
+
+        let mut tight = StarConfig::new("basic.net", 0.02, 1.89);
+        tight.accuracy = AccuracyFactors::uniform(Accuracy::Half);
+        assert!(super::apply_hydro_mode_edit(&mut tight, &edit));
+        assert_eq!(tight.mesa_controls.max_timestep, 5.0e5);
+        assert_eq!(tight.mesa_controls.max_years_for_timestep, 1.0e3);
+
+        let mut loose = StarConfig::new("basic.net", 0.02, 1.89);
+        loose.accuracy = AccuracyFactors::uniform(Accuracy::Four);
+        assert!(super::apply_hydro_mode_edit(&mut loose, &edit));
+        assert_eq!(loose.mesa_controls.max_timestep, 1.0e6);
+        assert_eq!(loose.mesa_controls.max_years_for_timestep, 2.0e3);
     }
 }

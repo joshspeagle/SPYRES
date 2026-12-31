@@ -477,6 +477,10 @@ const ASTERO_ALLOWED_STAR_ENV: &[&str] = &[
     "STAR_MIX_CARRIES_HEAT",
     "STAR_MIX_HEAT_CHECK_HALF_E",
     "STAR_SPECIES_D",
+    "STAR_ACCURACY",
+    "STAR_ACCURACY_STEPS",
+    "STAR_ACCURACY_LAYERS",
+    "STAR_ACCURACY_SOLVER",
     "STAR_ALLOW_MISSING",
     "STAR_LIVE_DANGEROUSLY",
     "STAR_REPLACEMENTS_FILE",
@@ -504,17 +508,30 @@ fn append_astero_star_switches_line(
     Ok(())
 }
 
-fn append_astero_star_switches(
-    run_txt: &Path,
+fn format_astero_star_switches(
     cfg: &StarConfig,
-) -> Result<(), String> {
-    let line = format!(
+    accuracy_report: Option<&spyres_next_star::accuracy::AccuracyReport>,
+) -> String {
+    let mut line = format!(
         "{}\n{}\n{}\n{}",
         spyres_next_lab::star_run::format_default_candidate_settings(cfg),
         spyres_next_lab::star_run::format_mesh_planner_settings(cfg),
         spyres_next_lab::star_run::format_mix_carries_heat_settings(cfg),
         spyres_next_lab::star_run::format_species_d_settings(cfg),
     );
+    if let Some(rep) = accuracy_report {
+        line.push('\n');
+        line.push_str(rep.format_lines().trim_end());
+    }
+    line
+}
+
+fn append_astero_star_switches(
+    run_txt: &Path,
+    cfg: &StarConfig,
+    accuracy_report: Option<&spyres_next_star::accuracy::AccuracyReport>,
+) -> Result<(), String> {
+    let line = format_astero_star_switches(cfg, accuracy_report);
     append_astero_star_switches_line(run_txt, &line)
 }
 
@@ -523,7 +540,14 @@ fn read_and_judge_star_config(
     ctrl: &AsteroSearchControls,
     extras_decl: &'static AsteroExtrasDeclaration,
     policy: &Policy,
-) -> Result<(CaseConfig, Vec<String>), String> {
+) -> Result<
+    (
+        CaseConfig,
+        Vec<String>,
+        Option<spyres_next_star::accuracy::AccuracyReport>,
+    ),
+    String,
+> {
     let allow: Vec<String> = allow_missing_from_env()
         .into_iter()
         .filter(|s| !s.to_ascii_uppercase().starts_with("CFG_"))
@@ -560,8 +584,12 @@ fn read_and_judge_star_config(
     spyres_next_lab::star_run::apply_species_d_env_from_process(
         &mut judged.config,
     )?;
+    let accuracy_report =
+        spyres_next_lab::star_run::apply_accuracy_env_from_process(
+            &mut judged.config,
+        )?;
     let warnings = judged.report.warnings.clone();
-    Ok((judged, warnings))
+    Ok((judged, warnings, accuracy_report))
 }
 
 /// Writes `out_dir/intake.txt` documenting the matched extras digest and all
@@ -2419,6 +2447,8 @@ fn run_just_call_my_extras_case(
         &mut cfg,
     )?;
     spyres_next_lab::star_run::apply_species_d_env_from_process(&mut cfg)?;
+    let accuracy_report =
+        spyres_next_lab::star_run::apply_accuracy_env_from_process(&mut cfg)?;
     let max_steps = resolve_max_steps(
         opts.max_steps_per_trial,
         case_cfg.stops.max_model_number,
@@ -2645,7 +2675,7 @@ fn run_just_call_my_extras_case(
         policy,
         &intake_warnings,
     )?;
-    append_astero_star_switches(&run_txt, &cfg)?;
+    append_astero_star_switches(&run_txt, &cfg, accuracy_report.as_ref())?;
     let case_name = opts
         .case_dir
         .file_name()
@@ -2932,7 +2962,7 @@ fn run_optimizer_case(
              spyres-next-astero (supported: 'gyre', 'adipls')"
         ));
     }
-    let (case_cfg, star_warnings) =
+    let (case_cfg, star_warnings, accuracy_report) =
         read_and_judge_star_config(opts, &ctrl, extras_decl, policy)?;
     intake_warnings.extend(star_warnings);
     emit_intake_warnings_stderr(policy, &intake_warnings);
@@ -2942,13 +2972,8 @@ fn run_optimizer_case(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let star_switches = format!(
-        "{}\n{}\n{}\n{}",
-        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg),
-        spyres_next_lab::star_run::format_mesh_planner_settings(&base_cfg),
-        spyres_next_lab::star_run::format_mix_carries_heat_settings(&base_cfg),
-        spyres_next_lab::star_run::format_species_d_settings(&base_cfg),
-    );
+    let star_switches =
+        format_astero_star_switches(&base_cfg, accuracy_report.as_ref());
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3242,7 +3267,7 @@ fn run_param_rows(
         ));
     }
 
-    let (case_cfg, star_warnings) =
+    let (case_cfg, star_warnings, accuracy_report) =
         read_and_judge_star_config(opts, &ctrl, extras_decl, policy)?;
     intake_warnings.extend(star_warnings);
     emit_intake_warnings_stderr(policy, &intake_warnings);
@@ -3252,13 +3277,8 @@ fn run_param_rows(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let star_switches = format!(
-        "{}\n{}\n{}\n{}",
-        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg),
-        spyres_next_lab::star_run::format_mesh_planner_settings(&base_cfg),
-        spyres_next_lab::star_run::format_mix_carries_heat_settings(&base_cfg),
-        spyres_next_lab::star_run::format_species_d_settings(&base_cfg),
-    );
+    let star_switches =
+        format_astero_star_switches(&base_cfg, accuracy_report.as_ref());
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3544,5 +3564,32 @@ mod own_check_tests {
                 "missing {key} in ASTERO_ALLOWED_STAR_ENV"
             );
         }
+    }
+
+    #[test]
+    fn format_astero_star_switches_includes_accuracy_report() {
+        use spyres_next_engine::dial::Accuracy;
+        use spyres_next_star::accuracy::{
+            apply_accuracy_dial_with_primary, AccuracyFactors,
+        };
+        use spyres_next_star::recipe::StarConfig;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.accuracy = AccuracyFactors {
+            steps: Accuracy::Two,
+            layers: Accuracy::Four,
+            solver: Accuracy::One,
+        };
+        let rep = apply_accuracy_dial_with_primary(&mut cfg, Accuracy::Four)
+            .unwrap()
+            .expect("report");
+        let txt = super::format_astero_star_switches(&cfg, Some(&rep));
+        assert!(
+            txt.contains("accuracy_dial: A=4 steps=2 layers=4 solver=1"),
+            "{txt}"
+        );
+        assert!(
+            txt.contains("accuracy_scale: star.varcontrol_target"),
+            "{txt}"
+        );
     }
 }

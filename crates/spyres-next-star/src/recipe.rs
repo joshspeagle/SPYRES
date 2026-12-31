@@ -1110,6 +1110,10 @@ pub struct StarConfig {
     /// shrink with the step (burn, splitting, lag), never the change
     /// measure, which is a limit and not an error (`#2226`).
     pub veto: f64,
+    /// Three-axis accuracy dial (`STAR_ACCURACY{,_STEPS,_LAYERS,_SOLVER}`).
+    /// Applied once via [`crate::accuracy::apply_accuracy_dial`]; identity
+    /// `(One, One, One)` leaves every field bit-identical.
+    pub accuracy: crate::accuracy::AccuracyFactors,
 }
 
 /// Source of the start-of-step specific energy in the energy equation
@@ -1495,6 +1499,7 @@ impl StarConfig {
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             op_split_burn_min_t: None,
             veto: f64::INFINITY,
+            accuracy: crate::accuracy::AccuracyFactors::default(),
         }
     }
 
@@ -3729,6 +3734,7 @@ impl StarConfig {
             mesa_controls,
             op_split_burn_min_t,
             veto,
+            accuracy,
             special_rates,
             special_weak_rates,
             implicit_mdot,
@@ -4016,6 +4022,9 @@ impl StarConfig {
         ];
         // Recorded only when a case sets its own, so that the records of
         // runs at MESA's default do not change.
+        if !accuracy.is_identity() {
+            v.push(("accuracy", d(accuracy)));
+        }
         if dynamical_cap.is_some() {
             v.push(("dynamical_cap", d(dynamical_cap)));
         }
