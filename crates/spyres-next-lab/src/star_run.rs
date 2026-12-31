@@ -4363,7 +4363,7 @@ fn run_inner(
             t.push_str("\tbrunt_N2_composition_term");
         }
         if face_log.is_some() {
-            t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (start of step, nan if mesh changed)");
+            t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (last mixing call of step, nan if mesh changed)");
         }
         let j_rot = s.j_rot.as_deref().filter(|j| j.len() == s.n_zones());
         if j_rot.is_some() {
@@ -6335,9 +6335,14 @@ fn run_inner(
         } else {
             String::new()
         };
+        let retry_part = if s.rounding_retries > 0 {
+            format!(" rounding_retries={}", s.rounding_retries)
+        } else {
+            String::new()
+        };
         let _ = writeln!(
             txt,
-            "mix_carries_heat: true (D2) active_steps={} max_abs_S_over_Ldt={:.3e} model={} block=[{}..={}] sum_abs_S={:.6e} sum_abs_S_over_rad_plus_neu={:.3e} eos_calls={} start_h_hits={} cache_hits={} eos_per_step={:.2} form2_steps={} form2_cells={} max_m={:.3e} max_sum_dx_diff={:.3e} (m={:.3e} model={} zone={}) max_sum_dx_over_ug={:.3e} (model={} zone={}) form2_sum_dx_over_1e9={} block_cons_over_1e9={} max_cons_rel={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} dm_abs={:.3e}) max_cons_over_mblk={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} mblk={:.3e}){}",
+            "mix_carries_heat: true (D2) active_steps={} max_abs_S_over_Ldt={:.3e} model={} block=[{}..={}] sum_abs_S={:.6e} sum_abs_S_over_rad_plus_neu={:.3e} eos_calls={} start_h_hits={} cache_hits={} eos_per_step={:.2} form2_steps={} form2_cells={} max_m={:.3e} max_sum_dx_diff={:.3e} (m={:.3e} model={} zone={}) max_sum_dx_over_ug={:.3e} (model={} zone={}) form2_sum_dx_over_1e9={} block_cons_over_1e9={} max_cons_rel={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} dm_abs={:.3e}) max_cons_over_mblk={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} mblk={:.3e}){}{}",
             s.active_steps,
             s.max_abs_s_over_l_dt,
             s.max_model,
@@ -6376,6 +6381,7 @@ fn run_inner(
             s.cons_mblk_sum_dm_dx,
             s.cons_mblk_mass,
             half_e_suffix,
+            retry_part,
         );
     }
     let _ = writeln!(

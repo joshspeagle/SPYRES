@@ -3103,6 +3103,33 @@ pub fn grav_energy_cgrav(
     e
 }
 
+/// Maps a [`crate::mix_heat::MixHeatError`] to [`EngineError`]:
+/// only `RoundingLimit` becomes a recoverable retry; every other error stays
+/// fatal (`EngineError::Component`).
+fn mix_heat_err_to_engine(
+    err: crate::mix_heat::MixHeatError,
+    species_names: &[String],
+    compose_converged: bool,
+) -> EngineError {
+    match err {
+        crate::mix_heat::MixHeatError::RoundingLimit { .. } => {
+            crate::mix_heat::record_mix_heat_rounding_retry();
+            let detail = format!(
+                "mix_heat_rounding_limit: {} (compose_converged={compose_converged})",
+                err.format_with_species(species_names),
+            );
+            EngineError::Solve(SolveError::NotConverged {
+                iterations: 0,
+                detail: Some(detail),
+            })
+        }
+        crate::mix_heat::MixHeatError::Fatal(e) => EngineError::Component {
+            component: "star-structure",
+            message: format!("mix_carries_heat: {e}"),
+        },
+    }
+}
+
 impl StarStructure {
     /// Computes per-cell net mixing enthalpy rates `H_k - H_{k+1}` when
     /// `STAR_MIX_CARRIES_HEAT=1` and `held_start_energy` is active.
@@ -3201,9 +3228,16 @@ impl StarStructure {
             start_h.as_deref(),
             &blocks,
         )
-        .map_err(|e| EngineError::Component {
-            component: "star-structure",
-            message: format!("mix_carries_heat: {e}"),
+        .map_err(|e| {
+            // `apply_mix_heat` runs in `prepare_structure`, strictly after
+            // the split-stage composition solve returned `Ok`.
+            let names: Vec<String> = self
+                .network
+                .species()
+                .iter()
+                .map(|s| s.name.clone())
+                .collect();
+            mix_heat_err_to_engine(e, &names, true)
         })?;
         self.try_mix_heat = Some(TryMixHeat {
             model: trial.model_number.saturating_add(1),
@@ -8667,5 +8701,42 @@ mod eps_mdot_corrector_tests {
             res_zero.abs() < 1.0e-14,
             "r_center=0 volume_row fallback failed: {res_zero:e}"
         );
+    }
+
+    #[test]
+    fn mix_heat_err_mapping_retries_only_rounding_limit() {
+        use spyres_next_engine::error::EngineError;
+        let names = vec!["he4".to_owned(), "si28".to_owned()];
+        let rl = crate::mix_heat::MixHeatError::RoundingLimit {
+            zone: 12,
+            m: 1500.0,
+            raw_tol: 1.5e-6,
+            gross_flow: 1.0e6,
+            u_g: 2.22e-10,
+            top_dx_mix: vec![(1, 1500.0), (0, -1500.0)],
+        };
+        match super::mix_heat_err_to_engine(rl, &names, true) {
+            EngineError::Solve(se) => {
+                assert!(se.is_recoverable());
+                let s = se.to_string();
+                assert!(s.contains("mix_heat_rounding_limit:"), "{s}");
+                assert!(s.contains("si28[1]=+1.500e3"), "{s}");
+                assert!(s.contains("compose_converged=true"), "{s}");
+            }
+            other => panic!("expected recoverable Solve, got {other:?}"),
+        }
+        let fatal = crate::mix_heat::MixHeatError::Fatal(
+            spyres_next_engine::error::MicroError::Oracle {
+                provider: "mix-heat",
+                message: "mass imbalance".to_owned(),
+            },
+        );
+        assert!(matches!(
+            super::mix_heat_err_to_engine(fatal, &names, true),
+            EngineError::Component {
+                component: "star-structure",
+                ..
+            }
+        ));
     }
 }

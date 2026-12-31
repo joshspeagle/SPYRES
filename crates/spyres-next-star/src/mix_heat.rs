@@ -20,6 +20,7 @@
 //! so `sum_{k=l}^r mix_heat[k] == 0` to machine precision without altering
 //! `L`, `gradr`, or MLT.
 
+use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use spyres_next_engine::error::MicroError;
@@ -27,6 +28,89 @@ use spyres_next_engine::micro::{BatchKey, EosOut, Provider, ThermoBatch};
 use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_micro::{finish_zone, OracleEos};
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
+
+/// Error returned by the mixing-enthalpy evaluation (`#2457`).
+///
+/// Only [`MixHeatError::RoundingLimit`] is retryable at a shorter step; every
+/// other defect (length mismatch, mass imbalance, non-finite inputs, EOS
+/// failure, block matter-conservation violation) is wrapped in
+/// [`MixHeatError::Fatal`] and stops the run.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MixHeatError {
+    /// Derived Form 2 rounding allowance
+    /// `max(1.0e-9 * max(1, m), f64::EPSILON * gross_flow)` exceeded
+    /// [`FORM2_SUM_DX_HARD_CAP`] (`1.0e-6`, finite).
+    RoundingLimit {
+        /// Global zone index (0-based, surface-first).
+        zone: usize,
+        /// `m = 0.5 * (sum_p + sum_m)`.
+        m: f64,
+        /// Requested tolerance `raw_tol > FORM2_SUM_DX_HARD_CAP`.
+        raw_tol: f64,
+        /// Gross nuclear flow estimate `g_jac` at `zone`.
+        gross_flow: f64,
+        /// Rounding floor `f64::EPSILON * gross_flow`.
+        u_g: f64,
+        /// Top 3 `(species_index, dx_mix_value)` entries sorted by `|dx_mix|`
+        /// descending.
+        top_dx_mix: Vec<(usize, f64)>,
+    },
+    /// Any non-retryable mixing-enthalpy defect.
+    Fatal(MicroError),
+}
+
+impl MixHeatError {
+    /// Formats the error including species names when available.
+    #[must_use]
+    pub fn format_with_species(&self, names: &[String]) -> String {
+        match self {
+            Self::RoundingLimit {
+                zone,
+                m,
+                raw_tol,
+                gross_flow,
+                u_g,
+                top_dx_mix,
+            } => {
+                let top = top_dx_mix
+                    .iter()
+                    .map(|&(idx, val)| {
+                        let nm = names.get(idx).map_or("?", String::as_str);
+                        format!("{nm}[{idx}]={val:+.3e}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!(
+                    "form2 dx_mix rounding limit asks for more than \
+                     {FORM2_SUM_DX_HARD_CAP:.1e} at zone {zone}: \
+                     m={m:.3e} raw_tol={raw_tol:.3e} \
+                     gross_flow={gross_flow:.3e} u_g={u_g:.3e} \
+                     top_dx_mix=[{top}]"
+                )
+            }
+            Self::Fatal(e) => e.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for MixHeatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RoundingLimit { .. } => {
+                write!(f, "{}", self.format_with_species(&[]))
+            }
+            Self::Fatal(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for MixHeatError {}
+
+impl From<MicroError> for MixHeatError {
+    fn from(e: MicroError) -> Self {
+        Self::Fatal(e)
+    }
+}
 
 /// Minimum `d ln P / d ln rho` accepted in the 1D `(P, T)` Newton denominator.
 const CHI_RHO_FLOOR: f64 = 0.05;
@@ -242,6 +326,8 @@ pub struct MixHeatSummary {
     pub cons_mblk_mass: f64,
     /// Number of block-species checks with `over_m > 1.0e-9`.
     pub block_cons_over_1e9: u64,
+    /// Number of tries retried due to [`MixHeatError::RoundingLimit`].
+    pub rounding_retries: u64,
 }
 
 static MIX_HEAT_SUMMARY: Mutex<MixHeatSummary> = Mutex::new(MixHeatSummary {
@@ -283,7 +369,15 @@ static MIX_HEAT_SUMMARY: Mutex<MixHeatSummary> = Mutex::new(MixHeatSummary {
     cons_mblk_sum_dm_dx: 0.0,
     cons_mblk_mass: 0.0,
     block_cons_over_1e9: 0,
+    rounding_retries: 0,
 });
+
+/// Records one retryable [`MixHeatError::RoundingLimit`] try.
+pub fn record_mix_heat_rounding_retry() {
+    if let Ok(mut g) = MIX_HEAT_SUMMARY.lock() {
+        g.rounding_retries += 1;
+    }
+}
 
 /// Records one `try_mix_heat` cache hit in the run-level summary.
 pub fn record_mix_heat_cache_hit() {
@@ -301,6 +395,9 @@ pub fn record_mix_heat_summary(
 ) {
     if stats.active_blocks == 0 {
         return;
+    }
+    if crate::diag::enabled() && stats.form2_cells > 0 {
+        crate::diag::set("mix_heat_max_m", format!("{:.6e}", stats.max_m));
     }
     let denom = (l_scale * dt).max(f64::MIN_POSITIVE);
     let max_ratio = stats.max_block_abs_s / denom;
@@ -446,6 +543,8 @@ pub struct MixHeatStats {
     pub cons_mblk_mass: f64,
     /// Number of block-species checks with `over_m > 1.0e-9`.
     pub block_cons_over_1e9: u64,
+    /// Number of tries retried due to [`MixHeatError::RoundingLimit`].
+    pub rounding_retries: u64,
 }
 
 /// Normalizes a composition vector onto the simplex (`x >= 0, sum x == 1`).
@@ -858,7 +957,7 @@ pub fn compute_mix_heat(
     ln_rho_start: &[f64],
     cp_start: &[f64],
     blocks: &MixBlocks,
-) -> Result<(Vec<f64>, MixHeatStats), MicroError> {
+) -> Result<(Vec<f64>, MixHeatStats), MixHeatError> {
     compute_mix_heat_with_start(
         eos,
         dm,
@@ -890,7 +989,7 @@ fn eval_dh_dx_form2(
     gross_flow: f64,
     check_half_e: bool,
     stats: &mut MixHeatStats,
-) -> Result<(f64, f64), MicroError> {
+) -> Result<(f64, f64), MixHeatError> {
     eval_dh_dx_form2_with(
         xa,
         dx_mix,
@@ -924,19 +1023,28 @@ fn eval_dh_dx_form2_with<F>(
     check_half_e: bool,
     stats: &mut MixHeatStats,
     mut eval_h: F,
-) -> Result<(f64, f64), MicroError>
+) -> Result<(f64, f64), MixHeatError>
 where
     F: FnMut(&[f64], &mut u64) -> Result<(f64, f64), MicroError>,
 {
     if xa.len() != dx_mix.len() {
-        return Err(MicroError::Oracle {
+        return Err(MixHeatError::Fatal(MicroError::Oracle {
             provider: "mix-heat",
             message: format!(
                 "form2 dx_mix length {} != x_after length {} at zone {zone}",
                 dx_mix.len(),
                 xa.len()
             ),
-        });
+        }));
+    }
+    if !gross_flow.is_finite() || dx_mix.iter().any(|d| !d.is_finite()) {
+        return Err(MixHeatError::Fatal(MicroError::Oracle {
+            provider: "mix-heat",
+            message: format!(
+                "form2 dx_mix non-finite input at zone {zone}: \
+                 gross_flow={gross_flow:e}"
+            ),
+        }));
     }
     let n_sp = xa.len();
     let mut sum_p = 0.0_f64;
@@ -952,30 +1060,50 @@ where
     let diff = (sum_p - sum_m).abs();
     let u_g = f64::EPSILON * gross_flow.max(0.0);
     let raw_tol = (FORM2_SUM_DX_REL_TOL * m.max(1.0)).max(u_g);
-    if raw_tol > FORM2_SUM_DX_HARD_CAP || !raw_tol.is_finite() {
-        return Err(MicroError::Oracle {
-            provider: "mix-heat",
-            message: format!(
-                "form2 dx_mix rounding limit asks for more than \
-                 {FORM2_SUM_DX_HARD_CAP:.1e} at zone {zone}: \
-                 raw_tol={raw_tol:.3e} gross_flow={gross_flow:.3e} \
-                 u_g={u_g:.3e}"
-            ),
-        });
-    }
     if !(sum_p.is_finite()
         && sum_m.is_finite()
-        && sum_p > 0.0
-        && sum_m > 0.0
-        && diff <= raw_tol)
+        && m.is_finite()
+        && u_g.is_finite()
+        && raw_tol.is_finite())
     {
-        return Err(MicroError::Oracle {
+        return Err(MixHeatError::Fatal(MicroError::Oracle {
+            provider: "mix-heat",
+            message: format!(
+                "form2 dx_mix non-finite sum at zone {zone}: \
+                 sum_p={sum_p:e} sum_m={sum_m:e} m={m:e} tol={raw_tol:e}"
+            ),
+        }));
+    }
+    if raw_tol > FORM2_SUM_DX_HARD_CAP {
+        let mut ranked: Vec<(usize, f64)> =
+            dx_mix.iter().copied().enumerate().collect();
+        ranked.sort_by(|a, b| {
+            b.1.abs()
+                .partial_cmp(&a.1.abs())
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        ranked.truncate(3);
+        return Err(MixHeatError::RoundingLimit {
+            zone,
+            m,
+            raw_tol,
+            gross_flow,
+            u_g,
+            top_dx_mix: ranked,
+        });
+    }
+    if !(sum_p > 0.0 && sum_m > 0.0 && diff <= raw_tol) {
+        return Err(MixHeatError::Fatal(MicroError::Oracle {
             provider: "mix-heat",
             message: format!(
                 "form2 dx_mix mass imbalance at zone {zone}: sum_p={sum_p:.6e} \
                  sum_m={sum_m:.6e} diff={diff:.3e} m={m:.6e} tol={raw_tol:.3e}"
             ),
-        });
+        }));
+    }
+    if m > stats.max_m {
+        stats.max_m = m;
     }
     if u_g > FORM2_UG_REPORT_FLOOR {
         let over_ug = diff / u_g;
@@ -1067,7 +1195,7 @@ pub fn compute_mix_heat_with_start(
     cp_start: &[f64],
     start_h: Option<StartHSlice<'_>>,
     blocks: &MixBlocks,
-) -> Result<(Vec<f64>, MixHeatStats), MicroError> {
+) -> Result<(Vec<f64>, MixHeatStats), MixHeatError> {
     let nz = dm.len();
     let mut out = vec![0.0_f64; nz];
     let mut stats = MixHeatStats::default();
@@ -1192,14 +1320,14 @@ pub fn compute_mix_heat_with_start(
                 if block_mass > 0.0 {
                     let over_m = sum_dm_dx.abs() / block_mass;
                     if over_m > BLOCK_CONS_REL_TOL || !over_m.is_finite() {
-                        return Err(MicroError::Oracle {
+                        return Err(MixHeatError::Fatal(MicroError::Oracle {
                             provider: "mix-heat",
                             message: format!(
                                 "block matter-conservation violation in [{l}..={r}] species {i}: sum_dm_dx={sum_dm_dx:+.3e} block_mass={block_mass:.3e} rel={over_m:.3e} > {BLOCK_CONS_REL_TOL:.1e}",
                                 l = b.l,
                                 r = b.r,
                             ),
-                        });
+                        }));
                     }
                     if over_m > BLOCK_CONS_WARN_TOL {
                         stats.block_cons_over_1e9 += 1;
@@ -2104,5 +2232,123 @@ mod tests {
                 && st_stiff.max_sum_dx_over_ug < 0.5
         );
         assert_eq!(st_stiff.max_sum_dx_over_ug_zone, 4);
+    }
+
+    #[test]
+    fn form2_rounding_limit_returns_retryable_with_top3_species() {
+        let xa = [0.25_f64, 0.25, 0.25, 0.25];
+        let dx = [100.0_f64, -1500.0, 2000.0, -600.0];
+        let ev = |_x: &[f64],
+                  _calls: &mut u64|
+         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
+        let mut st = MixHeatStats::default();
+        let err = eval_dh_dx_form2_with(
+            &xa, &dx, 1.0e30, 1133, 1.0e6, false, &mut st, ev,
+        )
+        .unwrap_err();
+        match &err {
+            MixHeatError::RoundingLimit {
+                zone,
+                m,
+                raw_tol,
+                top_dx_mix,
+                ..
+            } => {
+                assert_eq!(*zone, 1133);
+                assert!(*m > 1000.0);
+                assert!(*raw_tol > FORM2_SUM_DX_HARD_CAP);
+                assert_eq!(
+                    top_dx_mix,
+                    &vec![(2, 2000.0), (1, -1500.0), (3, -600.0)]
+                );
+            }
+            MixHeatError::Fatal(other) => {
+                panic!("expected RoundingLimit, got Fatal({other})")
+            }
+        }
+        let names = vec![
+            "he4".to_owned(),
+            "fe54".to_owned(),
+            "si28".to_owned(),
+            "s32".to_owned(),
+        ];
+        let msg = err.format_with_species(&names);
+        assert!(msg.contains("si28[2]=+2.000e3"), "{msg}");
+        assert!(msg.contains("fe54[1]=-1.500e3"), "{msg}");
+        assert!(msg.contains("s32[3]=-6.000e2"), "{msg}");
+        assert!(msg.contains("1.0e-6"), "{msg}");
+    }
+
+    #[test]
+    fn form2_length_mismatch_is_fatal() {
+        let ev = |_x: &[f64],
+                  _calls: &mut u64|
+         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
+        let mut st = MixHeatStats::default();
+        let err = eval_dh_dx_form2_with(
+            &[0.5, 0.5],
+            &[0.1],
+            1.0e30,
+            7,
+            0.0,
+            false,
+            &mut st,
+            ev,
+        )
+        .unwrap_err();
+        assert!(matches!(err, MixHeatError::Fatal(_)), "got: {err:?}");
+        assert!(err.to_string().contains("length"), "got: {err}");
+    }
+
+    #[test]
+    fn form2_mass_imbalance_is_fatal() {
+        let ev = |_x: &[f64],
+                  _calls: &mut u64|
+         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
+        let mut st = MixHeatStats::default();
+        let err = eval_dh_dx_form2_with(
+            &[0.5, 0.5],
+            &[0.5, -0.4],
+            1.0e30,
+            8,
+            0.0,
+            false,
+            &mut st,
+            ev,
+        )
+        .unwrap_err();
+        assert!(matches!(err, MixHeatError::Fatal(_)), "got: {err:?}");
+        assert!(err.to_string().contains("mass imbalance"), "got: {err}");
+    }
+
+    #[test]
+    fn form2_non_finite_is_fatal() {
+        let ev = |_x: &[f64],
+                  _calls: &mut u64|
+         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
+        for (dx, g) in [
+            ([f64::NAN, 0.0], 0.0),
+            ([f64::INFINITY, -f64::INFINITY], 0.0),
+            ([0.5, -0.5], f64::NAN),
+            ([0.5, -0.5], f64::INFINITY),
+        ] {
+            let mut st = MixHeatStats::default();
+            let err = eval_dh_dx_form2_with(
+                &[0.5, 0.5],
+                &dx,
+                1.0e30,
+                9,
+                g,
+                false,
+                &mut st,
+                ev,
+            )
+            .unwrap_err();
+            assert!(
+                matches!(err, MixHeatError::Fatal(_)),
+                "dx={dx:?} g={g:?} got: {err:?}"
+            );
+            assert!(err.to_string().contains("non-finite"), "got: {err}");
+        }
     }
 }
