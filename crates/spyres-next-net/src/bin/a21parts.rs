@@ -10,7 +10,7 @@
 //! weaklib call (`get_weaklib_rates`, whose results approx21 never reads)
 //! and of the energy categories, timed standalone on captured zones.
 //!
-//! Usage: a21parts <capture_dir> <net> <every> <passes>
+//! Usage: `a21parts <capture_dir> <net> <every> <passes>`
 use std::path::PathBuf;
 use std::time::Instant;
 

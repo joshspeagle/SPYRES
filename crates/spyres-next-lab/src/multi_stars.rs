@@ -359,7 +359,7 @@ pub fn run_cli_with(
     let log_path = cli.out_dir.join("multi_stars.log");
     fs::write(&log_path, &log)?;
     let mut summaries = Vec::with_capacity(stars.len());
-    for (star, notices) in stars.iter().zip(notices_by_star.into_iter()) {
+    for (star, notices) in stars.iter().zip(notices_by_star) {
         let ov = crate::star_run::MultiStarOverride {
             inlist: star.inlist.clone(),
             out_dir: star.out_dir.clone(),
@@ -592,10 +592,7 @@ where
     F: FnMut(&mut MultiStarEntry) -> Result<bool, String>,
 {
     let mut stop_reason = "all_done";
-    loop {
-        let Some(idx) = select_youngest_star(stars) else {
-            break;
-        };
+    while let Some(idx) = select_youngest_star(stars) {
         if reached_stopping_age(stars, idx, job) {
             stop_reason = "forced_stop";
             break;

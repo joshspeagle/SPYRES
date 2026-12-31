@@ -818,7 +818,8 @@ impl FastEos {
     #[allow(
         clippy::too_many_arguments,
         clippy::float_cmp,
-        clippy::too_many_lines
+        clippy::too_many_lines,
+        clippy::type_complexity
     )]
     fn eval_zone_heavy_helm(
         &self,

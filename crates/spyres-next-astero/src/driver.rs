@@ -1122,6 +1122,7 @@ pub fn evaluate_search_limits(
 }
 
 /// Pulsation solver backend dispatched by `ctrl.oscillation_code`.
+#[allow(clippy::large_enum_variant)]
 pub enum OscillationBackend {
     /// Pure GYRE 8.1 solver (`spyres-next-gyre`).
     Gyre(NextGyre),
@@ -1567,6 +1568,7 @@ impl StarHooks for AsteroStepHooks {
             .correction_scheme
             .trim()
             .eq_ignore_ascii_case("kjeldsen");
+        #[allow(clippy::if_same_then_else)]
         let surf_dnu_obs = if is_kjeldsen {
             self.ctrl.delta_nu
         } else if self.ctrl.delta_nu > 0.0 {
@@ -1574,6 +1576,7 @@ impl StarHooks for AsteroStepHooks {
         } else {
             obs_with_rcz.delta_nu_uhz
         };
+        #[allow(clippy::if_same_then_else)]
         let surf_numax_obs = if is_kjeldsen {
             self.ctrl.nu_max
         } else if self.ctrl.nu_max > 0.0 {
@@ -1816,12 +1819,18 @@ impl SurfaceEffectsTargets {
     /// Reference targets matching `src/targets.inc`.
     pub const REF: Self = Self {
         a3: -1.979_289_417_129_323_8e-18,
+        #[allow(clippy::excessive_precision)]
         b1: -5.125_972_793_567_201_1e-5,
         b3: -1.446_307_489_879_336_1e-18,
+        #[allow(clippy::excessive_precision)]
         p0: -6.157_582_281_235_104_2,
+        #[allow(clippy::excessive_precision)]
         p1: 4.342_864_640_344_271_4,
+        #[allow(clippy::excessive_precision)]
         s0: -4.380_735_022_728_040_1e-3,
+        #[allow(clippy::excessive_precision)]
         s1: 7.143_783_592_158_950_3,
+        #[allow(clippy::excessive_precision)]
         a_div_r: -4.322_017_649_527_420_1,
     };
 }
@@ -2180,7 +2189,7 @@ impl StarHooks for ModeCheckHooks {
         }
         if self.expected_freq_uhz > 0.0
             && self.check_interval > 0
-            && view.state.model_number % self.check_interval == 0
+            && view.state.model_number.is_multiple_of(self.check_interval)
         {
             let (gm, obs) = build_star_gyre_model(
                 view.state,
@@ -2424,7 +2433,7 @@ fn run_just_call_my_extras_case(
     let fast_eos = Arc::new(
         FastEos::with_config(
             micro.eos.chem_id().to_vec(),
-            micro.eos.eos_config().clone(),
+            *micro.eos.eos_config(),
         )
         .map_err(|e| format!("FastEos init: {e}"))?,
     );
@@ -2979,7 +2988,7 @@ fn run_optimizer_case(
             let fast_eos = Arc::new(
                 FastEos::with_config(
                     micro.eos.chem_id().to_vec(),
-                    micro.eos.eos_config().clone(),
+                    *micro.eos.eos_config(),
                 )
                 .map_err(|e| format!("trial {trial_id} FastEos init: {e}"))?,
             );
@@ -3292,7 +3301,7 @@ fn run_param_rows(
             let fast_eos = Arc::new(
                 FastEos::with_config(
                     micro.eos.chem_id().to_vec(),
-                    micro.eos.eos_config().clone(),
+                    *micro.eos.eos_config(),
                 )
                 .map_err(|e| format!("trial {trial_id} FastEos init: {e}"))?,
             );
@@ -3348,7 +3357,7 @@ fn run_param_rows(
                 let end_eos = Arc::new(
                     FastEos::with_config(
                         micro.eos.chem_id().to_vec(),
-                        micro.eos.eos_config().clone(),
+                        *micro.eos.eos_config(),
                     )
                     .map_err(|e| {
                         format!("trial {trial_id} final FastEos: {e}")

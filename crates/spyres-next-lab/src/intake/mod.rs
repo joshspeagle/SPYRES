@@ -259,7 +259,8 @@ impl Report {
         }
         let slots: Vec<String> = active
             .into_iter()
-            .filter_map(|(j, on)| on.then(|| j.to_string()))
+            .filter(|&(_, on)| on)
+            .map(|(j, _)| j.to_string())
             .collect();
         // The edge reads the threshold of the first set, the one that acts
         // there (`StarConfig::core_edge_superad`).

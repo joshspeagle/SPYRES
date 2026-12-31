@@ -675,6 +675,7 @@ pub(crate) fn surface_pressure_of_row<R: Real>(ln_p: R, p_res: R) -> R {
 ///
 /// Row 0 uses the engine's interior momentum sign convention
 /// (`physics::momentum_row_with`): `(P_surf - P_0 + dP0 + accel) / P_0`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn surface_residuals_momentum<R: Real>(
     ln_p: R,
     ln_t: R,

@@ -455,14 +455,14 @@ pub fn eval_next_astero_sample_with_nu_max_sun(
     let (mut all_obs, mut all_sig, mut all_corr) =
         (Vec::new(), Vec::new(), Vec::new());
     for l in 0..4 {
-        for i in 0..model_freqs_corr[l].len() {
+        for (i, &freq_c) in model_freqs_corr[l].iter().enumerate() {
             if let (Some(&f_t), Some(&f_s)) =
                 (ctrl.freq_target[l].get(i), ctrl.freq_sigma[l].get(i))
             {
                 if f_t >= 0.0 && f_s > 0.0 {
                     all_obs.push(f_t);
                     all_sig.push(f_s);
-                    all_corr.push(model_freqs_corr[l][i]);
+                    all_corr.push(freq_c);
                 }
             }
         }

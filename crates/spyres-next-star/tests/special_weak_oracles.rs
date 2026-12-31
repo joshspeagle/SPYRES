@@ -88,9 +88,9 @@ fn wd_aic_special_weak_rates_enable_eta_and_match_frozen_ecapture() {
     //   1. Initial (no f20/o20/na24/ne24): only ne20->f20 and mg24->na24 active.
     //   2. Populated (all 7 A=16,20,24 species nonzero): all 8 AIC reactions.
     let (log_t, log_rho) = (8.6_f64, 9.7_f64);
-    let ln_t = log_t * 10.0_f64.ln();
-    let ln_rho = log_rho * 10.0_f64.ln();
-    let (temp, rho) = (ln_t.exp(), ln_rho.exp());
+    let ln_t = log_t * spyres_math::log(10.0_f64);
+    let ln_rho = log_rho * spyres_math::log(10.0_f64);
+    let (temp, rho) = (spyres_math::exp(ln_t), spyres_math::exp(ln_rho));
     let eta = [35.0, 12.0, -35.0];
 
     let tables = EcaptureTables::load_special_weak_files(

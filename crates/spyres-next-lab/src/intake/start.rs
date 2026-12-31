@@ -295,6 +295,7 @@ pub struct ZamsStartSpec {
 
 /// How a `star_run` invocation obtains its starting state.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum StartSource {
     /// Frozen-engine capture directory (`manifest.toml` + `stepdump.txt`).
     Capture {

@@ -665,7 +665,7 @@ impl SplitBurner {
         self.burn_from(x, ln_t, ln_rho, dt, ctl, h0, neu, None, None)
     }
 
-    /// [`SplitBurner::burn_once`], optionally resumed from `resume`, the
+    /// `SplitBurner::burn_once`, optionally resumed from `resume`, the
     /// state after an accepted step of an earlier burn of the same cell
     /// from the same start, and optionally handing the state after each
     /// accepted step to `on_step` (`#2205`). A burn of `dt2`

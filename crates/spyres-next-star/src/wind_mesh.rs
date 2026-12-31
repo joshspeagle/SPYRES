@@ -183,7 +183,7 @@ pub fn update_radius_move_dd(
                 let v_old = four_thirds_pi * r_old * r_old * r_old;
                 let ratio = dv / v_old;
                 let ratio_f = ratio.to_f64();
-                if !(ratio_f > -1.0) {
+                if ratio_f.is_nan() || ratio_f <= -1.0 {
                     return Err(bad_mesh(format!(
                         "update_radius_move_dd: non-positive volume factor 1+dV/V={:.6e} at face j={j} (dV={:.6e}, V_old={:.6e}, ln_r_old={:.8e})",
                         1.0 + ratio_f,
@@ -240,7 +240,7 @@ pub fn update_radius_move_dd(
                     let v_old = four_thirds_pi * r_old * r_old * r_old;
                     let ratio = dv / v_old;
                     let ratio_f = ratio.to_f64();
-                    if !(ratio_f > -1.0) {
+                    if ratio_f.is_nan() || ratio_f <= -1.0 {
                         return Err(bad_mesh(format!(
                             "update_radius_move_dd: non-positive volume factor 1+dV/V={:.6e} at matched face j={j} (jo={jo}, dV={:.6e}, V_old={:.6e}, ln_r_old={:.8e})",
                             1.0 + ratio_f,
@@ -259,7 +259,7 @@ pub fn update_radius_move_dd(
                 let v_base =
                     four_thirds_pi * r_base * r_base * r_base + dv + v_acc;
                 let v_base_f = v_base.to_f64();
-                if !(v_base_f > 0.0) {
+                if v_base_f.is_nan() || v_base_f <= 0.0 {
                     return Err(bad_mesh(format!(
                         "update_radius_move_dd: non-positive v_base={v_base_f:.6e} at unmatched face j={j} (last_matched={last_matched}, dV={:.6e}, v_acc={:.6e})",
                         dv.to_f64(),
@@ -1183,8 +1183,8 @@ mod fix3_prime_tests {
     use spyres_next_num::{Exact, MathPolicy};
 
     #[test]
-    fn update_radius_move_dd_leaves_untouched_iron_cells_bit_exact_and_matches_outer()
-    {
+    fn update_radius_move_dd_leaves_untouched_iron_cells_bit_exact_and_matches_outer(
+    ) {
         // Inner 5 cells are untouched pure Fe on a large R_center core;
         // outer cell gains mass (accretion).
         let r_center = 3.158_511_108_891_399_6e6_f64;
@@ -1231,15 +1231,12 @@ mod fix3_prime_tests {
             update_radius_dd(&dm_new, &ln_rho, &mut ln_r_resum, r_center);
         let err =
             ((ln_r_move[0] + lo0[0]) - (ln_r_resum[0] + lo_resum[0])).abs();
-        assert!(
-            err < 1.0e-13,
-            "outer cell diverged from re-sum by {err:e}"
-        );
+        assert!(err < 1.0e-13, "outer cell diverged from re-sum by {err:e}");
     }
 
     #[test]
-    fn update_radius_move_dd_errors_when_volume_factor_non_positive_equal_counts()
-    {
+    fn update_radius_move_dd_errors_when_volume_factor_non_positive_equal_counts(
+    ) {
         let r_center = 0.0_f64;
         let dm_old = [2.0e20, 1.0e20];
         let dm_new = [1.0e20, 0.0];
@@ -1266,14 +1263,13 @@ mod fix3_prime_tests {
     }
 
     #[test]
-    fn update_radius_move_dd_errors_when_volume_factor_non_positive_unequal_counts()
-    {
+    fn update_radius_move_dd_errors_when_volume_factor_non_positive_unequal_counts(
+    ) {
         let r_center = 0.0_f64;
         let dm_old = [1.0e20, 2.0e20, 1.0e20];
         let ln_rho_old = [Exact::ln(1.0); 3];
         let mut ln_r_old = [0.0_f64; 3];
-        let _ =
-            update_radius_dd(&dm_old, &ln_rho_old, &mut ln_r_old, r_center);
+        let _ = update_radius_dd(&dm_old, &ln_rho_old, &mut ln_r_old, r_center);
 
         // Matched face j=0 (jo=0) sees huge negative dV from segment (1..3 -> 1..2):
         // m_old = [4e20, 3e20, 1e20], m_new = [4e20, 1e20] — split/merge segment shrinks

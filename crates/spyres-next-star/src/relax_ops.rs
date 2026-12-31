@@ -1619,6 +1619,7 @@ impl RelaxOp for RelaxComposition {
 /// # Errors
 /// Non-positive `dt_total`, bad mesh, non-positive `i_rot` at `k_inner`, or
 /// non-finite torque values.
+#[allow(clippy::too_many_arguments)]
 pub fn angular_momentum_relax_torque(
     profile: &PmProfile,
     timescale_yr: f64,

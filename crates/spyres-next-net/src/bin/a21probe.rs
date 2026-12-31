@@ -8,7 +8,7 @@
 //! Probe (#2228): compiled approx21 flux program against the frozen Quad
 //! right-hand side and a Quad evaluation of the same fluxes.
 //!
-//! Usage: a21probe <capture_dir> <net> <every> <log10_t_min> <passes>
+//! Usage: `a21probe <capture_dir> <net> <every> <log10_t_min> <passes>`
 use std::path::PathBuf;
 use std::time::Instant;
 

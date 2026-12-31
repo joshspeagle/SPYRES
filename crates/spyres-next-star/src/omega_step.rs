@@ -356,7 +356,7 @@ pub fn solve_omega_mix_with_torque_and_species<P: MathPolicy>(
                 for (k, &j) in j_he.iter().enumerate().skip(1) {
                     let hi = d_max[k].max(D_FLOOR);
                     let lo = d_min[k].max(D_FLOOR);
-                    let unw = (hi / lo).ln().abs();
+                    let unw = spyres_math::log(hi / lo).abs();
                     let weighted = (j / j_max) * unw;
                     if weighted > best_w {
                         best_w = weighted;

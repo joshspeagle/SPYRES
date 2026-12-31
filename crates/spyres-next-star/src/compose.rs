@@ -1869,6 +1869,7 @@ impl Composer {
                     let mut start = vec![0.0_f64; n];
                     let mut added = false;
                     if failed == 1 {
+                        #[allow(clippy::needless_range_loop)]
                         for k in 0..nz {
                             if be[k] {
                                 continue;
@@ -1900,7 +1901,7 @@ impl Composer {
 
     /// One solve of [`Composer::solve_dim`] with the cells `be` on backward
     /// Euler and the others on BDF2 with `prev`.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines, clippy::too_many_arguments)]
     fn solve_once_dim<P: MathPolicy, D: ComposeDim>(
         &self,
         dim: D,
@@ -1989,9 +1990,9 @@ impl Composer {
                     .map(|k| if be[k] { dt } else { beta * dt })
                     .collect();
                 let mut start = vec![0.0_f64; nz * n];
-                for k in 0..nz {
+                for (k, &is_be) in be.iter().enumerate().take(nz) {
                     let off = k * n;
-                    if be[k] {
+                    if is_be {
                         start[off..off + n].copy_from_slice(&y0[off..off + n]);
                     } else {
                         for i in 0..n {
@@ -2906,12 +2907,12 @@ impl Composer {
         let n = dim.n();
         let nz = y.len() / n;
         let (mut n_bdf2, mut n_be, mut worst) = (0usize, 0usize, 0.0f64);
-        for k in 0..nz {
+        for (k, &is_be) in be.iter().enumerate().take(nz) {
             let off = k * n;
             for i in 0..n {
                 let x = y[off + i] * mass_number[i];
                 if x < 0.0 && x >= -self.stop {
-                    if be[k] {
+                    if is_be {
                         n_be += 1;
                     } else {
                         n_bdf2 += 1;
@@ -3839,8 +3840,11 @@ impl Composer {
         let worst_m_msun = (trial.inner.m
             + trial.dm.iter().skip(worst_k).copied().sum::<f64>())
             / crate::consts::M_SUN;
-        let worst_t =
-            trial.ln_t.get(worst_k).copied().map_or(f64::NAN, f64::exp);
+        let worst_t = trial
+            .ln_t
+            .get(worst_k)
+            .copied()
+            .map_or(f64::NAN, spyres_math::exp);
         self.dt_hint.set(Some(0.5 * dt_step));
         Err(recoverable(
             SolveError::BurnRowNotConverged {
@@ -4476,7 +4480,7 @@ pub fn adaptive_pass_decision(
     limit: f64,
 ) -> AdaptivePassAction {
     use spyres_next_engine::split::AdaptiveRetryReason;
-    if !limit.is_finite() || !(limit > 0.0) {
+    if !limit.is_finite() || limit <= 0.0 {
         return AdaptivePassAction::RetryHalfDt {
             reason: AdaptiveRetryReason::InvalidLimit,
         };

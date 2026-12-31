@@ -7,7 +7,7 @@
 //! Probe (#2228): energy from the abundance change over a step, with the
 //! change as the stored unknown, in near-equilibrium approx21 zones.
 //!
-//! Usage: a21edy <capture_dir> <net> <every> <gross_over_eps_min> <nzones>
+//! Usage: `a21edy <capture_dir> <net> <every> <gross_over_eps_min> <nzones>`
 use std::path::PathBuf;
 
 use spyres_const::{AVO, CLIGHT};

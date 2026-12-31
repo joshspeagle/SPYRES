@@ -1950,7 +1950,7 @@ fn t_tau_opacity(v: &dyn Values, name: &str) -> Option<OpacityChoice> {
 /// MESA's `steps_before_use_TDC` (0 when unset or not an integer).
 fn steps_before_use_tdc(v: &dyn Values) -> i64 {
     match v.get("controls", "steps_before_use_tdc", 1) {
-        Some(ControlValue::Integer(n)) => i64::from(n),
+        Some(ControlValue::Integer(n)) => n,
         _ => 0,
     }
 }
@@ -3860,7 +3860,7 @@ fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
         }
         ("controls", "rsp_avel") | ("controls", "rsp_arnd") if rsp_on => {
             match real(get(name)) {
-                Some(v) if v == 0.0 => Some(Class::Inert(if name == "rsp_avel" {
+                Some(0.0) => Some(Class::Inert(if name == "rsp_avel" {
                     "at MESA default 0.0 (rsp_avel not yet wired in spyres-next-rsp)"
                 } else {
                     "at MESA default 0.0 (rsp_arnd not yet wired in spyres-next-rsp)"
@@ -3876,7 +3876,7 @@ fn classify_rsp(group: &str, name: &str, v: &dyn Values) -> Option<Class> {
         }
         ("controls", "rsp_default_periodlin") if rsp_on => {
             match real(get(name)) {
-                Some(v) if v == 34_560.0 => Some(Class::Inert(
+                Some(34_560.0) => Some(Class::Inert(
                     "at MESA default 34560.0 (rsp_default_periodlin not yet wired in spyres-next-rsp)",
                 )),
                 Some(v) => Some(refused(
@@ -5577,11 +5577,6 @@ pub fn classify(
                 refused(
                     name,
                     "use_momentum_outer_BC is currently supported only with atm_option = 'T_tau'",
-                )
-            } else if u_on {
-                cfg.momentum_outer_bc = true;
-                Class::Honoured(
-                    "do_surf_Riemann_dudt_eqn at surface face without P/T half-cell offset (hydro_eqns.f90:782, 856-863, 1076; hydro_riemann.f90:52-58)".to_owned(),
                 )
             } else {
                 cfg.momentum_outer_bc = true;

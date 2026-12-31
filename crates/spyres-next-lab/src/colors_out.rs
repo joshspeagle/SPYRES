@@ -368,10 +368,10 @@ impl ColorsWriter {
         model_number: u64,
         write_csv: bool,
     ) -> Result<Vec<f64>, String> {
-        let t_1 = st.ln_t[0].exp();
-        let r_cm = st.ln_r[0].exp();
+        let t_1 = spyres_math::exp(st.ln_t[0]);
+        let r_cm = spyres_math::exp(st.ln_r[0]);
         let mstar_g: f64 = st.dm.iter().sum::<f64>() + st.inner.m;
-        let log_g = (STANDARD_CGRAV * mstar_g / (r_cm * r_cm)).log10();
+        let log_g = spyres_math::log10(STANDARD_CGRAV * mstar_g / (r_cm * r_cm));
         let x = st.x.get(species.h1, 0);
         let he3 = species.index("he3").map_or(0.0, |i| st.x.get(i, 0));
         let he4 = st.x.get(species.he4, 0);
@@ -489,7 +489,7 @@ mod tests {
         // Initial GS98 metallicity for Z=0.02, X=0.70 (pre-first-dredge-up).
         let z0 = 0.02_f64;
         let x0 = 0.70_f64;
-        let m_h = ((z0 / x0) / settings.z_over_x_ref).log10();
+        let m_h = spyres_math::log10((z0 / x0) / settings.z_over_x_ref);
 
         let rows: Vec<Vec<f64>> = lines
             .filter(|l| !l.trim().is_empty())
@@ -509,10 +509,12 @@ mod tests {
             let r = &rows[row_i];
             let teff = r[i_teff];
             let log_g = r[i_logg];
-            let r_cm = 10.0_f64.powf(r[i_logr]) * R_SUN;
+            let r_cm = spyres_math::pow(10.0_f64, r[i_logr]) * R_SUN;
             let row_mh = if row_i == rows.len() - 1 {
-                ((0.020_103_86_f64 / 0.690_523_72_f64) / settings.z_over_x_ref)
-                    .log10()
+                spyres_math::log10(
+                    (0.020_103_86_f64 / 0.690_523_72_f64)
+                        / settings.z_over_x_ref,
+                )
             } else {
                 m_h
             };
@@ -554,8 +556,10 @@ mod tests {
             (100, m_h),
             (
                 rows.len() - 1,
-                ((0.020_103_86_f64 / 0.690_523_72_f64) / settings.z_over_x_ref)
-                    .log10(),
+                spyres_math::log10(
+                    (0.020_103_86_f64 / 0.690_523_72_f64)
+                        / settings.z_over_x_ref,
+                ),
             ),
         ] {
             let r = &rows[row_i];
@@ -563,7 +567,7 @@ mod tests {
                 .eval_direct(
                     r[i_teff],
                     r[i_logg],
-                    10.0_f64.powf(r[i_logr]) * R_SUN,
+                    spyres_math::pow(10.0_f64, r[i_logr]) * R_SUN,
                     row_mh,
                     row_i + 1,
                     false,

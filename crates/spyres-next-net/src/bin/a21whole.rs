@@ -7,7 +7,7 @@
 )]
 //! Probe (#2228): composed approx21 evaluation against the frozen one.
 //!
-//! Usage: a21whole <capture_dir> <net> <every> <log10_t_min> <passes>
+//! Usage: `a21whole <capture_dir> <net> <every> <log10_t_min> <passes>`
 use std::path::PathBuf;
 use std::time::Instant;
 

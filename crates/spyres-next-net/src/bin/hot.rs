@@ -9,7 +9,7 @@
 //! Hot states (#2228): the frozen approx21 evaluation, its screening stage,
 //! and the compiled screening plan in its place.
 //!
-//! Usage: hot <capture_dir> <net> <every> <log10_t_min> <passes>
+//! Usage: `hot <capture_dir> <net> <every> <log10_t_min> <passes>`
 use std::path::PathBuf;
 use std::time::Instant;
 

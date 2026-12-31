@@ -28,7 +28,7 @@
 //!
 //! Borrowed from the frozen engine (labelled): the weak-rate evaluation
 //! [`weak_rates`] transcribes `get_weaklib_rates` (pass 1, no special
-//! rates) and `eval_weak_blended_no_special_ierr`, and [`low_t_rate`]
+//! rates) and `eval_weak_blended_no_special_ierr`, and `low_t_rate`
 //! transcribes `weak_low_t_rate` (`spyres-net` `weak_eval.rs`, upstream
 //! `rates/private/eval_weak.f90:50-310`, `rates_initialize.f90:403-459`);
 //! the table evaluation itself is the frozen

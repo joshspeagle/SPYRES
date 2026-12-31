@@ -7,7 +7,7 @@
 //!   relaxing toward a spatially varying composition profile `xa(species, xq)`.
 //! - [`RelaxEntropy`]: `do_relax_entropy` (`star/private/relax.f90:694-960`),
 //!   injecting `extra_heat(k) = (1 - S/S_target) * E / (timescale_yr * YEAR)`.
-//! - [`run_relax_to_star_cut`]: `do_relax_to_star_cut`
+//! - [`run_relax_to_star_cut`][]: `do_relax_to_star_cut`
 //!   (`star/private/remove_shells.f90:1156-1404`), replacing the star with a
 //!   ZAMS model at the cut mass and relaxing composition (and optionally
 //!   entropy) onto the saved interior profiles.
@@ -382,10 +382,10 @@ impl RelaxComposition {
                      non-positive or non-finite ({sum:e})"
                 ));
             }
-            for j in 0..n_sp {
+            for (j, prof) in self.profiles.iter().enumerate().take(n_sp) {
                 let vn = state.x.get(j, k) / sum;
                 state.x.set(j, k, vn);
-                let target = self.profiles[j].eval(xk).max(0.0);
+                let target = prof.eval(xk).max(0.0);
                 err_sum += (vn - target).abs();
             }
         }

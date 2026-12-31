@@ -454,14 +454,14 @@ impl MixTable {
         burn: &BurnRegions,
         eps_nuc: &[f64],
     ) -> usize {
-        if !(min_hp_height > 0.0) {
+        if min_hp_height.is_nan() || min_hp_height <= 0.0 {
             return 0;
         }
         let nz = self.nz();
         if nz < 2 {
             return 0;
         }
-        let eps_limit = 10.0_f64.powf(min_log_eps_nuc);
+        let eps_limit = spyres_math::pow(10.0_f64, min_log_eps_nuc);
         let mut pruned = 0_usize;
         let mut in_region = self.class[nz - 1] == MixClass::Convective;
         let mut k_bot = nz - 1;
@@ -512,7 +512,7 @@ impl MixTable {
         let nz = self.nz();
         let dr = self.r[k] - self.r[k_bot];
         let hp = 0.5 * (self.scale_height[k_bot] + self.scale_height[k]);
-        if !(hp > 0.0) || dr / hp >= min_hp_height {
+        if hp.is_nan() || hp <= 0.0 || dr / hp >= min_hp_height {
             return false;
         }
         if (k + 1..k_bot).any(|kk| self.class[kk] == MixClass::Thermohaline) {

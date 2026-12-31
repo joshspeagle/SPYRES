@@ -800,7 +800,9 @@ fn set_rmid_cell(state: &mut AmrState, k: usize) {
     } else {
         state.r[k + 1]
     };
-    state.rmid[k] = (0.5 * (r_in * r_in * r_in + r_out * r_out * r_out)).cbrt();
+    state.rmid[k] = spyres_next_num::roots::cbrt_near(
+        0.5 * (r_in * r_in * r_in + r_out * r_out * r_out),
+    );
 }
 
 fn update_cell_eos<E: AmrEos>(

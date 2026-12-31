@@ -11,9 +11,9 @@
 //! against the frozen `spyres-net` evaluation on captured states.
 //!
 //! Usage:
-//!   netproto check <capture_dir> <net> <every>
-//!   netproto time  <capture_dir> <net> <every> <passes>
-//!   netproto dump  <capture_dir> <net> <every> <out.tsv>
+//!   `netproto check <capture_dir> <net> <every>`
+//!   `netproto time  <capture_dir> <net> <every> <passes>`
+//!   `netproto dump  <capture_dir> <net> <every> <out.tsv>`
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;

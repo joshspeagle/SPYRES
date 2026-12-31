@@ -1317,7 +1317,7 @@ fn apply_env(
         cfg.tdc_hold_after_iter = n;
     }
     // `STAR_MESH_PLANNER=mesa|smooth` and optional smooth knobs (lab, `#2225`).
-    apply_mesh_planner_env(&env, cfg)?;
+    apply_mesh_planner_env(env, cfg)?;
     // `STAR_MESH_NO_SPLIT_THIN=1` (lab): MESA's guard against splitting a
     // cell thinner than `2 mesh_min_dlnR` (`adjust_mesh.f90:231-234`) in
     // the targets planner.
@@ -4737,7 +4737,7 @@ fn run_inner(
             let extra_buf = if let Some(cw) = &colors_writer {
                 let write_csv = cw.make_csv
                     && profile_interval
-                        .map_or(true, |n| st.model_number % n == 0);
+                        .is_none_or(|n| st.model_number.is_multiple_of(n));
                 match cw.eval_state(
                     st,
                     &species_now.borrow(),
@@ -4807,7 +4807,7 @@ fn run_inner(
                     f,
                 );
             }
-            if profile_interval.is_some_and(|n| st.model_number % n == 0) {
+            if profile_interval.is_some_and(|n| st.model_number.is_multiple_of(n)) {
                 let _ = write_profile(st, false, None);
             }
             let w = &rec.work;
@@ -4913,7 +4913,7 @@ fn run_inner(
                 live_ledger_acc.1 += e_ledger;
                 live_ledger_acc.2 += (e_struct - e_ledger).abs();
                 live_ledger_acc.3 += e_neu;
-                if live_steps_seen % 10 == 0 {
+                if live_steps_seen.is_multiple_of(10) {
                     let (cs, ca, es, ea, er, un, rs, ra) = live_energy_acc;
                     let (ls, ll, la, ln) = live_ledger_acc;
                     let _ = writeln!(
@@ -5056,7 +5056,7 @@ fn run_inner(
                 }
             }
             if let Some(every) = save_mod_every {
-                if st.model_number % every == 0 {
+                if st.model_number.is_multiple_of(every) {
                     let net_name = net_now.borrow().clone();
                     let mut meta = spyres_next_star::write_mod::ModMeta::new(
                         &net_name,
@@ -5079,7 +5079,7 @@ fn run_inner(
                     let omega = mod_omega(st);
                     meta.omega = omega.as_deref();
                     if let Err(e) = save_checkpoint_mod(
-                        &out,
+                        out,
                         st,
                         &species_now.borrow(),
                         &meta,
@@ -5096,14 +5096,14 @@ fn run_inner(
             prev_nz_mod = st.n_zones();
             prev_mass_mod = st.inner.m + st.dm.iter().sum::<f64>();
             let sig_stop = run_stop.load(std::sync::atomic::Ordering::Relaxed);
-            if live_steps_seen % 10 == 0 || sig_stop {
+            if live_steps_seen.is_multiple_of(10) || sig_stop {
                 flush_live_append(
                     &mut steps_file,
                     &steps_tsv,
                     &mut steps_flushed_len,
                 );
                 if cfg.energy_check {
-                    if sig_stop && live_steps_seen % 10 != 0 {
+                    if sig_stop && !live_steps_seen.is_multiple_of(10) {
                         let (cs, ca, es, ea, er, un, rs, ra) = live_energy_acc;
                         let (ls, ll, la, ln) = live_ledger_acc;
                         let _ = writeln!(
@@ -6511,7 +6511,7 @@ fn normalize_history_row(
     row: &spyres_next_star::run::HistoryRow,
     schema: (bool, bool, bool, bool, bool),
 ) -> spyres_next_star::run::HistoryRow {
-    let mut r = row.clone();
+    let mut r = *row;
     if schema.0 && r.mass_conv_core_end.is_none() {
         r.mass_conv_core_end = Some(f64::NAN);
     }

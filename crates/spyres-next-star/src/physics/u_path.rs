@@ -669,8 +669,13 @@ impl StarStructure {
             if let (Some(v_arr), Some(derived)) =
                 (v_arr, self.u_derived_start.as_ref())
             {
-                let peos: Vec<f64> =
-                    derived.eos.ln_p.val.iter().map(|x| x.exp()).collect();
+                let peos: Vec<f64> = derived
+                    .eos
+                    .ln_p
+                    .val
+                    .iter()
+                    .map(|x| spyres_math::exp(*x))
+                    .collect();
                 let alpha0 = crate::rti::load_alpha(start);
                 let dpdr_drhodr = crate::rti::dpdr_drhodr_info(
                     start,

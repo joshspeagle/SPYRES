@@ -539,9 +539,7 @@ pub fn apply_param_set_to_config(
 
     if has_param(&["my_param3", "diffusion"]) {
         if let Some(ref mut diff) = cfg.diffusion {
-            for fac in &mut diff.face.class_factor {
-                *fac = params.my_param3;
-            }
+            diff.face.class_factor.fill(params.my_param3);
         }
     }
 

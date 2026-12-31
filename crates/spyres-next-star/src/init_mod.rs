@@ -1795,8 +1795,8 @@ pub fn k_for_q(state: &State, q: f64) -> usize {
         return 0;
     }
     let mut m_below = dm_tot;
-    for k in 0..nz.saturating_sub(1) {
-        let q_next = (m_below - state.dm[k]) / dm_tot;
+    for (k, &dm_k) in state.dm.iter().enumerate().take(nz.saturating_sub(1)) {
+        let q_next = (m_below - dm_k) / dm_tot;
         if q > q_next {
             return k;
         }

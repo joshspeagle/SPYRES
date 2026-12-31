@@ -1678,6 +1678,7 @@ fn load_star_from_inlist(
 /// undeclared or stale replacement error is present, any active binary control
 /// is unsupported, loading the ZAMS start fails, or stepping/writing outputs
 /// fails.
+#[allow(clippy::type_complexity)]
 pub fn run_from_inlist(
     opts: &BinaryRunOptions,
 ) -> Result<
@@ -1692,6 +1693,7 @@ pub fn run_from_inlist(
 ///
 /// # Errors
 /// As [`run_from_inlist`].
+#[allow(clippy::type_complexity)]
 pub fn run_from_inlist_with_policy(
     opts: &BinaryRunOptions,
     policy: &Policy,
@@ -1709,7 +1711,7 @@ pub fn run_from_inlist_with_policy(
 /// # Errors
 /// As [`run_from_inlist`], and when `hooks_for` fails or supplies a second
 /// `other_torque` hook alongside binary tidal synchronization.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::type_complexity)]
 pub fn run_from_inlist_with_hooks(
     opts: &BinaryRunOptions,
     policy: &Policy,
@@ -1727,7 +1729,7 @@ pub fn run_from_inlist_with_hooks(
 /// # Errors
 /// As [`run_from_inlist_with_hooks`], and when the binary extras file requires
 /// a hook that was not supplied.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::type_complexity)]
 pub fn run_from_inlist_with_hooks_and_extras(
     opts: &BinaryRunOptions,
     policy: &Policy,
@@ -3106,9 +3108,12 @@ mod tests {
 
     #[test]
     fn binary_case_name_prefers_star_case_name_env() {
-        let mut opts = BinaryRunOptions::default();
-        opts.inlist_project =
-            Some(std::path::PathBuf::from("work/inlist_project"));
+        let mut opts = BinaryRunOptions {
+            inlist_project: Some(std::path::PathBuf::from(
+                "work/inlist_project",
+            )),
+            ..BinaryRunOptions::default()
+        };
         assert_eq!(
             binary_case_name_with_env(&opts, Some("  jdot_gr_check  ")),
             "jdot_gr_check"

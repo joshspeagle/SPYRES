@@ -123,7 +123,8 @@ pub fn excluded(k: usize) -> bool {
 
 static HE4_INDEX: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(usize::MAX);
-static CONV_MIX_STATE: Mutex<Option<(Vec<(f64, f64)>, f64)>> = Mutex::new(None);
+type ConvMixState = (Vec<(f64, f64)>, f64);
+static CONV_MIX_STATE: Mutex<Option<ConvMixState>> = Mutex::new(None);
 
 /// Records the `he4` species index for print-only `follow` diagnostics
 /// (`usize::MAX` if absent).

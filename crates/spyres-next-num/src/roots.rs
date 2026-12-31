@@ -81,6 +81,29 @@ pub fn rcbrt_rn(x: f64) -> f64 {
     third_power(x, true).unwrap_or_else(|| Exact::pow(x, -1.0 / 3.0))
 }
 
+/// Cube root within ~`1.5 ULP` via `pow(x, 1/3)` plus one Newton step.
+///
+/// `spyres_math::pow(x, 1.0 / 3.0)` drifts by ~`15.5–62 ULP` because the
+/// binary64 constant `1.0 / 3.0` is not the exact rational `1/3`
+/// (`delta = 2^-54 / 3`). One Newton step on `a^3 - x = 0` removes that
+/// bias for cell midpoint radii while leaving [`cbrt_rn`] specifically for
+/// MESA's `pow(x, 1/3)`.
+///
+/// Expects `x >= 0.0` for stellar radii; preserves `0.0`, `-0.0`, non-finite
+/// values, and the sign of negative inputs (`-cbrt_near(-x)`).
+#[must_use]
+#[inline]
+pub fn cbrt_near(x: f64) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    if x < 0.0 {
+        return -cbrt_near(-x);
+    }
+    let a = spyres_math::pow(x, 1.0 / 3.0);
+    a - (a * a * a - x) / (3.0 * a * a)
+}
+
 /// `1/3 - f64(1/3) = 2^-54 / 3` (as a double; needed to about 1e-9).
 const DELTA_THIRD: f64 = 1.850_371_707_708_594e-17;
 
@@ -352,5 +375,58 @@ mod tests {
             rcbrt_rn(8.0).to_bits(),
             Exact::pow(8.0, -1.0 / 3.0).to_bits()
         );
+    }
+
+    #[test]
+    fn cbrt_near_matches_exact_cubes_and_60_digit_references() {
+        fn ulp_dist(a: f64, b: f64) -> u64 {
+            assert_eq!(a.is_sign_negative(), b.is_sign_negative());
+            a.to_bits().abs_diff(b.to_bits())
+        }
+
+        // Zero stays zero (preserving sign bit), negatives preserve sign.
+        assert_eq!(super::cbrt_near(0.0).to_bits(), 0.0_f64.to_bits());
+        assert_eq!(super::cbrt_near(-0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(super::cbrt_near(-8.0), -2.0);
+        assert!(super::cbrt_near(f64::NAN).is_nan());
+        assert_eq!(super::cbrt_near(f64::INFINITY), f64::INFINITY);
+
+        // Exact cubes across stellar scales.
+        for (cube, root) in [
+            (1.0_f64, 1.0_f64),
+            (8.0, 2.0),
+            (27.0, 3.0),
+            (64.0, 4.0),
+            (1.0e6, 1.0e2),
+            (1.0e15, 1.0e5),
+            (1.0e30, 1.0e10),
+            (1.0e39, 1.0e13),
+        ] {
+            let got = super::cbrt_near(cube);
+            assert!(
+                ulp_dist(got, root) <= 1,
+                "exact cube {cube}: got {got} vs {root} ({} ULP)",
+                ulp_dist(got, root)
+            );
+        }
+
+        // 60-digit Python decimal references across 1e20..1e40 (<= 1.5 ULP => <= 1 ULP int dist).
+        for (x, want) in [
+            (1.0e20_f64, 4_641_588.833_612_779_f64),
+            (3.141_592_653_589_793e23, 67_980_333.511_054_29),
+            (7.5e26, 908_560_296.416_069_9),
+            (1.234_567_890_123_456_7e30, 10_727_659_796.768_461),
+            (5.395_106e33, 175_388_047_744.382_08),
+            (9.876_543_210_987_654e36, 2_145_531_965_870.745_8),
+            (3.368_992e39, 14_991_093_972_484.041),
+            (1.0e40, 21_544_346_900_318.836),
+        ] {
+            let got = super::cbrt_near(x);
+            let ulp = ulp_dist(got, want);
+            assert!(
+                ulp <= 1,
+                "x={x:e}: got {got:.17e} vs want {want:.17e} ({ulp} ULP)"
+            );
+        }
     }
 }

@@ -2760,8 +2760,8 @@ impl StarMesh {
             }
             // Dilate dirty flags by SMOOTH_COLLAR inside `[a..b)`.
             let mut mark = vec![false; seg_len];
-            for i in 0..seg_len {
-                if dirty[i] {
+            for (i, &is_dirty) in dirty.iter().enumerate().take(seg_len) {
+                if is_dirty {
                     let lo = i.saturating_sub(SMOOTH_COLLAR);
                     let hi = (i + SMOOTH_COLLAR + 1).min(seg_len);
                     mark[lo..hi].fill(true);
@@ -3756,7 +3756,9 @@ impl StarMesh {
         let rmid: Vec<f64> = (0..nz)
             .map(|k| {
                 let r_in = if k + 1 == nz { state.inner.r } else { r[k + 1] };
-                (0.5 * (r_in * r_in * r_in + r[k] * r[k] * r[k])).cbrt()
+                spyres_next_num::roots::cbrt_near(
+                    0.5 * (r_in * r_in * r_in + r[k] * r[k] * r[k]),
+                )
             })
             .collect();
         let rho: Vec<f64> =
@@ -3985,9 +3987,9 @@ impl StarMesh {
         }
         let ns = from.x.n_species();
         let mut x = SpeciesMajor::zeros(ns, nz);
-        for k in 0..nz {
-            for s in 0..ns {
-                x.set(s, k, amr_state.xa[k][s]);
+        for (k, row) in amr_state.xa.iter().enumerate().take(nz) {
+            for (s, &val) in row.iter().enumerate().take(ns) {
+                x.set(s, k, val);
             }
         }
         let c_from = self.cgrav.as_ref().map(|c| c.held()).unwrap_or_default();

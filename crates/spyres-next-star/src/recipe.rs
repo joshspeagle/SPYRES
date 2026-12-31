@@ -1732,6 +1732,7 @@ impl StarConfig {
     /// MESA's timestep limits with the mixed-face, face-coefficient and
     /// `L_nuc / L` slots they share with the transport stage and the
     /// structure solve, and the network for `dxdt_nuc`.
+    #[allow(clippy::too_many_arguments)]
     fn limits(
         &self,
         faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,

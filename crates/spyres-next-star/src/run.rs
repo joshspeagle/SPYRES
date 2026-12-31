@@ -2116,6 +2116,7 @@ pub struct StepRecord {
 /// sources `lsrc` (erg s^-1); with face or cell velocities, the start ones
 /// `v0` or `u0` (cm s^-1), whose kinetic energy the kept material held, and
 /// `cur`'s.
+#[allow(clippy::too_many_arguments)]
 fn step_ledger(
     cur: &State,
     d: &Derived,
@@ -4102,6 +4103,7 @@ fn step_with_adjust_try<'h>(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn step_checked<'h>(
     engine: &mut StarEngine,
     stops: &crate::stops::Stops,
@@ -5563,6 +5565,7 @@ pub(crate) fn evolve_core_stoppable(
     relax: bool,
     stop_flag: Option<&AtomicBool>,
 ) -> Result<RunOutput, StarError> {
+    #[allow(clippy::redundant_locals)]
     let mut start = start;
     if let Some(l) = cfg.set_l_center {
         start.inner.l = l;
@@ -5628,6 +5631,7 @@ pub(crate) fn evolve_core_stoppable(
     let mut first_on_new_net = false;
     let mut pending_new_net: Option<(String, Option<std::path::PathBuf>)> =
         None;
+    #[allow(clippy::redundant_locals)]
     let mut start = start;
     crate::riemann::apply_flags(cfg.v_flag, cfg.u_flag, &mut start);
     let with_u_flag = config_for_start_u(cfg, &start);
@@ -7875,7 +7879,7 @@ pub(crate) fn evolve_core_stoppable(
         // would leave `mesa_faces` at the old `nz`, breaking the next
         // relax's first plan (`prems_relax.rs:92`).
         mesh.force_final_remesh.store(true, Ordering::Relaxed);
-        let _ = engine.remesh_now()?;
+        engine.remesh_now()?;
         mesh.force_final_remesh.store(false, Ordering::Relaxed);
     }
     Ok(RunOutput {

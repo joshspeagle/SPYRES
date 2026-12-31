@@ -2,7 +2,7 @@
 //! Probe (#2228): size of the frozen approx21 derivative omissions in the
 //! structure Jacobian, per captured model, against the diagonal terms.
 //!
-//! Usage: a21jac <capture_dir> <net>
+//! Usage: `a21jac <capture_dir> <net>`
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

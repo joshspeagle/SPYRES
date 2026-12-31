@@ -1047,7 +1047,7 @@ pub fn relax_live<P: MathPolicy>(
     let on_step = |row: &HistoryRow, _rec: &StepRecord, state: &State| {
         step += 1;
         cum_retries += row.num_retries;
-        if step == 1 || step % 20 == 0 {
+        if step == 1 || step.is_multiple_of(20) {
             let mass_msun =
                 (state.inner.m + state.dm.iter().sum::<f64>()) / M_SUN;
             let line = format_relax_progress(
