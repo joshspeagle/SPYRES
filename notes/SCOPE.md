@@ -226,7 +226,7 @@ all cases.
 | Phase | Done when |
 | :--- | :--- |
 | Complete | All 106 cases run and are judged. Clear errors that change a result or stop a star are fixed; the rest are listed with a reason. |
-| Fast | The median speedup over MESA at equal accuracy is 10 on the set of test stars. |
+| Fast | The median speedup over MESA at equal accuracy is at least 10 on the set of test stars. |
 | Steady | No star that runs at the normal setting fails at a coarser one, the answer never jumps, and the coarse setting is at least 5 times cheaper than the normal one. |
 | Move to the from-scratch solver | One unchanged program on at least six unlike stars is as accurate as the `spyres` engine, cheaper, and gradually worse when given less. |
 
