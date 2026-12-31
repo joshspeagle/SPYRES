@@ -2983,6 +2983,9 @@ impl Component for StarMesh {
             data
         };
         let (counters, data) = split_counters(data)?;
+        // Restoring `self.generation` here relies on `Engine::component_list`
+        // restoring `mesh` before `transport`, whose restore reads this shared
+        // counter to tag restored start states.
         self.generation.store(counters[0], Ordering::Release);
         self.stats = RemeshStats {
             remeshes: counters[1],

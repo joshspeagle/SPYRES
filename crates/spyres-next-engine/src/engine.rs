@@ -2133,6 +2133,10 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     }
 
     /// Every component that is not a provider, in recipe order.
+    ///
+    /// Order matters on restore: `mesh` must precede `transport` so that
+    /// `StarMesh::restore` resets the shared mesh `generation` counter before
+    /// `transport.restore` reads it to tag restored start states.
     fn component_list(&self) -> [&dyn Component; 10] {
         let c = &self.components;
         [
