@@ -25,10 +25,10 @@ use spyres_eos::{
     blend_eos_results, eos_dt_get_component,
     eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
     get_helm_for_eosdt_into, get_opal_scvh_alfa_and_partials, get_pc_alfa,
-    get_skye_alfa, CmsTableSet, EosComponent, EosConfig, EosDtTableSet,
-    EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS,
-    I_FRAC_OPAL_SCVH, I_FRAC_SKYE, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E,
-    I_LN_PGAS, I_LN_S, NUM_EOS_D_DXA_RESULTS,
+    get_skye_alfa, try_get_skye_alfa_simple, CmsTableSet, EosComponent,
+    EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T,
+    I_CP, I_ETA, I_FRAC_FREE_EOS, I_FRAC_OPAL_SCVH, I_FRAC_SKYE, I_GAMMA1,
+    I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S, NUM_EOS_D_DXA_RESULTS,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -194,24 +194,29 @@ pub fn heavy_helm_weight_d_dx(xa: &[f64], a_baryon: &[f64], out: &mut [f64]) {
 }
 
 /// Whether the fast paths serve `cfg`: the default controls, allowing
-/// `use_pc`, `use_skye`, either `Skye` solid mixing rule, and `Skye`'s ion
-/// offsets on or off. When `use_pc` is on and `log_rho` approaches or enters
-/// the `PC` blend region, the fast paths delegate to the frozen cascade.
-/// Every `Skye` path of the engine takes the rule from the controls (the solid
-/// free energy's mixing term, `skye_coulomb_solid.f90:332-339`), and no
-/// other part of the fast paths reads it; the weak-coupling cut is checked
-/// for `'PC'` only and is off under `'Ogata'`. The ion offsets
-/// (`Skye_use_ion_offsets`, `skye.f90:272-276`) are read by both of the
-/// engine's `Skye` evaluations ([`crate::skye`]), and by nothing else.
+/// `use_pc`, `use_skye`, `log_rho1_pc_limit`, either `Skye` solid mixing
+/// rule, `Skye`'s ion offsets on or off, `use_simple_skye_blends`,
+/// `log_rho_min_for_any_skye`, `log_rho_min_for_all_skye`, and
+/// `mass_fraction_limit_for_skye`. When `use_pc` is on and `log_rho`
+/// approaches or enters the `PC` blend region, the fast paths delegate to the
+/// frozen cascade with `cfg.pc` intact. Neither the `FreeEOS` nor the
+/// `OPAL/SCVH` tables depend on any `Skye` or `PC` threshold.
+/// Every `Skye` path of the engine takes the solid mixing rule (the solid
+/// free energy's mixing term, `skye_coulomb_solid.f90:332-339`), the mass
+/// fraction limit (`select`, `skye.rs:746`), and ion offsets
+/// (`Skye_use_ion_offsets`, `skye.f90:272-276`) directly from `cfg.skye`.
 fn shortcuts_hold(cfg: &EosConfig) -> bool {
     fast_eos_off_reason(cfg).is_none()
 }
 
 /// Describes why `cfg` disables the fast EOS tables (`FastEos::with_config`),
 /// or `None` when the fast tables stay active. Mirrors [`shortcuts_hold`]:
-/// `use_pc`, `use_skye`, `skye_solid_mixing_rule`, and `skye_use_ion_offsets`
-/// are accepted by the fast paths; any other difference from
-/// [`EosConfig::default`] sends every zone through the frozen cascade.
+/// `use_pc`, `use_skye`, `log_rho1_pc_limit`, `skye_solid_mixing_rule`,
+/// `skye_use_ion_offsets`, `use_simple_skye_blends`,
+/// `log_rho_min_for_any_skye`, `log_rho_min_for_all_skye`, and
+/// `mass_fraction_limit_for_skye` are accepted by the fast paths; any other
+/// difference from [`EosConfig::default`] sends every zone through the frozen
+/// cascade.
 #[must_use]
 pub fn fast_eos_off_reason(cfg: &EosConfig) -> Option<String> {
     let mut d = EosConfig {
@@ -219,8 +224,13 @@ pub fn fast_eos_off_reason(cfg: &EosConfig) -> Option<String> {
         use_skye: cfg.use_skye,
         ..EosConfig::default()
     };
+    d.pc.log_rho1_pc_limit = cfg.pc.log_rho1_pc_limit;
     d.skye.skye_solid_mixing_rule = cfg.skye.skye_solid_mixing_rule;
     d.skye.skye_use_ion_offsets = cfg.skye.skye_use_ion_offsets;
+    d.skye.use_simple_skye_blends = cfg.skye.use_simple_skye_blends;
+    d.skye.log_rho_min_for_any_skye = cfg.skye.log_rho_min_for_any_skye;
+    d.skye.log_rho_min_for_all_skye = cfg.skye.log_rho_min_for_all_skye;
+    d.skye.mass_fraction_limit_for_skye = cfg.skye.mass_fraction_limit_for_skye;
     if *cfg == d {
         return None;
     }
@@ -369,11 +379,11 @@ impl FastEos {
     }
 
     /// Whether a non-default [`EosConfig`] bypasses `fast_cascade` while
-    /// [`SkyePhaseMode::SmoothBlur`] is active, falling back to the frozen
-    /// cascade's unsmoothed `min(dF_liq, dF_sol)`.
+    /// `use_skye` and [`SkyePhaseMode::SmoothBlur`] are active, falling back
+    /// to the frozen cascade's unsmoothed `min(dF_liq, dF_sol)`.
     #[must_use]
     pub fn smooth_blur_bypassed(&self) -> bool {
-        !self.shortcuts && !self.phase_mode.is_standard()
+        !self.shortcuts && self.cfg.use_skye && !self.phase_mode.is_standard()
     }
 
     /// As [`FastEos::new`] with explicit controls. Controls other than the
@@ -761,6 +771,44 @@ impl FastEos {
         Ok(helm)
     }
 
+    /// Computes `(a_skye, da_dlog_t, da_dlog_rho)` using either the simple
+    /// rectangular blend (`try_get_skye_alfa_simple`, `blend_dt.rs:650`) or
+    /// the default 8-vertex polygon (`get_skye_alfa`) with the exact polygon
+    /// lower-bound shortcut.
+    fn skye_alfa(
+        &self,
+        log_rho: f64,
+        log_t: f64,
+        comp: &CompositionResult,
+    ) -> Result<(f64, f64, f64), String> {
+        if !self.cfg.use_skye {
+            return Ok((1.0, 0.0, 0.0));
+        }
+        if self.cfg.skye.use_simple_skye_blends {
+            return try_get_skye_alfa_simple(&self.cfg.skye, log_rho, log_t)
+                .map_err(|e| e.to_string());
+        }
+        if log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO {
+            return Ok((1.0, 0.0, 0.0));
+        }
+        Ok(get_skye_alfa(
+            self.ht_bounds,
+            log_rho,
+            log_t,
+            comp.abar,
+            comp.zbar,
+        ))
+    }
+
+    /// Lower `log_rho` edge at or above which `PC` may have `alfa < 1`.
+    fn pc_handover_log_rho(&self) -> f64 {
+        self.cfg
+            .pc
+            .log_rho2_pc_limit
+            .min(self.cfg.pc.log_rho1_pc_limit)
+            - 1.0e-6
+    }
+
     /// Applies rule `#192b` when `skye_use_ion_offsets` is on and `g > 0`:
     /// replaces the `FreeEOS` share below `Skye` with
     /// `(1 - g) * FreeEOS + g * HELM` (`linear_blend = true`, no offset on
@@ -786,13 +834,12 @@ impl FastEos {
         need_dxa: bool,
     ) -> Result<Option<(ZoneEos, Vec<[f64; NUM_EOS_D_DXA_RESULTS]>)>, MicroError>
     {
-        let (a_skye, da_skye_t, da_skye_r) = if !self.cfg.use_skye
-            || (log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO)
-        {
-            (1.0, 0.0, 0.0)
-        } else {
-            get_skye_alfa(self.ht_bounds, log_rho, log_t, comp.abar, comp.zbar)
-        };
+        let (a_skye, da_skye_t, da_skye_r) = self
+            .skye_alfa(log_rho, log_t, comp)
+            .map_err(|message| MicroError::Oracle {
+                provider: NAME,
+                message,
+            })?;
         if a_skye == 0.0 {
             return Ok(None);
         }
@@ -888,8 +935,7 @@ impl FastEos {
             )
         };
         // Combine with PC if active in the PC blend region.
-        if self.cfg.use_pc && log_rho >= self.cfg.pc.log_rho2_pc_limit - 1.0e-6
-        {
+        if self.cfg.use_pc && log_rho >= self.pc_handover_log_rho() {
             let (a_pc, dt_pc, dr_pc) =
                 get_pc_alfa(&self.cfg.pc, log_rho, log_t, comp.abar, comp.zbar);
             if a_pc < 1.0 {
@@ -978,14 +1024,19 @@ impl FastEos {
         if !self.shortcuts {
             return Ok(None);
         }
-        if self.cfg.use_pc && log_rho >= self.cfg.pc.log_rho2_pc_limit - 1.0e-6
-        {
+        if self.cfg.use_pc && log_rho >= self.pc_handover_log_rho() {
             return Ok(None);
         }
-        if self.cfg.use_skye
-            && !(log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO)
-        {
-            return Ok(None);
+        if self.cfg.use_skye {
+            let skye_free = if self.cfg.skye.use_simple_skye_blends {
+                log_t < self.cfg.skye.log_t_min_for_any_skye
+                    && log_rho < self.cfg.skye.log_rho_min_for_any_skye
+            } else {
+                log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO
+            };
+            if !skye_free {
+                return Ok(None);
+            }
         }
         self.eval_dt_exact_lower(log_rho, log_t, xh, xz, true)
     }
@@ -1079,21 +1130,15 @@ impl FastEos {
         xa: &[f64],
         comp: &CompositionResult,
     ) -> Result<Option<ZoneEos>, String> {
-        if self.cfg.use_pc && log_rho >= self.cfg.pc.log_rho2_pc_limit - 1.0e-6
-        {
+        if self.cfg.use_pc && log_rho >= self.pc_handover_log_rho() {
             let (a_pc, _, _) =
                 get_pc_alfa(&self.cfg.pc, log_rho, log_t, comp.abar, comp.zbar);
             if a_pc < 1.0 {
                 return Ok(None);
             }
         }
-        let (a, da_dlog_t, da_dlog_rho) = if !self.cfg.use_skye
-            || (log_t < SKYE_FREE_LOG_T && log_rho < SKYE_FREE_LOG_RHO)
-        {
-            (1.0, 0.0, 0.0)
-        } else {
-            get_skye_alfa(self.ht_bounds, log_rho, log_t, comp.abar, comp.zbar)
-        };
+        let (a, da_dlog_t, da_dlog_rho) =
+            self.skye_alfa(log_rho, log_t, comp)?;
         // `combine_for_eosdt` (`eosdt_eval.f90:1464-1581`): alfa = 1 skips
         // `Skye`, alfa = 0 skips the levels below it.
         let lower = || {
@@ -1220,8 +1265,9 @@ impl FastEos {
                 }
             }
             None if self.phase_mode.is_standard()
-                || sk.res[spyres_eos::I_PHASE] == 0.0
-                || sk.res[spyres_eos::I_PHASE] == 1.0 =>
+                || (!self.cfg.skye.use_simple_skye_blends
+                    && (sk.res[spyres_eos::I_PHASE] == 0.0
+                        || sk.res[spyres_eos::I_PHASE] == 1.0)) =>
             {
                 return Ok(None);
             }

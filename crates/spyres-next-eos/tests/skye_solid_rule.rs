@@ -264,7 +264,7 @@ fn at_a_white_dwarf_centre_on_the_ogata_melting_line_the_energy_is_smooth_where_
     cfg.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
     // Any other non-default control sends every zone to the frozen
     // cascade.
-    cfg.skye.mass_fraction_limit_for_skye *= 1.0 + 1e-12;
+    cfg.pc.log_rho2_pc_limit *= 1.0 + 1e-12;
     let frozen = FastEos::with_config(ids.clone(), cfg).expect("EOS");
     let h = 1e-4;
     let (mut worst_smooth, mut worst_frozen, mut phases) =

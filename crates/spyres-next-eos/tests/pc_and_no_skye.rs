@@ -33,7 +33,7 @@ fn use_pc_with_skye_off_matches_frozen_below_and_above_pc_threshold() {
     let fast = FastEos::with_config(chem_id.clone(), cfg).expect("fast EOS");
 
     let mut frozen_cfg = cfg;
-    frozen_cfg.skye.mass_fraction_limit_for_skye *= 1.0 + 1.0e-12;
+    frozen_cfg.skye.log_t_min_for_any_skye *= 1.0 + 1.0e-12;
     let frozen =
         FastEos::with_config(chem_id, frozen_cfg).expect("frozen oracle EOS");
 

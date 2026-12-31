@@ -277,11 +277,18 @@ fn blended_skye_overlap_matches_fd_and_is_bit_identical_outside_20_widths() {
     let (xa, _, _, abar, zbar) = wd_mixture();
     let ht = HelmTable::builtin().expect("builtin HELM");
 
-    // 1. Verify `smooth_blur_bypassed()` surfaces non-default EosConfig.
+    // 1. Verify `smooth_blur_bypassed()` surfaces non-default EosConfig,
+    // while `use_simple_skye_blends` stays on the fast smoothed path.
     assert!(!eos_def.smooth_blur_bypassed());
     assert!(!eos_std.smooth_blur_bypassed());
+    let mut simple_cfg = spyres_eos::EosConfig::default();
+    simple_cfg.skye.use_simple_skye_blends = true;
+    let eos_simple = FastEos::with_config(chem_id.clone(), simple_cfg)
+        .expect("simple blend");
+    assert!(!eos_simple.smooth_blur_bypassed());
+    assert!(eos_simple.shortcuts_active());
     let mut non_def_cfg = spyres_eos::EosConfig::default();
-    non_def_cfg.skye.use_simple_skye_blends = true;
+    non_def_cfg.pc.log_rho2_pc_limit = 2.9;
     let eos_nd = FastEos::with_config(chem_id, non_def_cfg).expect("non-def");
     assert!(eos_nd.smooth_blur_bypassed());
     assert!(!eos_nd

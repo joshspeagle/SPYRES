@@ -47,12 +47,12 @@ fn skye_use_ion_offsets_false_gives_zero_offset_matching_frozen() {
     assert!(on.cfg().skye.skye_use_ion_offsets);
     assert!(!off.smooth_blur_bypassed());
     let mut cfg = *off.cfg();
-    cfg.skye.mass_fraction_limit_for_skye *= 1.0 + 1e-12;
+    cfg.pc.log_rho2_pc_limit *= 1.0 + 1e-12;
     let frozen_off = FastEos::with_config(ids.clone(), cfg)
         .expect("EOS")
         .with_phase_mode(SkyePhaseMode::Standard);
     let mut d = EosConfig::default();
-    d.skye.mass_fraction_limit_for_skye = cfg.skye.mass_fraction_limit_for_skye;
+    d.pc.log_rho2_pc_limit = cfg.pc.log_rho2_pc_limit;
     let frozen_on = FastEos::with_config(ids, d)
         .expect("EOS")
         .with_phase_mode(SkyePhaseMode::Standard);
