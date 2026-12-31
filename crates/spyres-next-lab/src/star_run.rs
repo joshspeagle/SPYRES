@@ -2283,11 +2283,19 @@ fn apply_mesh_planner_env(
     {
         cfg.mesh_mesa_planner = p == "mesa";
         cfg.mesh_smooth_planner = p == "smooth";
+        if p == "smooth" {
+            // `0.72 = mean cell against largest cell, chosen on four stars`
+            // (MESA bounds max change per cell whereas `n = round(I(M))` sets
+            // average cell size); `1.25` is the matching upward ratio cap.
+            // Explicit `STAR_MESH_SMOOTH_SCALE` / `STAR_MESH_SMOOTH_CAP` below
+            // override either default.
+            cfg.mesh_smooth_delta_scale = 0.72;
+            cfg.mesh_smooth_target_ratio_cap = Some(1.25);
+        }
     }
-    // `STAR_MESH_SMOOTH_SCALE=<scale>` (lab): optional target-size multiplier
-    // for `STAR_MESH_PLANNER=smooth` (`1.0` by default; `0.72` matches MESA's
-    // realized cell counts because MESA bounds max change per cell whereas
-    // `n = round(I(M))` sets average cell size).
+    // `STAR_MESH_SMOOTH_SCALE=<scale>` (lab): target-size multiplier override
+    // for `STAR_MESH_PLANNER=smooth` (`0.72` by default under `smooth`, `1.0`
+    // otherwise; 0.72 = mean cell against largest cell, chosen on four stars).
     if let Some(s) = env.num::<f64>("STAR_MESH_SMOOTH_SCALE")? {
         if !(s.is_finite() && s > 0.0) {
             return Err(
@@ -2296,8 +2304,9 @@ fn apply_mesh_planner_env(
         }
         cfg.mesh_smooth_delta_scale = s;
     }
-    // `STAR_MESH_SMOOTH_CAP=<ratio>` (lab): optional upward target-ratio cap
-    // inside unpinned smooth-planner segments (off by default).
+    // `STAR_MESH_SMOOTH_CAP=<ratio>` (lab): upward target-ratio cap override
+    // inside unpinned smooth-planner segments (`Some(1.25)` by default under
+    // `smooth`, `None` otherwise).
     if let Some(r) = env.num::<f64>("STAR_MESH_SMOOTH_CAP")? {
         if !(r.is_finite() && r > 1.0) {
             return Err(
@@ -7336,14 +7345,10 @@ mod tests {
         assert!((cfg.mesh_smooth_delta_scale - 1.0).abs() == 0.0);
 
         apply_mesh_planner_env_pairs(
-            &[
-                ("STAR_MESH_PLANNER", "smooth"),
-                ("STAR_MESH_SMOOTH_CAP", "1.25"),
-                ("STAR_MESH_SMOOTH_SCALE", "0.72"),
-            ],
+            &[("STAR_MESH_PLANNER", "smooth")],
             &mut cfg,
         )
-        .expect("valid smooth env applies");
+        .expect("smooth alone sets built-in defaults");
         assert!(cfg.mesh_smooth_planner);
         assert!(!cfg.mesh_mesa_planner);
         assert_eq!(cfg.mesh_smooth_target_ratio_cap, Some(1.25));
@@ -7352,6 +7357,21 @@ mod tests {
         assert!(line.contains("smooth=true"), "{line}");
         assert!(line.contains("smooth_cap=Some(1.25)"), "{line}");
         assert!(line.contains("smooth_scale=0.72"), "{line}");
+
+        apply_mesh_planner_env_pairs(
+            &[
+                ("STAR_MESH_PLANNER", "smooth"),
+                ("STAR_MESH_SMOOTH_CAP", "1.5"),
+                ("STAR_MESH_SMOOTH_SCALE", "0.9"),
+            ],
+            &mut cfg,
+        )
+        .expect("explicit overrides win over smooth defaults");
+        assert_eq!(cfg.mesh_smooth_target_ratio_cap, Some(1.5));
+        assert_eq!(cfg.mesh_smooth_delta_scale, 0.9);
+        let line = format_mesh_planner_settings(&cfg);
+        assert!(line.contains("smooth_cap=Some(1.5)"), "{line}");
+        assert!(line.contains("smooth_scale=0.9"), "{line}");
 
         assert!(apply_mesh_planner_env_pairs(
             &[("STAR_MESH_PLANNER", "invalid")],
