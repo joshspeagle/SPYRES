@@ -5652,6 +5652,7 @@ pub(crate) fn evolve_core_stoppable(
     let t_micro = Instant::now();
     cfg.validate_eps_mdot()?;
     cfg.validate_core_edge()?;
+    cfg.validate_bdf2_mix_heat()?;
     let mut cfg = cfg.clone();
     if let Some((ln_p, ln_t)) = hooks
         .as_deref()

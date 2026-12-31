@@ -563,10 +563,14 @@ fn start_meshes(snap: &EngineSnapshot) -> Vec<(bool, Vec<f64>)> {
 /// (on the current mesh, the same as this step's start), not one
 /// interpolated from the old mesh.
 fn check_restart_with_a_carried_start(cfg: &StarConfig) {
+    check_restart_with_a_carried_start_at(cfg, 6);
+}
+
+fn check_restart_with_a_carried_start_at(cfg: &StarConfig, snap_step: usize) {
     check_restart(cfg);
     let micro = Micro::new(cfg).expect("microphysics");
     let mut e = engine(cfg, &micro, start_state());
-    for _ in 0..6 {
+    for _ in 0..snap_step {
         let _ = step(&mut e);
     }
     let before = start_meshes(&e.snapshot());
@@ -606,7 +610,9 @@ fn restore_continues_bit_identically_with_remeshing() {
     cfg.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
     cfg.remesh = true;
     cfg.mesh_delta_coeff = 0.3;
-    check_restart_with_a_carried_start(&cfg);
+    // Under the smooth planner the mesh settles before step 7, so snapshot
+    // right after step 2 while cells are still moving.
+    check_restart_with_a_carried_start_at(&cfg, 2);
 }
 
 #[test]
@@ -649,6 +655,11 @@ fn restore_continues_bit_identically_with_the_response_corrector_step_control()
     // between steps carries nothing of it (`#2226`).
     let mut cfg = default_config();
     cfg.remesh = true;
+    // Off-by-default response corrector is refused loudly on a coarse toy start
+    // being re-cut by the smooth planner; pin planner to targets (D2 stays on).
+    cfg.mesh_smooth_planner = false;
+    cfg.mesh_smooth_delta_scale = 1.0;
+    cfg.mesh_smooth_target_ratio_cap = None;
     cfg.corrector = CorrectorPass::Response(ResponseCorrector::default());
     cfg.schedule = SCHEDULE.iter().map(|f| f * 2e5 * YEAR).collect();
     check_restart_with_a_carried_start(&cfg);
@@ -1051,7 +1062,9 @@ fn restore_continues_bit_identically_with_the_mismatch_gate_and_remeshing() {
     cfg.corrector = CorrectorPass::Triggered(PASS_TRIGGER_LAMBDA);
     cfg.remesh = true;
     cfg.mesh_delta_coeff = 0.3;
-    check_restart_with_a_carried_start(&cfg);
+    // Under the smooth planner the mesh settles before step 7, so snapshot
+    // right after step 2 while cells are still moving.
+    check_restart_with_a_carried_start_at(&cfg, 2);
 }
 
 /// The recipe's defaults with the remesher refining (coefficient 0.3) and

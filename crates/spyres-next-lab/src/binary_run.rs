@@ -575,6 +575,9 @@ const BINARY_ALLOWED_STAR_ENV: &[&str] = &[
     "STAR_MESH_PLANNER",
     "STAR_MESH_SMOOTH_CAP",
     "STAR_MESH_SMOOTH_SCALE",
+    "STAR_MIX_CARRIES_HEAT",
+    "STAR_MIX_HEAT_CHECK_HALF_E",
+    "STAR_SPECIES_D",
     "STAR_CASE_NAME",
     "STAR_ALLOW_MISSING",
     "STAR_LIVE_DANGEROUSLY",
@@ -599,6 +602,8 @@ fn load_star(
     }
     crate::star_run::apply_default_candidate_env(&mut cfg)?;
     crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
+    crate::star_run::apply_mix_carries_heat_env_from_process(&mut cfg)?;
+    crate::star_run::apply_species_d_env_from_process(&mut cfg)?;
     cfg.mesa_controls = MesaLimitControls::default();
     cfg.schedule = Vec::new();
     cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
@@ -1204,6 +1209,8 @@ pub fn prepare_binary_star_config_with_decl(
     cfg.eps_mdot_factor = opts.eps_mdot_factor;
     crate::star_run::apply_default_candidate_env(&mut cfg)?;
     crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
+    crate::star_run::apply_mix_carries_heat_env_from_process(&mut cfg)?;
+    crate::star_run::apply_species_d_env_from_process(&mut cfg)?;
     let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
@@ -2320,9 +2327,11 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let (own_line, _) =
             format_binary_inlist_own_check(&case_name, &summary, None, None);
         let star_switches = format!(
-            "{}\n{}",
+            "{}\n{}\n{}\n{}",
             crate::star_run::format_default_candidate_settings(&cfg1),
             crate::star_run::format_mesh_planner_settings(&cfg1),
+            crate::star_run::format_mix_carries_heat_settings(&cfg1),
+            crate::star_run::format_species_d_settings(&cfg1),
         );
         write_binary_run_txt(
             &opts.out_dir,
@@ -2656,9 +2665,11 @@ pub fn run_from_inlist_with_hooks_and_extras(
         opts.max_sep_err,
     );
     let star_switches = format!(
-        "{}\n{}",
+        "{}\n{}\n{}\n{}",
         crate::star_run::format_default_candidate_settings(&cfg1),
         crate::star_run::format_mesh_planner_settings(&cfg1),
+        crate::star_run::format_mix_carries_heat_settings(&cfg1),
+        crate::star_run::format_species_d_settings(&cfg1),
     );
     write_binary_run_txt(
         &opts.out_dir,
@@ -3224,8 +3235,14 @@ mod tests {
     }
 
     #[test]
-    fn binary_allowed_star_env_includes_mesh_smooth_keys() {
+    fn binary_allowed_star_env_includes_mesh_smooth_and_mix_heat_keys() {
         for &key in crate::star_run::MESH_SMOOTH_STAR_ENV {
+            assert!(
+                BINARY_ALLOWED_STAR_ENV.contains(&key),
+                "missing {key} in BINARY_ALLOWED_STAR_ENV"
+            );
+        }
+        for &key in crate::star_run::MIX_HEAT_STAR_ENV {
             assert!(
                 BINARY_ALLOWED_STAR_ENV.contains(&key),
                 "missing {key} in BINARY_ALLOWED_STAR_ENV"

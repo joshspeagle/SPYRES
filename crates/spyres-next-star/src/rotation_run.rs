@@ -70,8 +70,8 @@ pub struct RotationRun {
     pub st_follow: bool,
     /// When `st_follow` is on, whether species mixing in `split_step` uses
     /// the substep-duration-weighted mean `D_mix` accumulated during the
-    /// premix `omega_first_half` (`STAR_SPECIES_D=follow`).
-    /// (`follow`); default `false` (`start`) keeps the start-of-try `D_mix`.
+    /// premix `omega_first_half` (`STAR_SPECIES_D=follow`). Default `true`
+    /// (`follow`); `false` (`start`) keeps the start-of-try `D_mix`.
     pub species_d_follow: bool,
     /// A near-ZAMS rotation start (`near_zams_relax_omega`,
     /// `near_zams_relax_omega_div_omega_crit`,
@@ -130,7 +130,7 @@ impl Default for RotationRun {
             omega_function_weight: 0.0,
             retry_fault: 0,
             st_follow: true,
-            species_d_follow: false,
+            species_d_follow: true,
             near_zams: None,
             relax_start: None,
         }

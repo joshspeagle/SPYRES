@@ -614,19 +614,20 @@ pub struct StarConfig {
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
-    /// Lab: plan the mesh by smooth segment re-cutting
-    /// ([`crate::remesh::StarMesh::smooth_planner`]); `false` by default.
+    /// Smooth segment re-cutting mesh planner
+    /// ([`crate::remesh::StarMesh::smooth_planner`]); `true` by default
+    /// (override with `STAR_MESH_PLANNER=mesa|targets`).
     pub mesh_smooth_planner: bool,
     /// Optional target-size scale for [`crate::remesh::StarMesh::smooth_planner`]
-    /// (`STAR_MESH_SMOOTH_SCALE`); `1.0` by default (unscaled).
+    /// (`STAR_MESH_SMOOTH_SCALE`); `0.72` by default under `smooth`.
     pub mesh_smooth_delta_scale: f64,
     /// Optional upward target-ratio cap inside unpinned segments of
     /// [`crate::remesh::StarMesh::smooth_planner`] (`STAR_MESH_SMOOTH_CAP`);
-    /// `None` (default) uses `targets()` verbatim.
+    /// `Some(1.25)` by default under `smooth`.
     pub mesh_smooth_target_ratio_cap: Option<f64>,
-    /// Lab (`STAR_MIX_CARRIES_HEAT=1`): block-conserving enthalpy flux carried
-    /// by convective/turbulent composition mixing on the heat row; `false` by
-    /// default.
+    /// Block-conserving enthalpy flux carried by convective/turbulent
+    /// composition mixing on the heat row (`STAR_MIX_CARRIES_HEAT=0` disables);
+    /// `true` by default.
     pub mix_carries_heat: bool,
     /// The remap of split and merged cells whose old cell is degenerate
     /// ([`crate::remesh::DegenerateRemap`]); `Pe` by default (`#2383`).
@@ -1363,10 +1364,10 @@ impl StarConfig {
             fspot: 0.0,
             xspot: 1.0,
             mesh_mesa_planner: false,
-            mesh_smooth_planner: false,
-            mesh_smooth_delta_scale: 1.0,
-            mesh_smooth_target_ratio_cap: None,
-            mix_carries_heat: false,
+            mesh_smooth_planner: true,
+            mesh_smooth_delta_scale: 0.72,
+            mesh_smooth_target_ratio_cap: Some(1.25),
+            mix_carries_heat: true,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
             mesh_mesa_min_dq_for_xa: 1e-14,
@@ -2203,6 +2204,25 @@ impl StarConfig {
             .collect()
     }
 
+    /// Refuses combining [`crate::physics::TimeScheme::Bdf2`] with
+    /// [`Self::mix_carries_heat`].
+    ///
+    /// # Errors
+    /// Returns [`crate::error::ToyError::Model`] naming the slope gap.
+    pub fn validate_bdf2_mix_heat(&self) -> Result<(), crate::error::ToyError> {
+        if self.time_scheme == crate::physics::TimeScheme::Bdf2
+            && self.mix_carries_heat
+        {
+            return Err(crate::error::ToyError::Model(
+                "time_scheme = Bdf2 cannot be combined with mix_carries_heat \
+                 (STAR_MIX_CARRIES_HEAT=1): yields +1.314e-5 radiated-energy \
+                 slope gap; disable with STAR_MIX_CARRIES_HEAT=0"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Checks that [`Self::core_edge`] is paired with [`Self::bdf2_burn`] and
     /// not combined with incompatible mixing or burn settings.
     ///
@@ -2488,7 +2508,8 @@ impl StarConfig {
         mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
-        mesh.smooth_planner = self.remesh && self.mesh_smooth_planner;
+        mesh.smooth_planner =
+            self.remesh && self.mesh_smooth_planner && !self.mesh_mesa_planner;
         mesh.smooth_delta_scale = self.mesh_smooth_delta_scale;
         mesh.smooth_target_ratio_cap = self.mesh_smooth_target_ratio_cap;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;

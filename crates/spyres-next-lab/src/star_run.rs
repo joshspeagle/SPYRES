@@ -1301,6 +1301,10 @@ fn apply_env(
     if flag("STAR_MLT_ZETA_MESA", false)? {
         cfg.conv.zeta_form = spyres_next_star::mlt::ZetaForm::Mesa;
     }
+    // `STAR_MIX_CARRIES_HEAT=1` (lab): D2 cell-enthalpy redistribution over
+    // each connected mixed block (exact zero sum, does not alter L or MLT).
+    cfg.mix_carries_heat =
+        env.flag("STAR_MIX_CARRIES_HEAT", cfg.mix_carries_heat)?;
     // `STAR_TDC_HOLD_AFTER=<n>` (`#2378`): switches count towards the hold
     // only after solver iteration n (`tdc_hold_after_iter`, default 10).
     if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
@@ -2291,6 +2295,9 @@ fn apply_mesh_planner_env(
             // override either default.
             cfg.mesh_smooth_delta_scale = 0.72;
             cfg.mesh_smooth_target_ratio_cap = Some(1.25);
+        } else {
+            cfg.mesh_smooth_delta_scale = 1.0;
+            cfg.mesh_smooth_target_ratio_cap = None;
         }
     }
     // `STAR_MESH_SMOOTH_SCALE=<scale>` (lab): target-size multiplier override
@@ -2359,6 +2366,118 @@ pub fn apply_mesh_planner_env_from_process(
     let borrowed: Vec<(&str, &str)> =
         pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
     apply_mesh_planner_env_pairs(&borrowed, cfg)
+}
+
+/// The opt-in mix-heat `STAR_*` switch shared across `star_run`,
+/// `binary_run`, `astero_run`, and `multi_stars_run`.
+pub const MIX_HEAT_STAR_ENV: &[&str] =
+    &["STAR_MIX_CARRIES_HEAT", "STAR_MIX_HEAT_CHECK_HALF_E"];
+
+fn apply_mix_carries_heat_env_pairs(
+    pairs: &[(&str, &str)],
+    cfg: &mut StarConfig,
+) -> Result<(), String> {
+    let filtered: Vec<(String, String)> = pairs
+        .iter()
+        .filter(|(k, _)| MIX_HEAT_STAR_ENV.contains(k))
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    if filtered.is_empty() {
+        return Ok(());
+    }
+    let env = Env::from_owned_pairs(filtered)?;
+    cfg.mix_carries_heat =
+        env.flag("STAR_MIX_CARRIES_HEAT", cfg.mix_carries_heat)?;
+    Ok(())
+}
+
+/// Reads only [`MIX_HEAT_STAR_ENV`] (`STAR_MIX_CARRIES_HEAT`) from the
+/// process environment using the exact validation logic of `apply_env`.
+/// Leaves `cfg` untouched when unset.
+///
+/// # Errors
+/// Returns a string describing any invalid value.
+pub fn apply_mix_carries_heat_env_from_process(
+    cfg: &mut StarConfig,
+) -> Result<(), String> {
+    let mut pairs = Vec::new();
+    for &key in MIX_HEAT_STAR_ENV {
+        if let Some(val) = std::env::var_os(key) {
+            let val = val
+                .into_string()
+                .map_err(|_| format!("{key}: value is not UTF-8"))?;
+            pairs.push((key, val));
+        }
+    }
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let borrowed: Vec<(&str, &str)> =
+        pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    apply_mix_carries_heat_env_pairs(&borrowed, cfg)
+}
+
+/// The `STAR_SPECIES_D` switch shared across `star_run`, `binary_run`,
+/// `astero_run`, and `multi_stars_run`.
+pub const SPECIES_D_STAR_ENV: &[&str] = &["STAR_SPECIES_D"];
+
+fn apply_species_d_env_pairs(
+    pairs: &[(&str, &str)],
+    cfg: &mut StarConfig,
+) -> Result<(), String> {
+    let raw = pairs
+        .iter()
+        .rev()
+        .find(|(k, _)| *k == "STAR_SPECIES_D")
+        .map(|(_, v)| *v);
+    let follow = match raw {
+        None => return Ok(()),
+        Some("start") => false,
+        Some("follow") => true,
+        Some(other) => {
+            return Err(format!(
+                "STAR_SPECIES_D: expected 'start' or 'follow', got '{other}'"
+            ));
+        }
+    };
+    if let Some(run) = cfg.rotation_run.as_mut() {
+        run.species_d_follow = follow;
+    }
+    Ok(())
+}
+
+/// Reads only [`SPECIES_D_STAR_ENV`] (`STAR_SPECIES_D=start|follow`) from the
+/// process environment, validating the value even when rotation is off and
+/// leaving `cfg.rotation_run` at its default (`follow`) when unset.
+///
+/// # Errors
+/// Returns a string describing any invalid value.
+pub fn apply_species_d_env_from_process(
+    cfg: &mut StarConfig,
+) -> Result<(), String> {
+    let Some(val) = std::env::var_os("STAR_SPECIES_D") else {
+        return Ok(());
+    };
+    let val = val
+        .into_string()
+        .map_err(|_| "STAR_SPECIES_D: value is not UTF-8".to_owned())?;
+    apply_species_d_env_pairs(&[("STAR_SPECIES_D", val.as_str())], cfg)
+}
+
+/// Formats the active `species_d_follow` setting for inclusion in `run.txt`.
+#[must_use]
+pub fn format_species_d_settings(cfg: &StarConfig) -> String {
+    let mode = match cfg.rotation_run.as_ref() {
+        Some(run) if !run.species_d_follow => "start",
+        _ => "follow",
+    };
+    format!("species_d_follow: {mode}")
+}
+
+/// Formats the active mix-heat setting for inclusion in `run.txt`.
+#[must_use]
+pub fn format_mix_carries_heat_settings(cfg: &StarConfig) -> String {
+    format!("mix_carries_heat: {}", cfg.mix_carries_heat)
 }
 
 /// Formats the active mesh-planner settings for inclusion in `run.txt`.
@@ -3923,6 +4042,9 @@ fn run_inner(
     if let Some(run) = cfg.rotation_run.as_mut() {
         run.st_follow = env.flag("STAR_ST_FOLLOW", run.st_follow)?;
     }
+    if let Some(raw) = env.vars.get("STAR_SPECIES_D").map(String::as_str) {
+        apply_species_d_env_pairs(&[("STAR_SPECIES_D", raw)], &mut cfg)?;
+    }
     if let (Some(run), Some((rot, _))) = (&cfg.rotation_run, cfg.rotation) {
         let already_started = start.j_rot.is_some() && run.start.is_some();
         if !already_started {
@@ -4064,9 +4186,15 @@ fn run_inner(
     if profile_interval == Some(0) {
         return Err("STAR_PROFILE_INTERVAL: must be at least 1".into());
     }
+    let save_mod_every = parse_save_mod_every(
+        env.vars.get("STAR_SAVE_MOD_EVERY").map(String::as_str),
+    )?;
     std::fs::create_dir_all(out.join("profiles"))?;
     // The diagnostics column of steps.tsv reads the lab records.
     spyres_next_star::diag::enable(true);
+    spyres_next_star::diag::set_he4_index(
+        species.names().iter().position(|n| n == "he4"),
+    );
     let mut steps_tsv = String::from(
         "model\tdt_s\twall_s\ttries\titerations\tresiduals\tjacobians\tprovider_zones\tburn_substeps\tlimiting\tratio",
     );
@@ -4267,6 +4395,9 @@ fn run_inner(
         })
         .collect();
     let mut preamble = String::new();
+    if let Some(n) = save_mod_every {
+        let _ = writeln!(preamble, "save_mod_every: {n}");
+    }
     if let Some(c) = &case {
         preamble.push_str(&c.report.summary());
         let _ = writeln!(
@@ -4493,6 +4624,9 @@ fn run_inner(
                     "new net = {to} ({} species) before model {} ({label})",
                     sp.n(),
                     rec.model
+                );
+                spyres_next_star::diag::set_he4_index(
+                    sp.names().iter().position(|n| n == "he4"),
                 );
                 *species_now.borrow_mut() = sp;
                 *net_now.borrow_mut() = to;
@@ -4912,6 +5046,42 @@ fn run_inner(
                         &meta,
                     ) {
                         save_model_err = Some(e.to_string());
+                    }
+                }
+            }
+            if let Some(every) = save_mod_every {
+                if st.model_number % every == 0 {
+                    let net_name = net_now.borrow().clone();
+                    let mut meta = spyres_next_star::write_mod::ModMeta::new(
+                        &net_name,
+                        saved_initial_z,
+                    );
+                    meta.teff = Exact::exp10(row.log_teff);
+                    meta.tau_factor = run_tau_factor(&cfg);
+                    meta.v_center = cfg.set_v_center.unwrap_or(0.0);
+                    meta.total_energy = rec.total_energy;
+                    meta.cumulative_energy_error = cum_energy_err.get();
+                    meta.num_retries =
+                        i64::try_from(row.num_retries).unwrap_or(i64::MAX);
+                    meta.prev =
+                        Some(spyres_next_star::write_mod::PrevModelFooter {
+                            n_shells: prev_nz_mod,
+                            mass_g: prev_mass_mod,
+                            dt_s: rec.dt,
+                            dt_next_s: st.dt,
+                        });
+                    let omega = mod_omega(st);
+                    meta.omega = omega.as_deref();
+                    if let Err(e) = save_checkpoint_mod(
+                        &out,
+                        st,
+                        &species_now.borrow(),
+                        &meta,
+                    ) {
+                        eprintln!(
+                            "warning: failed to write checkpoint mod_{}: {e}",
+                            st.model_number
+                        );
                     }
                 }
             }
@@ -6026,11 +6196,88 @@ fn run_inner(
     if heat_ledger_line.starts_with("heat_ledger_check: WARN") {
         eprintln!("{heat_ledger_line}");
     }
+    if cfg.mix_carries_heat {
+        let s = spyres_next_star::mix_heat::take_mix_heat_summary();
+        let e_neu: f64 = heat_ledger.iter().map(|&(_, _, _, en)| en).sum();
+        let rad_neu = energy_radiated_erg + e_neu;
+        let ratio = if rad_neu > 0.0 {
+            s.sum_abs_s / rad_neu
+        } else {
+            f64::NAN
+        };
+        let eos_per_step = s.eos_calls as f64 / s.active_steps.max(1) as f64;
+        let half_e_suffix = if s.half_e_samples > 0 {
+            format!(
+                " half_e_max_rel={:.3e} (model={} zone={} e={:.3e} m={:.3e} samples={})",
+                s.half_e_max_rel,
+                s.half_e_model,
+                s.half_e_zone,
+                s.half_e_e,
+                s.half_e_m,
+                s.half_e_samples,
+            )
+        } else {
+            String::new()
+        };
+        let _ = writeln!(
+            txt,
+            "mix_carries_heat: true (D2) active_steps={} max_abs_S_over_Ldt={:.3e} model={} block=[{}..={}] sum_abs_S={:.6e} sum_abs_S_over_rad_plus_neu={:.3e} eos_calls={} start_h_hits={} cache_hits={} eos_per_step={:.2} form2_steps={} form2_cells={} max_m={:.3e} max_sum_dx_diff={:.3e} (m={:.3e} model={} zone={}) max_sum_dx_over_ug={:.3e} (model={} zone={}) form2_sum_dx_over_1e9={} block_cons_over_1e9={} max_cons_rel={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} dm_abs={:.3e}) max_cons_over_mblk={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} mblk={:.3e}){}",
+            s.active_steps,
+            s.max_abs_s_over_l_dt,
+            s.max_model,
+            s.max_block.0,
+            s.max_block.1,
+            s.sum_abs_s,
+            ratio,
+            s.eos_calls,
+            s.start_h_hits,
+            s.cache_hits,
+            eos_per_step,
+            s.form2_steps,
+            s.form2_cells,
+            s.max_m,
+            s.max_sum_dx_diff,
+            s.max_sum_dx_m,
+            s.max_sum_dx_model,
+            s.max_sum_dx_zone,
+            s.max_sum_dx_over_ug,
+            s.max_sum_dx_over_ug_model,
+            s.max_sum_dx_over_ug_zone,
+            s.form2_sum_dx_over_1e9,
+            s.block_cons_over_1e9,
+            s.max_cons_rel,
+            s.cons_rel_model,
+            s.cons_rel_block.0,
+            s.cons_rel_block.1,
+            s.cons_rel_sp,
+            s.cons_rel_sum_dm_dx,
+            s.cons_rel_sum_dm_abs_dx,
+            s.max_cons_over_mblk,
+            s.cons_mblk_model,
+            s.cons_mblk_block.0,
+            s.cons_mblk_block.1,
+            s.cons_mblk_sp,
+            s.cons_mblk_sum_dm_dx,
+            s.cons_mblk_mass,
+            half_e_suffix,
+        );
+    }
     let _ = writeln!(
         txt,
         "rotation_omega_fallback_tries: {}",
         res.rotation_omega_fallback_tries
     );
+    if let Some(run) = &cfg.rotation_run {
+        let _ = writeln!(
+            txt,
+            "species_d_follow: {}",
+            if run.species_d_follow {
+                "follow"
+            } else {
+                "start"
+            }
+        );
+    }
     let dcs = res.dynamical_cap_steps;
     let fmt_opt_u64 =
         |v: Option<u64>| v.map_or_else(|| "none".to_owned(), |m| m.to_string());
@@ -6685,6 +6932,8 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MESH_NO_SPLIT_THIN", Form::Flag),
     ("STAR_TDC_HOLD", Form::Flag),
     ("STAR_MLT_ZETA_MESA", Form::Flag),
+    ("STAR_MIX_CARRIES_HEAT", Form::Flag),
+    ("STAR_MIX_HEAT_CHECK_HALF_E", Form::Flag),
     ("STAR_TDC_HOLD_AFTER", Form::Count),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),
@@ -6710,6 +6959,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_PRELOAD", Form::Flag),
     ("STAR_PREMIX_LAZY", Form::Flag),
     ("STAR_PROFILE_INTERVAL", Form::Count),
+    ("STAR_SAVE_MOD_EVERY", Form::Count),
     ("STAR_PROTECT_OUTER", Form::Count),
     ("STAR_REFINE", Form::Count),
     ("STAR_REIMERS_ETA", Form::Real),
@@ -6742,6 +6992,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_SPLIT_X", Form::Words(&["parent", "linear"])),
     ("STAR_SPLIT_STATE", Form::Words(&["parent", "slopes"])),
     ("STAR_ST_FOLLOW", Form::Flag),
+    ("STAR_SPECIES_D", Form::Words(&["start", "follow"])),
     (
         "STAR_START",
         Form::Words(&["capture", "mod", "zams", "prems", "initial_model"]),
@@ -6755,6 +7006,37 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_WIND_RULE", Form::Words(&["thick", "three-region"])),
     ("STAR_EPS_MDOT_FACTOR", Form::Real),
 ];
+
+/// Parses `STAR_SAVE_MOD_EVERY`: unset returns `Ok(None)`; `0` or non-integer
+/// returns an error.
+fn parse_save_mod_every(raw: Option<&str>) -> Result<Option<u64>, String> {
+    let Some(s) = raw else {
+        return Ok(None);
+    };
+    let n: u64 = s
+        .parse()
+        .map_err(|e| format!("STAR_SAVE_MOD_EVERY={s}: {e}"))?;
+    if n == 0 {
+        return Err("STAR_SAVE_MOD_EVERY: must be at least 1".into());
+    }
+    Ok(Some(n))
+}
+
+/// Writes `out/checkpoints/mod_<model_number>.mod`, creating `checkpoints/`
+/// lazily.
+fn save_checkpoint_mod(
+    out: &std::path::Path,
+    st: &spyres_next_engine::state::State,
+    species: &Species,
+    meta: &spyres_next_star::write_mod::ModMeta<'_>,
+) -> Result<std::path::PathBuf, String> {
+    let dir = out.join("checkpoints");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("mod_{}.mod", st.model_number));
+    spyres_next_star::write_mod::write_mod_file(&path, st, species, meta)
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
 
 /// One `STAR_OVERSHOOT` set (see where `main` reads it).
 fn parse_overshoot_set(
@@ -7422,7 +7704,17 @@ mod tests {
         use spyres_next_star::recipe::StarConfig;
         let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
         apply_mesh_planner_env_pairs(&[], &mut cfg).expect("empty is no-op");
+        assert!(cfg.mesh_smooth_planner);
+        assert_eq!(cfg.mesh_smooth_target_ratio_cap, Some(1.25));
+        assert!((cfg.mesh_smooth_delta_scale - 0.72).abs() == 0.0);
+
+        apply_mesh_planner_env_pairs(
+            &[("STAR_MESH_PLANNER", "targets")],
+            &mut cfg,
+        )
+        .expect("targets overrides smooth default");
         assert!(!cfg.mesh_smooth_planner);
+        assert!(!cfg.mesh_mesa_planner);
         assert_eq!(cfg.mesh_smooth_target_ratio_cap, None);
         assert!((cfg.mesh_smooth_delta_scale - 1.0).abs() == 0.0);
 
@@ -7470,6 +7762,117 @@ mod tests {
             &mut cfg
         )
         .is_err());
+    }
+
+    #[test]
+    fn apply_mix_carries_heat_env_pairs_validates_and_formats() {
+        use super::{
+            apply_mix_carries_heat_env_pairs, format_mix_carries_heat_settings,
+        };
+        use spyres_next_star::recipe::StarConfig;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(cfg.mix_carries_heat);
+        apply_mix_carries_heat_env_pairs(&[], &mut cfg).unwrap();
+        assert!(cfg.mix_carries_heat);
+        assert_eq!(
+            format_mix_carries_heat_settings(&cfg),
+            "mix_carries_heat: true"
+        );
+        apply_mix_carries_heat_env_pairs(
+            &[("STAR_MIX_CARRIES_HEAT", "0")],
+            &mut cfg,
+        )
+        .unwrap();
+        assert!(!cfg.mix_carries_heat);
+        apply_mix_carries_heat_env_pairs(
+            &[("STAR_MIX_CARRIES_HEAT", "1")],
+            &mut cfg,
+        )
+        .unwrap();
+        assert!(cfg.mix_carries_heat);
+        let err = apply_mix_carries_heat_env_pairs(
+            &[("STAR_MIX_CARRIES_HEAT", "yes")],
+            &mut cfg,
+        )
+        .unwrap_err();
+        assert!(err.contains("STAR_MIX_CARRIES_HEAT=yes"), "{err}");
+    }
+
+    #[test]
+    fn apply_species_d_env_pairs_validates_and_formats() {
+        use super::{apply_species_d_env_pairs, format_species_d_settings};
+        use spyres_next_star::recipe::StarConfig;
+        use spyres_next_star::rotation_run::RotationRun;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert_eq!(format_species_d_settings(&cfg), "species_d_follow: follow");
+        apply_species_d_env_pairs(&[("STAR_SPECIES_D", "start")], &mut cfg)
+            .unwrap();
+        assert!(apply_species_d_env_pairs(
+            &[("STAR_SPECIES_D", "invalid")],
+            &mut cfg
+        )
+        .is_err());
+
+        cfg.rotation_run = Some(RotationRun::default());
+        assert!(cfg.rotation_run.as_ref().unwrap().species_d_follow);
+        apply_species_d_env_pairs(&[], &mut cfg).unwrap();
+        assert!(cfg.rotation_run.as_ref().unwrap().species_d_follow);
+        apply_species_d_env_pairs(&[("STAR_SPECIES_D", "start")], &mut cfg)
+            .unwrap();
+        assert!(!cfg.rotation_run.as_ref().unwrap().species_d_follow);
+        assert_eq!(format_species_d_settings(&cfg), "species_d_follow: start");
+        apply_species_d_env_pairs(&[("STAR_SPECIES_D", "follow")], &mut cfg)
+            .unwrap();
+        assert!(cfg.rotation_run.as_ref().unwrap().species_d_follow);
+        assert_eq!(format_species_d_settings(&cfg), "species_d_follow: follow");
+    }
+
+    #[test]
+    fn parse_and_write_save_mod_every_checkpoints() {
+        use super::{parse_save_mod_every, save_checkpoint_mod};
+        use spyres_next_star::species::Species;
+        assert_eq!(parse_save_mod_every(None).unwrap(), None);
+        assert_eq!(parse_save_mod_every(Some("500")).unwrap(), Some(500));
+        assert!(parse_save_mod_every(Some("0"))
+            .unwrap_err()
+            .contains("must be at least 1"));
+        assert!(parse_save_mod_every(Some("abc"))
+            .unwrap_err()
+            .contains("STAR_SAVE_MOD_EVERY"));
+
+        let out = std::env::temp_dir()
+            .join(format!("spyres_save_mod_every_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        let sp = Species::of_net_name("basic.net").unwrap();
+        let nz = 2;
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(sp.n(), nz);
+        for k in 0..nz {
+            x.set(sp.h1, k, 0.70);
+            x.set(sp.he4, k, 0.30);
+        }
+        let st = spyres_next_engine::state::State {
+            dm: vec![1.0e32, 1.0e32],
+            ln_rho: vec![0.0, 0.5],
+            ln_t: vec![15.0, 15.5],
+            ln_r: vec![25.0, 24.5],
+            lum: vec![1.0e33, 1.0e33],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x,
+            age: 1.0e12,
+            dt: 1.0e10,
+            model_number: 500,
+            inner: spyres_next_engine::state::InnerBoundary::default(),
+            fields: Vec::new(),
+        };
+        let meta = spyres_next_star::write_mod::ModMeta::new("basic.net", 0.02);
+        let path = save_checkpoint_mod(&out, &st, &sp, &meta).unwrap();
+        assert_eq!(path, out.join("checkpoints/mod_500.mod"));
+        assert!(path.is_file());
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("model_number"));
+        let _ = std::fs::remove_dir_all(&out);
     }
 
     /// The fields of `a` and `b` that differ, from their pretty `Debug`

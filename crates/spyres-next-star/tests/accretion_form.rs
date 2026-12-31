@@ -256,6 +256,7 @@ fn under_bdf2_the_first_step_that_adds_gas_is_refused_by_name() {
     let mut cfg = config(EnergyForm::TotalEnergy);
     cfg.external_mass_change = true;
     cfg.time_scheme = TimeScheme::Bdf2;
+    cfg.mix_carries_heat = false;
     let err = on_off_run(&cfg).map_or_else(|e| e, |o| o.stop);
     assert!(
         err.contains("the BDF2 time scheme is refused on a step that adds gas"),
@@ -270,6 +271,7 @@ fn under_bdf2_an_asked_local_form_refuses_on_the_first_step_that_adds_no_mass()
     cfg.accrete_total_energy = true;
     cfg.external_mass_change = true;
     cfg.time_scheme = TimeScheme::Bdf2;
+    cfg.mix_carries_heat = false;
     let err = on_off_run(&cfg).map_or_else(|e| e, |o| o.stop);
     assert!(
         err.contains("BDF2 needs the total-energy form"),

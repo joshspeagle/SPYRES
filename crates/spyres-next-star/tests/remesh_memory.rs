@@ -49,6 +49,9 @@ const STEPS: usize = 8;
 fn config() -> StarConfig {
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.remesh = true;
+    cfg.mesh_smooth_planner = false;
+    cfg.mesh_smooth_delta_scale = 1.0;
+    cfg.mesh_smooth_target_ratio_cap = None;
     cfg
 }
 

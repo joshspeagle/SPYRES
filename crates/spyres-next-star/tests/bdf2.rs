@@ -32,6 +32,10 @@ fn run(set: impl Fn(&mut StarConfig)) -> (StarConfig, Vec<State>, RunOutput) {
     cfg.energy_form = EnergyForm::TotalEnergy;
     cfg.time_scheme = TimeScheme::Bdf2;
     cfg.row_micro = RowMicro::Fresh;
+    cfg.mesh_smooth_planner = false;
+    cfg.mesh_smooth_delta_scale = 1.0;
+    cfg.mesh_smooth_target_ratio_cap = None;
+    cfg.mix_carries_heat = false;
     set(&mut cfg);
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
     let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
@@ -43,6 +47,22 @@ fn run(set: impl Fn(&mut StarConfig)) -> (StarConfig, Vec<State>, RunOutput) {
     .expect("run");
     assert_eq!(out.steps.len() as u64, STEPS, "stopped early: {}", out.stop);
     (cfg, states, out)
+}
+
+#[test]
+fn bdf2_with_mix_carries_heat_is_refused() {
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.time_scheme = TimeScheme::Bdf2;
+    assert!(cfg.mix_carries_heat);
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+    s.dt = 1e6 * YEAR;
+    let err = evolve::<Exact>(&cfg, s, 0.0, 1, |_, _, _| {})
+        .expect_err("bdf2 + mix_carries_heat must fail")
+        .to_string();
+    assert!(err.contains("Bdf2"), "{err}");
+    assert!(err.contains("+1.314e-5"), "{err}");
 }
 
 /// Internal plus potential energy of `s` (erg).

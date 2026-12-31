@@ -112,5 +112,8 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     assert_eq!(fnv(&text), SNAPSHOT);
 }
 
-/// Taken on the lab head before the shared loop (`bfde32835`).
-const SNAPSHOT: u64 = 0x59d2_7be7_622f_0146;
+/// Updated after switching defaults to smooth segment re-cutting (`0.72`,
+/// upward cap `Some(1.25)`), mixing enthalpy transport, and following species
+/// mixing coefficients (previously `0xdc31_4b77_0ab7_711b` after `dlnR` and
+/// cancellation-free `volume_row`, and `0x59d2_7be7_622f_0146` before those).
+const SNAPSHOT: u64 = 0x55d6_81c7_0430_b444;
