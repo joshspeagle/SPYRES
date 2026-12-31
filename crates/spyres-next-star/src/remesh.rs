@@ -71,7 +71,7 @@ use crate::physics::{
 use crate::species::{Species, StarNetwork};
 use crate::wind_mesh::WindMesh;
 
-const NAME: &str = "star-remesh";
+pub(crate) const NAME: &str = "star-remesh";
 
 /// Batch chunk ids of the mesh's own EOS calls (its EOS has its own side
 /// table, so they only need to differ from each other).
@@ -1012,6 +1012,10 @@ pub struct StarMesh {
     /// `tau_factor * tau_base`, the optical depth of the surface face
     /// (`star_utils.f90:882`), for `split_merge_amr_logtau_zoning`.
     pub amr_tau_surf: f64,
+    /// Count of remesh plans that ran without an attached `mixed_faces` or
+    /// `mesa_faces` map (`Ok(None)`), e.g. right after a state edit cleared
+    /// the caches and before the next solve repopulated them.
+    pub plans_without_face_maps: Arc<AtomicU64>,
     /// The split and merge temperature solves accepted at their rounding
     /// floor since the driver last took them ([`AmrStalls`]).
     pub amr_stalls: Arc<Mutex<AmrStalls>>,
@@ -1310,6 +1314,7 @@ impl StarMesh {
                 false,
             )),
             last_remap_deferred: false,
+            plans_without_face_maps: Arc::new(AtomicU64::new(0)),
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
             amr_stalls: Arc::default(),
@@ -2553,6 +2558,11 @@ impl StarMesh {
         };
         let mixed = self.mixed(nz)?;
         let mesa_conv = self.mesa_conv(nz)?;
+        if (self.mixed_faces.is_some() && mixed.is_none())
+            || (self.mesa_faces.is_some() && mesa_conv.is_none())
+        {
+            self.plans_without_face_maps.fetch_add(1, Ordering::Relaxed);
+        }
 
         // `pinned[k]` is the interior face between cell `k - 1` and `k`.
         let mut pinned = vec![false; nz + 1];
@@ -2888,14 +2898,24 @@ impl Component for StarMesh {
     /// with the restored mesh (matching MESA `26.04.1` `evolve.f90:401-414,
     /// 2148-2211`).
     fn snapshot(&self) -> Vec<f64> {
-        let mut out = self.held.as_ref().map_or_else(Vec::new, |v| {
+        let mut out = Vec::with_capacity(SNAP_COUNTERS);
+        #[allow(clippy::cast_precision_loss)]
+        out.extend([
+            self.generation.load(Ordering::Relaxed) as f64,
+            self.stats.remeshes as f64,
+            self.stats.splits as f64,
+            self.stats.merges as f64,
+            self.stats.ratio_refused as f64,
+            self.stats.mesa_unequal_splits as f64,
+            self.plans_without_face_maps.load(Ordering::Relaxed) as f64,
+        ]);
+        if let Some(v) = &self.held {
             #[allow(clippy::cast_precision_loss)]
-            let mut out = vec![v.ln_p.len() as f64];
+            out.push(v.ln_p.len() as f64);
             out.extend_from_slice(&v.ln_p);
             out.extend_from_slice(&v.eps_nuc);
             out.extend_from_slice(&v.cats);
-            out
-        });
+        }
         if self.controls.conv_bdy.is_some() {
             let mut part = Vec::new();
             if let Some(b) = &self.accepted_bdys {
@@ -2962,6 +2982,17 @@ impl Component for StarMesh {
         } else {
             data
         };
+        let (counters, data) = split_counters(data)?;
+        self.generation.store(counters[0], Ordering::Release);
+        self.stats = RemeshStats {
+            remeshes: counters[1],
+            splits: counters[2],
+            merges: counters[3],
+            ratio_refused: counters[4],
+            mesa_unequal_splits: counters[5],
+        };
+        self.plans_without_face_maps
+            .store(counters[6], Ordering::Release);
         let values = match data.split_first() {
             None => None,
             Some((&n, rest)) => {
@@ -2990,6 +3021,81 @@ impl Component for StarMesh {
         self.held = values;
         Ok(())
     }
+}
+
+/// Number of `u64` counter fields stored at the start of [`StarMesh`]'s
+/// snapshot (`generation`, 5 `RemeshStats` fields, `plans_without_face_maps`).
+const SNAP_COUNTERS: usize = 7;
+
+/// Splits the fixed [`SNAP_COUNTERS`] header off the front of a mesh snapshot.
+fn split_counters(
+    data: &[f64],
+) -> Result<([u64; SNAP_COUNTERS], &[f64]), String> {
+    let bad = || {
+        format!(
+            "mesh snapshot of {} numbers: bad counters header",
+            data.len()
+        )
+    };
+    if data.len() < SNAP_COUNTERS {
+        return Err(bad());
+    }
+    let mut vals = [0_u64; SNAP_COUNTERS];
+    for (dst, &x) in vals.iter_mut().zip(&data[..SNAP_COUNTERS]) {
+        if !x.is_finite() || x.fract() != 0.0 || x < 0.0 {
+            return Err(bad());
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        {
+            *dst = x as u64;
+        }
+    }
+    Ok((vals, &data[SNAP_COUNTERS..]))
+}
+
+/// Clears the serialized face and convective-boundary caches
+/// (`mixed_faces`, `mesa_faces`, and `accepted_bdys`) inside a `"star-remesh"`
+/// component snapshot produced by [`StarMesh::snapshot`], leaving any held
+/// iterate values intact. Applying the modified snapshot via
+/// `Engine::restore` atomically clears both the live mutexes and the
+/// `accepted_*` fields instead of overwriting a prior in-place `g.clear()`.
+pub(crate) fn clear_face_caches_in_snapshot(
+    data: &mut Vec<f64>,
+    has_mixed: bool,
+    has_mesa: bool,
+    has_conv_bdy: bool,
+) -> Result<(), String> {
+    let slice: &[f64] = data;
+    let slice = if has_mixed {
+        let (rest, _) = split_mixed_faces(slice)?;
+        rest
+    } else {
+        slice
+    };
+    let slice = if has_mesa {
+        let (rest, _) = split_mesa_faces(slice)?;
+        rest
+    } else {
+        slice
+    };
+    let slice = if has_conv_bdy {
+        let (rest, _) = split_boundaries(slice)?;
+        rest
+    } else {
+        slice
+    };
+    let held_len = slice.len();
+    data.truncate(held_len);
+    if has_conv_bdy {
+        data.push(0.0);
+    }
+    if has_mesa {
+        data.push(0.0);
+    }
+    if has_mixed {
+        data.push(0.0);
+    }
+    Ok(())
 }
 
 /// Splits the boundary part off the end of a mesh snapshot (see
@@ -7694,6 +7800,66 @@ mod tests {
                 .contains("smooth_planner does not remap Riemann velocity u"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn clear_face_caches_in_snapshot_clears_all_three_and_keeps_held() {
+        let mut mesh = test_mesh();
+        let nz = 4usize;
+        let mx = Arc::new(Mutex::new(vec![true; nz + 1]));
+        let mf = Arc::new(Mutex::new(vec![[true, false]; nz]));
+        mesh.mixed_faces = Some(Arc::clone(&mx));
+        mesh.mesa_faces = Some(Arc::clone(&mf));
+        mesh.accepted_mixed = Some(vec![true; nz + 1]);
+        mesh.accepted_mesa_faces = Some(vec![[true, false]; nz]);
+        mesh.controls.conv_bdy = Some(super::ConvBdyFunction {
+            weight: 1.0,
+            dq_limit: 3e-5,
+        });
+        mesh.accepted_bdys = Some(super::StepBoundaries {
+            dt: 1.0,
+            nz,
+            loc: vec![2],
+            top: vec![true],
+        });
+        let held = super::IterateValues {
+            ln_p: vec![10.0; nz],
+            eps_nuc: vec![1.0; nz],
+            cats: Vec::new(),
+        };
+        mesh.held = Some(held.clone());
+        mesh.generation.store(7, Ordering::Relaxed);
+        mesh.stats = super::RemeshStats {
+            remeshes: 3,
+            splits: 11,
+            merges: 5,
+            ratio_refused: 2,
+            mesa_unequal_splits: 1,
+        };
+        mesh.plans_without_face_maps.store(4, Ordering::Relaxed);
+
+        let mut snap = <StarMesh as Component>::snapshot(&mesh);
+        super::clear_face_caches_in_snapshot(&mut snap, true, true, true)
+            .expect("clear snapshot face caches");
+        mesh.generation.store(99, Ordering::Relaxed);
+        mesh.stats = super::RemeshStats::default();
+        mesh.plans_without_face_maps.store(99, Ordering::Relaxed);
+        <StarMesh as Component>::restore(&mut mesh, &snap)
+            .expect("restore cleared snapshot");
+
+        assert!(mx.lock().expect("mx").is_empty());
+        assert!(mf.lock().expect("mf").is_empty());
+        assert!(mesh.accepted_mixed.is_none());
+        assert!(mesh.accepted_mesa_faces.is_none());
+        assert!(mesh.accepted_bdys.is_none());
+        assert_eq!(mesh.held, Some(held));
+        assert_eq!(mesh.generation.load(Ordering::Relaxed), 7);
+        assert_eq!(mesh.stats.remeshes, 3);
+        assert_eq!(mesh.stats.splits, 11);
+        assert_eq!(mesh.stats.merges, 5);
+        assert_eq!(mesh.stats.ratio_refused, 2);
+        assert_eq!(mesh.stats.mesa_unequal_splits, 1);
+        assert_eq!(mesh.plans_without_face_maps.load(Ordering::Relaxed), 4);
     }
 
     #[test]

@@ -2298,6 +2298,9 @@ pub struct RunOutput {
     /// Accepted steps where [`crate::mesa_limits::DynamicalCap`] selected the
     /// next timestep, with the earliest and latest accepted model numbers.
     pub dynamical_cap_steps: crate::mesa_limits::DynamicalCapStats,
+    /// Remesh plans that ran without an attached `mixed_faces` or `mesa_faces`
+    /// map (`Ok(None)`), e.g. immediately after a structure/composition edit.
+    pub plans_without_face_maps: u64,
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -2384,6 +2387,7 @@ impl RunOutput {
             relax_notes,
             rotation_omega_fallback_tries,
             dynamical_cap_steps,
+            plans_without_face_maps,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -2434,6 +2438,7 @@ impl RunOutput {
         self.relax_notes.extend(relax_notes);
         self.rotation_omega_fallback_tries += rotation_omega_fallback_tries;
         self.dynamical_cap_steps.merge(dynamical_cap_steps);
+        self.plans_without_face_maps += plans_without_face_maps;
         self
     }
 }
@@ -4418,6 +4423,8 @@ struct MeshHandles {
     mixed_faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
     /// Shared `mesa_faces` cache (cleared on star replacement even at same `nz`).
     mesa_faces: Option<Arc<std::sync::Mutex<Vec<[bool; 2]>>>>,
+    /// Count of remesh plans that ran without an attached face map.
+    plans_without_face_maps: Arc<AtomicU64>,
     /// With remeshing, the plan's input slot.
     plan: Option<PlanSlot>,
     /// With remeshing, the record of the last remap.
@@ -4875,6 +4882,9 @@ fn star_engine(
         force_final_remesh: Arc::clone(&comps.mesh.force_final_remesh),
         mixed_faces: comps.mesh.mixed_faces.as_ref().map(Arc::clone),
         mesa_faces: comps.mesh.mesa_faces.as_ref().map(Arc::clone),
+        plans_without_face_maps: Arc::clone(
+            &comps.mesh.plans_without_face_maps,
+        ),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
         amr_stalls: Arc::clone(&comps.mesh.amr_stalls),
@@ -7359,23 +7369,33 @@ pub(crate) fn evolve_core_stoppable(
             // engine's own snapshot and restore so every input of the next
             // step is defined again (`Engine::restore`).
             let mut snap = engine.snapshot();
-            let replaced = edit.state.is_some();
+            let structure_edited = edit
+                .state
+                .as_ref()
+                .is_some_and(|s| layers_or_comp_changed(engine.state(), s));
             if let Some(s) = edit.state {
                 snap.state = s;
             }
             if let Some(cap) = edit.max_dt {
                 snap.state.dt = snap.state.dt.min(cap);
             }
-            if replaced {
-                if let Some(m) = &mesh.mixed_faces {
-                    if let Ok(mut g) = m.lock() {
-                        g.clear();
-                    }
-                }
-                if let Some(m) = &mesh.mesa_faces {
-                    if let Ok(mut g) = m.lock() {
-                        g.clear();
-                    }
+            if structure_edited {
+                // Clear face and boundary caches inside the snapshot itself so
+                // `StarMesh::restore` clears both the live mutexes and
+                // `accepted_*` atomically instead of overwriting a prior
+                // in-place `g.clear()` from `snap`, without resetting
+                // `skip_first_plan` on consecutive relax steps.
+                if let Some((_, data)) = snap
+                    .components
+                    .iter_mut()
+                    .find(|(name, _)| *name == crate::remesh::NAME)
+                {
+                    crate::remesh::clear_face_caches_in_snapshot(
+                        data,
+                        mesh.mixed_faces.is_some(),
+                        mesh.mesa_faces.is_some(),
+                        cfg.mesh_conv_bdy.is_some(),
+                    )?;
                 }
             }
             engine.restore(&snap)?;
@@ -7736,6 +7756,9 @@ pub(crate) fn evolve_core_stoppable(
             .as_ref()
             .map_or(0, crate::rotation::JLedger::omega_fallback_tries),
         dynamical_cap_steps,
+        plans_without_face_maps: mesh
+            .plans_without_face_maps
+            .load(std::sync::atomic::Ordering::Relaxed),
     })
 }
 

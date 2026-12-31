@@ -5950,6 +5950,11 @@ fn run_inner(
         fmt_opt_u64(dcs.first_model),
         fmt_opt_u64(dcs.last_model),
     );
+    let _ = writeln!(
+        txt,
+        "plans_without_face_maps: {}",
+        res.plans_without_face_maps,
+    );
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     if let Some(c) = &case {

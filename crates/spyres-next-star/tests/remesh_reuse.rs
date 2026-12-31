@@ -291,3 +291,130 @@ fn u_only_hydro_mode_edit_keeps_engine_and_runs_due_remeshes() {
     );
     assert_eq!(hooked_remeshes, plain_remeshes);
 }
+
+#[derive(Clone, Copy)]
+enum PlainEditMode {
+    DtOnly,
+    CompSameNz,
+    DmSameNz,
+}
+
+struct PlainStateEditHook {
+    mode: PlainEditMode,
+    edited: bool,
+    saw_before: Option<bool>,
+    mixed_faces: Arc<Mutex<Vec<bool>>>,
+    mesa_faces: Arc<Mutex<Vec<[bool; 2]>>>,
+}
+
+impl StarHooks for PlainStateEditHook {
+    fn declaration(&self) -> &Declaration {
+        &U_ONLY_DECLARATION
+    }
+
+    fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
+        if self.edited {
+            return Ok(StepEdit::default());
+        }
+        self.edited = true;
+        let mx_len = self.mixed_faces.lock().expect("mixed").len();
+        let mf_len = self.mesa_faces.lock().expect("mesa").len();
+        assert!(mx_len > 0, "expected populated mixed_faces before edit");
+        assert!(mf_len > 0, "expected populated mesa_faces before edit");
+        self.saw_before = Some(true);
+        let mut s = view.state.clone();
+        match self.mode {
+            PlainEditMode::DtOnly => {
+                s.dt *= 0.99;
+            }
+            PlainEditMode::CompSameNz => {
+                let x0 = s.x.get(0, 0);
+                let x1 = s.x.get(1, 0);
+                let d = 1e-6_f64.min(x0);
+                s.x.set(0, 0, x0 - d);
+                s.x.set(1, 0, x1 + d);
+            }
+            PlainEditMode::DmSameNz => {
+                let d = 1e-6 * s.dm[0].min(s.dm[1]);
+                s.dm[0] += d;
+                s.dm[1] -= d;
+            }
+        }
+        Ok(StepEdit {
+            state: Some(s),
+            ..StepEdit::default()
+        })
+    }
+}
+
+#[test]
+fn edit_state_value_only_preserves_face_caches() {
+    let mx = Arc::new(Mutex::new(Vec::new()));
+    let mf = Arc::new(Mutex::new(Vec::new()));
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.remesh = true;
+    cfg.remesh_refresh = RemeshRefresh::Exact;
+    cfg.mixed_faces = Some(MixedFaces(Arc::clone(&mx)));
+    cfg.mesa_faces = Some(spyres_next_star::remesh::MesaFaces(Arc::clone(&mf)));
+    let s = start();
+    let nz = s.n_zones();
+    let mut hook = PlainStateEditHook {
+        mode: PlainEditMode::DtOnly,
+        edited: false,
+        saw_before: None,
+        mixed_faces: Arc::clone(&mx),
+        mesa_faces: Arc::clone(&mf),
+    };
+    let out =
+        evolve_hooked::<Exact>(&cfg, s, 0.0, 2, |_, _, _| {}, Some(&mut hook))
+            .expect("value-only edit run");
+    assert_eq!(out.steps.len(), 2);
+    assert_eq!(hook.saw_before, Some(true));
+    assert_eq!(mx.lock().expect("mx").len(), nz + 1);
+    assert_eq!(mf.lock().expect("mf").len(), nz);
+}
+
+#[test]
+fn edit_state_structure_change_clears_face_caches_across_restore() {
+    for mode in [PlainEditMode::CompSameNz, PlainEditMode::DmSameNz] {
+        let mx = Arc::new(Mutex::new(Vec::new()));
+        let mf = Arc::new(Mutex::new(Vec::new()));
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.remesh = true;
+        cfg.remesh_refresh = RemeshRefresh::Exact;
+        cfg.mixed_faces = Some(MixedFaces(Arc::clone(&mx)));
+        cfg.mesa_faces =
+            Some(spyres_next_star::remesh::MesaFaces(Arc::clone(&mf)));
+        let s = start();
+        let mut hook = PlainStateEditHook {
+            mode,
+            edited: false,
+            saw_before: None,
+            mixed_faces: Arc::clone(&mx),
+            mesa_faces: Arc::clone(&mf),
+        };
+        let out = evolve_hooked::<Exact>(
+            &cfg,
+            s,
+            0.0,
+            1,
+            |_, _, _| {},
+            Some(&mut hook),
+        )
+        .expect("structure edit run");
+        assert_eq!(out.steps.len(), 1);
+        assert_eq!(hook.saw_before, Some(true));
+        // Immediately after step 1's `edit_step` (which ran
+        // `clear_face_caches_in_snapshot` + `Engine::restore`), both shared
+        // mutexes must be empty — proving `StarMesh::restore` did not revert
+        // the clear back to `snap`'s pre-edit faces.
+        assert!(
+            mx.lock().expect("mx").is_empty(),
+            "mixed_faces must stay empty after structure edit restore"
+        );
+        assert!(
+            mf.lock().expect("mf").is_empty(),
+            "mesa_faces must stay empty after structure edit restore"
+        );
+    }
+}
