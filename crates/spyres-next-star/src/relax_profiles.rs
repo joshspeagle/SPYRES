@@ -236,6 +236,9 @@ pub struct RelaxComposition {
     pub timescale_s: f64,
     /// Per-species target abundance profiles over cell-centered `xq`.
     pub profiles: Vec<PmProfile>,
+    /// Largest normalized target row-sum error `|sum(X) - 1.0|` (`None` when
+    /// every row already summed to `1.0`).
+    pub max_norm_err: Option<f64>,
     prev_dt_s: Option<f64>,
 }
 
@@ -250,6 +253,22 @@ impl RelaxComposition {
         num_steps: i64,
         timescale_s: f64,
     ) -> Result<Self, String> {
+        Self::from_profiles_labeled(
+            xq,
+            xa,
+            num_steps,
+            timescale_s,
+            "RelaxComposition profile",
+        )
+    }
+
+    fn from_profiles_labeled(
+        xq: &[f64],
+        xa: &[Vec<f64>],
+        num_steps: i64,
+        timescale_s: f64,
+        label: &str,
+    ) -> Result<Self, String> {
         if xa.is_empty() {
             return Err("RelaxComposition: empty species list".to_owned());
         }
@@ -258,10 +277,15 @@ impl RelaxComposition {
                 "RelaxComposition: non-finite timescale_s={timescale_s}"
             ));
         }
-        let mut profiles = Vec::with_capacity(xa.len());
-        for (j, col) in xa.iter().enumerate() {
+        let mut cols = xa.to_vec();
+        let max_norm_err =
+            crate::relax_ops::validate_and_normalize_target_rows(
+                &mut cols, label,
+            )?;
+        let mut profiles = Vec::with_capacity(cols.len());
+        for (j, col) in cols.into_iter().enumerate() {
             profiles.push(
-                PmProfile::new(xq.to_vec(), col.clone())
+                PmProfile::new(xq.to_vec(), col)
                     .map_err(|e| format!("species {j}: {e}"))?,
             );
         }
@@ -269,6 +293,7 @@ impl RelaxComposition {
             num_steps,
             timescale_s,
             profiles,
+            max_norm_err,
             prev_dt_s: None,
         })
     }
@@ -290,7 +315,13 @@ impl RelaxComposition {
         for j in 0..n_sp {
             xa.push(state.x.species(j)[k_remove..nz].to_vec());
         }
-        Self::from_profiles(&xq, &xa, num_steps, timescale_s)
+        Self::from_profiles_labeled(
+            &xq,
+            &xa,
+            num_steps,
+            timescale_s,
+            "RelaxComposition cut state",
+        )
     }
 
     /// Relaxation blend fraction `lambda` (`relax.f90:459-464`, `dt_s` in
@@ -337,12 +368,25 @@ impl RelaxComposition {
         let xq = cell_centered_xq(&dq);
         let lam = self.lambda(dt_s, model_number);
         let mut err_sum = 0.0_f64;
-        for (j, prof) in self.profiles.iter().enumerate() {
-            let col = state.x.species_mut(j);
-            for (k, &xk) in xq.iter().enumerate() {
+        for (k, &xk) in xq.iter().enumerate() {
+            let mut sum = 0.0_f64;
+            for (j, prof) in self.profiles.iter().enumerate() {
                 let target = prof.eval(xk).max(0.0);
-                col[k] = (1.0 - lam) * col[k] + lam * target;
-                err_sum += (col[k] - target).abs();
+                let v = (1.0 - lam) * state.x.get(j, k) + lam * target;
+                state.x.set(j, k, v);
+                sum += v;
+            }
+            if !(sum.is_finite() && sum > 0.0) {
+                return Err(format!(
+                    "RelaxComposition: cell {k} blended mass-fraction sum is \
+                     non-positive or non-finite ({sum:e})"
+                ));
+            }
+            for j in 0..n_sp {
+                let vn = state.x.get(j, k) / sum;
+                state.x.set(j, k, vn);
+                let target = self.profiles[j].eval(xk).max(0.0);
+                err_sum += (vn - target).abs();
             }
         }
         #[allow(clippy::cast_precision_loss)]
@@ -768,6 +812,10 @@ pub fn run_relax_to_star_cut(
         }
     }
     let mut notes = Vec::new();
+    if let Some(max_err) = comp_op.max_norm_err {
+        notes
+            .push(format!("relax_composition_max_row_norm_err: {max_err:.3e}"));
+    }
     if cut.timescale_for_relax_composition > 0.0 {
         let nz_before = work.n_zones();
         let mut settle_op = SettleMesh::new();
@@ -1101,5 +1149,68 @@ mod tests {
         st.dt = 42.0;
         reset_state_after_settle(&mut st, 0.0);
         assert_eq!(st.dt, 42.0);
+    }
+
+    #[test]
+    fn relax_composition_validates_target_rows_and_normalizes_adjust_state() {
+        let xq = vec![0.1, 0.5, 0.9];
+        // |sum - 1| = 0.1 > 1e-2 refused naming source and row index.
+        let bad_sum = vec![vec![0.7, 0.5, 0.2], vec![0.3, 0.4, 0.8]];
+        let err = RelaxComposition::from_profiles(&xq, &bad_sum, 5, -1.0)
+            .unwrap_err();
+        assert!(
+            err.contains("RelaxComposition profile") && err.contains("row 1"),
+            "unexpected err: {err}"
+        );
+
+        // sum(|X|) = 11.0 > 10.0 refused.
+        let bad_abs = vec![vec![0.7, 6.0, 0.2], vec![0.3, -5.0, 0.8]];
+        let err_abs = RelaxComposition::from_profiles(&xq, &bad_abs, 5, -1.0)
+            .unwrap_err();
+        assert!(
+            err_abs.contains("RelaxComposition profile")
+                && err_abs.contains("row 1")
+                && err_abs.contains("sum(|X|)"),
+            "unexpected err: {err_abs}"
+        );
+
+        // Small error 3e-3 normalized and recorded; adjust_state stays on simplex.
+        let ok = vec![vec![0.7, 0.602, 0.2], vec![0.3, 0.401, 0.8]];
+        let op = RelaxComposition::from_profiles(&xq, &ok, 5, 0.0)
+            .expect("within 1e-2");
+        let max_err = op.max_norm_err.expect("recorded");
+        assert!((max_err - 3.0e-3).abs() <= 1.0e-14, "max_err={max_err:e}");
+
+        // 1e-16 off from 1.0 is accepted and normalized.
+        let tiny = vec![
+            vec![0.7, 0.6, 0.2],
+            vec![0.3, 0.4 + 2.220_446_049_250_313e-16, 0.8],
+        ];
+        let op_tiny = RelaxComposition::from_profiles(&xq, &tiny, 5, 0.0)
+            .expect("1e-16 accepted");
+        assert!(op_tiny.max_norm_err.is_some_and(|e| e > 0.0 && e < 1.0e-14));
+
+        // Non-positive cell sum in adjust_state returns Err naming cell index.
+        let op_zero = RelaxComposition::from_profiles(&xq, &ok, 5, 1.0)
+            .expect("within 1e-2");
+        let mut st_zero =
+            state_with_xa(vec![1.0; 2], vec![vec![0.5, 0.0], vec![0.5, 0.0]]);
+        let err_zero = op_zero.adjust_state(&mut st_zero, 0.0, 1).unwrap_err();
+        assert!(
+            err_zero.contains("cell 1"),
+            "expected cell index in err: {err_zero}"
+        );
+
+        let mut st =
+            state_with_xa(vec![1.0; 4], vec![vec![0.5; 4], vec![0.5; 4]]);
+        let _ = op.adjust_state(&mut st, 1.0, 1).expect("adjust");
+        for k in 0..4 {
+            let s = st.x.get(0, k) + st.x.get(1, k);
+            assert!(
+                st.x.get(0, k) >= 0.0 && st.x.get(1, k) >= 0.0,
+                "cell {k} negative"
+            );
+            assert!((s - 1.0).abs() <= 1.0e-14, "cell {k} sum={s}");
+        }
     }
 }

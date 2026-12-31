@@ -478,15 +478,21 @@ fn run_relax_composition(
     let sp =
         Species::of_net_in_dir(&cfg.net_name, cfg.special_rates.dir.as_deref())
             .map_err(|e| format!("network {}: {e}", cfg.net_name))?;
-    let profiles = spyres_next_star::relax_ops::parse_composition_profile(
-        &spec.path,
-        sp.n(),
-    )?;
+    let (profiles, max_norm_err) =
+        spyres_next_star::relax_ops::parse_composition_profile_with_norm(
+            &spec.path,
+            sp.n(),
+        )?;
     let mut op = spyres_next_star::relax_ops::RelaxComposition::new(
         spec.num_steps,
         spec.timescale_s,
         profiles,
-    )?;
+    )?
+    .with_max_norm_err(max_norm_err);
+    if let Some(err) = op.max_norm_err() {
+        relax_log
+            .push(format!("relax_composition_max_row_norm_err: {err:.3e}"));
+    }
     let mut rcfg = crate::intake::start::relax_config(cfg);
     rcfg.first_model_of_run = first_model_of_run;
     let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(

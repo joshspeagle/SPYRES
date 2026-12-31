@@ -1204,16 +1204,140 @@ pub fn parse_composition_profile(
     )
 }
 
-/// Parses a MESA composition relax profile from text.
+/// MESA `adjust_mesh.f90:68-69` / `net_eval.f90:801-849` target-row limits.
+/// Rows with `|sum(X) - 1.0| > TARGET_ROW_SUM_ERR_LIMIT` or
+/// `sum(|X|) > TARGET_ROW_ABS_SUM_LIMIT` are rejected on read; smaller errors
+/// are normalized onto the simplex and recorded on [`RelaxComposition`].
+pub const TARGET_ROW_SUM_ERR_LIMIT: f64 = 1.0e-2;
+/// Maximum allowed `sum(|X|)` for a composition-relax target row.
+pub const TARGET_ROW_ABS_SUM_LIMIT: f64 = 10.0;
+
+/// Validates and normalizes species-major target rows `[species][row]`.
+///
+/// Rejects non-finite values, `sum(|X|) > TARGET_ROW_ABS_SUM_LIMIT`, or
+/// `|sum(X) - 1.0| > TARGET_ROW_SUM_ERR_LIMIT`, naming `label` and `row`.
+/// Rows with smaller non-zero error are divided by `sum`; returns the largest
+/// normalized `|sum(X) - 1.0|` error, or `None` when every row already summed
+/// to `1.0`.
+pub(crate) fn validate_and_normalize_target_rows(
+    cols: &mut [Vec<f64>],
+    label: &str,
+) -> Result<Option<f64>, String> {
+    let ns = cols.len();
+    if ns == 0 {
+        return Err(format!("{label}: empty species list"));
+    }
+    let n = cols[0].len();
+    for (j, col) in cols.iter().enumerate() {
+        if col.len() != n {
+            return Err(format!(
+                "{label}: species {j} has {} rows, expected {n}",
+                col.len()
+            ));
+        }
+    }
+    let mut max_err: Option<f64> = None;
+    for r in 0..n {
+        let mut sum = 0.0_f64;
+        let mut abs_sum = 0.0_f64;
+        for col in cols.iter() {
+            let v = col[r];
+            if !v.is_finite() {
+                return Err(format!(
+                    "{label}: row {r} has non-finite target mass fraction \
+                     {v:e}"
+                ));
+            }
+            sum += v;
+            abs_sum += v.abs();
+        }
+        if !sum.is_finite() || !abs_sum.is_finite() {
+            return Err(format!(
+                "{label}: row {r} has non-finite mass-fraction sum \
+                 (sum={sum:e}, sum_abs={abs_sum:e})"
+            ));
+        }
+        if abs_sum > TARGET_ROW_ABS_SUM_LIMIT {
+            return Err(format!(
+                "{label}: row {r} sum(|X|) = {abs_sum:.6e} exceeds limit \
+                 {TARGET_ROW_ABS_SUM_LIMIT:.1}"
+            ));
+        }
+        let err = (sum - 1.0).abs();
+        if err > TARGET_ROW_SUM_ERR_LIMIT {
+            return Err(format!(
+                "{label}: row {r} |sum(X) - 1.0| = {err:.6e} (sum={sum:.6e}) \
+                 exceeds limit {TARGET_ROW_SUM_ERR_LIMIT:.1e}"
+            ));
+        }
+        if sum != 1.0 {
+            for col in cols.iter_mut() {
+                col[r] /= sum;
+            }
+            max_err = Some(max_err.map_or(err, |m| m.max(err)));
+        }
+    }
+    Ok(max_err)
+}
+
+/// Validates and normalizes a `Vec<PmProfile>` sharing a common knot grid.
+pub(crate) fn validate_and_normalize_target_profiles(
+    profiles: &mut [PmProfile],
+    label: &str,
+) -> Result<Option<f64>, String> {
+    if profiles.is_empty() {
+        return Err(format!("{label}: empty species profiles"));
+    }
+    let x0 = &profiles[0].x;
+    if !profiles.iter().all(|p| p.x == *x0) {
+        return Err(format!(
+            "{label}: target species profiles must share the same xq grid"
+        ));
+    }
+    let mut cols: Vec<Vec<f64>> =
+        profiles.iter().map(|p| p.y.clone()).collect();
+    let max_err = validate_and_normalize_target_rows(&mut cols, label)?;
+    if max_err.is_some() {
+        let x = x0.clone();
+        for (p, col) in profiles.iter_mut().zip(cols) {
+            *p = PmProfile::new(x.clone(), col)
+                .map_err(|e| format!("{label}: {e}"))?;
+        }
+    }
+    Ok(max_err)
+}
+
+/// Reads a MESA composition relax profile and returns the largest normalized
+/// row-sum error (`None` when every row already summed to `1.0`).
+///
+/// # Errors
+/// Missing/unreadable file, species mismatch, malformed header or row, wrong
+/// row count, non-finite values, non-increasing `xq`, or row-sum check failure
+/// (`#2452`).
+pub fn parse_composition_profile_with_norm(
+    path: &Path,
+    expected_species: usize,
+) -> Result<(Vec<PmProfile>, Option<f64>), String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("reading {}: {e}", path.display()))?;
+    parse_composition_profile_str_with_norm(
+        &text,
+        expected_species,
+        &path.display().to_string(),
+    )
+}
+
+/// Parses a MESA composition relax profile from text, returning the largest
+/// normalized row-sum error (`None` when every row already summed to `1.0`).
 ///
 /// # Errors
 /// Species mismatch, malformed header or row, wrong row count, non-finite
-/// values, or non-increasing `xq`.
-pub fn parse_composition_profile_str(
+/// values, non-increasing `xq`, or row-sum check failure (`#2452`).
+pub fn parse_composition_profile_str_with_norm(
     text: &str,
     expected_species: usize,
     label: &str,
-) -> Result<Vec<PmProfile>, String> {
+) -> Result<(Vec<PmProfile>, Option<f64>), String> {
     let mut lines = text.lines().filter(|l| !l.trim().is_empty());
     let header = lines
         .next()
@@ -1259,13 +1383,30 @@ pub fn parse_composition_profile_str(
             col.push(parse_fortran_f64(tok, &rlabel)?);
         }
     }
-    cols.into_iter()
+    let max_err = validate_and_normalize_target_rows(&mut cols, label)?;
+    let profs = cols
+        .into_iter()
         .enumerate()
         .map(|(j, y)| {
             PmProfile::new(x.clone(), y)
                 .map_err(|e| format!("{label} species {j}: {e}"))
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((profs, max_err))
+}
+
+/// Parses a MESA composition relax profile from text.
+///
+/// # Errors
+/// Species mismatch, malformed header or row, wrong row count, non-finite
+/// values, non-increasing `xq`, or row-sum check failure (`#2452`).
+pub fn parse_composition_profile_str(
+    text: &str,
+    expected_species: usize,
+    label: &str,
+) -> Result<Vec<PmProfile>, String> {
+    parse_composition_profile_str_with_norm(text, expected_species, label)
+        .map(|(profs, _)| profs)
 }
 
 /// `do_relax_composition` (`star/private/relax.f90:316-545`): relaxes cell
@@ -1282,6 +1423,9 @@ pub struct RelaxComposition {
     /// Per-species target profiles over cell-center exterior mass fraction
     /// `xq`.
     pub profiles: Vec<PmProfile>,
+    /// Largest normalized target row-sum error `|sum(X) - 1.0|` (`None` when
+    /// every row already summed to `1.0`).
+    pub max_norm_err: Option<f64>,
     prev_dt: Option<f64>,
 }
 
@@ -1294,7 +1438,7 @@ impl RelaxComposition {
     pub fn new(
         num_steps: i64,
         timescale_s: f64,
-        profiles: Vec<PmProfile>,
+        mut profiles: Vec<PmProfile>,
     ) -> Result<Self, String> {
         if !timescale_s.is_finite() {
             return Err(format!(
@@ -1305,6 +1449,10 @@ impl RelaxComposition {
         if profiles.is_empty() {
             return Err("relax_composition: empty species profiles".to_owned());
         }
+        let max_norm_err = validate_and_normalize_target_profiles(
+            &mut profiles,
+            "relax_composition",
+        )?;
         let steps = if timescale_s < 0.0 {
             match u64::try_from(num_steps) {
                 Ok(n) if n > 0 => n,
@@ -1322,8 +1470,27 @@ impl RelaxComposition {
             num_steps: steps,
             timescale_s,
             profiles,
+            max_norm_err,
             prev_dt: None,
         })
+    }
+
+    /// Attaches a pre-normalization row-sum error reported by the parser.
+    #[must_use]
+    pub const fn with_max_norm_err(mut self, err: Option<f64>) -> Self {
+        if let Some(e) = err {
+            self.max_norm_err = match self.max_norm_err {
+                Some(cur) if cur > e => Some(cur),
+                _ => Some(e),
+            };
+        }
+        self
+    }
+
+    /// Largest normalized target row-sum error `|sum(X) - 1.0|`.
+    #[must_use]
+    pub const fn max_norm_err(&self) -> Option<f64> {
+        self.max_norm_err
     }
 
     fn lambda(&self, model: u64, dt: f64) -> f64 {
@@ -1373,10 +1540,14 @@ impl RelaxComposition {
             // MESA `adjust_xa` (`relax.f90:478-509`) relies on
             // `adjust_mesh.f90:109` (`clean_up_fractions`); normalizing per
             // cell keeps `sum(X) == 1` even when remesh is deferred.
-            if sum > 0.0 {
-                for j in 0..self.profiles.len() {
-                    x.set(j, k, x.get(j, k) / sum);
-                }
+            if !(sum.is_finite() && sum > 0.0) {
+                return Err(format!(
+                    "relax_composition: cell {k} blended mass-fraction sum is \
+                     non-positive or non-finite ({sum:e})"
+                ));
+            }
+            for j in 0..self.profiles.len() {
+                x.set(j, k, x.get(j, k) / sum);
             }
         }
         Ok(lam)
@@ -2278,5 +2449,78 @@ mod tests {
                 x0 + x1
             );
         }
+    }
+
+    #[test]
+    fn parse_and_new_validate_target_row_sums_and_track_max_norm_err() {
+        // |sum - 1| = 0.1 > 1e-2 refused naming file and row index.
+        let bad_sum = "2 2\n0.0 0.7 0.3\n1.0 0.5 0.4\n";
+        let err = parse_composition_profile_str(bad_sum, 2, "bad_comp.dat")
+            .unwrap_err();
+        assert!(
+            err.contains("bad_comp.dat") && err.contains("row 1"),
+            "unexpected err: {err}"
+        );
+
+        // sum(|X|) = 11.0 > 10.0 refused even when sum(X) == 1.0.
+        let bad_abs = "2 2\n0.0 0.7 0.3\n1.0 6.0 -5.0\n";
+        let err_abs = parse_composition_profile_str(bad_abs, 2, "abs_comp.dat")
+            .unwrap_err();
+        assert!(
+            err_abs.contains("abs_comp.dat")
+                && err_abs.contains("row 1")
+                && err_abs.contains("sum(|X|)"),
+            "unexpected err: {err_abs}"
+        );
+
+        // Small error 3e-3 is normalized onto simplex and returned.
+        let ok = "2 2\n0.0 0.7 0.3\n1.0 0.602 0.401\n";
+        let (profs, max_err) =
+            parse_composition_profile_str_with_norm(ok, 2, "ok_comp.dat")
+                .expect("within 1e-2");
+        assert!(
+            (profs[0].eval_at(1.0) + profs[1].eval_at(1.0) - 1.0).abs()
+                <= 1.0e-15
+        );
+        let max_err = max_err.expect("recorded");
+        assert!((max_err - 3.0e-3).abs() <= 1.0e-14, "max_err={max_err:e}");
+        let op_norm = RelaxComposition::new(5, 0.0, profs)
+            .unwrap()
+            .with_max_norm_err(Some(max_err));
+        assert_eq!(op_norm.max_norm_err(), Some(max_err));
+
+        // 1e-16 off from 1.0 is accepted and normalized.
+        let tiny = format!(
+            "2 2\n0.0 0.7 0.3\n1.0 0.6 {}\n",
+            0.4 + 2.220_446_049_250_313e-16
+        );
+        let (tiny_profs, tiny_err) =
+            parse_composition_profile_str_with_norm(&tiny, 2, "tiny.dat")
+                .expect("1e-16 accepted");
+        assert!(tiny_err.is_some_and(|e| e > 0.0 && e < 1.0e-14));
+        assert!(
+            (tiny_profs[0].eval_at(1.0) + tiny_profs[1].eval_at(1.0) - 1.0)
+                .abs()
+                <= 1.0e-15
+        );
+
+        // Non-positive cell sum in blend returns Err naming cell index.
+        let op_zero =
+            RelaxComposition::new(5, 1.0, op_norm.profiles.clone()).unwrap();
+        let mut x_zero = spyres_next_engine::state::SpeciesMajor::zeros(2, 2);
+        x_zero.set(0, 0, 0.5);
+        x_zero.set(1, 0, 0.5);
+        let err_zero =
+            op_zero.blend(1, 0.0, &[1.0, 1.0], &mut x_zero).unwrap_err();
+        assert!(
+            err_zero.contains("cell 1"),
+            "expected cell index in err: {err_zero}"
+        );
+
+        // RelaxComposition::new also rejects |sum - 1| > 1e-2.
+        let p0 = PmProfile::new(vec![0.0, 1.0], vec![0.7, 0.5]).unwrap();
+        let p1 = PmProfile::new(vec![0.0, 1.0], vec![0.3, 0.4]).unwrap();
+        let err_new = RelaxComposition::new(5, -1.0, vec![p0, p1]).unwrap_err();
+        assert!(err_new.contains("row 1"), "unexpected err: {err_new}");
     }
 }

@@ -121,6 +121,10 @@ const FORM2_SUM_DX_HARD_CAP: f64 = 1.0e-6;
 /// `form2_sum_dx_over_1e9`).
 const FORM2_SUM_DX_WARN_TOL: f64 = 1.0e-9;
 
+/// Floor on `u_g = f64::EPSILON * gross_flow` below which `diff / u_g` is not
+/// recorded into `max_sum_dx_over_ug` (avoids amplifying cool-cell noise).
+pub const FORM2_UG_REPORT_FLOOR: f64 = 1.0e-9;
+
 /// Hard block-and-species matter-conservation limit relative to `block_mass`.
 ///
 /// Guards against lagged-rate or non-conservative mixing errors across active
@@ -973,7 +977,7 @@ where
             ),
         });
     }
-    if u_g > 0.0 {
+    if u_g > FORM2_UG_REPORT_FLOOR {
         let over_ug = diff / u_g;
         if over_ug > stats.max_sum_dx_over_ug {
             stats.max_sum_dx_over_ug = over_ug;
@@ -2057,5 +2061,48 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(err4.contains("asks for more than 1.0e-6"), "got: {err4}");
+    }
+
+    #[test]
+    fn form2_ug_report_floor_ignores_cool_cells_and_records_stiff_cells() {
+        let xa = [0.5_f64, 0.5, 0.0];
+        let ev =
+            |x: &[f64], calls: &mut u64| -> Result<(f64, f64), MicroError> {
+                *calls += 1;
+                Ok((x[0] * 1.0e16 + x[1] * 2.0e16, 1.0e8))
+            };
+        // Cool cell: gross_flow = 1e-8 -> u_g ~ 2.22e-24 <= 1e-9 -> ignored.
+        let mut st_cool = MixHeatStats::default();
+        eval_dh_dx_form2_with(
+            &xa,
+            &[0.5, -0.5 + 1.0e-15, 0.0],
+            1.0e30,
+            1,
+            1.0e-8,
+            false,
+            &mut st_cool,
+            ev,
+        )
+        .expect("cool cell passes");
+        assert_eq!(st_cool.max_sum_dx_over_ug, 0.0);
+
+        // Stiff cell: gross_flow = 1e8 -> u_g ~ 2.22e-8 > 1e-9 -> recorded.
+        let mut st_stiff = MixHeatStats::default();
+        eval_dh_dx_form2_with(
+            &xa,
+            &[0.5, -0.5 + 1.0e-8, 0.0],
+            1.0e30,
+            4,
+            1.0e8,
+            false,
+            &mut st_stiff,
+            ev,
+        )
+        .expect("stiff cell passes");
+        assert!(
+            st_stiff.max_sum_dx_over_ug > 0.4
+                && st_stiff.max_sum_dx_over_ug < 0.5
+        );
+        assert_eq!(st_stiff.max_sum_dx_over_ug_zone, 4);
     }
 }
