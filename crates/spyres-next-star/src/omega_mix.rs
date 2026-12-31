@@ -238,7 +238,30 @@ pub fn mix_omega_with_torque(
     sig_j: &[f64],
     dt_total: f64,
     extra_jdot: Option<&[f64]>,
+    recalc: Option<Recalc<'_>>,
+) -> Result<OmegaMix, String> {
+    mix_omega_with_torque_with_observer(
+        omega, i_rot, dm, sig_omega, sig_j, dt_total, extra_jdot, recalc, None,
+    )
+}
+
+/// [`mix_omega_with_torque`], optionally invoking `on_substep(dt_sub)` after
+/// each converged substep so callers can accumulate substep-duration-weighted
+/// diagnostics or mean diffusivities without modifying the solver.
+///
+/// # Errors
+/// As [`mix_omega_with_torque`].
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn mix_omega_with_torque_with_observer(
+    omega: &[f64],
+    i_rot: &[f64],
+    dm: &[f64],
+    sig_omega: &[f64],
+    sig_j: &[f64],
+    dt_total: f64,
+    extra_jdot: Option<&[f64]>,
     mut recalc: Option<Recalc<'_>>,
+    mut on_substep: Option<&mut dyn FnMut(f64)>,
 ) -> Result<OmegaMix, String> {
     let nz = omega.len();
     for (what, n) in [
@@ -366,6 +389,9 @@ pub fn mix_omega_with_torque(
         }
         time += dt;
         dt_prev = dt.to_f64();
+        if let Some(obs) = on_substep.as_mut() {
+            obs(dt_prev);
+        }
     }
     let j_rot: Vec<f64> = w.iter().zip(i_rot).map(|(a, b)| a * b).collect();
     let angular_momentum = dmb.iter().zip(&j_rot).map(|(a, b)| a * b).sum();

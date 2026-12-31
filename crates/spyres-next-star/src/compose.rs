@@ -2553,6 +2553,25 @@ impl Composer {
                             &g_jac,
                         ))
                     };
+                    if let Some(ref b) = blocks {
+                        if crate::diag::conv_mix_active() {
+                            if let Some(he4) = self
+                                .net
+                                .species
+                                .names()
+                                .iter()
+                                .position(|s| s == "he4")
+                            {
+                                let moved = crate::mix_heat::he_mix_moved_g(
+                                    b, &state.dm, he4,
+                                );
+                                crate::diag::set(
+                                    "he_mix_moved_g",
+                                    format!("{moved:.4e}"),
+                                );
+                            }
+                        }
+                    }
                     if let Ok(mut g) = slot.lock() {
                         *g = blocks;
                     }

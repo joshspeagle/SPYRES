@@ -4454,10 +4454,10 @@ fn explicit_f64_skye_default_explains_single_precision_fast_eos_bypass() {
     let mut cfg =
         spyres_next_star::recipe::StarConfig::new("basic.net", 0.02, 1.8)
             .eos_config();
-    cfg.skye.log_rho_min_for_any_skye = 2.3_f64;
+    cfg.pc.log_rho2_pc_limit = f64::from(2.8_f32);
     let reason = spyres_next_eos::fast::fast_eos_off_reason(&cfg)
-        .expect("2.3_f64 differs from f64::from(2.3_f32)");
-    assert!(reason.contains("logRho_min_for_any_Skye"), "{reason}");
+        .expect("f64::from(2.8_f32) differs from 2.8_f64");
+    assert!(reason.contains("logRho2_PC_limit"), "{reason}");
     assert!(reason.contains("single-precision"), "{reason}");
     assert!(reason.contains("~1e-8 difference"), "{reason}");
 }

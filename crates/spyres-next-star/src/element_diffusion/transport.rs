@@ -585,8 +585,17 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 work,
             );
         }
-        let formed = self.mixing.form::<P>(state, derived, dt, work)?;
-        self.mixing.omega_first_half::<P>(state, dt)?;
+        let mut formed = self.mixing.form::<P>(state, derived, dt, work)?;
+        if let Some((mean_d_mix, _mean_d_rot)) =
+            self.mixing.omega_first_half::<P>(state, dt)?
+        {
+            self.mixing.apply_species_d_follow::<P>(
+                &mut formed,
+                &mean_d_mix,
+                state,
+                dt,
+            )?;
+        }
         // A later pass of the same try restarts the coupled solve from the
         // try's start composition, already diffused.
         #[allow(clippy::float_cmp)]

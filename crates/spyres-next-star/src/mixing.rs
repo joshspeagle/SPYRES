@@ -587,6 +587,14 @@ pub struct Formed {
     /// The faces' mixing classes as formed (`nz`; face 0 unused): what the
     /// element diffusion's calls take as the convective core (`#2411`).
     pub class: Vec<MixClass>,
+    /// Face geometry `(4 pi r^2 rho_face)^2 / dm_bar` (empty unless
+    /// `STAR_SPECIES_D=follow` is active with a following rotation hook).
+    pub geom: Vec<f64>,
+    /// Mixing boundaries saved when `geom` is populated.
+    pub bdys: Vec<MixBdy>,
+    /// Whether `form()` reused an already-stored first-pass `a` for this
+    /// `(age, dt)` (`keep_first_pass_d`).
+    pub held_first_pass: bool,
 }
 
 impl ConvectiveMixing {
@@ -922,6 +930,15 @@ impl ConvectiveMixing {
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);
+        let want_geom = self
+            .rotation_hook
+            .as_ref()
+            .is_some_and(|h| h.species_d_follow && h.follow);
+        let mut geom = if want_geom {
+            vec![0.0; nz + 1]
+        } else {
+            Vec::new()
+        };
         let mut a = vec![0.0; nz + 1];
         let mut d_face = vec![0.0; nz];
         let mut floor_only = vec![false; nz];
@@ -970,6 +987,10 @@ impl ConvectiveMixing {
                 let r = P::exp(state.ln_r[k]);
                 let s = FOUR_PI * r * r * prof[k].0;
                 let dm_bar = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                let g = s * s / dm_bar;
+                if want_geom {
+                    geom[k] = g;
+                }
                 a[k] = s * s * t.d[k] / dm_bar;
             }
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
@@ -1207,6 +1228,14 @@ impl ConvectiveMixing {
                 }
             }
         }
+        if !held && state.j_rot.is_some() && crate::diag::enabled() {
+            let layers =
+                crate::diag::conv_layers(&state.dm, state.inner.m, |k| {
+                    classes[k] == MixClass::Convective
+                });
+            let mc_msun = core.map_or(f64::NAN, |m| m / crate::consts::M_SUN);
+            crate::diag::set_conv_layers_mix(layers, mc_msun);
+        }
         if let (Some(f), false) = (&self.face_d, held) {
             if let Ok(mut v) = f.lock() {
                 v.clone_from(&d_face);
@@ -1332,7 +1361,85 @@ impl ConvectiveMixing {
             d_face,
             grad_t,
             class: classes,
+            geom,
+            bdys: if want_geom { bdys } else { Vec::new() },
+            held_first_pass: held,
         })
+    }
+
+    pub(crate) fn apply_species_d_follow<P: MathPolicy>(
+        &mut self,
+        formed: &mut Formed,
+        mean_d_mix: &[f64],
+        state: &State,
+        dt: f64,
+    ) -> Result<(), EngineError> {
+        let nz = state.n_zones();
+        if formed.geom.len() != nz + 1 || mean_d_mix.len() != nz {
+            return Ok(());
+        }
+        if !formed.held_first_pass {
+            for k in 1..nz {
+                let d = if mean_d_mix[k] < 1e-10 {
+                    0.0
+                } else {
+                    mean_d_mix[k]
+                };
+                formed.d_face[k] = d;
+                formed.a[k] = formed.geom[k] * d;
+            }
+            if self.remove_singletons {
+                remove_singletons(&mut formed.a, &state.dm);
+            }
+            if limit_sig(&mut formed.a, &state.dm, dt, self.sig_term_limit) {
+                self.limit_sig_high_tc::<P>(
+                    &mut formed.a,
+                    &formed.bdys,
+                    state,
+                    dt,
+                )?;
+            }
+            if self.keep_first_pass_d {
+                self.first_pass = Some((
+                    state.age,
+                    dt,
+                    formed.a.clone(),
+                    formed.class.clone(),
+                ));
+            }
+            if let Some(f) = &self.face_d {
+                if let Ok(mut v) = f.lock() {
+                    v.clone_from(&formed.d_face);
+                }
+            }
+            if let Some(f) = &self.end_mix_diag {
+                if let Ok(mut v) = f.lock() {
+                    if let Some(diag) = v.as_mut() {
+                        diag.d_mix.clone_from(&formed.d_face);
+                    }
+                }
+            }
+        } else if self.keep_first_pass_d {
+            let _ = apply_first_pass_hold(
+                &mut self.first_pass,
+                state.age,
+                dt,
+                &mut formed.a,
+                &formed.class,
+            );
+        }
+        if let Some(f) = &self.mixed_faces {
+            if let Ok(mut v) = f.lock() {
+                v.clear();
+                v.extend(formed.a.iter().map(|x| *x > 0.0));
+            }
+        }
+        if let Some(f) = &self.face_sig {
+            if let Ok(mut v) = f.lock() {
+                v.clone_from(&formed.a);
+            }
+        }
+        Ok(())
     }
 
     /// The second half of a transport call: mixes `state` with `formed`
@@ -1395,8 +1502,31 @@ impl ConvectiveMixing {
         if let (Some(slot), Some(xb)) = (&self.mix_flux, &x_before) {
             let blocks =
                 crate::mix_heat::build_mix_blocks_pure(a, nz, xb, &cols);
+            if crate::diag::conv_mix_active() {
+                if let Some(he4) = crate::diag::he4_index() {
+                    let moved = crate::mix_heat::he_mix_moved_g(
+                        &blocks, &state.dm, he4,
+                    );
+                    crate::diag::set("he_mix_moved_g", format!("{moved:.4e}"));
+                }
+            }
             if let Ok(mut g) = slot.lock() {
                 *g = Some(blocks);
+            }
+        } else if crate::diag::conv_mix_active() {
+            if let (Some(xb), Some(he4)) = (&x_before, crate::diag::he4_index())
+            {
+                let mut sum = 0.0_f64;
+                if let (Some(xa_he), Some(xb_he)) = (cols.get(he4), xb.get(he4))
+                {
+                    for k in 0..nz {
+                        sum += state.dm[k] * (xa_he[k] - xb_he[k]).abs();
+                    }
+                }
+                crate::diag::set(
+                    "he_mix_moved_g",
+                    format!("{:.4e}", 0.5 * sum),
+                );
             }
         }
         Ok(())
@@ -1808,8 +1938,17 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
-        let formed = self.form::<P>(state, derived, dt, work)?;
-        self.omega_first_half::<P>(state, dt)?;
+        let mut formed = self.form::<P>(state, derived, dt, work)?;
+        if let Some((mean_d_mix, _mean_d_rot)) =
+            self.omega_first_half::<P>(state, dt)?
+        {
+            self.apply_species_d_follow::<P>(
+                &mut formed,
+                &mean_d_mix,
+                state,
+                dt,
+            )?;
+        }
         let before = self
             .edge
             .as_ref()

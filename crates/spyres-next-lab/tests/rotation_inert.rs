@@ -640,6 +640,35 @@ fn the_rotational_smoothing_widths_are_honoured() {
         "{:?}",
         class_of(&c, "smooth_am_nu_rot")
     );
+    // Also inert on a near-ZAMS rotation start when `am_nu_rot_flag` is off.
+    let s_nz = Scratch::new(
+        "smooth_nz",
+        "  near_zams_relax_omega_div_omega_crit = .true.\n",
+        "  smooth_am_nu_rot = 5\n",
+        &[],
+    );
+    let c_nz = s_nz.read();
+    assert!(
+        matches!(class_of(&c_nz, "smooth_am_nu_rot"), Class::InertByCase(w) if w.contains("am_nu_rot_flag")),
+        "{:?}",
+        class_of(&c_nz, "smooth_am_nu_rot")
+    );
+    // And inert on a reloaded spinning start (`evolved(v) == false`,
+    // `new_rotation_flag = .true.`, `change_rotation_flag = .false.`,
+    // `near_zams_relax_omega_div_omega_crit = .false.`, `am_nu_rot_flag` off).
+    let s_reload = Scratch::new(
+        "smooth_reload",
+        "  new_rotation_flag = .true.\n  change_rotation_flag = .false.\n  \
+         near_zams_relax_omega_div_omega_crit = .false.\n",
+        "  smooth_am_nu_rot = 5\n",
+        &[],
+    );
+    let c_reload = s_reload.read();
+    assert!(
+        matches!(class_of(&c_reload, "smooth_am_nu_rot"), Class::InertByCase(w) if w.contains("am_nu_rot_flag")),
+        "{:?}",
+        class_of(&c_reload, "smooth_am_nu_rot")
+    );
 }
 
 #[test]

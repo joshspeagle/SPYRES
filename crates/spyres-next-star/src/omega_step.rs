@@ -18,7 +18,7 @@ use spyres_next_engine::state::State;
 use spyres_next_num::MathPolicy;
 
 use crate::hooks::{check_other_torque, OtherTorqueRule, OtherTorqueView};
-use crate::omega_mix::{dm_bar, mix_omega_with_torque, sigmas};
+use crate::omega_mix::{dm_bar, mix_omega_with_torque_with_observer, sigmas};
 use crate::rotation::{
     enclosed_masses, total_angular_momentum, RotationInfo, StructureRotation,
 };
@@ -60,6 +60,10 @@ pub fn solve_omega_mix<P: MathPolicy>(
 
 /// `D_ST` and `nu_ST` (cm^2 s^-1, per face) of the last substep.
 pub type StEnd = (Vec<f64>, Vec<f64>);
+
+/// Substep-duration-weighted mean `(d_mix, d_mix_rotation)` (`cm^2 s^-1`, per
+/// face) accumulated during `omega_first_half` when `STAR_SPECIES_D=follow`.
+pub type MeanSpeciesD = (Vec<f64>, Vec<f64>);
 
 /// Photospheric surface-average rotation inputs supplied to `other_torque`
 /// (`set_surf_avg_rotation_info`, `hydro_rotation.f90:588-739`).
@@ -108,6 +112,31 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
     mstar_dot: f64,
     surf: Option<TorqueSurface>,
 ) -> Result<(JTotals, Option<StEnd>), String> {
+    let (totals, end, _) = solve_omega_mix_with_torque_and_species::<P>(
+        state, rot, p, dt_total, follow, torque, mstar_dot, surf, false,
+    )?;
+    Ok((totals, end))
+}
+
+/// [`solve_omega_mix_with_torque`], optionally accumulating the
+/// substep-duration-weighted mean `(d_mix, d_mix_rotation)` when
+/// `record_species_d` is `true` and `follow` is `Some`. Returns `None` if no
+/// face changed across substeps so callers stay bit-identical.
+///
+/// # Errors
+/// As [`solve_omega_mix_with_torque`].
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn solve_omega_mix_with_torque_and_species<P: MathPolicy>(
+    state: &mut State,
+    rot: &StructureRotation,
+    p: &RotationProducts,
+    dt_total: f64,
+    follow: Option<&FollowKit>,
+    torque: Option<&OtherTorqueRule>,
+    mstar_dot: f64,
+    surf: Option<TorqueSurface>,
+    record_species_d: bool,
+) -> Result<(JTotals, Option<StEnd>, Option<MeanSpeciesD>), String> {
     let nz = state.n_zones();
     let j_rot = state
         .j_rot
@@ -121,7 +150,7 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
     }
     let j0 = total_angular_momentum(state);
     if dt_total <= 0.0 {
-        return Ok(((j0, j0), None));
+        return Ok(((j0, j0), None, None));
     }
     let r: Vec<f64> = state.ln_r.iter().map(|v| P::exp(*v)).collect();
     let rho: Vec<f64> = state.ln_rho.iter().map(|v| P::exp(*v)).collect();
@@ -165,6 +194,44 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
         AM_SIG_TERM_LIMIT,
     )?;
     let mut st_now: StEnd = (p.d_st.clone(), p.nu_st.clone());
+    let track_d = record_species_d
+        && follow.is_some()
+        && p.d_mix.len() == nz
+        && p.d_mix_rotation.len() == nz;
+    let cur_d_mix = std::cell::RefCell::new(if track_d {
+        p.d_mix.clone()
+    } else {
+        Vec::new()
+    });
+    let cur_d_rot = std::cell::RefCell::new(if track_d {
+        p.d_mix_rotation.clone()
+    } else {
+        Vec::new()
+    });
+    let mut acc_mix = if track_d {
+        vec![0.0_f64; nz]
+    } else {
+        Vec::new()
+    };
+    let mut acc_rot = if track_d {
+        vec![0.0_f64; nz]
+    } else {
+        Vec::new()
+    };
+    let mut chg_mix = if track_d { vec![false; nz] } else { Vec::new() };
+    let mut chg_rot = if track_d { vec![false; nz] } else { Vec::new() };
+    let track_d_diag = track_d && crate::diag::enabled();
+    let mut d_min = if track_d_diag {
+        p.d_mix.clone()
+    } else {
+        Vec::new()
+    };
+    let mut d_max = if track_d_diag {
+        p.d_mix.clone()
+    } else {
+        Vec::new()
+    };
+    let mut time_sum = 0.0_f64;
     let out = if let Some(kit) = follow {
         let mut recalc = |w: &[f64], dt: f64| {
             let c = kit.coeffs(w, dt, (&st_now.0, &st_now.1))?;
@@ -177,10 +244,36 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
                 dt_total,
                 AM_SIG_TERM_LIMIT,
             )?;
+            if track_d {
+                cur_d_mix.borrow_mut().clone_from(&c.d_mix);
+                cur_d_rot.borrow_mut().clone_from(&c.d_mix_rotation);
+            }
             st_now = (c.d_st, c.nu_st);
             Ok(sg)
         };
-        mix_omega_with_torque(
+        let mut obs = |dt_sub: f64| {
+            if !track_d {
+                return;
+            }
+            time_sum += dt_sub;
+            let cm = cur_d_mix.borrow();
+            let cr = cur_d_rot.borrow();
+            for k in 0..nz {
+                if cm[k].to_bits() != p.d_mix[k].to_bits() {
+                    chg_mix[k] = true;
+                    acc_mix[k] += dt_sub * (cm[k] - p.d_mix[k]);
+                }
+                if cr[k].to_bits() != p.d_mix_rotation[k].to_bits() {
+                    chg_rot[k] = true;
+                    acc_rot[k] += dt_sub * (cr[k] - p.d_mix_rotation[k]);
+                }
+                if track_d_diag {
+                    d_min[k] = d_min[k].min(cm[k]);
+                    d_max[k] = d_max[k].max(cm[k]);
+                }
+            }
+        };
+        mix_omega_with_torque_with_observer(
             &info.omega,
             &info.i_rot,
             &state.dm,
@@ -189,9 +282,10 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
             dt_total,
             extra_jdot.as_deref(),
             Some(&mut recalc),
+            if track_d { Some(&mut obs) } else { None },
         )?
     } else {
-        mix_omega_with_torque(
+        mix_omega_with_torque_with_observer(
             &info.omega,
             &info.i_rot,
             &state.dm,
@@ -200,11 +294,84 @@ pub fn solve_omega_mix_with_torque<P: MathPolicy>(
             dt_total,
             extra_jdot.as_deref(),
             None,
+            None,
         )?
     };
     state.j_rot = Some(out.j_rot);
     let end = follow.map(|_| st_now);
-    Ok(((j0, total_angular_momentum(state)), end))
+    let mean_d = if track_d
+        && time_sum > 0.0
+        && (chg_mix.iter().any(|&b| b) || chg_rot.iter().any(|&b| b))
+    {
+        let mm: Vec<f64> = (0..nz)
+            .map(|k| {
+                if chg_mix[k] {
+                    (p.d_mix[k] + acc_mix[k] / time_sum).max(0.0)
+                } else {
+                    p.d_mix[k]
+                }
+            })
+            .collect();
+        let mr: Vec<f64> = (0..nz)
+            .map(|k| {
+                if chg_rot[k] {
+                    (p.d_mix_rotation[k] + acc_rot[k] / time_sum).max(0.0)
+                } else {
+                    p.d_mix_rotation[k]
+                }
+            })
+            .collect();
+        Some((mm, mr))
+    } else {
+        None
+    };
+    if track_d_diag && time_sum > 0.0 {
+        if let Some(he4) = crate::diag::he4_index() {
+            const D_FLOOR: f64 = 1e-10;
+            let x_he = state.x.species(he4);
+            let mut j_he = vec![0.0_f64; nz];
+            let mut j_max = 0.0_f64;
+            for k in 1..nz {
+                let d_m = if chg_mix[k] {
+                    (p.d_mix[k] + acc_mix[k] / time_sum).max(0.0)
+                } else {
+                    p.d_mix[k]
+                };
+                let area_rho = crate::consts::FOUR_PI * r[k] * r[k] * rho[k];
+                let dm_face = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                if dm_face > 0.0 {
+                    let j = area_rho
+                        * area_rho
+                        * d_m
+                        * (x_he[k] - x_he[k - 1]).abs()
+                        / dm_face;
+                    j_he[k] = j;
+                    if j > j_max {
+                        j_max = j;
+                    }
+                }
+            }
+            let (mut best_w, mut best_unw, mut best_k) = (0.0_f64, 0.0_f64, 0);
+            if j_max > 0.0 {
+                for (k, &j) in j_he.iter().enumerate().skip(1) {
+                    let hi = d_max[k].max(D_FLOOR);
+                    let lo = d_min[k].max(D_FLOOR);
+                    let unw = (hi / lo).ln().abs();
+                    let weighted = (j / j_max) * unw;
+                    if weighted > best_w {
+                        best_w = weighted;
+                        best_unw = unw;
+                        best_k = k;
+                    }
+                }
+            }
+            crate::diag::set(
+                "follow_dlnD_he_w",
+                format!("{best_w:.3e} (unw={best_unw:.3e} face={best_k})"),
+            );
+        }
+    }
+    Ok(((j0, total_angular_momentum(state)), end, mean_d))
 }
 
 /// MESA's conservation check on a call's totals (`:296-313`): a relative

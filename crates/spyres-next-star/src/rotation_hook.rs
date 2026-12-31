@@ -52,6 +52,12 @@ pub struct RotationProducts {
     pub d_st: Vec<f64>,
     /// `nu_ST` per face.
     pub nu_st: Vec<f64>,
+    /// Start-of-try total `D_mix` (`cm^2 s^-1`, per face) for
+    /// `STAR_SPECIES_D=follow`.
+    pub d_mix: Vec<f64>,
+    /// Start-of-try rotational `D_mix_rotation` (`cm^2 s^-1`, per face) for
+    /// `STAR_SPECIES_D=follow`.
+    pub d_mix_rotation: Vec<f64>,
     /// Cell opacities (`cm^2 g^-1`) cached only when `other_torque` is active
     /// so surface rotation averages (`omega_avg_surf`, `v_rot_avg_surf`) can
     /// be evaluated without recomputing opacity.
@@ -99,6 +105,10 @@ pub struct RotationHook {
     /// [`crate::rotation_run::RotationRun::st_follow`] and the
     /// Spruit-Tayler mixing (`D_ST_factor > 0`) are.
     pub follow: bool,
+    /// When [`Self::follow`] is on, whether species mixing uses the
+    /// substep-duration-weighted mean `D_mix` from `first_half`
+    /// (`STAR_SPECIES_D=follow`).
+    pub species_d_follow: bool,
     /// The try's held inputs, when [`Self::follow`] is on.
     kit: Arc<Mutex<Option<Arc<crate::rotation_follow::FollowKit>>>>,
     /// Optional explicit torque hook (`other_torque`, `cm^2 s^-2`).
@@ -188,11 +198,12 @@ fn st_previous(pm: Option<&StInfo>, doing_relax: bool) -> StPrevious<'_> {
 /// bits before and after it. A later pass of the same try finds the
 /// trial's `j_rot` as the first half left it and takes no second one; a
 /// trial reset to the start (a retry at the same step) takes it again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FirstHalf {
     key: (u64, u64),
     before: Vec<u64>,
     after: Vec<u64>,
+    species_d: Option<crate::omega_step::MeanSpeciesD>,
 }
 
 /// The bits of `ln rho`, `ln T` and the mass fractions a cell
@@ -371,6 +382,7 @@ impl RotationHook {
             doing_relax: false,
             st_start: Arc::default(),
             follow: run.st_follow && run.mix.d_st_factor > 0.0,
+            species_d_follow: run.species_d_follow,
             kit: Arc::default(),
             other_torque: None,
             phot_surface: None,
@@ -500,9 +512,9 @@ impl RotationHook {
         state: &mut State,
         rot: &StructureRotation,
         dt: f64,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<crate::omega_step::MeanSpeciesD>, EngineError> {
         if !self.premix_omega {
-            return Ok(());
+            return Ok(None);
         }
         let bits = |s: &State| -> Vec<u64> {
             s.j_rot
@@ -520,7 +532,7 @@ impl RotationHook {
         let now = bits(state);
         if let Some(f) = done.as_ref().filter(|f| f.key == key) {
             if f.after == now {
-                return Ok(()); // a later pass of the try
+                return Ok(f.species_d.clone()); // a later pass of the try
             }
             // A pass of the same try whose `j_rot` is neither the start's
             // nor the first half's would take the first half twice.
@@ -538,17 +550,20 @@ impl RotationHook {
             self.mstar_dot.load(std::sync::atomic::Ordering::Acquire),
         );
         let surf = self.torque_surface::<P>(state, rot, &p)?;
-        let (totals, _) = crate::omega_step::solve_omega_mix_with_torque::<P>(
-            state,
-            rot,
-            &p,
-            0.5 * dt,
-            kit.as_deref(),
-            self.other_torque.as_ref().map(|s| &s.0),
-            mstar_dot,
-            surf,
-        )
-        .map_err(hook_error)?;
+        let record_d = self.species_d_follow && kit.is_some();
+        let (totals, _, mean_d) =
+            crate::omega_step::solve_omega_mix_with_torque_and_species::<P>(
+                state,
+                rot,
+                &p,
+                0.5 * dt,
+                kit.as_deref(),
+                self.other_torque.as_ref().map(|s| &s.0),
+                mstar_dot,
+                surf,
+                record_d,
+            )
+            .map_err(hook_error)?;
         // Matches MESA `solve_omega_mix.f90:293-305`: external torques
         // intentionally change `J_tot`.
         if self.other_torque.is_none() {
@@ -558,8 +573,9 @@ impl RotationHook {
             key,
             before: now,
             after: bits(state),
+            species_d: mean_d.clone(),
         });
-        Ok(())
+        Ok(mean_d)
     }
 
     /// The second half after the try's last structure solve
@@ -935,6 +951,8 @@ impl RotationHook {
                 d_es: out.d_es.clone(),
                 d_st: out.d_st.clone(),
                 nu_st: out.nu_st.clone(),
+                d_mix: out.d_mix.clone(),
+                d_mix_rotation: out.d_mix_rotation.clone(),
                 opacity: self.other_torque.is_some().then(|| kap.to_vec()),
             });
         }
@@ -948,10 +966,10 @@ impl crate::mixing::ConvectiveMixing {
         &self,
         state: &mut State,
         dt: f64,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<crate::omega_step::MeanSpeciesD>, EngineError> {
         match (&self.rotation_hook, &self.rotation) {
             (Some(h), Some(r)) => h.first_half::<P>(state, r, dt),
-            _ => Ok(()),
+            _ => Ok(None),
         }
     }
 

@@ -1093,6 +1093,7 @@ pub fn run_settings(
         ),
         retry_fault: 0,
         st_follow: true,
+        species_d_follow: true,
         near_zams: near_zams_start(v).map(|(_, _, target)| NearZams {
             lnuc_div_l_zams_limit: r("lnuc_div_l_zams_limit", 0.9),
             target,
@@ -1206,6 +1207,17 @@ pub(crate) fn classify(
             why: "j_rot_flag (and w_div_wc_flag with j_rot_flag) is not ported"
                 .to_owned(),
         });
+    }
+    if group == "controls"
+        && name == "smooth_am_nu_rot"
+        && !v.at_default(group, name, 1)
+        && !am_nu_rot_flag(v)
+    {
+        return Some(Class::InertByCase(
+            "read only with am_nu_rot_flag (mix_info.f90:1814, \
+             1842-1848), which the case leaves off"
+                .to_owned(),
+        ));
     }
     if evolved(v) {
         if honoured.is_some() && relax_init_key {
@@ -1378,16 +1390,6 @@ pub(crate) fn classify(
                     ),
                 },
             });
-        }
-        if group == "controls"
-            && name == "smooth_am_nu_rot"
-            && !am_nu_rot_flag(v)
-        {
-            return Some(Class::InertByCase(
-                "read only with am_nu_rot_flag (mix_info.f90:1814, \
-                 1842-1848), which the case leaves off"
-                    .to_owned(),
-            ));
         }
         let what = am_source(v, group, name).unwrap_or_else(|| {
             format!("acts with rotation ({})", only.unwrap_or("rotation"))

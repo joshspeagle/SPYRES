@@ -1538,6 +1538,23 @@ impl HistoryRow {
         );
         match walked {
             Ok(mut row) => {
+                if state.j_rot.is_some() && crate::diag::enabled() {
+                    let layers = crate::diag::conv_layers(
+                        &state.dm,
+                        state.inner.m,
+                        |k| match (speeds, &prof) {
+                            (Some(v), _) => v[k] > 0.0,
+                            (None, Some(p)) => p[k].1.d_mix.val() > 0.0,
+                            (None, None) => {
+                                unreachable!("a profile without speeds")
+                            }
+                        },
+                    );
+                    crate::diag::record_conv_layers_end(
+                        &layers,
+                        row.mass_conv_core,
+                    );
+                }
                 row.m_below_vesc =
                     state.u.is_some().then(|| m_below_vesc_msun(state, &[]));
                 row.unrotated_walks_marked(state, speeds.is_none())
@@ -1683,6 +1700,18 @@ impl HistoryRow {
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
             },
         )?;
+        if let Some(v) = speeds {
+            if state.j_rot.is_some() && crate::diag::enabled() {
+                let layers =
+                    crate::diag::conv_layers(&state.dm, state.inner.m, |k| {
+                        v[k] > 0.0
+                    });
+                crate::diag::record_conv_layers_end(
+                    &layers,
+                    row.mass_conv_core,
+                );
+            }
+        }
         let mut row = row.unrotated_walks_marked(state, speeds.is_none());
         row.m_below_vesc =
             state.u.is_some().then(|| m_below_vesc_msun(state, cgrav));
