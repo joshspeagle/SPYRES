@@ -10,7 +10,7 @@
 //!   full refresh's trajectory bit for bit; moving cache-kept cells too
 //!   stays within the cache's own tolerance.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::budget::{ErrorBudget, ErrorSource};
 use spyres_next_engine::dial::Accuracy;
@@ -19,8 +19,11 @@ use spyres_next_engine::state::State;
 use spyres_next_engine::RemeshRefresh;
 use spyres_next_num::{CostCounters, Exact};
 use spyres_next_star::consts::YEAR;
-use spyres_next_star::remesh::{PlanInputs, StarMesh};
-use spyres_next_star::run::{evolve, Micro, RunOutput};
+use spyres_next_star::hooks::{
+    Declaration, FinishView, HydroModeEdit, StarHooks, StepEdit,
+};
+use spyres_next_star::remesh::{MixedFaces, PlanInputs, StarMesh};
+use spyres_next_star::run::{evolve, evolve_hooked, Micro, RunOutput};
 use spyres_next_star::wind_mesh::WindMesh;
 use spyres_next_star::StarConfig;
 use spyres_next_toy::model::zams_model;
@@ -91,6 +94,7 @@ fn a_plan_from_handed_inputs_gives_its_own_evaluations_mesh_and_remap() {
         e: d.eos.e.val.clone(),
         eps_nuc: net.eps_nuc.val.clone(),
         eps_cats: net.eps_cats.clone(),
+        kap: d.kap.kap.val.clone(),
         exact: vec![true; s.n_zones()],
     };
     // A cell whose inputs differ in one bit, or whose values are marked
@@ -109,7 +113,10 @@ fn a_plan_from_handed_inputs_gives_its_own_evaluations_mesh_and_remap() {
     *handed.plan_inputs.lock().expect("slot") = Some(inputs);
     let reused = remesh(&mut handed, &s);
     assert_eq!(handed.plan_cells, (s.n_zones() as u64 - 2, 2));
-    assert!(handed.plan_inputs.lock().expect("slot").is_none(), "not taken");
+    assert!(
+        handed.plan_inputs.lock().expect("slot").is_none(),
+        "not taken"
+    );
     assert_eq!(fingerprint(&own), fingerprint(&reused));
 }
 
@@ -130,7 +137,10 @@ fn moving_the_cells_evaluated_at_their_state_gives_the_full_refresh_bits() {
     let exact = run(RemeshRefresh::Exact);
     assert_eq!(full.moved_cells, 0);
     assert!(exact.moved_cells > 0, "no cell moved: the check is empty");
-    assert_eq!(fingerprint(&full.final_state), fingerprint(&exact.final_state));
+    assert_eq!(
+        fingerprint(&full.final_state),
+        fingerprint(&exact.final_state)
+    );
     for (a, b) in full.history.iter().zip(&exact.history) {
         assert_eq!(format!("{a:?}"), format!("{b:?}"));
     }
@@ -153,4 +163,131 @@ fn moving_cache_kept_cells_too_stays_within_the_cache_tolerance() {
         let d = (a.log_l - b.log_l).abs();
         assert!(d < 1e-6, "model {}: log L differs by {d:e}", a.model_number);
     }
+}
+
+static U_ONLY_DECLARATION: Declaration = Declaration {
+    extras_sha256: "test",
+    controls: &[],
+    not_written: &[],
+    redo_or_retry: &[],
+    redo: &[],
+    other_hooks: &[],
+};
+
+struct UOnlyHydroEditHook {
+    edits: u64,
+    faces: Arc<Mutex<Vec<bool>>>,
+    baseline_refs: Option<usize>,
+}
+
+impl StarHooks for UOnlyHydroEditHook {
+    fn declaration(&self) -> &Declaration {
+        &U_ONLY_DECLARATION
+    }
+
+    fn edit_step(&mut self, view: &FinishView<'_>) -> Result<StepEdit, String> {
+        let refs = Arc::strong_count(&self.faces);
+        if let Some(base) = self.baseline_refs {
+            assert_eq!(
+                refs, base,
+                "mixed_faces Arc refcount changed on step {}: engine rebuilt",
+                view.state.model_number
+            );
+        } else {
+            assert!(refs >= 2, "expected shared mixed_faces held by engine");
+            self.baseline_refs = Some(refs);
+        }
+        self.edits += 1;
+        let mut s = view.state.clone();
+        let nz = s.n_zones();
+        let u = s.u.get_or_insert_with(|| vec![0.0; nz]);
+        let mid = u.len() / 2;
+        u[mid] = self.edits as f64;
+        Ok(StepEdit {
+            hydro_mode: Some(HydroModeEdit::default()),
+            state: Some(s),
+            ..StepEdit::default()
+        })
+    }
+}
+
+#[test]
+fn u_only_hydro_mode_edit_keeps_engine_and_runs_due_remeshes() {
+    const HOOK_EDITS: u64 = 5;
+    const HOOK_STEPS: u64 = HOOK_EDITS + 1;
+    let faces = Arc::new(Mutex::new(Vec::new()));
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.remesh = true;
+    cfg.remesh_refresh = RemeshRefresh::Exact;
+    cfg.first_model_of_run = true;
+    cfg.mesa_limits = true;
+    let mut s = start();
+    s.dt = 10.0;
+    s.u = Some(vec![0.0; s.n_zones()]);
+
+    cfg.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
+    cfg.start_energy = spyres_next_star::recipe::StartEnergy::Held;
+    cfg.time_scheme = spyres_next_star::physics::TimeScheme::BackwardEuler;
+    cfg.total_work = spyres_next_star::physics::TotalWork::EndPressure;
+    cfg.u_flag = Some(true);
+    cfg.momentum_outer_bc = false;
+    cfg.riemann = spyres_next_star::physics::Riemann {
+        compression_bc: true,
+        dprad_form: true,
+        ..spyres_next_star::physics::Riemann::MESA_DEFAULTS
+    };
+    cfg.amr.use_split_merge_amr = true;
+    cfg.amr.split_merge_amr_okay_to_split_1 = false;
+    cfg.amr.split_merge_amr_nz_baseline = s.n_zones() as i64;
+    cfg.amr.split_merge_amr_mesh_delta_coeff = 1.0;
+    cfg.amr.split_merge_amr_max_long = 1.5;
+    cfg.amr.split_merge_amr_max_short = 1.5;
+    cfg.mixed_faces = Some(MixedFaces(Arc::clone(&faces)));
+
+    let plain_cfg = cfg.clone();
+    let mut hook = UOnlyHydroEditHook {
+        edits: 0,
+        faces: Arc::clone(&faces),
+        baseline_refs: None,
+    };
+    let out_hooked = evolve_hooked::<Exact>(
+        &cfg,
+        s.clone(),
+        0.0,
+        HOOK_STEPS,
+        |_, _, _| {},
+        Some(&mut hook),
+    )
+    .expect("hooked run");
+    let out_plain =
+        evolve::<Exact>(&plain_cfg, s, 0.0, HOOK_STEPS, |_, _, _| {})
+            .expect("plain run");
+
+    assert_eq!(
+        out_hooked.steps.len() as u64,
+        HOOK_STEPS,
+        "hooked stopped early: {}",
+        out_hooked.stop
+    );
+    assert_eq!(hook.edits, HOOK_EDITS);
+    assert!(hook.baseline_refs.is_some());
+    let hooked_remeshes: Vec<bool> = out_hooked
+        .steps
+        .iter()
+        .map(|st| st.remap.is_some())
+        .collect();
+    let plain_remeshes: Vec<bool> = out_plain
+        .steps
+        .iter()
+        .map(|st| st.remap.is_some())
+        .collect();
+    assert!(
+        !hooked_remeshes[0],
+        "expected first_model_of_run to skip remesh on step 1"
+    );
+    assert!(
+        hooked_remeshes[1..].iter().any(|&r| r),
+        "expected a due remesh after u-only edits, got {hooked_remeshes:?}"
+    );
+    assert_eq!(hooked_remeshes, plain_remeshes);
 }

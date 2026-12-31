@@ -916,6 +916,41 @@ pub type OtherMeshRule = std::sync::Arc<
     dyn Fn(&OtherMeshView<'_>, &mut [f64]) -> Result<(), String> + Send + Sync,
 >;
 
+/// What an [`OtherKapRule`] sees: MESA's `other_kap` inputs at cell `k`.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherKapView {
+    /// Cell index (0-based from surface).
+    pub k: usize,
+    /// Whether cell-velocity hydrodynamics (`u_flag`) is active.
+    pub u_flag: bool,
+    /// Cell velocity at the start of the step (`cm s^-1`).
+    pub u: f64,
+    /// Gravitational constant at cell `k` (`cm^3 g^-1 s^-2`).
+    pub cgrav: f64,
+    /// Enclosed mass at outer face `k` (`g`).
+    pub m: f64,
+    /// Outer radius of cell `k` at the start of the step (`cm`).
+    pub r: f64,
+    /// Cell hydrogen mass fraction `X(h1)`.
+    pub x_h1: f64,
+}
+
+/// Optional opacity override `(kap, dln_kap_dln_rho, dln_kap_dln_t)` from
+/// MESA's `other_kap` (`kap` in `cm^2 g^-1`); `None` keeps the table opacity.
+pub type OtherKapRule = std::sync::Arc<
+    dyn Fn(&OtherKapView) -> Option<(f64, f64, f64)> + Send + Sync,
+>;
+
+/// Cloneable/Debug wrapper around [`OtherKapRule`].
+#[derive(Clone)]
+pub struct OtherKapSlot(pub OtherKapRule);
+
+impl std::fmt::Debug for OtherKapSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherKapSlot")
+    }
+}
+
 /// A case's hook set.
 pub trait StarHooks {
     /// What the case's extras do.
@@ -1070,6 +1105,12 @@ pub trait StarHooks {
         None
     }
 
+    /// The rule for MESA's `other_kap`, invoked on the surface cell under
+    /// `u_flag`; `None` keeps the table opacity.
+    fn other_kap(&self) -> Option<OtherKapRule> {
+        None
+    }
+
     /// The rule for MESA's `other_timestep_limit`, returning an optional next
     /// timestep cap (`s`); `None` when the case's extras do not point it.
     fn other_timestep_limit(&self) -> Option<OtherTimestepRule> {
@@ -1157,6 +1198,27 @@ pub trait StarHooks {
         Ok(StepAction::Continue)
     }
 
+    /// Whether this hook overrides [`Self::adjust_try`].
+    fn has_adjust_try(&self) -> bool {
+        false
+    }
+
+    /// Adjusts the restored start state before each try of a step, matching
+    /// MESA's `adjust_model` inside `step_loop` (`relax.f90:4066-4086`).
+    ///
+    /// Returns `true` when `state` was modified.
+    ///
+    /// # Errors
+    /// Returns an error message to abort the run.
+    fn adjust_try(
+        &mut self,
+        _state: &mut spyres_next_engine::state::State,
+        _dt_s: f64,
+        _next_model: u64,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Whether [`Self::check_try`] can ask for a redo; `false` (the
     /// default) lets the run skip the per-try call.
     fn redoes(&self) -> bool {
@@ -1211,6 +1273,14 @@ pub trait StarHooks {
     /// (the default) for a hook that never does.
     fn sets_live(&self) -> bool {
         false
+    }
+
+    /// Star-library rotation call names matched by static scanning of
+    /// `src/run_star_extras.f90` that are guarded off in the current part
+    /// of a multi-part test (so intake does not treat them as active
+    /// rotation triggers).
+    fn inactive_extras_calls(&self) -> &'static [&'static str] {
+        &[]
     }
 
     /// Optional external linear pulsation analysis replacing `LINA` on a fresh
@@ -1296,6 +1366,40 @@ pub struct RspLinearAnalysisRequest<'a> {
     pub mode_for_setting_periodlin: usize,
 }
 
+/// Runtime switch of hydrodynamics, outer boundary, AMR, MLT, and step-limit
+/// controls between steps (used when a case hook toggles between hydrostatic
+/// and cell-velocity Riemann modes or updates per-step limits).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HydroModeEdit {
+    /// Sets `u_flag` (and clears `vel` when turning `u_flag` on).
+    pub u_flag: Option<bool>,
+    /// Sets `v_flag` (and clears `u` when turning `v_flag` on).
+    pub v_flag: Option<bool>,
+    /// Sets `use_momentum_outer_bc`.
+    pub momentum_outer_bc: Option<bool>,
+    /// Sets `fixed_vsurf` (`Some(Some(v_cm_s))` enables fixed-vsurf BC,
+    /// `Some(None)` clears it).
+    pub fixed_vsurf: Option<Option<f64>>,
+    /// Sets `use_dprad_dm_form_of_T_gradient_eqn`.
+    pub dprad_form: Option<bool>,
+    /// Sets `use_split_merge_amr`.
+    pub use_split_merge_amr: Option<bool>,
+    /// Sets `split_merge_amr_dq_min`.
+    pub split_merge_amr_dq_min: Option<f64>,
+    /// Sets `MLT_option` (`Some(opt)` switches it).
+    pub mlt_option: Option<crate::mlt::MltOption>,
+    /// Sets `max_timestep` (`s`; `> 0` caps every step).
+    pub max_timestep: Option<f64>,
+    /// Sets `max_years_for_timestep`.
+    pub max_years_for_timestep: Option<f64>,
+    /// Sets `(delta_lgL_nuc_limit, delta_lgL_nuc_hard_limit)`.
+    pub lg_lnuc_limits: Option<(f64, f64)>,
+    /// Sets `(delta_lgL_power_photo_limit, delta_lgL_power_photo_hard_limit)`.
+    pub lg_lphoto_limits: Option<(f64, f64)>,
+    /// Sets `delta_lgRho_cntr_hard_limit`.
+    pub lg_rho_cntr_hard_limit: Option<f64>,
+}
+
 /// What [`StarHooks::edit_step`] changes before the next step.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct StepEdit {
@@ -1327,6 +1431,12 @@ pub struct StepEdit {
     /// Requests MESA's `do_relax_to_star_cut` keeping cells `k..nz`
     /// (`star/private/remove_shells.f90:1156-1404`).
     pub star_cut_k: Option<usize>,
+    /// Optional per-call `(do_jrot, do_entropy, turn_off_energy_sources_and_sinks)`
+    /// override for [`Self::star_cut_k`], matching the arguments of
+    /// `star_relax_to_star_cut` (`star/private/remove_shells.f90:1156-1157`).
+    pub star_cut_flags: Option<(bool, bool, bool)>,
+    /// Optional runtime hydrodynamics / boundary / AMR / step-limit switch.
+    pub hydro_mode: Option<HydroModeEdit>,
 }
 
 impl StepEdit {
@@ -1341,6 +1451,8 @@ impl StepEdit {
             && self.t_tau_opacity.is_none()
             && self.diffusion_enabled.is_none()
             && self.star_cut_k.is_none()
+            && self.star_cut_flags.is_none()
+            && self.hydro_mode.is_none()
     }
 }
 

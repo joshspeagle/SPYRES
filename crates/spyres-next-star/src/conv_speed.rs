@@ -84,6 +84,7 @@ pub struct TdcStart {
     vc: Vec<f64>,
     scale: Vec<f64>,
     dm: Vec<f64>,
+    max_vel: Vec<f64>,
     moved: usize,
     /// The radiative-root hold ([`crate::tdc_hold`]); `None`: off.
     pub hold: Option<crate::tdc_hold::TdcHold>,
@@ -107,9 +108,94 @@ impl TdcStart {
             vc,
             scale,
             dm: state.dm.clone(),
+            max_vel: Vec::new(),
             moved: 0,
             hold: None,
         })
+    }
+
+    /// Applies MESA's `max_conv_vel_div_csound` and
+    /// `max_conv_vel_div_csound_maxq` (`micro.f90:96-100`,
+    /// `turb_support.f90:271-278`) using cell sound speeds `cs` (cm s^-1)
+    /// interpolated to each interior face `k`.
+    ///
+    /// # Errors
+    /// Returns an error when the cap is active and `cs`/`dm` lengths differ
+    /// from `nz`, or a cell sound speed or mass under `max_q` is non-finite
+    /// or non-positive.
+    pub fn with_vel_cap(
+        mut self,
+        cs: &[f64],
+        max_div_cs: f64,
+        max_q: f64,
+    ) -> Result<Self, String> {
+        if !(max_div_cs.is_finite() && max_div_cs < 1.0e90 && max_q >= 0.0) {
+            return Ok(self);
+        }
+        let m_tot: f64 = self.dm.iter().sum();
+        if !(m_tot.is_finite() && m_tot > 0.0) {
+            return Ok(self);
+        }
+        let nz = self.vc.len();
+        if cs.len() != nz || self.dm.len() != nz {
+            return Err(format!(
+                "max_conv_vel_div_csound: got cs.len()={} dm.len()={} \
+                 for nz={nz}",
+                cs.len(),
+                self.dm.len()
+            ));
+        }
+        let mut max_vel = vec![NO_SPEED_CAP; nz];
+        let mut above = 0.0;
+        for k in 0..nz {
+            if k > 0 {
+                let q_k = (m_tot - above) / m_tot;
+                if q_k <= max_q {
+                    let (dm_out, dm_in) = (self.dm[k - 1], self.dm[k]);
+                    let (cs_out, cs_in) = (cs[k - 1], cs[k]);
+                    if !(dm_out.is_finite()
+                        && dm_out > 0.0
+                        && dm_in.is_finite()
+                        && dm_in > 0.0
+                        && cs_out.is_finite()
+                        && cs_out > 0.0
+                        && cs_in.is_finite()
+                        && cs_in > 0.0)
+                    {
+                        return Err(format!(
+                            "max_conv_vel_div_csound: invalid face {k} \
+                             (dm=({dm_out:e},{dm_in:e}), \
+                             cs=({cs_out:e},{cs_in:e}))"
+                        ));
+                    }
+                    let alfa = dm_out / (dm_out + dm_in);
+                    let cs_face = alfa * cs_in + (1.0 - alfa) * cs_out;
+                    max_vel[k] = cs_face * max_div_cs;
+                }
+            }
+            above += self.dm[k];
+        }
+        self.max_vel = max_vel;
+        Ok(self)
+    }
+
+    /// Returns the velocity cap (cm s^-1) at face `k`.
+    #[must_use]
+    pub fn vel_cap_at(&self, k: usize) -> f64 {
+        self.max_vel.get(k).copied().unwrap_or(NO_SPEED_CAP)
+    }
+
+    /// Returns the count of faces where `vc_start > max_vel` (diagnostic).
+    #[must_use]
+    pub fn capped_start_faces(&self) -> usize {
+        if self.max_vel.is_empty() {
+            return 0;
+        }
+        self.vc
+            .iter()
+            .zip(self.max_vel.iter())
+            .filter(|(&v, &cap)| v > cap)
+            .count()
     }
 
     /// A step that runs `'Cox'` at every face: no face has a TDC context
@@ -147,7 +233,7 @@ impl TdcStart {
             dt,
             vc_start: self.vc[k],
             scale: self.scale[k],
-            max_conv_vel: NO_SPEED_CAP,
+            max_conv_vel: self.vel_cap_at(k),
             prefer_rad: self.hold.as_ref().is_some_and(|h| h.is_held(k)),
         })
     }
@@ -289,6 +375,7 @@ mod tests {
             vc: vec![3.0, 2.0, 1.0],
             scale: vec![1.0; 3],
             dm: vec![1.0; 3],
+            max_vel: Vec::new(),
             moved: 0,
             hold: None,
         };
@@ -327,5 +414,33 @@ mod tests {
         let v = remap_faces(&old_dm, &old, &new_dm, &[None; 12]).unwrap();
         assert!(v.iter().all(|x| *x >= 0.0));
         assert_eq!(v[2], 0.0);
+    }
+
+    #[test]
+    fn vel_cap_interpolates_csound_face_and_rejects_bad_inputs() {
+        let mk = || TdcStart {
+            vc: vec![1.0, 2.0, 3.0],
+            scale: vec![1.0; 3],
+            dm: vec![1.0, 3.0, 4.0],
+            max_vel: Vec::new(),
+            moved: 0,
+            hold: None,
+        };
+        // Inactive cap accepts empty `cs`.
+        let off = mk().with_vel_cap(&[], 1.0e99, 1.0).expect("cap off");
+        assert!(off.max_vel.is_empty());
+        // Active cap interpolates `csound_face(k)`: alfa = dm[k-1]/(dm[k-1]+dm[k]).
+        let on = mk()
+            .with_vel_cap(&[100.0, 200.0, 300.0], 0.5, 1.0)
+            .expect("cap on");
+        let want_1 = 0.5 * (0.25 * 200.0 + 0.75 * 100.0);
+        let want_2 = 0.5 * ((3.0 / 7.0) * 300.0 + (4.0 / 7.0) * 200.0);
+        assert!((on.vel_cap_at(1) - want_1).abs() <= 1e-12);
+        assert!((on.vel_cap_at(2) - want_2).abs() <= 1e-12);
+        // Short or non-positive `cs` errors loudly when active.
+        assert!(mk().with_vel_cap(&[], 0.5, 1.0).is_err());
+        assert!(mk().with_vel_cap(&[100.0, 200.0], 0.5, 1.0).is_err());
+        assert!(mk().with_vel_cap(&[100.0, 0.0, 300.0], 0.5, 1.0).is_err());
+        assert!(mk().with_vel_cap(&[100.0, -1.0, 300.0], 0.5, 1.0).is_err());
     }
 }

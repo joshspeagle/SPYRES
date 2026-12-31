@@ -989,9 +989,10 @@ fn timing_from_its_inlists_has_the_settings_of_the_hand_set_lab_run() {
     // And MESA's burning-gradient factors of the mesh at its defaults.
     hand.mesh_burn = Some(spyres_next_star::remesh::BurnFactors::default());
     hand.mesh_cell_limits = (Some(1e-12), Some(1e-7));
+    hand.mesh_min_surface_cell_dq = Some(1e-99);
+    hand.corr_coeff_limit = Some(0.01);
     hand.min_dt_s = 1e-6;
-    hand.mesa_limits = true;
-    hand.enable_burn_row_compose(8);
+    hand.enable_mesa_defaults();
     hand.energy_form = spyres_next_star::physics::EnergyForm::TotalEnergy;
     // The limits are read from the inlists either way.
     hand.mesa_controls = case.config.mesa_controls.clone();

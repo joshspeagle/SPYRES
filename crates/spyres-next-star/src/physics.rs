@@ -2633,6 +2633,13 @@ pub struct StarStructure {
     /// scales from the start state ([`TdcStart`]; `None`: no speeds, or
     /// another option).
     tdc_start: Option<TdcStart>,
+    /// MESA's `(max_conv_vel_div_csound, max_conv_vel_div_csound_maxq)`
+    /// (`turb_support.f90:271-278`); default `(1e99, -1.0)`.
+    pub conv_vel_cap: (f64, f64),
+    /// Peak count of faces whose start `mlt_vc` exceeded `conv_vel_cap`.
+    pub max_vel_cap_faces: usize,
+    /// Peak count of convective faces shut off by `riemann::cut_convection`.
+    pub max_conv_cut_faces: usize,
     /// MESA's `steps_before_use_TDC` under [`MltOption::Tdc`]: a step whose
     /// start state's model number is below it runs `'Cox'` at every face
     /// ([`TdcStart::cox`], shared with the mixing) and still writes its solved speeds, as MESA's
@@ -2717,9 +2724,13 @@ pub struct StarStructure {
     /// and, per face, whether its held mixing type is convective.
     u_start: Vec<f64>,
     u_conv: Vec<bool>,
-    /// With [`Self::riemann`], where each try's sound speeds go for MESA's
+    /// With velocities, where each try's sound speeds go for MESA's
     /// `dt_div_min_dr_div_cs_limit` ([`crate::mesa_limits::Sound`]).
     pub sound: Option<crate::mesa_limits::SoundSlot>,
+    /// Optional `other_kap` override invoked only at `k == 0 && u_flag`.
+    pub other_kap: Option<crate::hooks::OtherKapSlot>,
+    /// Index of `h1` in `state.x` when [`Self::other_kap`] is set.
+    pub h1_idx: Option<usize>,
     /// With [`Self::riemann`], the start state's microphysics, for the
     /// start model's convection ([`Self::u_conv`]).
     u_derived_start: Option<Derived>,
@@ -3103,6 +3114,9 @@ impl StarStructure {
             v_start: Vec::new(),
             cs_start: Vec::new(),
             tdc_start: None,
+            conv_vel_cap: (1e99, -1.0),
+            max_vel_cap_faces: 0,
+            max_conv_cut_faces: 0,
             steps_before_use_tdc: 0,
             tdc_shared: None,
             mlt_pturb_factor: 0.0,
@@ -3134,6 +3148,8 @@ impl StarStructure {
             u_start: Vec::new(),
             u_conv: Vec::new(),
             sound: None,
+            other_kap: None,
+            h1_idx: None,
             u_derived_start: None,
             v_center: 0.0,
             r_center_start: 0.0,
@@ -6037,7 +6053,13 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             Vec::new()
         };
         self.u_derived_start = self.riemann.map(|_| derived.clone());
-        self.cs_start = if self.v_start.is_empty() && self.u_start.is_empty() {
+        let vel_cap_on = self.conv_vel_cap.0.is_finite()
+            && self.conv_vel_cap.0 < 1.0e90
+            && self.conv_vel_cap.1 >= 0.0;
+        self.cs_start = if self.v_start.is_empty()
+            && self.u_start.is_empty()
+            && !vel_cap_on
+        {
             Vec::new()
         } else {
             let eos = &derived.eos;
@@ -6056,12 +6078,37 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             MltOption::Tdc(_)
                 if state.model_number >= self.steps_before_use_tdc =>
             {
-                TdcStart::of(state)
+                match TdcStart::of(state) {
+                    Some(t) => Some(
+                        t.with_vel_cap(
+                            &self.cs_start,
+                            self.conv_vel_cap.0,
+                            self.conv_vel_cap.1,
+                        )
+                        .map_err(|message| {
+                            EngineError::Component {
+                                component: "star-structure",
+                                message,
+                            }
+                        })?,
+                    ),
+                    None => None,
+                }
             }
             // Before the switch: 'Cox' at every face, in the mixing too.
             MltOption::Tdc(_) => Some(TdcStart::cox()),
             _ => None,
         };
+        if let Some(t) = &self.tdc_start {
+            let n_cap = t.capped_start_faces();
+            if n_cap > self.max_vel_cap_faces {
+                self.max_vel_cap_faces = n_cap;
+                eprintln!(
+                    "conv_vel_cap_peak: model={} capped_faces={n_cap} cap_div_cs={} maxq={}",
+                    state.model_number, self.conv_vel_cap.0, self.conv_vel_cap.1
+                );
+            }
+        }
         if self.tdc_hold.on {
             if let Some(t) = &mut self.tdc_start {
                 t.hold = Some(self.tdc_hold.clone());
@@ -6258,7 +6305,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         _dt: f64,
         fields: &mut OwnedFields<'_>,
     ) -> Result<(), EngineError> {
-        if let (Some(_), Some(slot)) = (self.riemann, &self.sound) {
+        if let Some(slot) = &self.sound {
             // MESA's `csound` of the solved model (`micro.f90`), read by
             // the limits after this hook.
             let eos = &derived.eos;
@@ -6270,6 +6317,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
                 .collect();
             if let Ok(mut s) = slot.lock() {
                 s.cs = cs;
+                s.gamma1.clone_from(&eos.gamma1.val);
                 s.cs_start.clone_from(&self.cs_start);
             }
         }

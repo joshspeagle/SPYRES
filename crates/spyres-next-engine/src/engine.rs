@@ -2238,6 +2238,15 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         Ok(())
     }
 
+    /// Runs one remesh pass on the current accepted state (used to flush a
+    /// deferred remesh once at the end of a relax).
+    ///
+    /// # Errors
+    /// As the remesh planner and remap component.
+    pub fn remesh_now(&mut self) -> Result<(), EngineError> {
+        self.remesh_if_needed()
+    }
+
     fn remesh_if_needed(&mut self) -> Result<(), EngineError> {
         self.remap_term = None;
         self.remesh_start = None;
@@ -2258,6 +2267,9 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
                 let _t = timers::guard(Slot::RemeshRemap);
                 c.mesh.remap(&plan, cur, trial, &mut self.work)?
             };
+            if c.mesh.last_remap_deferred() {
+                return Ok(());
+            }
             trial.validate()?;
             let carry_timer = timers::guard(Slot::RemeshCarry);
             // The transport's own start states go through the same

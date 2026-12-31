@@ -50,6 +50,12 @@ pub trait Values {
     fn start_has_u(&self) -> bool {
         false
     }
+
+    /// Star-library rotation call names declared inactive for this part of
+    /// a multi-part test (skipped by static `EXTRAS_CALLS` scanning).
+    fn declared_inactive_extras_calls(&self) -> &[&str] {
+        &[]
+    }
 }
 
 fn real(v: Option<ControlValue>) -> Option<f64> {
@@ -147,7 +153,8 @@ fn eos_blend_control(
         "logrho1_pc_limit"
         | "logrho2_pc_limit"
         | "logrho_min_for_any_skye"
-        | "logrho_min_for_all_skye" => {
+        | "logrho_min_for_all_skye"
+        | "mass_fraction_limit_for_skye" => {
             let Some(x) = real(v).filter(|x| x.is_finite()) else {
                 return refused(name, "expected finite real");
             };
@@ -157,7 +164,18 @@ fn eos_blend_control(
                 "logrho_min_for_any_skye" => {
                     &mut cfg.eos_blends.log_rho_min_for_any_skye
                 }
-                _ => &mut cfg.eos_blends.log_rho_min_for_all_skye,
+                "logrho_min_for_all_skye" => {
+                    &mut cfg.eos_blends.log_rho_min_for_all_skye
+                }
+                _ => {
+                    if x < 0.0 || x > 1.0 {
+                        return refused(
+                            name,
+                            "mass_fraction_limit_for_Skye must be in [0, 1]",
+                        );
+                    }
+                    &mut cfg.eos_blends.mass_fraction_limit_for_skye
+                }
             };
             *slot = Some(x);
             Class::Honoured(format!(
@@ -2572,10 +2590,13 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "okay_to_remesh"),
     ("controls", "use_split_merge_amr"),
     ("controls", "split_merge_amr_log_zoning"),
+    ("controls", "split_merge_amr_logtau_zoning"),
+    ("controls", "merge_amr_du_div_cs_limit_only_for_compression"),
     ("controls", "split_merge_amr_nz_baseline"),
     ("controls", "split_merge_amr_max_iters"),
     ("controls", "split_merge_amr_maxlong"),
     ("controls", "split_merge_amr_maxshort"),
+    ("controls", "split_merge_amr_dq_min"),
     ("controls", "split_merge_amr_hybrid_zoning"),
     ("controls", "split_merge_amr_r_core_cm"),
     ("controls", "split_merge_amr_nz_r_core"),
@@ -4053,6 +4074,7 @@ pub fn classify(
                     | "use_simple_skye_blends"
                     | "logrho_min_for_any_skye"
                     | "logrho_min_for_all_skye"
+                    | "mass_fraction_limit_for_skye"
             )
             && !at_default(name)
         {
@@ -4165,6 +4187,25 @@ pub fn classify(
             // whose network is `h_he_net` or `co_net` (`run_star_support.
             // f90:1819-1846`); the run does the same
             // (`spyres_next_star::extend_net`).
+            "adv_net" => {
+                let auto_on = flag(v.get("star_job", "auto_extend_net", 1))
+                    .unwrap_or(true);
+                let extendable = auto_on
+                    && case_net(v).is_none_or(|net| {
+                        net == text(v.get("star_job", "h_he_net", 1))
+                            || net == text(v.get("star_job", "co_net", 1))
+                    });
+                Some(if extendable {
+                    Class::Honoured(format!(
+                        "read by auto_extend_net (target {})",
+                        text(v.get("star_job", "adv_net", 1))
+                    ))
+                } else {
+                    Class::Inert(
+                        "read only when auto_extend_net acts on h_he_net or co_net (run_star_support.f90:1819-1846)",
+                    )
+                })
+            }
             "auto_extend_net" => {
                 let job = |n: &str| text(v.get("star_job", n, 1));
                 let extendable = case_net(v).is_none_or(|net| {
@@ -4893,7 +4934,7 @@ pub fn classify(
                 let mut scratch =
                     spyres_next_star::relax_profiles::StarCutControls::default(
                     );
-                let cut = if enabled {
+                let cut = if enabled || !v.at_default("star_job", name, 1) {
                     cfg.star_cut.get_or_insert_with(
                         spyres_next_star::relax_profiles::StarCutControls::default,
                     )
@@ -5518,6 +5559,11 @@ pub fn classify(
                     name,
                     "use_momentum_outer_BC is currently supported only with atm_option = 'T_tau'",
                 )
+            } else if u_on {
+                cfg.momentum_outer_bc = true;
+                Class::Honoured(
+                    "do_surf_Riemann_dudt_eqn at surface face without P/T half-cell offset (hydro_eqns.f90:782, 856-863, 1076; hydro_riemann.f90:52-58)".to_owned(),
+                )
             } else {
                 cfg.momentum_outer_bc = true;
                 Class::Honoured(
@@ -5577,6 +5623,27 @@ pub fn classify(
             let on = flag(get(name))?;
             cfg.amr.split_merge_amr_log_zoning = on;
             Class::Honoured(format!("split_merge_amr_log_zoning = {on}"))
+        }
+        "split_merge_amr_logtau_zoning" => {
+            let on = flag(get(name))?;
+            cfg.amr.split_merge_amr_logtau_zoning = on;
+            Class::Honoured(format!("split_merge_amr_logtau_zoning = {on}"))
+        }
+        "split_merge_amr_dq_min" => {
+            let c = real(get(name))?;
+            if c.is_finite() && c > 0.0 {
+                cfg.amr.split_merge_amr_dq_min = c;
+                Class::Honoured(format!("split_merge_amr_dq_min = {c:e}"))
+            } else {
+                refused(name, "must be finite and > 0")
+            }
+        }
+        "merge_amr_du_div_cs_limit_only_for_compression" => {
+            let on = flag(get(name))?;
+            cfg.amr.merge_amr_du_div_cs_limit_only_for_compression = on;
+            Class::Honoured(format!(
+                "merge_amr_du_div_cs_limit_only_for_compression = {on}"
+            ))
         }
         "split_merge_amr_nz_baseline" => {
             let raw = real(get(name))?;
@@ -6234,12 +6301,81 @@ pub fn classify(
                 )
             }
         }
-        "max_num_merge_cells" | "max_num_merge_surface_cells" => {
+        "max_num_merge_cells" => {
             #[allow(clippy::float_cmp)]
             if real(get(name))? == 2.0 {
                 Class::Honoured("cells merge in pairs (adjust_mesh.f90:284-285)".to_owned())
             } else {
                 refused(name, "the remesher merges pairs of cells")
+            }
+        }
+        "max_num_merge_surface_cells" => {
+            let n = real(get(name))?;
+            if n.is_finite() && n >= 1.0 && n.fract() == 0.0 {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let k = n as usize;
+                cfg.mesh_max_num_merge_surface_cells = k;
+                Class::Honoured(format!(
+                    "max_num_merge_surface_cells = {k} (mesa_plan.rs; adjust_mesh.f90:285)"
+                ))
+            } else {
+                refused(name, "must be a positive integer")
+            }
+        }
+        "min_surface_cell_dq" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x >= 0.0 {
+                cfg.mesh_min_surface_cell_dq = Some(x);
+                Class::Honoured(format!(
+                    "min_surface_cell_dq = {x:e} (mesa_plan.rs; mesh_plan.f90:633)"
+                ))
+            } else {
+                refused(name, "must be finite and >= 0")
+            }
+        }
+        "max_conv_vel_div_csound" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x >= 0.0 {
+                cfg.conv_vel_cap.0 = x;
+                Class::Honoured(format!(
+                    "max_conv_vel_div_csound = {x:e} (turb_support.f90:271-278)"
+                ))
+            } else {
+                refused(name, "must be finite and >= 0")
+            }
+        }
+        "max_conv_vel_div_csound_maxq" => {
+            let x = real(get(name))?;
+            if x.is_finite() {
+                cfg.conv_vel_cap.1 = x;
+                Class::Honoured(format!(
+                    "max_conv_vel_div_csound_maxq = {x:e} (turb_support.f90:271-278)"
+                ))
+            } else {
+                refused(name, "must be finite")
+            }
+        }
+        "retry_for_v_above_clight" => {
+            let Some(on) = flag(get(name)) else {
+                return Some(refused(name, "expected a logical"));
+            };
+            cfg.retry_for_v_above_clight = on;
+            Class::Honoured(format!(
+                "retry_for_v_above_clight = {on} (do_one_utils.f90:726-736)"
+            ))
+        }
+        "ignore_min_corr_coeff_for_scale_max_correction" => {
+            if flag(get(name)).is_none() {
+                return Some(refused(name, "expected a logical"));
+            }
+            if at_default("scale_max_correction") {
+                Class::Inert(
+                    "acts only when scale_max_correction caps a correction (star_solver.f90:398-413); scale_max_correction is at default 1e99",
+                )
+            } else {
+                Class::Shortcut(
+                    "ignore_min_corr_coeff_for_scale_max_correction: our solver uses trust-region damping with max_newton_iterations = 25 without scale_max_correction or min_corr_coeff capping (star_solver.f90:398-413)".to_owned(),
+                )
             }
         }
         "mesh_adjust_get_t_from_e" => {
@@ -6348,6 +6484,17 @@ pub fn classify(
             Class::Honoured(format!(
                 "{name} = {x:e} (check_for_extra_heat, evolve.f90:1692-1740)"
             ))
+        }
+        "corr_coeff_limit" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x > 0.0 && x <= 1.0 {
+                cfg.corr_coeff_limit = Some(x);
+                Class::Honoured(format!(
+                    "corr_coeff_limit = {x:e} (xa_limits.rs; solver_support.f90:680-706)"
+                ))
+            } else {
+                refused(name, "must be in (0, 1]")
+            }
         }
         n if XA_LIMITS.contains(&n) => {
             if at_default(n) {

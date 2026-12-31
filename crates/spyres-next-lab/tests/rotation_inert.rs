@@ -350,16 +350,49 @@ fn change_initial_rotation_flag_with_new_rotation_flag_evolves_rotation() {
 #[test]
 fn a_rotation_setting_the_engine_does_not_port_is_refused_by_name() {
     let job = "  change_rotation_flag = .true.\n  new_rotation_flag = .true.\n";
+    let job_am = "  change_rotation_flag = .true.\n  \
+                  new_rotation_flag = .true.\n  \
+                  change_am_nu_rot_flag = .true.\n  \
+                  new_am_nu_rot_flag = .true.\n";
     let s = Scratch::new(
         "unported",
-        job,
-        "  surf_omega_div_omega_crit_limit = 0.9\n",
+        job_am,
+        "  smooth_am_nu_rot = 1\n  surf_omega_div_omega_crit_limit = 0.9\n",
         &[],
     );
     let c = s.read();
-    let why = refused(&c, "surf_omega_div_omega_crit_limit").expect("refused");
+    let why = refused(&c, "smooth_am_nu_rot").expect("refused");
     assert!(why.contains("the engine evolves rotation"), "{why}");
+    assert!(matches!(
+        class_of(&c, "surf_omega_div_omega_crit_limit"),
+        Class::InertByCase(_)
+    ));
     assert!(matches!(class_of(&c, "d_es_factor"), Class::Honoured(_)));
+
+    let s_redo = Scratch::new(
+        "omega_crit_redo",
+        job,
+        "  max_mdot_redo_cnt = 10\n  surf_omega_div_omega_crit_limit = 0.9\n",
+        &[],
+    );
+    let c_redo = s_redo.read();
+    assert!(matches!(
+        class_of(&c_redo, "surf_omega_div_omega_crit_limit"),
+        Class::Honoured(_)
+    ));
+    assert_eq!(
+        c_redo.config.implicit_mdot.surf_omega_div_omega_crit_limit,
+        0.9
+    );
+
+    let s_bad = Scratch::new(
+        "omega_crit_redo_bad",
+        job,
+        "  max_mdot_redo_cnt = 10\n  surf_omega_div_omega_crit_limit = 0.0\n",
+        &[],
+    );
+    let c_bad = s_bad.read();
+    assert!(refused(&c_bad, "surf_omega_div_omega_crit_limit").is_some());
 }
 
 #[test]
@@ -432,13 +465,21 @@ fn the_rotational_wind_boost_is_honoured_and_unported_defaults_are_judged() {
     assert!(w.rotational_mdot_boost_fac == 1e5);
     for n in [
         "smooth_am_nu_rot",
-        "surf_omega_div_omega_crit_limit",
-        "surf_omega_div_omega_crit_tol",
         "use_accreted_material_j",
         "accreted_material_j",
     ] {
         assert!(
             matches!(class_of(&c, n), Class::AtDefault(_)),
+            "{n} is {:?}",
+            class_of(&c, n)
+        );
+    }
+    for n in [
+        "surf_omega_div_omega_crit_limit",
+        "surf_omega_div_omega_crit_tol",
+    ] {
+        assert!(
+            matches!(class_of(&c, n), Class::InertByCase(_)),
             "{n} is {:?}",
             class_of(&c, n)
         );

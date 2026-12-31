@@ -314,6 +314,11 @@ pub struct MeshControls {
     /// the outermost cell's target is at most this (`mesh_plan.f90:633,
     /// 698-700`). `None` (default): no limit.
     pub max_surface_cell_dq: Option<f64>,
+    /// MESA's `min_surface_cell_dq` (fraction of the star; default
+    /// `1e-99`), times `delta_coeff` (`mesh_plan.f90:633`).
+    pub min_surface_cell_dq: Option<f64>,
+    /// MESA's `max_num_merge_surface_cells` (default `2`).
+    pub max_num_merge_surface_cells: usize,
     /// MESA's `max_center_cell_dq` (fraction of the star; default
     /// `1e-7`), times `delta_coeff`: the innermost cell's target is at most
     /// `max(1e-20, this, 0.75 dq_old(nz))` (`max_dq_cntr`,
@@ -832,6 +837,8 @@ impl Default for MeshControls {
             burn: None,
             logx: Vec::new(),
             max_surface_cell_dq: None,
+            min_surface_cell_dq: None,
+            max_num_merge_surface_cells: 2,
             max_center_cell_dq: None,
             high_t: None,
             conv_bdy: None,
@@ -848,6 +855,9 @@ pub enum CellOp {
     Split(usize, usize),
     /// Old cells `k..k + n` merged into one.
     Merge(usize, usize),
+    /// Old cells `k..k + m` re-cut by exact mass overlap onto `n` new cells
+    /// whose masses are stored in `StarMesh::rezone_dm` in order.
+    Rezone(usize, usize, usize),
 }
 
 /// Counts of the last plan, for diagnostics.
@@ -938,6 +948,8 @@ pub struct StarMesh {
     net_out: NetOut,
     hints: WarmStart,
     ops: Vec<CellOp>,
+    /// New cell masses (g) for each `CellOp::Rezone` in `ops`, in order.
+    rezone_dm: Vec<Vec<f64>>,
     old_dm: Vec<f64>,
     old_e: Vec<f64>,
     old_state: Option<State>,
@@ -976,6 +988,19 @@ pub struct StarMesh {
     /// of a run from a saved or new model, which MESA does not remesh
     /// (`star/private/evolve.f90:1883`, `doing_first_model_of_run`).
     pub skip_first_plan: bool,
+    /// When set, skip planning without consuming `skip_first_plan` (used
+    /// on retries inside `step_with_adjust_try`, matching MESA
+    /// `evolve.f90:376, 2176-2260`, which calls `do_mesh` on `first_try`
+    /// only).
+    pub hold_plan: Arc<std::sync::atomic::AtomicBool>,
+    /// When `Some`, relax-only rule deferring a remesh while
+    /// `|dE_grav| > |L_surf * dt|` and incrementing the shared counter.
+    pub defer_large_grav_during_relax: Option<Arc<AtomicU64>>,
+    /// Overrides `defer_large_grav_during_relax` for the single end-of-relax
+    /// remesh pass.
+    pub force_final_remesh: Arc<std::sync::atomic::AtomicBool>,
+    /// True iff the most recent `remap` deferred instead of remeshing.
+    last_remap_deferred: bool,
     /// Microphysics of the state the next plan sees, if a driver already
     /// has them (the history row's, [`crate::rowmicro`], `#2225`). Taken
     /// by the plan; a cell whose `ln rho`, `ln T` or composition differ in
@@ -984,6 +1009,9 @@ pub struct StarMesh {
     /// What the last remap did, for a driver's balance of the remap
     /// ([`RemapRecord`]); written by each remap, taken by the driver.
     pub remap_record: Arc<Mutex<Option<RemapRecord>>>,
+    /// `tau_factor * tau_base`, the optical depth of the surface face
+    /// (`star_utils.f90:882`), for `split_merge_amr_logtau_zoning`.
+    pub amr_tau_surf: f64,
     /// The split and merge temperature solves accepted at their rounding
     /// floor since the driver last took them ([`AmrStalls`]).
     pub amr_stalls: Arc<Mutex<AmrStalls>>,
@@ -1002,6 +1030,30 @@ pub struct StarMesh {
     /// place of the per-cell targets; `false` by default. Needs
     /// [`StarMesh::mesa_faces`].
     pub mesa_planner: bool,
+    /// Plan by smooth segment re-cutting (`STAR_MESH_PLANNER=smooth`):
+    /// contiguous unpinned dirty clusters are re-cut via cumulative target
+    /// integral `I(s) = ∫ dm / t(s)` into `n = round(I(M))` cells with exact
+    /// overlap conservation; `false` by default.
+    ///
+    /// Note on `delta` scaling: MESA's `mesh_delta_coeff` bounds the *max*
+    /// change across a cell, whereas `n = round(I(M))` creates cells of that
+    /// size on *average*; scaling `delta` by `0.72` (measured on a single
+    /// main-sequence calibration model, not a per-case adjustment) matches
+    /// MESA's realized cell counts. This field leaves `targets()` unscaled;
+    /// callers pass any scaling explicitly (e.g. via `STAR_MESH_DELTA`).
+    pub smooth_planner: bool,
+    /// Multiplicative target-size scale applied by `smooth_planner`
+    /// (`STAR_MESH_SMOOTH_SCALE`); `1.0` by default (unscaled).
+    ///
+    /// Derived on a single main-sequence calibration model (not a per-case
+    /// adjustment): MESA's `mesh_delta_coeff` bounds the *max* change across a
+    /// cell, whereas `n = round(I(M))` creates cells of that size on *average*.
+    /// Passing `0.72` matches MESA's realized cell counts across stars.
+    pub smooth_delta_scale: f64,
+    /// Optional upward target-ratio cap inside unpinned smooth-planner
+    /// segments (`STAR_MESH_SMOOTH_CAP`); `None` (default) uses `targets()`
+    /// verbatim.
+    pub smooth_target_ratio_cap: Option<f64>,
     /// The last step's faces as MESA's planner reads them, written by the
     /// mixing: `[convective, gradr > grada]` per face (`nz`, face `k` the
     /// top of cell `k`).
@@ -1199,6 +1251,9 @@ pub struct PlanInputs {
     /// [`NUM_EPS_CATEGORIES`] per cell, zone-major; read only with
     /// [`MeshControls::burn`] (empty: evaluated by the plan).
     pub eps_cats: Vec<f64>,
+    /// Opacity (cm^2 g^-1), for the optical depth of
+    /// `split_merge_amr_logtau_zoning`.
+    pub kap: Vec<f64>,
     /// Per cell, whether the values are an exact evaluation at the inputs
     /// (`false`: shifted or otherwise approximate, so the plan evaluates
     /// the cell itself, `#2225`).
@@ -1235,6 +1290,7 @@ impl StarMesh {
             net_out: NetOut::default(),
             hints: WarmStart::default(),
             ops: Vec::new(),
+            rezone_dm: Vec::new(),
             old_dm: Vec::new(),
             old_e: Vec::new(),
             old_state: None,
@@ -1248,12 +1304,22 @@ impl StarMesh {
             mesa_merge: false,
             once: false,
             skip_first_plan: false,
+            hold_plan: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            defer_large_grav_during_relax: None,
+            force_final_remesh: Arc::new(std::sync::atomic::AtomicBool::new(
+                false,
+            )),
+            last_remap_deferred: false,
             plan_inputs: Arc::new(Mutex::new(None)),
             remap_record: Arc::new(Mutex::new(None)),
             amr_stalls: Arc::default(),
+            amr_tau_surf: 2.0 / 3.0,
             old_energy: Arc::new(Mutex::new(None)),
             merged_ln_t_fault: 0.0,
             mesa_planner: false,
+            smooth_planner: false,
+            smooth_delta_scale: 1.0,
+            smooth_target_ratio_cap: None,
             mesa_faces: None,
             plan_e_fault: 0.0,
             plan_cells: (0, 0),
@@ -1770,10 +1836,11 @@ impl StarMesh {
                 * c.delta_coeff,
             max_surface_cell_dq: c.max_surface_cell_dq.unwrap_or(1e-12)
                 * c.delta_coeff,
-            min_surface_cell_dq: 1e-99 * c.delta_coeff,
+            min_surface_cell_dq: c.min_surface_cell_dq.unwrap_or(1e-99)
+                * c.delta_coeff,
             max_num_subcells: c.max_subcells,
             max_num_merge_cells: 2,
-            max_num_merge_surface_cells: 2,
+            max_num_merge_surface_cells: c.max_num_merge_surface_cells.max(1),
             max_allowed_nz: c.max_allowed_nz,
         };
         Ok(inp)
@@ -1879,6 +1946,9 @@ impl StarMesh {
                     CellOp::Split(i, n) => (state.dm[i] / n as f64, k_new + n),
                     CellOp::Merge(i, n) => {
                         (state.dm[i..i + n].iter().sum::<f64>(), k_new + 1)
+                    }
+                    CellOp::Rezone(..) => {
+                        unreachable!("smooth_ops does not call plan_ops")
                     }
                 };
                 prev_dq /= mass;
@@ -2010,6 +2080,9 @@ impl StarMesh {
                 #[allow(clippy::cast_precision_loss)]
                 CellOp::Split(k, n) => state.dm[k] / n as f64,
                 CellOp::Merge(k, n) => state.dm[k..k + n].iter().sum(),
+                CellOp::Rezone(..) => {
+                    unreachable!("smooth_ops does not call smooth_ratio")
+                }
             }
         };
         let mut refused = 0;
@@ -2070,6 +2143,607 @@ impl StarMesh {
 
 /// Most sweeps of [`StarMesh::smooth_ratio`] before it reports an error.
 const RATIO_SWEEPS: usize = 64;
+
+/// Size deadband bounds (`dm / t`) and adjacent-ratio deadband for
+/// [`StarMesh::smooth_ops`].
+const SMOOTH_SIZE_HI: f64 = 1.20;
+const SMOOTH_SIZE_LO: f64 = 0.80;
+const SMOOTH_SMALL_HI: f64 = 1.50;
+const SMOOTH_SMALL_LO: f64 = 0.50;
+const SMOOTH_RATIO_DEADBAND: f64 = 1.25;
+const SMOOTH_COLLAR: usize = 2;
+const SMOOTH_MIN_SHIFT: f64 = 0.05;
+const SMOOTH_RATIO_MARGIN: f64 = 1.15;
+
+/// Linear species reconstruction `(c0, c1)` for an old cell inside a
+/// `Rezone` cluster, reusing [`linear_composition`] for smooth interior cells,
+/// monotone one-sided slopes at smooth boundaries (so linear gradients do not
+/// flatten inward over repeated re-cuts), and zero slopes across any
+/// composition jump (`max_dx > max_dx_merge`) or dominant-species change so
+/// species never leak across pinned boundaries.
+fn rezone_species_slopes(
+    dm: &[f64],
+    x: &SpeciesMajor,
+    cell: usize,
+    max_dx_merge: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let nz = dm.len();
+    let ns = x.n_species();
+    let dom = dominant_species(x, cell);
+    let smooth_pair = |a: usize, b: usize| -> bool {
+        max_dx_between(x, a, b) <= max_dx_merge && dominant_species(x, a) == dom
+    };
+    let ok_out = cell > 0 && smooth_pair(cell - 1, cell);
+    let ok_in = cell + 1 < nz && smooth_pair(cell, cell + 1);
+    if ok_out && ok_in {
+        return linear_composition(dm, x, cell);
+    }
+    let sum_x: f64 = (0..ns).map(|j| x.get(j, cell)).sum();
+    let c0: Vec<f64> = (0..ns).map(|j| x.get(j, cell) / sum_x).collect();
+    let mut c1 = vec![0.0; ns];
+    if !ok_out && !ok_in {
+        return (c0, c1);
+    }
+    for (j, c) in c1.iter_mut().enumerate() {
+        if ok_in {
+            let s1 = (x.get(j, cell) - x.get(j, cell + 1))
+                / (0.5 * (dm[cell] + dm[cell + 1]));
+            let mono = if cell + 2 < nz && smooth_pair(cell + 1, cell + 2) {
+                let s2 = (x.get(j, cell + 1) - x.get(j, cell + 2))
+                    / (0.5 * (dm[cell + 1] + dm[cell + 2]));
+                s1 * s2 > 0.0
+            } else {
+                false
+            };
+            *c = if mono { s1 } else { 0.0 };
+        } else {
+            let s1 = (x.get(j, cell - 1) - x.get(j, cell))
+                / (0.5 * (dm[cell - 1] + dm[cell]));
+            let mono = if cell >= 2 && smooth_pair(cell - 2, cell - 1) {
+                let s2 = (x.get(j, cell - 2) - x.get(j, cell - 1))
+                    / (0.5 * (dm[cell - 2] + dm[cell - 1]));
+                s1 * s2 > 0.0
+            } else {
+                false
+            };
+            *c = if mono { s1 } else { 0.0 };
+        }
+    }
+    let sum: f64 = c1.iter().sum();
+    if sum != 0.0 {
+        let pick = if sum > 0.0 {
+            c1.iter()
+                .enumerate()
+                .fold(0, |a, (i, v)| if *v > c1[a] { i } else { a })
+        } else {
+            c1.iter()
+                .enumerate()
+                .fold(0, |a, (i, v)| if *v < c1[a] { i } else { a })
+        };
+        c1[pick] = 0.0;
+        c1[pick] = -c1.iter().sum::<f64>();
+    }
+    for j in 0..ns {
+        let d = c1[j].abs() * dm[cell] / 2.0;
+        if c0[j] + d > 1.0 || c0[j] - d < 0.0 {
+            c1.fill(0.0);
+            break;
+        }
+    }
+    (c0, c1)
+}
+
+/// Dominant species index of cell `k`.
+fn dominant_species(x: &SpeciesMajor, k: usize) -> usize {
+    let mut best = 0;
+    let mut best_v = x.get(0, k);
+    for s in 1..x.n_species() {
+        let v = x.get(s, k);
+        if v > best_v {
+            best_v = v;
+            best = s;
+        }
+    }
+    best
+}
+
+/// Largest mass-fraction difference between cells `a` and `b`.
+fn max_dx_between(x: &SpeciesMajor, a: usize, b: usize) -> f64 {
+    (0..x.n_species())
+        .map(|s| (x.get(s, a) - x.get(s, b)).abs())
+        .fold(0.0_f64, f64::max)
+}
+
+/// Largest adjacent cell-mass ratio `max(a/b, b/a)` in `dm` (`1.0` for `len < 2`).
+fn max_adj_ratio(dm: &[f64]) -> f64 {
+    dm.windows(2)
+        .map(|w| {
+            let (a, b) = (w[0], w[1]);
+            if a <= 0.0 || b <= 0.0 {
+                f64::INFINITY
+            } else {
+                (a / b).max(b / a)
+            }
+        })
+        .fold(1.0_f64, f64::max)
+}
+
+/// Old cell (0-based) containing the outer face of each new cell in a
+/// `Rezone(k, m, n)` cluster.
+fn rezone_comes_from(
+    old_dm: &[f64],
+    k: usize,
+    m: usize,
+    new_dm: &[f64],
+) -> Vec<usize> {
+    let mut fo = Vec::with_capacity(m + 1);
+    fo.push(0.0);
+    for i in 0..m {
+        fo.push(fo[i] + old_dm[k + i]);
+    }
+    let mut out = Vec::with_capacity(new_dm.len());
+    let mut top = 0.0;
+    let mut oi = 0;
+    for &d in new_dm {
+        while oi + 1 < m && fo[oi + 1] <= top {
+            oi += 1;
+        }
+        out.push(k + oi);
+        top += d;
+    }
+    out
+}
+
+/// Exact resolution integral `∫_0^dm ds / t(s)` and its inverse for linear
+/// target size `t(s) = t_lo + (t_hi - t_lo) * (s / dm)`.
+fn lin_inv_integral(dm: f64, t_lo: f64, t_hi: f64) -> f64 {
+    let dt = t_hi - t_lo;
+    if dt.abs() <= 1e-6 * t_lo.max(t_hi) {
+        dm / (0.5 * (t_lo + t_hi))
+    } else {
+        dm * Exact::ln(t_hi / t_lo) / dt
+    }
+}
+
+fn lin_inv_cut(dm: f64, t_lo: f64, t_hi: f64, target_i: f64) -> f64 {
+    let dt = t_hi - t_lo;
+    if dt.abs() <= 1e-6 * t_lo.max(t_hi) {
+        (target_i * (0.5 * (t_lo + t_hi))).clamp(0.0, dm)
+    } else {
+        let slope = dt / dm;
+        let u = target_i * slope;
+        let em1 = if u.abs() < 1e-5 {
+            u * (1.0 + u * (0.5 + u * (1.0 / 6.0 + u / 24.0)))
+        } else {
+            Exact::exp(u) - 1.0
+        };
+        let s = t_lo * em1 / slope;
+        s.clamp(0.0, dm)
+    }
+}
+
+/// Cuts contiguous segment `old_dm[0..m]` against target masses `targets[0..m]`
+/// by uniform spacing in the running integral `I(s) = ∫ dm / t_s(s)`.
+/// Uses piecewise-linear `t(s)` between face targets (geometric mean at
+/// interior faces) and mass-coordinate Lipschitz limiting (`dt/ds <= r - 1`)
+/// when `target_ratio_cap` is `Some(cap)`, so the integral is independent of
+/// old cell count and geometric tails never oscillate.
+/// Returns `None` when the segment should be kept bit-for-bit.
+#[allow(clippy::too_many_arguments)]
+fn cut_smooth_segment(
+    old_dm: &[f64],
+    targets: &[f64],
+    edge_targets: (Option<f64>, Option<f64>),
+    max_ratio: f64,
+    target_ratio_cap: Option<f64>,
+    min_dm: f64,
+    max_subcells: usize,
+    allow_split: bool,
+    allow_merge: bool,
+) -> Option<Vec<f64>> {
+    let m = old_dm.len();
+    if m == 0 || targets.len() != m {
+        return None;
+    }
+    let mut t_s = targets.to_vec();
+    if let Some(cap) = target_ratio_cap {
+        let r_loc = max_ratio.min(cap);
+        if r_loc > 1.0 && m >= 2 {
+            let slope = r_loc - 1.0;
+            for i in 1..m {
+                let d_m = 0.5 * (old_dm[i - 1] + old_dm[i]);
+                t_s[i] = t_s[i].min(t_s[i - 1] + slope * d_m);
+            }
+            for i in (0..m - 1).rev() {
+                let d_m = 0.5 * (old_dm[i] + old_dm[i + 1]);
+                t_s[i] = t_s[i].min(t_s[i + 1] + slope * d_m);
+            }
+        }
+    }
+    if allow_split && max_subcells > 0 {
+        #[allow(clippy::cast_precision_loss)]
+        let max_parts = max_subcells as f64;
+        for i in 0..m {
+            t_s[i] = t_s[i].max(old_dm[i] / max_parts);
+        }
+    }
+    // Face targets `t_face[0..=m]` for continuous piecewise-linear `t(s)`.
+    let mut t_face = Vec::with_capacity(m + 1);
+    t_face.push(edge_targets.0.map_or(t_s[0], |e| t_s[0].min(e)));
+    for i in 1..m {
+        t_face.push((t_s[i - 1] * t_s[i]).sqrt());
+    }
+    t_face.push(edge_targets.1.map_or(t_s[m - 1], |e| t_s[m - 1].min(e)));
+    // Enforce mass-coordinate Lipschitz continuity on `t_face` across every
+    // cell using `edge_slope = max_ratio - 1` (or `cap - 1` when set), so
+    // even a single coarse cell touching a tiny pinned center face gets an
+    // exact geometric ladder in ONE step.
+    let edge_r = target_ratio_cap.map_or(max_ratio, |cap| max_ratio.min(cap));
+    if edge_r > 1.0 {
+        let slope = edge_r - 1.0;
+        for i in 0..m {
+            t_face[i + 1] = t_face[i + 1].min(t_face[i] + slope * old_dm[i]);
+        }
+        for i in (0..m).rev() {
+            t_face[i] = t_face[i].min(t_face[i + 1] + slope * old_dm[i]);
+        }
+    }
+    let mut fo = Vec::with_capacity(m + 1);
+    let mut intg = Vec::with_capacity(m + 1);
+    fo.push(0.0);
+    intg.push(0.0);
+    for i in 0..m {
+        if !(old_dm[i] > 0.0
+            && t_face[i] > 0.0
+            && t_face[i + 1] > 0.0
+            && t_face[i].is_finite()
+            && t_face[i + 1].is_finite())
+        {
+            return None;
+        }
+        fo.push(fo[i] + old_dm[i]);
+        intg.push(
+            intg[i] + lin_inv_integral(old_dm[i], t_face[i], t_face[i + 1]),
+        );
+    }
+    let total = fo[m];
+    let total_i = intg[m];
+    if !total.is_finite()
+        || !total_i.is_finite()
+        || total <= 0.0
+        || total_i <= 0.0
+    {
+        return None;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let mut n = (total_i.round() as usize).max(1);
+    if !allow_split && n > m {
+        n = m;
+    }
+    if !allow_merge && n < m {
+        n = m;
+    }
+    if allow_split && max_subcells > 0 {
+        // Allow enough cells for exact geometric ladders next to pinned
+        // tiny boundaries while still preventing single-step explosions.
+        let cap_n = m.saturating_mul(max_subcells);
+        n = n.min(cap_n);
+    }
+    if min_dm > 0.0 {
+        let n_max = (total / min_dm).floor();
+        if n_max.is_finite() && n_max >= 1.0 {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let cap = n_max as usize;
+            n = n.min(cap);
+        }
+    }
+    if n == 0 {
+        return None;
+    }
+    let di = total_i / n as f64;
+    #[allow(clippy::cast_precision_loss)]
+    let snap = 1e-12 * (total / n as f64);
+    let mut cuts = Vec::with_capacity(n + 1);
+    cuts.push(0.0);
+    let mut oi = 0;
+    for j in 1..n {
+        #[allow(clippy::cast_precision_loss)]
+        let target_i = j as f64 * di;
+        while oi + 1 < m && intg[oi + 1] < target_i {
+            oi += 1;
+        }
+        let local_i = (target_i - intg[oi]).max(0.0);
+        let ds = lin_inv_cut(old_dm[oi], t_face[oi], t_face[oi + 1], local_i);
+        let mut s = fo[oi] + ds;
+        if (s - fo[oi]).abs() <= snap {
+            s = fo[oi];
+        } else if (s - fo[oi + 1]).abs() <= snap {
+            s = fo[oi + 1];
+        }
+        cuts.push(s);
+    }
+    cuts.push(total);
+    let mut new_dm = Vec::with_capacity(n);
+    for j in 0..n {
+        let d = cuts[j + 1] - cuts[j];
+        if !(d > 0.0 && d.is_finite()) {
+            return None;
+        }
+        new_dm.push(d);
+    }
+    let sum_prev: f64 = new_dm[..n - 1].iter().sum();
+    let last = total - sum_prev;
+    if !(last > 0.0 && last.is_finite()) {
+        return None;
+    }
+    new_dm[n - 1] = last;
+    if n == m {
+        if m == 1 {
+            return None;
+        }
+        let max_shift = (1..m)
+            .map(|j| (cuts[j] - fo[j]).abs() / old_dm[j - 1].min(old_dm[j]))
+            .fold(0.0_f64, f64::max);
+        if max_shift < SMOOTH_MIN_SHIFT {
+            return None;
+        }
+        let old_r = max_adj_ratio(old_dm);
+        let new_r = max_adj_ratio(&new_dm);
+        if new_r >= old_r * 0.99 {
+            return None;
+        }
+    }
+    Some(new_dm)
+}
+
+impl StarMesh {
+    /// Plans smooth segment re-cutting (`STAR_MESH_PLANNER=smooth`): pins
+    /// protected bands, mixing edges, composition jumps, dominant-species
+    /// changes, convective boundaries, and thin/floor cells, then re-cuts
+    /// dilated dirty clusters by running target integral.
+    #[allow(clippy::too_many_lines)]
+    fn smooth_ops(
+        &self,
+        state: &State,
+        t: &[f64],
+    ) -> Result<(Vec<CellOp>, Vec<Vec<f64>>), EngineError> {
+        let c = &self.controls;
+        let nz = state.n_zones();
+        let mass: f64 = state.dm.iter().sum();
+        let smallest = c.min_dq_for_split.max(2.0 * c.min_dq) * mass;
+        let min_dm = c.min_dq * mass;
+        let thin = |k: usize| {
+            c.no_split_thin
+                && k + 1 < nz
+                && state.ln_r[k] - state.ln_r[k + 1] < 2.0 * c.min_dlnr
+        };
+        let end_cell = |k: usize| {
+            ((k == 0 && c.max_surface_cell_dq.is_some())
+                || (k + 1 == nz && c.max_center_cell_dq.is_some()))
+                && state.dm[k] > smallest
+                && !thin(k)
+        };
+        let mixed = self.mixed(nz)?;
+        let mesa_conv: Option<Vec<bool>> = self
+            .mesa_faces
+            .as_ref()
+            .and_then(|f| f.lock().ok().map(|g| g.clone()))
+            .filter(|f| f.len() == nz)
+            .map(|f| f.into_iter().map(|p| p[0]).collect());
+
+        // `pinned[k]` is the interior face between cell `k - 1` and `k`.
+        let mut pinned = vec![false; nz + 1];
+        pinned[0] = true;
+        pinned[nz] = true;
+        for k in 1..nz {
+            if k <= c.protect_outer || k + c.protect_inner >= nz {
+                pinned[k] = true;
+                continue;
+            }
+            if let Some(mx) = &mixed {
+                if mx[k] != mx[k + 1] {
+                    pinned[k] = true;
+                }
+            }
+            if let Some(mc) = &mesa_conv {
+                if mc[k - 1] != mc[k] {
+                    pinned[k] = true;
+                }
+            }
+            if max_dx_between(&state.x, k - 1, k) > c.max_dx_merge {
+                pinned[k] = true;
+            }
+            if dominant_species(&state.x, k - 1)
+                != dominant_species(&state.x, k)
+            {
+                pinned[k] = true;
+            }
+        }
+        if let Some(b) = &self.accepted_bdys {
+            if b.nz == nz {
+                for &loc in &b.loc {
+                    if loc >= 1 && loc < nz {
+                        pinned[loc] = true;
+                    }
+                    if loc + 1 >= 1 && loc + 1 < nz {
+                        pinned[loc + 1] = true;
+                    }
+                }
+            }
+        }
+        for k in 0..nz {
+            if thin(k) || state.dm[k] < smallest {
+                pinned[k] = true;
+                pinned[k + 1] = true;
+            }
+        }
+
+        // Propagate `max_ratio` in MASS coordinate (Lipschitz in `s`, independent
+        // of cell count!) from protected/floor/thin boundary cells so smooth
+        // re-cutting never merges tiny center/surface tails into coarse cells
+        // AND never oscillates when cell count changes.
+        let p_out = c.protect_outer.min(nz);
+        let body_end = nz.saturating_sub(c.protect_inner.min(nz)).max(p_out);
+        let mut t_eff = t.to_vec();
+        #[allow(clippy::float_cmp)]
+        if self.smooth_delta_scale != 1.0 {
+            for v in &mut t_eff {
+                *v *= self.smooth_delta_scale;
+            }
+        }
+        for k in 0..nz {
+            if k < p_out || k >= body_end || thin(k) || state.dm[k] < smallest {
+                t_eff[k] = t_eff[k].min(state.dm[k]);
+            }
+        }
+        let r_pin = self
+            .smooth_target_ratio_cap
+            .map_or(c.max_ratio, |cap| c.max_ratio.min(cap));
+        if r_pin > 1.0 && nz >= 2 {
+            let slope = r_pin - 1.0;
+            for k in 1..nz {
+                let d_m = 0.5 * (state.dm[k - 1] + state.dm[k]);
+                t_eff[k] = t_eff[k].min(t_eff[k - 1] + slope * d_m);
+            }
+            for k in (0..nz - 1).rev() {
+                let d_m = 0.5 * (state.dm[k] + state.dm[k + 1]);
+                t_eff[k] = t_eff[k].min(t_eff[k + 1] + slope * d_m);
+            }
+        }
+        let t = &t_eff[..];
+
+        let mut ops = Vec::with_capacity(nz);
+        let mut rezone_dm = Vec::new();
+        let mut planned = 0usize;
+
+        // Handle protected outer band.
+        for k in 0..p_out {
+            if k == 0 && c.allow_split && end_cell(0) && state.dm[0] > t[0] {
+                planned += 2;
+                check_nz(c, planned)?;
+                ops.push(CellOp::Split(0, 2));
+            } else {
+                planned += 1;
+                ops.push(CellOp::Keep(k));
+            }
+        }
+
+        let mut a = p_out;
+        while a < body_end {
+            let mut b = a + 1;
+            while b < body_end && !pinned[b] {
+                b += 1;
+            }
+            // Maximal unpinned segment `[a..b)`.
+            // Small groups (`seg_len <= 2`) between two pins use the legacy
+            // `[0.50, 1.50]` deadband so `I = 1.5` cannot oscillate forever.
+            let seg_len = b - a;
+            let (sz_lo, sz_hi, r_dead) = if seg_len <= 2 {
+                (SMOOTH_SMALL_LO, SMOOTH_SMALL_HI, SMOOTH_SMALL_HI)
+            } else {
+                (SMOOTH_SIZE_LO, SMOOTH_SIZE_HI, SMOOTH_RATIO_DEADBAND)
+            };
+            let mut dirty = vec![false; seg_len];
+            for i in 0..seg_len {
+                let k = a + i;
+                let ratio_t = state.dm[k] / t[k];
+                if ratio_t > sz_hi || ratio_t < sz_lo || too_thin(c, state, k) {
+                    dirty[i] = true;
+                }
+                if i > 0 {
+                    let r_old = (state.dm[k] / state.dm[k - 1])
+                        .max(state.dm[k - 1] / state.dm[k]);
+                    let mut r_tgt = (t[k] / t[k - 1]).max(t[k - 1] / t[k]);
+                    if let Some(cap) = self.smooth_target_ratio_cap {
+                        r_tgt = r_tgt.min(c.max_ratio.min(cap));
+                    }
+                    // Only trigger ratio re-cut if the target profile actually
+                    // permits a lower adjacent ratio.
+                    if r_old > r_dead && r_old > r_tgt * SMOOTH_RATIO_MARGIN {
+                        dirty[i] = true;
+                        dirty[i - 1] = true;
+                    }
+                }
+            }
+            // Dilate dirty flags by SMOOTH_COLLAR inside `[a..b)`.
+            let mut mark = vec![false; seg_len];
+            for i in 0..seg_len {
+                if dirty[i] {
+                    let lo = i.saturating_sub(SMOOTH_COLLAR);
+                    let hi = (i + SMOOTH_COLLAR + 1).min(seg_len);
+                    mark[lo..hi].fill(true);
+                }
+            }
+            let mut i = 0;
+            while i < seg_len {
+                if !mark[i] {
+                    planned += 1;
+                    ops.push(CellOp::Keep(a + i));
+                    i += 1;
+                    continue;
+                }
+                let start_i = i;
+                while i < seg_len && mark[i] {
+                    i += 1;
+                }
+                let l = a + start_i;
+                let m = i - start_i;
+                let edge_l = (l > 0).then(|| r_pin * state.dm[l - 1]);
+                let edge_r = (l + m < nz).then(|| r_pin * state.dm[l + m]);
+                if let Some(new_dm) = cut_smooth_segment(
+                    &state.dm[l..l + m],
+                    &t[l..l + m],
+                    (edge_l, edge_r),
+                    c.max_ratio,
+                    self.smooth_target_ratio_cap,
+                    min_dm,
+                    c.max_subcells,
+                    c.allow_split,
+                    c.allow_merge,
+                ) {
+                    let n = new_dm.len();
+                    planned += n;
+                    check_nz(c, planned)?;
+                    if m == 1 && n == 2 {
+                        let half = state.dm[l] * 0.5;
+                        if (new_dm[0] - half).abs() <= 1e-12 * half {
+                            ops.push(CellOp::Split(l, 2));
+                            continue;
+                        }
+                    }
+                    if m == 2 && n == 1 {
+                        ops.push(CellOp::Merge(l, 2));
+                        continue;
+                    }
+                    ops.push(CellOp::Rezone(l, m, n));
+                    rezone_dm.push(new_dm);
+                } else {
+                    planned += m;
+                    ops.extend((l..l + m).map(CellOp::Keep));
+                }
+            }
+            a = b;
+        }
+
+        // Handle protected inner band.
+        for k in body_end..nz {
+            if k + 1 == nz
+                && c.allow_split
+                && end_cell(nz - 1)
+                && state.dm[nz - 1] > t[nz - 1]
+            {
+                planned += 2;
+                check_nz(c, planned)?;
+                ops.push(CellOp::Split(nz - 1, 2));
+            } else {
+                planned += 1;
+                ops.push(CellOp::Keep(k));
+            }
+        }
+        check_nz(c, planned)?;
+        Ok((ops, rezone_dm))
+    }
+}
 
 /// Network warm starts of the plan's evaluation; a clone starts cold.
 #[derive(Debug, Default)]
@@ -2536,6 +3210,9 @@ impl StarMesh {
         if !self.enabled {
             return Ok(None);
         }
+        if self.hold_plan.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
         if self.skip_first_plan {
             self.skip_first_plan = false;
             // Values held for this state are not for a later one.
@@ -2567,8 +3244,16 @@ impl StarMesh {
             let (ln_p, e, eps, cats) = self.plan_micro(state)?;
             (ln_p, Some(e), eps, cats)
         };
-        let mut ops = if self.mesa_planner {
-            self.mesa_ops(state, &ln_p, &eps, &cats)?
+        let (mut ops, rezone_dm) = if self.mesa_planner && self.smooth_planner {
+            return Err(err(
+                "mesa_planner and smooth_planner are mutually exclusive"
+                    .to_owned(),
+            ));
+        } else if self.mesa_planner {
+            (self.mesa_ops(state, &ln_p, &eps, &cats)?, Vec::new())
+        } else if self.smooth_planner {
+            let t = self.targets(state, &ln_p, &eps, &cats)?;
+            self.smooth_ops(state, &t)?
         } else {
             let t = self.targets(state, &ln_p, &eps, &cats)?;
             let inp = if self.mesa_merge {
@@ -2581,15 +3266,18 @@ impl StarMesh {
                 .map(crate::mesa_plan::Merges::new)
                 .transpose()
                 .map_err(err)?;
-            self.plan_ops(state, &t, merges.as_ref())?
+            (self.plan_ops(state, &t, merges.as_ref())?, Vec::new())
         };
-        if self.controls.ratio_splits && !self.mesa_planner {
+        if self.controls.ratio_splits
+            && !self.mesa_planner
+            && !self.smooth_planner
+        {
             self.smooth_ratio(state, &mut ops)?;
             let n = ops
                 .iter()
                 .map(|op| match *op {
                     CellOp::Keep(_) | CellOp::Merge(..) => 1,
-                    CellOp::Split(_, n) => n,
+                    CellOp::Split(_, n) | CellOp::Rezone(_, _, n) => n,
                 })
                 .sum();
             check_nz(&self.controls, n)?;
@@ -2602,6 +3290,7 @@ impl StarMesh {
             None => self.replaced_e(state, &ops)?,
         };
         let mut dm = Vec::with_capacity(ops.len() + 8);
+        let mut rz = 0usize;
         for op in &ops {
             match *op {
                 CellOp::Keep(k) => dm.push(state.dm[k]),
@@ -2613,9 +3302,14 @@ impl StarMesh {
                 CellOp::Merge(k, n) => {
                     dm.push(state.dm[k..k + n].iter().sum());
                 }
+                CellOp::Rezone(..) => {
+                    dm.extend_from_slice(&rezone_dm[rz]);
+                    rz += 1;
+                }
             }
         }
         self.ops = ops;
+        self.rezone_dm = rezone_dm;
         self.old_dm.clone_from(&state.dm);
         self.old_e = e;
         if self.plan_e_fault != 0.0 {
@@ -2647,7 +3341,7 @@ impl StarMesh {
                 CellOp::Split(k, _) => {
                     k.saturating_sub(wide)..(k + 1 + wide).min(nz)
                 }
-                CellOp::Merge(k, n) => k..k + n,
+                CellOp::Merge(k, n) | CellOp::Rezone(k, n, _) => k..k + n,
             })
             .collect();
         if wide == 1 {
@@ -2687,7 +3381,9 @@ impl StarMesh {
         for op in &self.ops {
             match *op {
                 CellOp::Keep(k) => map.push(Some(k)),
-                CellOp::Split(_, n) => map.extend(std::iter::repeat_n(None, n)),
+                CellOp::Split(_, n) | CellOp::Rezone(_, _, n) => {
+                    map.extend(std::iter::repeat_n(None, n));
+                }
                 CellOp::Merge(..) => map.push(None),
             }
         }
@@ -2802,14 +3498,22 @@ impl StarMesh {
         &mut self,
         state: &State,
     ) -> Result<Option<MeshPlan>, EngineError> {
-        if self.amr.split_merge_amr_logtau_zoning {
-            return Err(err(
-                "split_merge_amr_logtau_zoning requires optical depth/opacity \
-                 provider in StarMesh"
-                    .to_owned(),
-            ));
-        }
         let nz = state.n_zones();
+        let opacity = if self.amr.split_merge_amr_logtau_zoning {
+            // Left in place: a retry plans again from the same state.
+            let held = self
+                .plan_inputs
+                .lock()
+                .ok()
+                .and_then(|g| g.as_ref().map(|p| p.kap.clone()));
+            held.filter(|k| k.len() == nz).ok_or_else(|| {
+                err("split_merge_amr_logtau_zoning: no opacities of the \
+                     state to remesh"
+                    .to_owned())
+            })?
+        } else {
+            vec![0.0; nz]
+        };
         let ns = state.x.n_species();
         let eos_ref = self
             .eos
@@ -2874,6 +3578,14 @@ impl StarMesh {
             .map(|k| (0..ns).map(|s| state.x.get(s, k)).collect())
             .collect();
         let old_e = eos_out.e.val.clone();
+        // MESA's `tau(k)` at the outer face of cell `k` (`get_tau`,
+        // `star_utils.f90:871-901`).
+        let mut tau = vec![self.amr_tau_surf; nz];
+        for k in 1..nz {
+            tau[k] = tau[k - 1]
+                + state.dm[k - 1] * opacity[k - 1]
+                    / (4.0 * std::f64::consts::PI * rmid[k - 1] * rmid[k - 1]);
+        }
 
         let mut amr_state = crate::amr::AmrState {
             dm: state.dm.clone(),
@@ -2904,8 +3616,8 @@ impl StarMesh {
             d_mix: vec![0.0; nz],
             mlt_vc: vec![0.0; nz],
             csound,
-            tau: vec![0.0; nz],
-            opacity: vec![0.0; nz],
+            tau,
+            opacity,
             has_undergone_remesh: vec![false; nz],
             r_center: state.inner.r,
             m_center: state.inner.m,
@@ -3133,6 +3845,22 @@ impl StarMesh {
     }
 }
 
+/// Relax-only deferral gate: returns `true` when not forcing the final
+/// end-of-relax remesh and finite `|dE_grav| > |L_surf * dt|`.
+#[inline]
+fn should_defer_relax_remesh(
+    d_e_grav: f64,
+    l_surf: f64,
+    dt: f64,
+    force_final: bool,
+) -> bool {
+    if force_final {
+        return false;
+    }
+    let l_dt = l_surf.abs() * dt.abs();
+    d_e_grav.is_finite() && l_dt.is_finite() && d_e_grav.abs() > l_dt
+}
+
 impl<P: MathPolicy> Mesh<P> for StarMesh {
     fn carries_cell_velocity(&self) -> bool {
         self.amr.use_split_merge_amr
@@ -3143,9 +3871,14 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         state: &State,
         _budget: &ErrorBudget,
     ) -> Result<Option<MeshPlan>, EngineError> {
+        self.last_remap_deferred = false;
         self.ops.clear();
+        self.rezone_dm.clear();
         self.amr_pending = None;
         if self.amr.use_split_merge_amr && self.enabled {
+            if self.hold_plan.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
             if self.skip_first_plan {
                 self.skip_first_plan = false;
                 return Ok(None);
@@ -3173,6 +3906,7 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         to: &mut State,
         _work: &mut CostCounters,
     ) -> Result<EstimatorTerm, EngineError> {
+        self.last_remap_deferred = false;
         if let Some((amr_state, stats)) = self.amr_pending.take() {
             return self.amr_remap(plan, from, to, amr_state, stats);
         }
@@ -3307,6 +4041,9 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
                         CellOp::Split(_, n) if self.controls.split_slopes => {
                             gidx += n;
                         }
+                        CellOp::Rezone(_, _, n) => {
+                            gidx += n;
+                        }
                         CellOp::Split(_, _) | CellOp::Merge(_, _) => {
                             gidx += 1;
                         }
@@ -3324,7 +4061,25 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             grav_energy(from, &cgrav_from),
             grav_energy(&out, &cgrav_out),
         );
-        let value = ((eg1 - eg0) / eg0).abs();
+        let d_e_grav = eg1 - eg0;
+        if let Some(counter) = &self.defer_large_grav_during_relax {
+            let l_surf = from.lum.first().copied().unwrap_or(0.0);
+            if should_defer_relax_remesh(
+                d_e_grav,
+                l_surf,
+                from.dt,
+                self.force_final_remesh.load(Ordering::Relaxed),
+            ) {
+                counter.fetch_add(1, Ordering::Relaxed);
+                self.last_remap_deferred = true;
+                self.last_ln_t_shift.clear();
+                self.last_degen_splits = None;
+                self.old_state = None;
+                *to = from.clone();
+                return Ok(EstimatorTerm::zero(ErrorSource::Remap));
+            }
+        }
+        let value = (d_e_grav / eg0).abs();
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
             let mut fresh = vec![false; out.n_zones()];
             for &(f, n, _) in &groups {
@@ -3374,6 +4129,14 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
             match op {
                 CellOp::Split(..) => self.stats.splits += 1,
                 CellOp::Merge(..) => self.stats.merges += 1,
+                CellOp::Rezone(_, m, n) => {
+                    if n >= m {
+                        self.stats.splits += 1;
+                    }
+                    if n <= m {
+                        self.stats.merges += 1;
+                    }
+                }
                 CellOp::Keep(_) => {}
             }
         }
@@ -3385,6 +4148,10 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
 
     fn estimate(&self) -> EstimatorTerm {
         EstimatorTerm::zero(ErrorSource::Mesh)
+    }
+
+    fn last_remap_deferred(&self) -> bool {
+        self.last_remap_deferred
     }
 
     fn change_mass(
@@ -3611,6 +4378,7 @@ impl StarMesh {
             return Ok(None);
         }
         let mut old = Vec::with_capacity(n_groups);
+        let mut rz = 0usize;
         for op in &self.ops {
             match *op {
                 CellOp::Keep(_) => {}
@@ -3621,6 +4389,15 @@ impl StarMesh {
                     old.extend(std::iter::repeat_n(k, n));
                 }
                 CellOp::Split(k, _) | CellOp::Merge(k, _) => old.push(k),
+                CellOp::Rezone(k, m, _) => {
+                    old.extend(rezone_comes_from(
+                        &from.dm,
+                        k,
+                        m,
+                        &self.rezone_dm[rz],
+                    ));
+                    rz += 1;
+                }
             }
         }
         if old.len() != n_groups {
@@ -3672,6 +4449,7 @@ impl StarMesh {
             match *op {
                 CellOp::Keep(_) => {}
                 CellOp::Split(_, n) if self.controls.split_slopes => at += n,
+                CellOp::Rezone(_, _, n) => at += n,
                 CellOp::Merge(..) => at += 1,
                 CellOp::Split(k, _) => {
                     if degenerate[at] {
@@ -3706,6 +4484,7 @@ impl StarMesh {
             )));
         }
         let mut c_out = Vec::with_capacity(out_n);
+        let mut rz = 0usize;
         for op in &self.ops {
             match *op {
                 CellOp::Keep(k) => c_out.push(c_from[k]),
@@ -3713,6 +4492,17 @@ impl StarMesh {
                     c_out.extend(std::iter::repeat_n(c_from[k], n));
                 }
                 CellOp::Merge(start, _) => c_out.push(c_from[start]),
+                CellOp::Rezone(k, m, _) => {
+                    for cf in rezone_comes_from(
+                        &self.old_dm,
+                        k,
+                        m,
+                        &self.rezone_dm[rz],
+                    ) {
+                        c_out.push(c_from[cf]);
+                    }
+                    rz += 1;
+                }
             }
         }
         if c_out.len() != out_n {
@@ -3786,9 +4576,60 @@ impl StarMesh {
         );
         let (mut shift, mut clamped) = (0.0, 0);
         let mut at = 0;
+        let mut rz = 0usize;
         for op in &self.ops {
             match *op {
                 CellOp::Keep(_) => {}
+                CellOp::Rezone(k, m, n) => {
+                    let rdm = &self.rezone_dm[rz];
+                    rz += 1;
+                    let mut fo = Vec::with_capacity(m + 1);
+                    fo.push(0.0);
+                    for i in 0..m {
+                        fo.push(fo[i] + from.dm[k + i]);
+                    }
+                    let mut top = 0.0;
+                    let mut oi = 0;
+                    for (j, &w_dm) in rdm.iter().enumerate() {
+                        let bot = if j + 1 == n { fo[m] } else { top + w_dm };
+                        while oi + 1 < m && fo[oi + 1] <= top {
+                            oi += 1;
+                        }
+                        if !skip(at) {
+                            let (mut e_sum, mut pe_sum, mut w_sum) =
+                                (0.0, 0.0, 0.0);
+                            let mut idx = oi;
+                            while idx < m && fo[idx] < bot {
+                                let lo = fo[idx].max(top);
+                                let hi = fo[idx + 1].min(bot);
+                                let w = hi - lo;
+                                if w > 0.0 {
+                                    e_sum += w * self.old_e[k + idx];
+                                    pe_sum += w * pe_old[k + idx];
+                                    w_sum += w;
+                                }
+                                idx += 1;
+                            }
+                            let g = &mut groups[at];
+                            let i_new = g.0;
+                            let e_avg = e_sum / w_sum;
+                            let pe_avg = pe_sum / w_sum;
+                            let max = e_avg * cap;
+                            let mut delta = pe_avg - pe_new[i_new];
+                            if delta.abs() > max {
+                                delta = max.copysign(delta);
+                                clamped += 1;
+                            }
+                            if e_avg + delta <= 0.0 {
+                                delta = 0.0;
+                            }
+                            g.2 += out.dm[i_new] * delta;
+                            shift += out.dm[i_new] * delta;
+                        }
+                        at += 1;
+                        top = bot;
+                    }
+                }
                 CellOp::Split(k, n)
                     if self.controls.split_slopes
                         && !degen_splits.is_some_and(|ds| ds[k]) =>
@@ -3878,6 +4719,7 @@ impl StarMesh {
     ) -> Result<Vec<f64>, String> {
         let mut kept: Vec<Option<usize>> = Vec::with_capacity(new_dm.len());
         let mut comes_from = Vec::with_capacity(new_dm.len());
+        let mut rz = 0usize;
         for op in &self.ops {
             match *op {
                 CellOp::Keep(k) => {
@@ -3891,6 +4733,16 @@ impl StarMesh {
                 CellOp::Split(k, n) => {
                     kept.extend(std::iter::repeat_n(None, n));
                     comes_from.extend(std::iter::repeat_n(k, n));
+                }
+                CellOp::Rezone(k, m, n) => {
+                    kept.extend(std::iter::repeat_n(None, n));
+                    comes_from.extend(rezone_comes_from(
+                        &from.dm,
+                        k,
+                        m,
+                        &self.rezone_dm[rz],
+                    ));
+                    rz += 1;
                 }
             }
         }
@@ -3908,10 +4760,20 @@ impl StarMesh {
     /// cell's parent.
     fn comes_from(&self) -> Vec<usize> {
         let mut out = Vec::new();
+        let mut rz = 0usize;
         for op in &self.ops {
             match *op {
                 CellOp::Keep(k) | CellOp::Merge(k, _) => out.push(k),
                 CellOp::Split(k, n) => out.extend(std::iter::repeat_n(k, n)),
+                CellOp::Rezone(k, m, _) => {
+                    out.extend(rezone_comes_from(
+                        &self.old_dm,
+                        k,
+                        m,
+                        &self.rezone_dm[rz],
+                    ));
+                    rz += 1;
+                }
             }
         }
         out
@@ -3972,6 +4834,7 @@ impl StarMesh {
             fields: Vec::new(),
         };
         let mut groups: Groups = Vec::new();
+        let mut rz = 0usize;
         for op in &self.ops {
             let first = out.dm.len();
             match *op {
@@ -4072,6 +4935,95 @@ impl StarMesh {
                     }
                     groups.push((first, 1, e));
                 }
+                CellOp::Rezone(k, m, n) => {
+                    let rdm = &self.rezone_dm[rz];
+                    rz += 1;
+                    let mut fo = Vec::with_capacity(m + 1);
+                    fo.push(0.0);
+                    for i in 0..m {
+                        fo.push(fo[i] + from.dm[k + i]);
+                    }
+                    let r_at = |i: usize, q: f64| -> f64 {
+                        let ro = Exact::exp(from.ln_r[k + i]);
+                        let ri = if k + i + 1 < nz {
+                            Exact::exp(from.ln_r[k + i + 1])
+                        } else {
+                            from.inner.r
+                        };
+                        let (a, c) = (cube(ro), cube(ri));
+                        a + q * (c - a)
+                    };
+                    let l_at = |i: usize, q: f64| -> f64 {
+                        let li = if k + i + 1 < nz {
+                            from.lum[k + i + 1]
+                        } else {
+                            from.inner.l
+                        };
+                        from.lum[k + i] + q * (li - from.lum[k + i])
+                    };
+                    let slopes: Vec<(Vec<f64>, Vec<f64>)> = (0..m)
+                        .map(|i| {
+                            rezone_species_slopes(
+                                &from.dm,
+                                &from.x,
+                                k + i,
+                                self.controls.max_dx_merge,
+                            )
+                        })
+                        .collect();
+                    let mut xs = vec![0.0; ns];
+                    let (mut top, mut oi) = (0.0, 0usize);
+                    for (j, &w_dm) in rdm.iter().enumerate() {
+                        let bot = if j + 1 == n { fo[m] } else { top + w_dm };
+                        while oi + 1 < m && fo[oi + 1] <= top {
+                            oi += 1;
+                        }
+                        out.dm.push(w_dm);
+                        #[allow(clippy::float_cmp)]
+                        if j == 0 {
+                            out.ln_r.push(from.ln_r[k]);
+                            out.lum.push(from.lum[k]);
+                        } else if fo[oi] == top {
+                            out.ln_r.push(from.ln_r[k + oi]);
+                            out.lum.push(from.lum[k + oi]);
+                        } else {
+                            let q = (top - fo[oi]) / from.dm[k + oi];
+                            out.ln_r.push(Exact::ln(r_at(oi, q)) / 3.0);
+                            out.lum.push(l_at(oi, q));
+                        }
+                        let (mut vol, mut e, mut lt, mut w_sum) =
+                            (0.0, 0.0, 0.0, 0.0);
+                        xs.fill(0.0);
+                        let mut idx = oi;
+                        while idx < m && fo[idx] < bot {
+                            let lo = fo[idx].max(top);
+                            let hi = fo[idx + 1].min(bot);
+                            let w = hi - lo;
+                            if w > 0.0 {
+                                vol += w / Exact::exp(from.ln_rho[k + idx]);
+                                e += w * self.old_e[k + idx];
+                                lt += w * from.ln_t[k + idx];
+                                // Offset of sub-interval midpoint from old cell
+                                // centre (positive towards the surface).
+                                let d_mid = fo[idx] + 0.5 * from.dm[k + idx]
+                                    - 0.5 * (lo + hi);
+                                let (c0, c1) = &slopes[idx];
+                                for (s, xv) in xs.iter_mut().enumerate() {
+                                    *xv += w * (c0[s] + c1[s] * d_mid);
+                                }
+                                w_sum += w;
+                            }
+                            idx += 1;
+                        }
+                        out.ln_rho.push(Exact::ln(w_sum / vol));
+                        out.ln_t.push(lt / w_sum);
+                        for (s, &xv) in xs.iter().enumerate() {
+                            out.x.set(s, first + j, xv / w_sum);
+                        }
+                        groups.push((first + j, 1, e));
+                        top = bot;
+                    }
+                }
             }
         }
         if out.dm.len() != nn {
@@ -4084,7 +5036,7 @@ impl StarMesh {
         for op in &self.ops {
             let (k, n) = match *op {
                 CellOp::Keep(k) | CellOp::Merge(k, _) => (k, 1),
-                CellOp::Split(k, n) => (k, n),
+                CellOp::Split(k, n) | CellOp::Rezone(k, _, n) => (k, n),
             };
             same.push(Some(k));
             same.extend(std::iter::repeat_n(None, n - 1));
@@ -6391,5 +7343,591 @@ mod tests {
         assert!(mesh.plan_inner(&st).is_err());
         *mesa.lock().expect("mesa") = vec![[true, false]; 3];
         assert!(mesh.mesa_input(&st, &[10.0; 4], &[0.0; 4], &[]).is_err());
+    }
+
+    #[test]
+    fn smooth_rezone_3_to_2_and_2_to_3() {
+        let mut dm3 = vec![0.68, 0.68, 0.68];
+        let t3 = vec![1.0, 1.0, 1.0];
+        let new2 = super::cut_smooth_segment(
+            &dm3,
+            &t3,
+            (None, None),
+            2.5,
+            None,
+            1e-14,
+            2,
+            true,
+            true,
+        )
+        .expect("3 -> 2");
+        assert_eq!(new2.len(), 2);
+        let s_old: f64 = dm3.iter().sum();
+        let s_new: f64 = new2.iter().sum();
+        assert!(((s_new - s_old) / s_old).abs() < 1e-14);
+        assert!(super::max_adj_ratio(&new2) <= 1.2);
+
+        dm3 = vec![1.35, 1.35];
+        let t2 = vec![1.0, 1.0];
+        let new3 = super::cut_smooth_segment(
+            &dm3,
+            &t2,
+            (None, None),
+            2.5,
+            None,
+            1e-14,
+            2,
+            true,
+            true,
+        )
+        .expect("2 -> 3");
+        assert_eq!(new3.len(), 3);
+        let s_old2: f64 = dm3.iter().sum();
+        let s_new3: f64 = new3.iter().sum();
+        assert!(((s_new3 - s_old2) / s_old2).abs() < 1e-14);
+        assert!(super::max_adj_ratio(&new3) <= 1.2);
+
+        // 2x sawtooth [1.5, 0.75, 0.75] flattens cleanly without changing nz.
+        let saw = vec![1.5, 0.75, 0.75];
+        let flat = super::cut_smooth_segment(
+            &saw,
+            &t3,
+            (None, None),
+            2.5,
+            None,
+            1e-14,
+            2,
+            true,
+            true,
+        )
+        .expect("3 -> 3 flatten");
+        assert_eq!(flat.len(), 3);
+        assert!(super::max_adj_ratio(&flat) <= 1.0 + 1e-12);
+    }
+
+    #[test]
+    fn smooth_pins_mixing_and_composition_edges() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.controls.protect_outer = 1;
+        mesh.controls.protect_inner = 1;
+        mesh.controls.max_dx_merge = 0.01;
+        let nz = 12usize;
+        let ns = mesh.net.species.n();
+        let mixed = Arc::new(Mutex::new(vec![false; nz + 1]));
+        for m in &mut mixed.lock().expect("mixed")[..6] {
+            *m = true;
+        }
+        mesh.mixed_faces = Some(Arc::clone(&mixed));
+        let mut st = minimal_state(nz);
+        st.dm = vec![1.5e31; nz];
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            let h = if k < 8 { 0.70 } else { 0.50 };
+            st.x.set(0, k, h);
+            st.x.set(1, k, 1.0 - h);
+        }
+        let t = vec![1.0e31; nz];
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("smooth_ops");
+        // Verify exact face mass conservation at mixing face 5 and comp jump 8.
+        let mut fo_old = vec![0.0; nz + 1];
+        for k in 0..nz {
+            fo_old[k + 1] = fo_old[k] + st.dm[k];
+        }
+        let mut fo_new = vec![0.0];
+        let mut rz = 0;
+        let mut acc = 0.0;
+        for op in &ops {
+            match *op {
+                CellOp::Keep(k) => {
+                    acc += st.dm[k];
+                    fo_new.push(acc);
+                }
+                CellOp::Split(k, n) => {
+                    for _ in 0..n {
+                        acc += st.dm[k] / n as f64;
+                        fo_new.push(acc);
+                    }
+                }
+                CellOp::Merge(k, n) => {
+                    acc += st.dm[k..k + n].iter().sum::<f64>();
+                    fo_new.push(acc);
+                }
+                CellOp::Rezone(..) => {
+                    for &d in &rdm[rz] {
+                        acc += d;
+                        fo_new.push(acc);
+                    }
+                    rz += 1;
+                }
+            }
+        }
+        let has_face =
+            |m: f64| fo_new.iter().any(|&f| (f - m).abs() <= 1e-12 * m);
+        assert!(has_face(fo_old[5]), "mixing edge face 5 must stay pinned");
+        assert!(
+            has_face(fo_old[8]),
+            "composition jump face 8 must stay pinned"
+        );
+    }
+
+    #[test]
+    fn smooth_deadband_keeps_calm_mesh_bit_exact() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        let nz = 12usize;
+        let mut st = minimal_state(nz);
+        st.dm = (0..nz)
+            .map(|k| 1.0e31 * (1.0 + 0.05 * (k as f64).sin()))
+            .collect();
+        let t = vec![1.0e31; nz];
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("smooth_ops");
+        assert!(ops.iter().all(|o| matches!(o, CellOp::Keep(_))));
+        assert!(rdm.is_empty());
+    }
+
+    #[test]
+    fn smooth_delta_factor_step_up_and_back() {
+        let dm0 = vec![1.0e31; 12];
+        let t_fine = vec![0.75e31; 12];
+        let refined = super::cut_smooth_segment(
+            &dm0,
+            &t_fine,
+            (None, None),
+            2.5,
+            None,
+            1e-14,
+            2,
+            true,
+            true,
+        )
+        .expect("1.0 -> 0.75 refines");
+        assert_eq!(refined.len(), 16);
+        let t_base = vec![1.0e31; refined.len()];
+        let back = super::cut_smooth_segment(
+            &refined,
+            &t_base,
+            (None, None),
+            2.5,
+            None,
+            1e-14,
+            2,
+            true,
+            true,
+        )
+        .expect("0.75 -> 1.0 coarsens back");
+        assert_eq!(back.len(), 12);
+        let s0: f64 = dm0.iter().sum();
+        let s2: f64 = back.iter().sum();
+        assert!(((s2 - s0) / s0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn smooth_small_segments_and_target_step_do_not_oscillate() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.controls.protect_outer = 1;
+        mesh.controls.protect_inner = 1;
+        let nz = 10usize;
+        let ns = mesh.net.species.n();
+        let mut st = minimal_state(nz);
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            st.x.set(0, k, 0.70);
+            st.x.set(1, k, 0.30);
+        }
+        // Pin face 3 so `[1..3)` is a 2-cell segment with `dm/t = 1.45` (< 1.50).
+        let mixed = Arc::new(Mutex::new(vec![false; nz + 1]));
+        for m in &mut mixed.lock().expect("mixed")[..4] {
+            *m = true;
+        }
+        mesh.mixed_faces = Some(Arc::clone(&mixed));
+        st.dm = vec![
+            1.0e31, 1.45e31, 1.45e31, 1.0e31, 1.0e31, 1.0e31, 1.0e31, 1.0e31,
+            1.0e31, 1.0e31,
+        ];
+        // Also impose a 1.5x target step inside `[3..9)`: must not trigger ratio re-cut.
+        let t = vec![
+            1.0e31, 1.0e31, 1.0e31, 1.0e31, 1.0e31, 1.0e31, 1.5e31, 1.5e31,
+            1.5e31, 1.0e31,
+        ];
+        st.dm[6] = 1.5e31;
+        st.dm[7] = 1.5e31;
+        st.dm[8] = 1.5e31;
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("smooth_ops");
+        assert!(
+            ops.iter().all(|o| matches!(o, CellOp::Keep(_))),
+            "expected all Keep, got {ops:?}"
+        );
+        assert!(rdm.is_empty());
+    }
+
+    #[test]
+    fn smooth_recut_1000_preserves_he_and_metal_gradient() {
+        let nz0 = 20usize;
+        let ns = 3usize; // h1, he4, z_metal
+        let m_tot = 20.0_f64;
+        // Exact analytical linear gradient in enclosed mass coordinate `s ∈ [0, M]`:
+        // He4(s) = 0.28 + 0.62 * (s/M), Z(s) = 0.02 + 0.06 * (s/M), H1 = 1 - He4 - Z.
+        let exact_x = |s: f64| -> [f64; 3] {
+            let f = (s / m_tot).clamp(0.0, 1.0);
+            let he = 0.28 + 0.62 * f;
+            let z = 0.02 + 0.06 * f;
+            [1.0 - he - z, he, z]
+        };
+        let init_state = || {
+            let dm = vec![1.0_f64; nz0];
+            let mut x = SpeciesMajor::zeros(ns, nz0);
+            let mut s = 0.0;
+            for k in 0..nz0 {
+                let v = exact_x(s + 0.5 * dm[k]);
+                x.set(0, k, v[0]);
+                x.set(1, k, v[1]);
+                x.set(2, k, v[2]);
+                s += dm[k];
+            }
+            (dm, x)
+        };
+        let recut_step = |dm: &[f64],
+                          x: &SpeciesMajor,
+                          new_dm: &[f64],
+                          use_slopes: bool|
+         -> SpeciesMajor {
+            let m = dm.len();
+            let n = new_dm.len();
+            let mut fo = Vec::with_capacity(m + 1);
+            fo.push(0.0);
+            for &d in dm {
+                fo.push(fo.last().unwrap() + d);
+            }
+            let slopes: Vec<(Vec<f64>, Vec<f64>)> = (0..m)
+                .map(|i| {
+                    if use_slopes {
+                        super::rezone_species_slopes(dm, x, i, 0.1)
+                    } else {
+                        let c0 = (0..ns).map(|s| x.get(s, i)).collect();
+                        (c0, vec![0.0; ns])
+                    }
+                })
+                .collect();
+            let mut out = SpeciesMajor::zeros(ns, n);
+            let mut top = 0.0;
+            let mut oi = 0usize;
+            for (j, &w_dm) in new_dm.iter().enumerate() {
+                let bot = if j + 1 == n { fo[m] } else { top + w_dm };
+                while oi + 1 < m && fo[oi + 1] <= top {
+                    oi += 1;
+                }
+                let mut acc = [0.0; 3];
+                let mut w_sum = 0.0;
+                let mut idx = oi;
+                while idx < m && fo[idx] < bot {
+                    let lo = fo[idx].max(top);
+                    let hi = fo[idx + 1].min(bot);
+                    let w = hi - lo;
+                    if w > 0.0 {
+                        let d_mid = fo[idx] + 0.5 * dm[idx] - 0.5 * (lo + hi);
+                        let (c0, c1) = &slopes[idx];
+                        for s in 0..ns {
+                            acc[s] += w * (c0[s] + c1[s] * d_mid);
+                        }
+                        w_sum += w;
+                    }
+                    idx += 1;
+                }
+                for s in 0..ns {
+                    let v = acc[s] / w_sum;
+                    assert!((0.0..=1.0).contains(&v), "out of [0,1]: {v}");
+                    out.set(s, j, v);
+                }
+                let sum_s: f64 = (0..ns).map(|s| out.get(s, j)).sum();
+                assert!((sum_s - 1.0).abs() < 1e-13, "sum={sum_s}");
+                top = bot;
+            }
+            out
+        };
+        let measure = |dm: &[f64], x: &SpeciesMajor| -> (f64, f64) {
+            let mut s = 0.0;
+            let (mut max_he, mut max_z) = (0.0_f64, 0.0_f64);
+            for k in 0..dm.len() {
+                let ex = exact_x(s + 0.5 * dm[k]);
+                max_he = max_he.max((x.get(1, k) - ex[1]).abs());
+                max_z = max_z.max((x.get(2, k) - ex[2]).abs());
+                s += dm[k];
+            }
+            (max_he, max_z)
+        };
+        let run_1000 = |use_slopes: bool| -> (f64, f64, f64) {
+            let (mut dm, mut x) = init_state();
+            let he0: f64 = (0..dm.len()).map(|k| dm[k] * x.get(1, k)).sum();
+            let z0: f64 = (0..dm.len()).map(|k| dm[k] * x.get(2, k)).sum();
+            for step in 0..1000 {
+                let tgt = if step % 2 == 0 { 0.75 } else { 1.0 };
+                let t = vec![tgt; dm.len()];
+                let new_dm = super::cut_smooth_segment(
+                    &dm,
+                    &t,
+                    (None, None),
+                    2.5,
+                    None,
+                    1e-14,
+                    2,
+                    true,
+                    true,
+                )
+                .unwrap_or_else(|| dm.clone());
+                x = recut_step(&dm, &x, &new_dm, use_slopes);
+                dm = new_dm;
+            }
+            let he1: f64 = (0..dm.len()).map(|k| dm[k] * x.get(1, k)).sum();
+            let z1: f64 = (0..dm.len()).map(|k| dm[k] * x.get(2, k)).sum();
+            assert!(((he1 - he0) / he0).abs() < 1e-13);
+            assert!(((z1 - z0) / z0).abs() < 1e-13);
+            let (max_he, max_z) = measure(&dm, &x);
+            (max_he, max_z, ((he1 - he0) / he0).abs())
+        };
+        // Legacy 1->2 / 2->1 cycle over 1000 rounds (sloped split, flat merge).
+        let run_legacy_1000 = || -> (f64, f64) {
+            let (mut dm, mut x) = init_state();
+            for step in 0..1000 {
+                let new_dm = if step % 2 == 0 {
+                    dm.iter()
+                        .flat_map(|&d| [0.5 * d, 0.5 * d])
+                        .collect::<Vec<_>>()
+                } else {
+                    dm.chunks_exact(2).map(|w| w[0] + w[1]).collect::<Vec<_>>()
+                };
+                x = recut_step(&dm, &x, &new_dm, step % 2 == 0);
+                dm = new_dm;
+            }
+            measure(&dm, &x)
+        };
+        let (sl_he, sl_z, sl_cons) = run_1000(true);
+        let (fl_he, fl_z, _) = run_1000(false);
+        let (lg_he, lg_z) = run_legacy_1000();
+        eprintln!(
+            "1000-recut He/Z drift: sloped=({sl_he:.4e}, {sl_z:.4e}, cons={sl_cons:.2e}) flat=({fl_he:.4e}, {fl_z:.4e}) legacy_2to1=({lg_he:.4e}, {lg_z:.4e})"
+        );
+        assert!(
+            sl_he < fl_he && sl_z < fl_z,
+            "sloped reconstruction must smear less than flat overlap"
+        );
+        assert!(
+            sl_he < 1e-12 && sl_z < 1e-12,
+            "1000-recut sloped drift too large: he={sl_he:.4e} z={sl_z:.4e}"
+        );
+    }
+
+    #[test]
+    fn smooth_conserves_vel_mlt_vc_j_rot_and_degenerate() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.controls.degenerate = DegenerateRemap::Mesa;
+        let nz = 8usize;
+        let ns = mesh.net.species.n();
+        let mut st = minimal_state(nz);
+        st.dm = vec![
+            1.0e31, 1.35e31, 1.35e31, 1.35e31, 1.35e31, 1.0e31, 1.0e31, 1.0e31,
+        ];
+        st.ln_r = (0..nz).map(|k| 25.0 - 0.1 * k as f64).collect();
+        st.inner.m = 1.0e32;
+        st.inner.r = (24.0_f64).exp();
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            st.x.set(0, k, 0.70);
+            st.x.set(1, k, 0.30);
+        }
+        st.vel = Some(vec![0.0; nz]);
+        st.j_rot = Some(vec![1.0e15; nz]);
+        st.fields.push(spyres_next_engine::state::ZoneField {
+            name: crate::conv_speed::MLT_VC,
+            owner: crate::conv_speed::OWNER,
+            policy: spyres_next_engine::state::RemapPolicy::FacePoint,
+            values: vec![1.0e4; nz],
+        });
+        let t = vec![1.0e31; nz];
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("smooth_ops");
+        assert!(ops.iter().any(|o| matches!(o, CellOp::Rezone(..))));
+        let new_dm: Vec<f64> = {
+            let mut v = Vec::new();
+            let mut rz = 0;
+            for op in &ops {
+                match *op {
+                    CellOp::Keep(k) => v.push(st.dm[k]),
+                    CellOp::Split(k, n) => {
+                        v.extend(std::iter::repeat_n(st.dm[k] / n as f64, n))
+                    }
+                    CellOp::Merge(k, n) => v.push(st.dm[k..k + n].iter().sum()),
+                    CellOp::Rezone(..) => {
+                        v.extend_from_slice(&rdm[rz]);
+                        rz += 1;
+                    }
+                }
+            }
+            v
+        };
+        let mut e = vec![0.0; nz];
+        let mut b = spyres_next_engine::micro::ThermoBatch::default();
+        fill_thermo_batch(&mesh.net.species, &st, &mut b);
+        let eos_out = mesh
+            .eos_batch(BatchKey::new(1, PLAN_CHUNK + 901), &b)
+            .expect("eos");
+        e.copy_from_slice(&eos_out.e.val);
+        let e_old_tot: f64 = st.dm.iter().zip(&e).map(|(m, ev)| m * ev).sum();
+        let sp_old: f64 = (0..nz).map(|k| st.dm[k] * st.x.get(0, k)).sum();
+        mesh.ops = ops;
+        mesh.rezone_dm = rdm;
+        mesh.old_dm = st.dm.clone();
+        mesh.old_e = e;
+        let (out, groups) = mesh
+            .reconstruct(&st, new_dm.len(), None)
+            .expect("reconstruct");
+        assert_eq!(out.dm.len(), new_dm.len());
+        let e_new_tot: f64 = groups.iter().map(|g| g.2).sum::<f64>()
+            + mesh
+                .ops
+                .iter()
+                .filter_map(|op| match *op {
+                    CellOp::Keep(k) => Some(st.dm[k] * mesh.old_e[k]),
+                    _ => None,
+                })
+                .sum::<f64>();
+        assert!(((e_new_tot - e_old_tot) / e_old_tot).abs() < 1e-13);
+        let sp_new: f64 =
+            (0..out.dm.len()).map(|k| out.dm[k] * out.x.get(0, k)).sum();
+        assert!(((sp_new - sp_old) / sp_old).abs() < 1e-14);
+        assert!(out.vel.is_some());
+        assert!(out.j_rot.is_some());
+        assert!(out.field(crate::conv_speed::MLT_VC).is_some());
+    }
+
+    #[test]
+    fn relax_remesh_defer_gate_and_hold_plan_behave_as_specified() {
+        use super::should_defer_relax_remesh;
+        use std::sync::atomic::Ordering;
+
+        // Large |dE_grav| relative to |L * dt| defers during relax.
+        assert!(should_defer_relax_remesh(-3.4e42, 5.8e32, 0.0379, false));
+        assert!(should_defer_relax_remesh(3.4e42, -5.8e32, 0.0379, false));
+        // Long step where |dE_grav| <= |L * dt| proceeds.
+        assert!(!should_defer_relax_remesh(3.2e42, 5.0e36, 3.16e10, false));
+        // End-of-relax override always proceeds.
+        assert!(!should_defer_relax_remesh(-3.4e42, 5.8e32, 0.0379, true));
+        // Non-finite inputs never silently defer.
+        assert!(!should_defer_relax_remesh(f64::NAN, 1.0, 1.0, false));
+        assert!(!should_defer_relax_remesh(1.0, f64::INFINITY, 1.0, false));
+
+        // Verify `hold_plan` keeps `skip_first_plan` untouched while set.
+        let cfg = crate::StarConfig::new("approx21.net", 0.02, 1.89);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        mesh.skip_first_plan = true;
+        mesh.hold_plan.store(true, Ordering::Relaxed);
+        let st = State {
+            dm: vec![1.0e28],
+            ln_rho: vec![0.0],
+            ln_t: vec![16.0],
+            ln_r: vec![23.0],
+            lum: vec![1.0e33],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(mesh.net.species.n(), 1),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: spyres_next_engine::state::InnerBoundary::default(),
+            fields: Vec::new(),
+        };
+        let budget = spyres_next_engine::budget::ErrorBudget::new(
+            1e-4,
+            spyres_next_engine::dial::Accuracy::One,
+            &[(spyres_next_engine::budget::ErrorSource::Time, 1.0)],
+        )
+        .expect("budget");
+        let out = <StarMesh as spyres_next_engine::mesh::Mesh<Exact>>::plan(
+            &mut mesh, &st, &budget,
+        )
+        .expect("held plan");
+        assert!(out.is_none());
+        assert!(
+            mesh.skip_first_plan,
+            "hold_plan must not consume skip_first_plan"
+        );
+    }
+
+    #[test]
+    fn deferred_relax_remesh_preserves_mixed_and_mesa_faces() {
+        let mut mesh = test_mesh();
+        let nz = 12usize;
+        let ns = mesh.net.species.n();
+        let mut st = minimal_state(nz);
+        st.dm = vec![1.0e31; nz];
+        st.ln_rho = vec![2.0; nz];
+        st.ln_t = vec![16.0; nz];
+        // Huge core/envelope radius contrast so splitting cell 0 gives large
+        // |dE_grav| >> |L * dt|.
+        st.ln_r = (0..nz).map(|k| 25.0 - 0.1 * k as f64).collect();
+        st.lum = vec![1.0e20; nz];
+        st.dt = 1.0e-3;
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            st.x.set(0, k, 0.70);
+            st.x.set(1, k, 0.30);
+        }
+        let mut b = spyres_next_engine::micro::ThermoBatch::default();
+        fill_thermo_batch(&mesh.net.species, &st, &mut b);
+        let eos_out = mesh
+            .eos_batch(BatchKey::new(1, PLAN_CHUNK + 950), &b)
+            .expect("eos");
+        mesh.old_e = eos_out.e.val.clone();
+        mesh.old_dm = st.dm.clone();
+        mesh.ops = (0..nz)
+            .map(|k| {
+                if k == 0 {
+                    CellOp::Split(0, 2)
+                } else {
+                    CellOp::Keep(k)
+                }
+            })
+            .collect();
+        mesh.rezone_dm.clear();
+        let mixed_vec: Vec<bool> = (0..=nz).map(|k| k < 5).collect();
+        let mesa_vec: Vec<[bool; 2]> =
+            (0..nz).map(|k| [k >= 2 && k < 6, false]).collect();
+        mesh.mixed_faces = Some(Arc::new(Mutex::new(mixed_vec.clone())));
+        mesh.mesa_faces = Some(Arc::new(Mutex::new(mesa_vec.clone())));
+        mesh.accepted_mixed = Some(mixed_vec.clone());
+        mesh.accepted_mesa_faces = Some(mesa_vec.clone());
+        let counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        mesh.defer_large_grav_during_relax = Some(Arc::clone(&counter));
+        let mut new_dm = vec![0.5e31, 0.5e31];
+        new_dm.extend(st.dm[1..].iter().copied());
+        let plan = spyres_next_engine::mesh::MeshPlan { dm: new_dm };
+        let mut out = st.clone();
+        let mut work = spyres_next_num::CostCounters::default();
+        <StarMesh as spyres_next_engine::mesh::Mesh<Exact>>::remap(
+            &mut mesh, &plan, &st, &mut out, &mut work,
+        )
+        .expect("deferred remap succeeds");
+        assert_eq!(counter.load(std::sync::atomic::Ordering::Relaxed), 1);
+        assert!(mesh.last_remap_deferred);
+        assert_eq!(out.n_zones(), nz);
+        assert_eq!(mesh.mixed(nz).expect("mixed ok"), Some(mixed_vec));
+        assert_eq!(mesh.accepted_mesa_faces, Some(mesa_vec.clone()));
+        assert_eq!(
+            mesh.mesa_faces
+                .as_ref()
+                .expect("mesa_faces present")
+                .lock()
+                .expect("mesa_faces lock")
+                .clone(),
+            mesa_vec
+        );
     }
 }

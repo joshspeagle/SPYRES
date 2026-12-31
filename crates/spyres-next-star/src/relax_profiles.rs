@@ -354,9 +354,10 @@ impl RelaxComposition {
             let limit = u64::try_from(self.num_steps.max(0)).unwrap_or(0);
             model_number >= limit
         } else {
-            self.prev_dt_s.is_some_and(|old| {
-                dt_s > self.timescale_s && old > self.timescale_s
-            })
+            model_number > 1
+                && self.prev_dt_s.is_some_and(|old| {
+                    dt_s > self.timescale_s && old > self.timescale_s
+                })
         }
     }
 }
@@ -385,25 +386,32 @@ impl RelaxOp for RelaxComposition {
         Ok(())
     }
 
-    fn adjust_start(&mut self, state: &mut State) -> Result<(), String> {
-        let _ = self.adjust_state(state, state.dt, 1)?;
-        Ok(())
+    fn has_adjust_try(&self) -> bool {
+        true
+    }
+
+    fn adjust_try(
+        &mut self,
+        state: &mut State,
+        dt_s: f64,
+        next_model: u64,
+    ) -> Result<bool, String> {
+        let _ = self.adjust_state(state, dt_s, next_model)?;
+        Ok(true)
     }
 
     fn check(
         &mut self,
         view: &RelaxView<'_>,
-        edit: &mut RelaxEdit,
+        _edit: &mut RelaxEdit,
     ) -> Result<RelaxAction, String> {
-        let dt_s = view.state.dt;
+        // Match `relax.f90:533-539`: test the step just finished (`s% dt`)
+        // and the previous finished step (`s% dt_old`).
+        let dt_s = view.row.dt;
         if self.finished(dt_s, view.state.model_number) {
             return Ok(RelaxAction::Finished);
         }
         self.prev_dt_s = Some(dt_s);
-        let mut next = view.state.clone();
-        let _ =
-            self.adjust_state(&mut next, dt_s, view.state.model_number + 1)?;
-        edit.state = Some(next);
         Ok(RelaxAction::KeepGoing)
     }
 }
@@ -529,10 +537,89 @@ impl RelaxOp for RelaxEntropy {
 /// (`star/private/remove_shells.f90:1156-1404`), keeping cells
 /// `k_remove..nz` as the target interior profile.
 ///
+/// Pre-composition mesh-settling phase (`1e3 yr`, composition untouched):
+/// stops once `nz` stays unchanged for 4 consecutive steps (capped at 30).
+struct SettleMesh {
+    last_nz: Option<usize>,
+    stable: u32,
+}
+
+impl SettleMesh {
+    fn new() -> Self {
+        Self {
+            last_nz: None,
+            stable: 0,
+        }
+    }
+
+    fn observe(&mut self, nz_now: usize) -> bool {
+        if self.last_nz == Some(nz_now) {
+            self.stable += 1;
+        } else {
+            self.last_nz = Some(nz_now);
+            self.stable = 0;
+        }
+        self.stable >= 4
+    }
+}
+
+fn reset_state_after_settle(state: &mut State, saved_dt: f64) {
+    state.age = 0.0;
+    state.model_number = 0;
+    if saved_dt > 0.0 {
+        state.dt = saved_dt;
+    }
+}
+
+impl RelaxOp for SettleMesh {
+    fn name(&self) -> &'static str {
+        "settle_mesh"
+    }
+
+    fn configure(
+        &mut self,
+        _cfg: &mut StarConfig,
+        ctl: &mut RelaxControls,
+        _start: &State,
+    ) -> Result<(), String> {
+        ctl.burn_composition = false;
+        ctl.mixing = false;
+        ctl.dt_next = Some(1.0e3 * YEAR);
+        ctl.max_steps = Some(30);
+        Ok(())
+    }
+
+    fn check(
+        &mut self,
+        view: &RelaxView<'_>,
+        _edit: &mut RelaxEdit,
+    ) -> Result<RelaxAction, String> {
+        if self.observe(view.state.n_zones()) {
+            Ok(RelaxAction::Finished)
+        } else {
+            Ok(RelaxAction::KeepGoing)
+        }
+    }
+}
+
+/// Collects any deferred-remesh summary lines emitted by a nested relax.
+fn push_deferred_notes(notes: &mut Vec<String>, lines: &[String]) {
+    for line in lines {
+        if line.contains("deferred") {
+            notes.push(line.clone());
+        }
+    }
+}
+
+/// Executes MESA `26.4.1` `do_relax_to_star_cut`
+/// (`star/private/remove_shells.f90:1156-1404`) and returns `(state, notes)`
+/// where `notes` records `settle_mesh` and any deferred-remesh summaries for
+/// `run.txt`.
+///
 /// # Errors
-/// Returns an error if `state.inner.r != 0.0`, `do_jrot` is requested with
-/// rotation active, `zams_catalog_path` is unset, `entropy` is missing when
-/// `do_entropy` is set, ZAMS loading fails, or either nested relax fails.
+/// Returns an error if `state.inner.r != 0.0`, `zams_catalog_path` is unset,
+/// `entropy` is missing when `do_entropy` is set, ZAMS loading fails, or any
+/// nested relax fails.
 pub fn run_relax_to_star_cut(
     cfg: &StarConfig,
     state: &State,
@@ -540,17 +627,10 @@ pub fn run_relax_to_star_cut(
     k_remove: usize,
     entropy: Option<&[f64]>,
     cut: &StarCutControls,
-) -> Result<State, StarError> {
+) -> Result<(State, Vec<String>), StarError> {
     if state.inner.r != 0.0 {
         return Err(StarError::Model(
             "do_relax_to_star_cut requires R_center == 0".to_owned(),
-        ));
-    }
-    if cut.do_jrot && state.j_rot.is_some() {
-        return Err(StarError::Model(
-            "do_relax_to_star_cut with remove_surface_do_jrot = .true. \
-             and active rotation is not ported"
-                .to_owned(),
         ));
     }
     let nz = state.n_zones();
@@ -570,6 +650,11 @@ pub fn run_relax_to_star_cut(
     let saved_model = state.model_number;
     let saved_dt = state.dt;
     let had_vel = state.vel.is_some();
+    let j_rot_target = if cut.do_jrot {
+        state.j_rot.as_ref().map(|jr| jr[k_remove..nz].to_vec())
+    } else {
+        None
+    };
 
     let m_cut = state.inner.m + state.dm[k_remove..nz].iter().sum::<f64>();
     let zams = load_zams_file(
@@ -589,7 +674,14 @@ pub fn run_relax_to_star_cut(
     work.age = 0.0;
     work.model_number = 0;
     work.vel = None;
+    work.u = None;
     work.j_rot = None;
+    // Match MESA `init.f90:1014-1016` / `remove_shells.f90`: preserve the
+    // positive pre-cut `dt_next` (not overwritten by `yrs_for_init_timestep`)
+    // when timescale-based composition relaxation uses `dt / timescale`.
+    if cut.timescale_for_relax_composition > 0.0 && saved_dt > 0.0 {
+        work.dt = saved_dt;
+    }
 
     let mut comp_op = RelaxComposition::from_state_cut(
         state,
@@ -599,16 +691,186 @@ pub fn run_relax_to_star_cut(
     )
     .map_err(StarError::Model)?;
     let mut relax_cfg = cfg.clone();
-    relax_cfg.first_model_of_run = false;
+    relax_cfg.clear_face_caches();
+    relax_cfg.receipts = cfg
+        .receipts
+        .as_ref()
+        .map(crate::receipts::ReceiptHandle::fork_for_relax);
+    // Match MESA `init.f90:921` (`load_zams_model` sets
+    // `doing_first_model_of_run = .true.`): skip remesh on step 1 of
+    // `relax_composition` (`evolve.f90:1882-1883`).
+    relax_cfg.first_model_of_run = true;
     relax_cfg.entropy_relax_heat = None;
     relax_cfg.star_cut = None;
+    // MESA turns off v_flag, u_flag and rotation before loading ZAMS
+    // (`remove_shells.f90:1255-1280`).
+    if let Some(rc) = &relax_cfg.receipts {
+        use crate::receipts::ReceiptValue;
+        let at = concat!(file!(), ":", line!());
+        let why = "do_relax_to_star_cut disables hydro/velocity flags \
+                   (remove_shells.f90:1255-1280)";
+        // Unconditionally record on the forked relax handle: a hook may have
+        // switched `v_flag` off before the cut (leaving the intake expectation
+        // `new_v_flag = true` in place), and `evolve_core` re-checks it on
+        // each nested relax.
+        rc.record_override(
+            "new_v_flag",
+            ReceiptValue::Bool(cfg.v_flag.unwrap_or(false)),
+            ReceiptValue::Bool(false),
+            why,
+            at,
+        );
+        rc.record_override(
+            "use_momentum_outer_bc",
+            ReceiptValue::Bool(cfg.momentum_outer_bc),
+            ReceiptValue::Bool(false),
+            why,
+            at,
+        );
+        rc.record_override(
+            "use_fixed_vsurf_outer_bc",
+            ReceiptValue::Bool(cfg.riemann.fixed_vsurf.is_some()),
+            ReceiptValue::Bool(false),
+            why,
+            at,
+        );
+    }
+    relax_cfg.u_flag = Some(false);
+    relax_cfg.v_flag = Some(false);
+    relax_cfg.momentum_outer_bc = false;
+    relax_cfg.riemann.fixed_vsurf = None;
+    relax_cfg.amr.use_split_merge_amr = false;
     if cut.turn_off_energy_sources_and_sinks {
         relax_cfg.eps_nuc_factor = 0.0;
         relax_cfg.structure_eps_nuc_factor = 0.0;
         relax_cfg.non_nuc_neu_factor = 0.0;
     }
-    let (ro_comp, _) = relax::<Exact>(&relax_cfg, work, &mut comp_op)?;
+    let mut comp_cfg = relax_cfg.clone();
+    comp_cfg.rotation = None;
+    comp_cfg.rotation_run = None;
+    comp_cfg.receipts = relax_cfg
+        .receipts
+        .as_ref()
+        .map(crate::receipts::ReceiptHandle::fork_for_relax);
+    if let Some(rc) = &comp_cfg.receipts {
+        let at = concat!(file!(), ":", line!());
+        let why = "rotation re-enabled after relax_composition \
+                   (remove_shells.f90:1328-1342)";
+        for key in [
+            "change_rotation_flag",
+            "change_initial_rotation_flag",
+            "new_rotation_flag",
+            "change_d_omega_flag",
+            "change_initial_d_omega_flag",
+            "new_d_omega_flag",
+        ] {
+            rc.wait(key, why, "run_relax_to_star_cut", at);
+        }
+    }
+    let mut notes = Vec::new();
+    if cut.timescale_for_relax_composition > 0.0 {
+        let nz_before = work.n_zones();
+        let mut settle_op = SettleMesh::new();
+        let (ro_settle, _) = relax::<Exact>(&comp_cfg, work, &mut settle_op)?;
+        push_deferred_notes(&mut notes, &ro_settle.progress_lines);
+        work = ro_settle.final_state;
+        let nz_after = work.n_zones();
+        let last = nz_after.saturating_sub(1);
+        notes.push(format!(
+            "star_cut_stage: settle_mesh steps={} retries={} nz={} -> {} dt={:.3e} s log_Tc={:.6} log_rhoc={:.6}",
+            ro_settle.steps,
+            ro_settle.retries.solve + ro_settle.retries.limit + ro_settle.retries.evaluation,
+            nz_before,
+            nz_after,
+            work.dt,
+            work.ln_t[last] / std::f64::consts::LN_10,
+            work.ln_rho[last] / std::f64::consts::LN_10,
+        ));
+        reset_state_after_settle(&mut work, saved_dt);
+    }
+    let (ro_comp, _) = relax::<Exact>(&comp_cfg, work, &mut comp_op)?;
+    push_deferred_notes(&mut notes, &ro_comp.progress_lines);
     let mut next = ro_comp.final_state;
+    {
+        let last = next.n_zones().saturating_sub(1);
+        let m_tot: f64 = next.dm.iter().sum();
+        let mut m_above = 0.0;
+        let mut k_half = 0;
+        for (k, &dm) in next.dm.iter().enumerate() {
+            if m_above + 0.5 * dm >= 0.5 * m_tot {
+                k_half = k;
+                break;
+            }
+            m_above += dm;
+        }
+        let max_dx_at = |k: usize, xq_k: f64| -> f64 {
+            comp_op
+                .profiles
+                .iter()
+                .enumerate()
+                .map(|(j, p)| (next.x.get(j, k) - p.eval(xq_k).max(0.0)).abs())
+                .fold(0.0_f64, f64::max)
+        };
+        let xq_k = |k: usize| -> f64 {
+            let above: f64 = next.dm[..k].iter().sum();
+            (above + 0.5 * next.dm[k]) / m_tot
+        };
+        eprintln!(
+            "star_cut_stage: relax_composition steps={} nz={} dt={:.3e} s log_Tc={:.6} log_rhoc={:.6} max_dX_surf={:.3e} max_dX_mid={:.3e} max_dX_ctr={:.3e}",
+            ro_comp.steps,
+            next.n_zones(),
+            next.dt,
+            next.ln_t[last] / std::f64::consts::LN_10,
+            next.ln_rho[last] / std::f64::consts::LN_10,
+            max_dx_at(0, xq_k(0)),
+            max_dx_at(k_half, xq_k(k_half)),
+            max_dx_at(last, xq_k(last)),
+        );
+    }
+
+    // `remove_shells.f90:1328-1342`: re-enable rotation and relax j_rot using
+    // `star_job.defaults:1083-1086` values. After `relax_composition` ends,
+    // `doing_first_model_of_run` is false (`evolve.f90:2366`).
+    relax_cfg.first_model_of_run = false;
+    let post_cfg = if let Some(jr_target) = j_rot_target {
+        if relax_cfg.rotation_run.is_none() {
+            return Err(StarError::Model(
+                "do_relax_to_star_cut: j_rot present without rotation_run"
+                    .to_owned(),
+            ));
+        }
+        next.age = 0.0;
+        next.model_number = 0;
+        next.j_rot = Some(vec![0.0; next.n_zones()]);
+        let profile = crate::relax_ops::PmProfile::new(xq.clone(), jr_target)
+            .map_err(StarError::Model)?;
+        let mut jrot_op = crate::relax_ops::RelaxAngularMomentum::new(
+            profile, 1.0e-10, 1.0e-9, 1000.0, 1000, true,
+        )
+        .map_err(StarError::Model)?;
+        let (ro_jrot, _) = relax::<Exact>(&relax_cfg, next, &mut jrot_op)?;
+        push_deferred_notes(&mut notes, &ro_jrot.progress_lines);
+        next = ro_jrot.final_state;
+        let last = next.n_zones().saturating_sub(1);
+        let j_post: f64 = next
+            .j_rot
+            .as_deref()
+            .map(|jr| next.dm.iter().zip(jr.iter()).map(|(dm, j)| dm * j).sum())
+            .unwrap_or(0.0);
+        eprintln!(
+            "star_cut_stage: relax_angular_momentum steps={} nz={} dt={:.3e} s log_Tc={:.6} log_rhoc={:.6} J_post={:.6e}",
+            ro_jrot.steps,
+            next.n_zones(),
+            next.dt,
+            next.ln_t[last] / std::f64::consts::LN_10,
+            next.ln_rho[last] / std::f64::consts::LN_10,
+            j_post,
+        );
+        &relax_cfg
+    } else {
+        comp_cfg.first_model_of_run = false;
+        &comp_cfg
+    };
 
     if cut.do_entropy {
         let s_all = entropy.ok_or_else(|| {
@@ -622,11 +884,24 @@ pub fn run_relax_to_star_cut(
                 s_all.len()
             )));
         }
+        next.age = 0.0;
+        next.model_number = 0;
         let mut ent_op =
             RelaxEntropy::from_entropy(&xq, &s_all[k_remove..nz], cut)
                 .map_err(StarError::Model)?;
-        let (ro_ent, _) = relax::<Exact>(&relax_cfg, next, &mut ent_op)?;
+        let (ro_ent, _) = relax::<Exact>(post_cfg, next, &mut ent_op)?;
+        push_deferred_notes(&mut notes, &ro_ent.progress_lines);
         next = ro_ent.final_state;
+        let last = next.n_zones().saturating_sub(1);
+        eprintln!(
+            "star_cut_stage: relax_entropy steps={} nz={} dt={:.3e} s age={:.3e} s log_Tc={:.6} log_rhoc={:.6}",
+            ro_ent.steps,
+            next.n_zones(),
+            next.dt,
+            next.age,
+            next.ln_t[last] / std::f64::consts::LN_10,
+            next.ln_rho[last] / std::f64::consts::LN_10,
+        );
     }
 
     if had_vel {
@@ -635,7 +910,7 @@ pub fn run_relax_to_star_cut(
     next.age = saved_age;
     next.model_number = saved_model;
     next.dt = saved_dt;
-    Ok(next)
+    Ok((next, notes))
 }
 
 #[cfg(test)]
@@ -725,6 +1000,19 @@ mod tests {
         let err = ts_op.adjust_state(&mut st, 10.0, 1).expect("adjust");
         assert!(err < 0.2);
         assert!(st.x.species(0).iter().all(|&v| v >= 0.0));
+
+        // Retry recomputes lambda from the restored start composition rather
+        // than stacking onto an already-adjusted state (`relax.f90:4066-4086`).
+        let base =
+            state_with_xa(vec![1.0; 4], vec![vec![0.0; 4], vec![1.0; 4]]);
+        let mut try1 = base.clone();
+        ts_op.adjust_try(&mut try1, 2.5, 1).expect("try1");
+        let mut try2 = base;
+        ts_op.adjust_try(&mut try2, 1.25, 1).expect("try2");
+        assert!(
+            (try2.x.get(0, 0) - 0.5 * try1.x.get(0, 0)).abs() < 1.0e-15,
+            "try2 must use half of try1's lambda on the restored base state"
+        );
     }
 
     #[test]
@@ -745,5 +1033,73 @@ mod tests {
         assert!(!op.finished(4.9e-4 * YEAR, 10));
         assert!(op.finished(5.0e-4 * YEAR, 10));
         assert!(op.finished(0.0, 100));
+    }
+
+    #[test]
+    fn clear_face_caches_detaches_old_maps_even_at_same_nz() {
+        let mut cfg = crate::StarConfig::new("basic.net", 0.02, 1.0);
+        let old_mixed = crate::remesh::MixedFaces::default();
+        old_mixed
+            .0
+            .lock()
+            .expect("lock")
+            .extend([true, false, true, false]);
+        let old_mesa = crate::remesh::MesaFaces::default();
+        old_mesa.0.lock().expect("lock").extend([
+            [true, false],
+            [false, true],
+            [true, true],
+        ]);
+        cfg.mixed_faces = Some(old_mixed.clone());
+        cfg.mesa_faces = Some(old_mesa.clone());
+
+        let mut next = cfg.clone();
+        next.clear_face_caches();
+        assert!(next.mixed_faces.is_none());
+        assert!(next.mesa_faces.is_none());
+        // Original handle is untouched, and a fresh run allocates independent
+        // empty buffers even if the replacement star has the exact same nz=3.
+        assert_eq!(old_mixed.0.lock().expect("lock").len(), 4);
+        assert_eq!(old_mesa.0.lock().expect("lock").len(), 3);
+        let fresh_mixed = crate::remesh::MixedFaces::default();
+        let fresh_mesa = crate::remesh::MesaFaces::default();
+        assert!(fresh_mixed.0.lock().expect("lock").is_empty());
+        assert!(fresh_mesa.0.lock().expect("lock").is_empty());
+    }
+
+    #[test]
+    fn settle_mesh_stops_after_four_unchanged_steps_and_resets_state() {
+        let mut op = SettleMesh::new();
+        assert!(!op.observe(3788));
+        assert!(!op.observe(1909));
+        assert!(!op.observe(501));
+        assert!(!op.observe(501)); // 1 unchanged
+        assert!(!op.observe(501)); // 2 unchanged
+        assert!(!op.observe(501)); // 3 unchanged
+        assert!(op.observe(501)); // 4 unchanged -> finished
+
+        let mut op2 = SettleMesh::new();
+        assert!(!op2.observe(501));
+        assert!(!op2.observe(501));
+        assert!(!op2.observe(500)); // reset streak on change
+        assert!(!op2.observe(500));
+        assert!(!op2.observe(500));
+        assert!(!op2.observe(500));
+        assert!(op2.observe(500));
+
+        let mut st =
+            state_with_xa(vec![1.0; 4], vec![vec![0.7; 4], vec![0.3; 4]]);
+        st.age = 1.0e10;
+        st.model_number = 10;
+        st.dt = 1.0e3 * YEAR;
+        reset_state_after_settle(&mut st, 0.031_557_6);
+        assert_eq!(st.age, 0.0);
+        assert_eq!(st.model_number, 0);
+        assert!((st.dt - 0.031_557_6).abs() < 1.0e-15);
+
+        // Non-positive saved_dt leaves dt untouched.
+        st.dt = 42.0;
+        reset_state_after_settle(&mut st, 0.0);
+        assert_eq!(st.dt, 42.0);
     }
 }

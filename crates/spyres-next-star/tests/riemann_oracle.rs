@@ -239,7 +239,7 @@ fn momentum_rows_match_the_frozen_engine_inside_and_at_the_centre() {
             InnerFace {
                 p_face: p_in,
                 r: D::var(m.ln_r[k + 1], I_LNR_P1).exp(),
-                g_m: m.cgrav[k + 1] * m.m[k + 1],
+                g_m: D::cst(m.cgrav[k + 1] * m.m[k + 1]),
             }
         });
         let own = side(&m, k, OWN);
@@ -251,7 +251,7 @@ fn momentum_rows_match_the_frozen_engine_inside_and_at_the_centre() {
             false,
         );
         let row = dudt_row(
-            (p_face, r, m.cgrav[k] * m.m[k]),
+            (p_face, r, D::cst(m.cgrav[k] * m.m[k])),
             inner,
             own.p,
             m.dm[k],

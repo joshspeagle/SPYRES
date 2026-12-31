@@ -761,9 +761,11 @@ fn other_triggers(v: &dyn Values) -> Vec<String> {
         match super::extras::mentions(dir, EXTRAS_CALLS) {
             Ok(calls) => {
                 for call in calls {
-                    if call.split_whitespace().next() == Some("other_torque")
-                        && v.declared_other_torque()
-                    {
+                    let fn_name = call.split_whitespace().next().unwrap_or("");
+                    if fn_name == "other_torque" && v.declared_other_torque() {
+                        continue;
+                    }
+                    if v.declared_inactive_extras_calls().contains(&fn_name) {
                         continue;
                     }
                     on.push(format!("the case's extras call {call}"));
@@ -1326,6 +1328,40 @@ pub(crate) fn classify(
                 why: "must be finite and >= 0".to_owned(),
             });
         }
+        if matches!(
+            name,
+            "surf_omega_div_omega_crit_limit" | "surf_omega_div_omega_crit_tol"
+        ) && group == "controls"
+            && ctl_int(v, "max_mdot_redo_cnt") <= 0
+        {
+            return Some(Class::InertByCase(
+                "acts only in the wind redo loop, off at max_mdot_redo_cnt = 0 (evolve.f90:794, 824)"
+                    .to_owned(),
+            ));
+        }
+        if group == "star_job"
+            && name == "new_omega_div_omega_crit"
+            && !flag(v, "set_omega_div_omega_crit")
+            && !flag(v, "set_initial_omega_div_omega_crit")
+            && !flag(v, "relax_omega_div_omega_crit")
+            && !flag(v, "relax_initial_omega_div_omega_crit")
+            && near_zams_start(v).is_none()
+        {
+            return Some(Class::InertByCase(
+                "read only with set_*/relax_*/near_zams_*omega_div_omega_crit (run_star_support.f90:981-990, 2167-2190)"
+                    .to_owned(),
+            ));
+        }
+        if group == "star_job"
+            && name == "relax_omega_max_yrs_dt"
+            && !RELAX.iter().any(|k| flag(v, k))
+            && near_zams_start(v).is_none()
+        {
+            return Some(Class::InertByCase(
+                "read only with relax_*rotation/omega or near_zams_relax_* (run_star_support.f90:1037-1063, 2593-2654)"
+                    .to_owned(),
+            ));
+        }
         if v.at_default(group, name, 1) {
             if group != "controls" {
                 return None;
@@ -1579,7 +1615,9 @@ pub fn check_start_model_evolved(
         }
         return;
     }
-    if !(omega && j_rot) || !triggers(v).is_empty() || sets_omega {
+    // The flag triggers do nothing here: `star_set_rotation_flag(.true.)`
+    // returns at once on a star that rotates (`set_flags.f90:759`).
+    if !(omega && j_rot) || !other_triggers(v).is_empty() || sets_omega {
         refuse_rotating_start(report, &what);
         return;
     }

@@ -467,6 +467,16 @@ pub fn write_astero_run_txt(
     Ok(path)
 }
 
+const ASTERO_ALLOWED_STAR_ENV: &[&str] = &[
+    "STAR_BURN_ROW",
+    "STAR_BURN_ROW_SLOPES",
+    "STAR_DYNAMICAL_DT",
+    "STAR_ALLOW_MISSING",
+    "STAR_LIVE_DANGEROUSLY",
+    "STAR_REPLACEMENTS_FILE",
+    "STAR_REPLACEMENTS_DIR",
+];
+
 fn append_astero_decl_line(run_txt: &Path, header: &Path) {
     if let Ok(Some(decl)) = load_case_replacement_declaration(header) {
         if let Ok(mut txt) = std::fs::read_to_string(run_txt) {
@@ -474,6 +484,27 @@ fn append_astero_decl_line(run_txt: &Path, header: &Path) {
             let _ = std::fs::write(run_txt, txt);
         }
     }
+}
+
+fn append_astero_star_switches_line(
+    run_txt: &Path,
+    line: &str,
+) -> Result<(), String> {
+    let mut txt = std::fs::read_to_string(run_txt)
+        .map_err(|e| format!("reading {}: {e}", run_txt.display()))?;
+    let _ = writeln!(txt, "{line}");
+    std::fs::write(run_txt, txt)
+        .map_err(|e| format!("writing {}: {e}", run_txt.display()))?;
+    Ok(())
+}
+
+fn append_astero_star_switches(
+    run_txt: &Path,
+    cfg: &StarConfig,
+) -> Result<(), String> {
+    let line =
+        spyres_next_lab::star_run::format_default_candidate_settings(cfg);
+    append_astero_star_switches_line(run_txt, &line)
 }
 
 fn read_and_judge_star_config(
@@ -505,9 +536,10 @@ fn read_and_judge_star_config(
     )?;
     eprintln!("star intake: {}", case_cfg.report.summary());
     eprintln!("{CORE_EDGE_NOTE}");
-    let judged = case_cfg
+    let mut judged = case_cfg
         .judge_with_policy(&allow, policy)
         .map_err(|e| format!("star intake refused controls: {e}"))?;
+    spyres_next_lab::star_run::apply_default_candidate_env(&mut judged.config)?;
     let warnings = judged.report.warnings.clone();
     Ok((judged, warnings))
 }
@@ -2350,8 +2382,9 @@ fn run_just_call_my_extras_case(
         .map_err(|e| format!("star intake refused controls: {e}"))?;
     intake_warnings.extend(case_cfg.report.warnings.clone());
     emit_intake_warnings_stderr(policy, &intake_warnings);
-    let (cfg, start_state) =
+    let (mut cfg, start_state) =
         load_single_star_start(&case_cfg, &header, &opts.mesa_dir)?;
+    spyres_next_lab::star_run::apply_default_candidate_env(&mut cfg)?;
     let max_steps = resolve_max_steps(
         opts.max_steps_per_trial,
         case_cfg.stops.max_model_number,
@@ -2578,6 +2611,7 @@ fn run_just_call_my_extras_case(
         policy,
         &intake_warnings,
     )?;
+    append_astero_star_switches(&run_txt, &cfg)?;
     let case_name = opts
         .case_dir
         .file_name()
@@ -2674,6 +2708,7 @@ pub fn run_astero_case_with_policy(
     opts: &AsteroRunOptions,
     policy: &Policy,
 ) -> Result<AsteroRunReport, String> {
+    spyres_next_lab::star_run::reject_unread_star_env(ASTERO_ALLOWED_STAR_ENV)?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
     let header = resolve_header_path(opts);
     let pre_warnings =
@@ -2873,6 +2908,8 @@ fn run_optimizer_case(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
+    let star_switches =
+        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg);
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3041,6 +3078,7 @@ fn run_optimizer_case(
         policy,
         &intake_warnings,
     )?;
+    append_astero_star_switches_line(&run_txt, &star_switches)?;
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
@@ -3175,6 +3213,8 @@ fn run_param_rows(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
+    let star_switches =
+        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg);
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3371,6 +3411,7 @@ fn run_param_rows(
         policy,
         &intake_warnings,
     )?;
+    append_astero_star_switches_line(&run_txt, &star_switches)?;
     let case_name = opts
         .case_dir
         .file_name()
@@ -3432,5 +3473,16 @@ mod own_check_tests {
             format_search_chi2_own_check("alpha_search", 5.0, None),
             "own_check alpha_search none - -"
         );
+    }
+
+    #[test]
+    fn append_astero_star_switches_line_errors_on_missing_file() {
+        let missing = std::env::temp_dir()
+            .join("spyres_astero_missing_run_txt_does_not_exist/run.txt");
+        assert!(super::append_astero_star_switches_line(
+            &missing,
+            "star_defaults_switches: burn_row_compose=true"
+        )
+        .is_err());
     }
 }

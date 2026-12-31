@@ -455,7 +455,8 @@ impl StarHooks for MagneticBraking {
 }
 
 /// Evaluates Brott et al. (2011) mass-loss rate (`Msun yr^-1`) matching
-/// `binary/test_suite/double_bh/src/run_star_extras.f90:55-205`.
+/// `binary/test_suite/double_bh/src/run_star_extras.f90:55-205` (`z_solar =
+/// 0.017`).
 #[must_use]
 pub fn eval_brott_wind(
     ignore_rlof_flag: bool,
@@ -466,10 +467,36 @@ pub fn eval_brott_wind(
     xs: f64,
     zbase: f64,
 ) -> f64 {
+    eval_brott_wind_with_zsolar(
+        ignore_rlof_flag,
+        l_surf,
+        m_surf,
+        r_surf,
+        t_surf,
+        xs,
+        zbase,
+        0.017,
+    )
+}
+
+/// [`eval_brott_wind`] parameterized by solar reference metallicity `z_solar`
+/// (e.g. `0.017` for `double_bh`, `0.0142` Asplund+ 2009 for `ppisn`).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_brott_wind_with_zsolar(
+    ignore_rlof_flag: bool,
+    l_surf: f64,
+    m_surf: f64,
+    r_surf: f64,
+    t_surf: f64,
+    xs: f64,
+    zbase: f64,
+    z_solar: f64,
+) -> f64 {
     if ignore_rlof_flag {
         return 0.0;
     }
-    let z_div_z_solar = zbase / 0.017;
+    let z_div_z_solar = zbase / z_solar;
     if !(z_div_z_solar > 0.0 && l_surf > 0.0 && m_surf > 0.0 && r_surf > 0.0) {
         return 0.0;
     }

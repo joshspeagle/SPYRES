@@ -1437,6 +1437,11 @@ pub struct HistoryRow {
     /// `rotation_surface.rs`), written as an extra column; `None` (no
     /// column) otherwise.
     pub surf_avg_omega_div_omega_crit: Option<f64>,
+    /// When cell-centred velocities (`u`) are present, mass enclosed inside
+    /// the innermost cell whose outward speed exceeds local escape velocity
+    /// `sqrt(2 * cgrav * m / r)` (Msun), written as `M_below_vesc`; equals
+    /// total mass when no cell is unbound; `None` (no column) without `u`.
+    pub m_below_vesc: Option<f64>,
 }
 
 /// Under [`MltOption::Tdc`], the speeds of `state` (cm s^-1, one per face,
@@ -1532,7 +1537,11 @@ impl HistoryRow {
             },
         );
         match walked {
-            Ok(row) => row.unrotated_walks_marked(state, speeds.is_none()),
+            Ok(mut row) => {
+                row.m_below_vesc =
+                    state.u.is_some().then(|| m_below_vesc_msun(state, &[]));
+                row.unrotated_walks_marked(state, speeds.is_none())
+            }
             Err(never) => match never {},
         }
     }
@@ -1674,7 +1683,9 @@ impl HistoryRow {
                 Ok::<_, StarError>(f.d_mix.val() > 0.0)
             },
         )?;
-        let row = row.unrotated_walks_marked(state, speeds.is_none());
+        let mut row = row.unrotated_walks_marked(state, speeds.is_none());
+        row.m_below_vesc =
+            state.u.is_some().then(|| m_below_vesc_msun(state, cgrav));
         Ok((row, term.map_or(0, |t| t.eos_calls)))
     }
 
@@ -1780,6 +1791,7 @@ impl HistoryRow {
             mass_conv_env_end: None,
             conv_mx: None,
             surf_avg_omega_div_omega_crit: None,
+            m_below_vesc: None,
         })
     }
 
@@ -1857,6 +1869,7 @@ impl HistoryRow {
         .chain(self.mass_conv_env_end.map(f))
         .chain(self.conv_mx.into_iter().flatten().map(f))
         .chain(self.surf_avg_omega_div_omega_crit.map(f))
+        .chain(self.m_below_vesc.map(f))
         .collect()
     }
 }
@@ -1944,13 +1957,45 @@ pub fn history_columns(first: Option<&HistoryRow>) -> Vec<&'static str> {
     let rot_col = first
         .and_then(|r| r.surf_avg_omega_div_omega_crit)
         .map(|_| "surf_avg_omega_div_omega_crit");
+    let vesc_col = first.and_then(|r| r.m_below_vesc).map(|_| "M_below_vesc");
     COLUMNS
         .iter()
         .copied()
         .chain(extra.into_iter().flatten())
         .chain(conv_mx.into_iter().flatten())
         .chain(rot_col)
+        .chain(vesc_col)
         .collect()
+}
+
+/// Mass enclosed inside the innermost cell whose outward speed exceeds the
+/// local escape velocity `sqrt(2 * cgrav * m / r)` (Msun). Scans from the
+/// centre (`nz - 1`) outward to the surface (`0`); returns the total mass
+/// when `u` is absent or no cell exceeds escape speed.
+#[must_use]
+pub fn m_below_vesc_msun(state: &State, cgrav: &[f64]) -> f64 {
+    let nz = state.n_zones();
+    if nz == 0 {
+        return 0.0;
+    }
+    let m_face = crate::physics::face_masses(&state.dm);
+    let inner = state.inner.m;
+    let m_at = |k: usize| inner + m_face[k];
+    let Some(u) = state.u.as_deref() else {
+        return m_at(0) / M_SUN;
+    };
+    for k in (0..nz).rev() {
+        let m_k = m_at(k);
+        let r_k = Exact::exp(state.ln_r[k]);
+        let g_k = crate::cgrav::at(cgrav, k);
+        if r_k > 0.0 && m_k >= 0.0 {
+            let v_esc = (2.0 * g_k * m_k / r_k).sqrt();
+            if u.get(k).copied().unwrap_or(0.0) > v_esc {
+                return m_k / M_SUN;
+            }
+        }
+    }
+    m_at(0) / M_SUN
 }
 
 /// Per-step record of the run.
@@ -2243,10 +2288,16 @@ pub struct RunOutput {
     /// Split and merge temperature solves accepted at their rounding floor
     /// ([`crate::remesh::AmrStalls`]).
     pub amr_stalls: crate::remesh::AmrStalls,
+    /// Persistent summaries from nested cut relaxes (`settle_mesh` and any
+    /// deferred-remesh counts) written into `run.txt`.
+    pub relax_notes: Vec<String>,
     /// Number of tries that took the constant-surface-`omega` mass-gain
     /// fallback (`use_accreted_material_j == false`). Counts tries, including
     /// rejected ones.
     pub rotation_omega_fallback_tries: u64,
+    /// Accepted steps where [`crate::mesa_limits::DynamicalCap`] selected the
+    /// next timestep, with the earliest and latest accepted model numbers.
+    pub dynamical_cap_steps: crate::mesa_limits::DynamicalCapStats,
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -2330,7 +2381,9 @@ impl RunOutput {
             energy_limit_caps,
             energy_limit_retries,
             amr_stalls,
+            relax_notes,
             rotation_omega_fallback_tries,
+            dynamical_cap_steps,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -2378,7 +2431,9 @@ impl RunOutput {
         self.energy_limit_caps += energy_limit_caps;
         self.energy_limit_retries += energy_limit_retries;
         self.amr_stalls.merge(amr_stalls);
+        self.relax_notes.extend(relax_notes);
         self.rotation_omega_fallback_tries += rotation_omega_fallback_tries;
+        self.dynamical_cap_steps.merge(dynamical_cap_steps);
         self
     }
 }
@@ -3570,6 +3625,7 @@ fn hand_to_plan(
         e: d.eos.e.val.clone(),
         eps_nuc: net.eps_nuc.val.clone(),
         eps_cats: net.eps_cats.clone(),
+        kap: d.kap.kap.val.clone(),
     };
     if let Ok(mut g) = slot.lock() {
         *g = Some(inputs);
@@ -3930,6 +3986,85 @@ impl MdotRedoCtx<'_> {
 /// # Errors
 /// As [`Engine::step`], when measuring a stop condition fails, and when a
 /// hook fails or redoes a step more than [`REDO_LIMIT`] times.
+/// Runs one step while calling `hooks.adjust_try` on the restored pre-step
+/// state before **every** try (including retries with halved `dt`), matching
+/// MESA's `adjust_model` inside `step_loop` (`relax.f90:4066-4086`), while
+/// running `remesh` on the **first try only** (`evolve.f90:376, 2176-2260`).
+fn step_with_adjust_try<'h>(
+    engine: &mut StarEngine,
+    hooks: &mut (dyn crate::hooks::StarHooks + 'h),
+    hold_plan: &std::sync::atomic::AtomicBool,
+    min_dt: f64,
+    max_retries: u64,
+) -> Result<StepOutcome, spyres_next_engine::EngineError> {
+    use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
+    struct ResetHold<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Drop for ResetHold<'_> {
+        fn drop(&mut self) {
+            self.0.store(false, Ordering::Relaxed);
+        }
+    }
+    let _reset = ResetHold(hold_plan);
+    hold_plan.store(false, Ordering::Relaxed);
+    // Remesh once on the unadjusted pre-step state (`evolve.f90:376`).
+    match engine.prepare_step()? {
+        Prepared::Ready(_) => {}
+        Prepared::Terminated { reason } => {
+            return Ok(StepOutcome::Terminated { reason });
+        }
+    }
+    let base_snap = engine.snapshot();
+    let next_model = base_snap.state.model_number + 1;
+    let mut dt_try = base_snap.state.dt;
+    let mut retries = 0_u64;
+    // Retries reuse this mesh (`evolve.f90:2176-2260`).
+    hold_plan.store(true, Ordering::Relaxed);
+    loop {
+        let mut snap = base_snap.clone();
+        snap.state.dt = dt_try;
+        let _ = hooks
+            .adjust_try(&mut snap.state, dt_try, next_model)
+            .map_err(|message| spyres_next_engine::EngineError::Component {
+                component: "case hooks",
+                message,
+            })?;
+        engine.restore(&snap)?;
+        let mut plan = match engine.prepare_step()? {
+            Prepared::Ready(plan) => plan,
+            Prepared::Terminated { reason } => {
+                return Ok(StepOutcome::Terminated { reason });
+            }
+        };
+        let (dt, cause) = match engine.try_step(&mut plan)? {
+            TryResult::Finished(terms) => {
+                match engine.assess_try(&mut plan, &terms)? {
+                    TryVerdict::Accept(acceptance) => {
+                        return engine.commit(plan, acceptance);
+                    }
+                    TryVerdict::Retry { dt, cause } => (dt, cause),
+                }
+            }
+            TryResult::Retry { dt, cause } => (dt, cause),
+        };
+        if dt_try <= min_dt {
+            return Err(spyres_next_engine::EngineError::TimeStepTooSmall {
+                dt: dt_try,
+                min_dt,
+                last_cause: Some(cause),
+            });
+        }
+        retries += 1;
+        if retries > max_retries {
+            return Err(spyres_next_engine::EngineError::TooManyTries {
+                tries: u32::try_from(max_retries).unwrap_or(u32::MAX),
+                dt,
+                last_cause: Some(cause),
+            });
+        }
+        dt_try = dt;
+    }
+}
+
 fn step_checked<'h>(
     engine: &mut StarEngine,
     stops: &crate::stops::Stops,
@@ -4275,6 +4410,14 @@ struct MeshHandles {
     /// The count of remeshes: a step that changed it began on another
     /// mesh (`#2222`).
     generation: Arc<AtomicU64>,
+    /// Shared flag holding remesh off during retries of `step_with_adjust_try`.
+    hold_plan: Arc<std::sync::atomic::AtomicBool>,
+    /// Shared flag forcing the single end-of-relax remesh pass.
+    force_final_remesh: Arc<std::sync::atomic::AtomicBool>,
+    /// Shared `mixed_faces` cache (cleared on star replacement even at same `nz`).
+    mixed_faces: Option<Arc<std::sync::Mutex<Vec<bool>>>>,
+    /// Shared `mesa_faces` cache (cleared on star replacement even at same `nz`).
+    mesa_faces: Option<Arc<std::sync::Mutex<Vec<[bool; 2]>>>>,
     /// With remeshing, the plan's input slot.
     plan: Option<PlanSlot>,
     /// With remeshing, the record of the last remap.
@@ -4309,6 +4452,9 @@ struct MeshHandles {
     /// `other_timestep_limit` applies the same `skip_hard_limits` rule and
     /// sets the hold on retry (`timestep.f90:63, 107-113`).
     retry_hold: Arc<std::sync::Mutex<crate::mesa_limits::RetryHold>>,
+    /// Accepted steps capped by [`crate::mesa_limits::DynamicalCap`].
+    dynamical_stats:
+        Arc<std::sync::Mutex<crate::mesa_limits::DynamicalCapStats>>,
     /// Shared runtime toggle for element diffusion (`StepEdit::diffusion_enabled`).
     diffusion_enabled: Option<Arc<AtomicBool>>,
     /// End-of-run `mixing_type` snapshot (`None` on non-hooked runs).
@@ -4342,6 +4488,7 @@ struct HookRules {
     other_mesh_functions: Option<crate::hooks::OtherMeshRule>,
     other_torque: Option<crate::hooks::OtherTorqueRule>,
     tidal: Option<crate::rotation::TidalSlot>,
+    other_kap: Option<crate::hooks::OtherKapRule>,
 }
 
 fn star_engine(
@@ -4385,6 +4532,10 @@ fn star_engine(
         comps.physics.rti_sig_term_limit = cfg.sig_term_limit;
         comps.transport.rti_ctl = Some(cfg.rti);
         comps.transport.rti_eta_slot = Some(eta_slot);
+    }
+    if let Some(rule) = hook_rules.other_kap.clone() {
+        comps.physics.other_kap = Some(crate::hooks::OtherKapSlot(rule));
+        comps.physics.h1_idx = micro.net.species.index("h1");
     }
     if let Some(d) = comps.transport.diffusion.as_mut() {
         if d.setup.radaccel.is_some() {
@@ -4720,6 +4871,10 @@ fn star_engine(
     let rti_alpha = comps.physics.rti_alpha_slot.clone();
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
+        hold_plan: Arc::clone(&comps.mesh.hold_plan),
+        force_final_remesh: Arc::clone(&comps.mesh.force_final_remesh),
+        mixed_faces: comps.mesh.mixed_faces.as_ref().map(Arc::clone),
+        mesa_faces: comps.mesh.mesa_faces.as_ref().map(Arc::clone),
         plan: cfg.remesh.then(|| Arc::clone(&comps.mesh.plan_inputs)),
         remap: cfg.remesh.then(|| Arc::clone(&comps.mesh.remap_record)),
         amr_stalls: Arc::clone(&comps.mesh.amr_stalls),
@@ -4737,6 +4892,7 @@ fn star_engine(
             .flatten(),
         j_ledger,
         retry_hold: Arc::clone(&comps.limits.retry_state),
+        dynamical_stats: Arc::clone(&comps.limits.dynamical_stats),
         diffusion_enabled: comps
             .transport
             .diffusion
@@ -4997,6 +5153,136 @@ pub fn evolve<P: MathPolicy>(
     on_step: impl FnMut(&HistoryRow, &StepRecord, &State),
 ) -> Result<RunOutput, StarError> {
     evolve_hooked::<P>(cfg, start, xc_stop, max_steps, on_step, None)
+}
+
+/// Applies a [`crate::hooks::HydroModeEdit`] to `cfg`, returning whether any
+/// field changed.
+fn apply_hydro_mode_edit(
+    cfg: &mut StarConfig,
+    h: &crate::hooks::HydroModeEdit,
+) -> bool {
+    let mut changed = false;
+    if let Some(u) = h.u_flag {
+        if cfg.u_flag != Some(u) {
+            cfg.u_flag = Some(u);
+            changed = true;
+        }
+    }
+    if let Some(v) = h.v_flag {
+        if cfg.v_flag != Some(v) {
+            cfg.v_flag = Some(v);
+            changed = true;
+        }
+    }
+    if let Some(m) = h.momentum_outer_bc {
+        if cfg.momentum_outer_bc != m {
+            cfg.momentum_outer_bc = m;
+            changed = true;
+        }
+    }
+    if let Some(fv) = h.fixed_vsurf {
+        if cfg.riemann.fixed_vsurf != fv {
+            cfg.riemann.fixed_vsurf = fv;
+            changed = true;
+        }
+    }
+    if let Some(dp) = h.dprad_form {
+        if cfg.riemann.dprad_form != dp {
+            cfg.riemann.dprad_form = dp;
+            changed = true;
+        }
+    }
+    if let Some(amr_on) = h.use_split_merge_amr {
+        if cfg.amr.use_split_merge_amr != amr_on {
+            cfg.amr.use_split_merge_amr = amr_on;
+            changed = true;
+        }
+    }
+    if let Some(dq_min) = h.split_merge_amr_dq_min {
+        if cfg.amr.split_merge_amr_dq_min != dq_min {
+            cfg.amr.split_merge_amr_dq_min = dq_min;
+            changed = true;
+        }
+    }
+    if let Some(opt) = h.mlt_option {
+        if cfg.conv.option != opt {
+            cfg.conv.option = opt;
+            changed = true;
+        }
+    }
+    if let Some(mt) = h.max_timestep {
+        if cfg.mesa_controls.max_timestep != mt {
+            cfg.mesa_controls.max_timestep = mt;
+            changed = true;
+        }
+    }
+    if let Some(my) = h.max_years_for_timestep {
+        if cfg.mesa_controls.max_years_for_timestep != my {
+            cfg.mesa_controls.max_years_for_timestep = my;
+            changed = true;
+        }
+    }
+    if let Some((lim, hard)) = h.lg_lnuc_limits {
+        if cfg.mesa_controls.delta_lgl_nuc_limit != lim
+            || cfg.mesa_controls.delta_lgl_nuc_hard_limit != hard
+        {
+            cfg.mesa_controls.delta_lgl_nuc_limit = lim;
+            cfg.mesa_controls.delta_lgl_nuc_hard_limit = hard;
+            changed = true;
+        }
+    }
+    if let Some((lim, hard)) = h.lg_lphoto_limits {
+        if cfg.mesa_controls.delta_lgl_power_photo_limit != lim
+            || cfg.mesa_controls.delta_lgl_power_photo_hard_limit != hard
+        {
+            cfg.mesa_controls.delta_lgl_power_photo_limit = lim;
+            cfg.mesa_controls.delta_lgl_power_photo_hard_limit = hard;
+            changed = true;
+        }
+    }
+    if let Some(rh) = h.lg_rho_cntr_hard_limit {
+        if cfg.mesa_controls.delta_lgrho_cntr_hard_limit != rh {
+            cfg.mesa_controls.delta_lgrho_cntr_hard_limit = rh;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Returns whether `next` changed cell masses/count (`dm`) or composition
+/// (`x`) relative to `prev`, requiring a face-cache clear and engine rebuild.
+fn layers_or_comp_changed(prev: &State, next: &State) -> bool {
+    prev.dm != next.dm || prev.x != next.x
+}
+
+/// Applies runtime velocity-flag and timestep caps from a hook edit to `state`.
+fn apply_hydro_state_edit(
+    state: &mut State,
+    h: &crate::hooks::HydroModeEdit,
+    max_dt: Option<f64>,
+) {
+    if h.u_flag == Some(true) {
+        if state.u.is_none() {
+            state.u = Some(vec![0.0; state.n_zones()]);
+        }
+        state.vel = None;
+    } else if h.u_flag == Some(false) {
+        state.u = None;
+    }
+    if h.v_flag == Some(true) {
+        if state.vel.is_none() {
+            state.vel = Some(vec![0.0; state.n_zones()]);
+        }
+        state.u = None;
+    } else if h.v_flag == Some(false) {
+        state.vel = None;
+    }
+    if let Some(cap) = max_dt {
+        state.dt = state.dt.min(cap);
+    }
+    if let Some(mt) = h.max_timestep.filter(|&m| m > 0.0) {
+        state.dt = state.dt.min(mt);
+    }
 }
 
 /// [`evolve`] with a case's hook set ([`crate::hooks`]), in MESA's order
@@ -5300,6 +5586,9 @@ pub(crate) fn evolve_core_stoppable(
         tidal: hooks
             .as_deref()
             .and_then(crate::hooks::StarHooks::tidal_deformation),
+        other_kap: hooks
+            .as_deref()
+            .and_then(crate::hooks::StarHooks::other_kap),
     };
     let other_wind_rule = hooks
         .as_deref()
@@ -5538,6 +5827,9 @@ pub(crate) fn evolve_core_stoppable(
     let mut energy_limit_caps: u64 = 0;
     let mut energy_limit_retries: u64 = 0;
     let mut amr_stalls = crate::remesh::AmrStalls::default();
+    let mut dynamical_cap_steps =
+        crate::mesa_limits::DynamicalCapStats::default();
+    let mut relax_notes: Vec<String> = Vec::new();
     let mut energy_receipt_recorded = false;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.
@@ -5864,7 +6156,21 @@ pub(crate) fn evolve_core_stoppable(
                 )?;
             }
         }
-        let outcome = if stop_table.can_redo()
+        let hooks_adjust = hooks.as_deref().is_some_and(|h| h.has_adjust_try());
+        let outcome = if hooks_adjust {
+            if let Some(h) = hooks.as_deref_mut() {
+                let min_dt = cfg.min_dt_s.max(1.0e-20);
+                step_with_adjust_try(
+                    &mut engine,
+                    h,
+                    &mesh.hold_plan,
+                    min_dt,
+                    cfg.relax_max_number_retries,
+                )
+            } else {
+                engine.step()
+            }
+        } else if stop_table.can_redo()
             || cap.is_some()
             || hooks_redo
             || mdot_redo_on
@@ -5938,6 +6244,9 @@ pub(crate) fn evolve_core_stoppable(
         };
         if let Ok(mut held) = mesh.amr_stalls.lock() {
             amr_stalls.merge(std::mem::take(&mut *held));
+        }
+        if let Ok(mut held) = mesh.dynamical_stats.lock() {
+            dynamical_cap_steps.merge(std::mem::take(&mut *held));
         }
         let w = diff(engine.work(), &before);
         let (new_net_name, new_net_dir) = pending_new_net
@@ -6886,23 +7195,105 @@ pub(crate) fn evolve_core_stoppable(
             }
         }
         if let Some(k_remove) = edit.star_cut_k {
-            let cut = cfg.star_cut.as_ref().ok_or_else(|| {
+            let mut cut = cfg.star_cut.clone().ok_or_else(|| {
                 StarError::Model(
                     "star_cut requested without remove_surface_by_relax_to_star_cut"
                         .to_owned(),
                 )
             })?;
-            let new_state = crate::relax_profiles::run_relax_to_star_cut(
-                cfg,
-                engine.state(),
-                &micro.net.species,
+            if let Some((do_jrot, do_entropy, turn_off)) = edit.star_cut_flags {
+                cut.do_jrot = do_jrot;
+                cut.do_entropy = do_entropy;
+                cut.turn_off_energy_sources_and_sinks = turn_off;
+            }
+            let st_pre = engine.state();
+            let nz_pre = st_pre.n_zones();
+            let m_old = st_pre.inner.m + st_pre.dm.iter().sum::<f64>();
+            let m_cut = st_pre.inner.m
+                + st_pre.dm[k_remove..nz_pre].iter().sum::<f64>();
+            let j_pre_kept: f64 = st_pre
+                .j_rot
+                .as_deref()
+                .map(|jr| {
+                    st_pre.dm[k_remove..nz_pre]
+                        .iter()
+                        .zip(jr[k_remove..nz_pre].iter())
+                        .map(|(dm, j)| dm * j)
+                        .sum()
+                })
+                .unwrap_or(0.0);
+            let last_pre = nz_pre.saturating_sub(1);
+            eprintln!(
+                "star_cut_start: model={} k_remove={} nz={} m_old={:.12} m_cut={:.12} log_Tc_pre={:.6} log_rhoc_pre={:.6} J_pre_kept={:.6e} do_jrot={} do_entropy={} turn_off={}",
+                st_pre.model_number,
                 k_remove,
-                cut.do_entropy.then_some(cur_eval.0.eos.s.val.as_slice()),
-                cut,
-            )?;
+                nz_pre,
+                m_old / crate::consts::M_SUN,
+                m_cut / crate::consts::M_SUN,
+                st_pre.ln_t[last_pre] / std::f64::consts::LN_10,
+                st_pre.ln_rho[last_pre] / std::f64::consts::LN_10,
+                j_pre_kept,
+                cut.do_jrot,
+                cut.do_entropy,
+                cut.turn_off_energy_sources_and_sinks,
+            );
+            let mut new_cfg = cfg.clone();
+            new_cfg.clear_face_caches();
+            if let Some(ref h) = edit.hydro_mode {
+                // Match MESA's order: switch hydro/MLT controls off before
+                // running `do_relax_to_star_cut`.
+                let _ = apply_hydro_mode_edit(&mut new_cfg, h);
+            }
+            let (mut new_state, cut_notes) =
+                crate::relax_profiles::run_relax_to_star_cut(
+                    &new_cfg,
+                    st_pre,
+                    &micro.net.species,
+                    k_remove,
+                    cut.do_entropy.then_some(cur_eval.0.eos.s.val.as_slice()),
+                    &cut,
+                )?;
+            relax_notes.extend(cut_notes);
+            if let Some(ref h) = edit.hydro_mode {
+                apply_hydro_state_edit(&mut new_state, h, edit.max_dt);
+            } else if let Some(cap) = edit.max_dt {
+                new_state.dt = new_state.dt.min(cap);
+            }
+            let m_post = new_state.inner.m + new_state.dm.iter().sum::<f64>();
+            let last_post = new_state.n_zones().saturating_sub(1);
+            let j_post: f64 = new_state
+                .j_rot
+                .as_deref()
+                .map(|jr| {
+                    new_state
+                        .dm
+                        .iter()
+                        .zip(jr.iter())
+                        .map(|(dm, j)| dm * j)
+                        .sum()
+                })
+                .unwrap_or(0.0);
+            eprintln!(
+                "star_cut: model={} k_remove={} nz={} -> {} m_old={:.12} m_cut={:.12} m_post={:.12} log_Tc_post={:.6} log_rhoc_post={:.6} J_post={:.6e} do_jrot={} do_entropy={} turn_off={} u={} v={}",
+                st_pre.model_number,
+                k_remove,
+                nz_pre,
+                new_state.n_zones(),
+                m_old / crate::consts::M_SUN,
+                m_cut / crate::consts::M_SUN,
+                m_post / crate::consts::M_SUN,
+                new_state.ln_t[last_post] / std::f64::consts::LN_10,
+                new_state.ln_rho[last_post] / std::f64::consts::LN_10,
+                j_post,
+                cut.do_jrot,
+                cut.do_entropy,
+                cut.turn_off_energy_sources_and_sinks,
+                new_state.u.is_some(),
+                new_state.vel.is_some(),
+            );
             retired.add(&engine, mesh.op_split.as_ref());
             let (new_engine, new_mesh, new_budgeted) = star_engine(
-                cfg,
+                &new_cfg,
                 &micro,
                 new_state,
                 &hook_rules,
@@ -6912,19 +7303,80 @@ pub(crate) fn evolve_core_stoppable(
             engine = new_engine;
             mesh = new_mesh;
             budgeted = new_budgeted;
+            extended = Some(new_cfg);
             kept = None;
             continue;
+        }
+        if let Some(h) = edit.hydro_mode {
+            let mut new_cfg = cfg.clone();
+            let changed = apply_hydro_mode_edit(&mut new_cfg, &h);
+            let state_was_edited = edit.state.is_some();
+            let mut next_state =
+                edit.state.take().unwrap_or_else(|| engine.state().clone());
+            apply_hydro_state_edit(&mut next_state, &h, edit.max_dt);
+            let structure_edited = state_was_edited
+                && layers_or_comp_changed(engine.state(), &next_state);
+            if structure_edited {
+                new_cfg.clear_face_caches();
+            }
+            if changed || structure_edited {
+                // Rebuild only when config changed or the hook changed cell
+                // boundaries or composition (`dm` or `x`, incl. `nz`).
+                // Value-only edits (e.g. capping `u`) go through
+                // `Engine::restore` below so `StarMesh` keeps its face
+                // caches and `skip_first_plan` stays cleared instead of
+                // skipping remesh on every step.
+                retired.add(&engine, mesh.op_split.as_ref());
+                let (new_engine, new_mesh, new_budgeted) = star_engine(
+                    &new_cfg,
+                    &micro,
+                    next_state,
+                    &hook_rules,
+                    relax,
+                    mesh.end_classes.is_some(),
+                )?;
+                engine = new_engine;
+                mesh = new_mesh;
+                budgeted = new_budgeted;
+                extended = Some(new_cfg);
+                kept = None;
+                continue;
+            }
+            if state_was_edited
+                || edit.max_dt.is_some()
+                || h.u_flag.is_some()
+                || h.v_flag.is_some()
+            {
+                let mut snap = engine.snapshot();
+                snap.state = next_state;
+                engine.restore(&snap)?;
+                kept = None;
+                continue;
+            }
         }
         if edit.state.is_some() || edit.max_dt.is_some() {
             // The hook's change to the accepted state, put in through the
             // engine's own snapshot and restore so every input of the next
             // step is defined again (`Engine::restore`).
             let mut snap = engine.snapshot();
+            let replaced = edit.state.is_some();
             if let Some(s) = edit.state {
                 snap.state = s;
             }
             if let Some(cap) = edit.max_dt {
                 snap.state.dt = snap.state.dt.min(cap);
+            }
+            if replaced {
+                if let Some(m) = &mesh.mixed_faces {
+                    if let Ok(mut g) = m.lock() {
+                        g.clear();
+                    }
+                }
+                if let Some(m) = &mesh.mesa_faces {
+                    if let Ok(mut g) = m.lock() {
+                        g.clear();
+                    }
+                }
             }
             engine.restore(&snap)?;
             kept = None;
@@ -7213,6 +7665,20 @@ pub(crate) fn evolve_core_stoppable(
             }
         }
     }
+    if relax
+        && !cfg.mesh_mesa_planner
+        && cfg
+            .relax_deferred_remeshes
+            .as_ref()
+            .is_some_and(|c| c.0.load(Ordering::Relaxed) > 0)
+    {
+        // Under MESA's planner an un-followed end-of-relax `remesh_now`
+        // would leave `mesa_faces` at the old `nz`, breaking the next
+        // relax's first plan (`prems_relax.rs:92`).
+        mesh.force_final_remesh.store(true, Ordering::Relaxed);
+        let _ = engine.remesh_now()?;
+        mesh.force_final_remesh.store(false, Ordering::Relaxed);
+    }
     Ok(RunOutput {
         history,
         steps,
@@ -7264,10 +7730,12 @@ pub(crate) fn evolve_core_stoppable(
         energy_limit_caps,
         energy_limit_retries,
         amr_stalls,
+        relax_notes,
         rotation_omega_fallback_tries: mesh
             .j_ledger
             .as_ref()
             .map_or(0, crate::rotation::JLedger::omega_fallback_tries),
+        dynamical_cap_steps,
     })
 }
 
@@ -7918,5 +8386,64 @@ mod mdot_redo_fix_tests {
         assert_eq!(e, 2.5e42);
         super::maybe_reset_cum_e_err(None, 1.0e5 * YEAR, &mut e);
         assert_eq!(e, 2.5e42);
+    }
+
+    #[test]
+    fn m_below_vesc_scans_center_outward_and_adds_history_column() {
+        let m_sun = crate::consts::M_SUN;
+        let g = crate::consts::G;
+        let mut st = State {
+            dm: vec![1.0 * m_sun, 2.0 * m_sun, 3.0 * m_sun],
+            ln_r: vec![1.0e12_f64.ln(); 3],
+            u: None,
+            ..State::default()
+        };
+        // No u -> total mass (6 Msun).
+        assert!((super::m_below_vesc_msun(&st, &[]) - 6.0).abs() < 1.0e-12);
+        // Outer masses: k=0 -> 6, k=1 -> 5, k=2 -> 3 Msun.
+        let v1 = (2.0 * g * 5.0 * m_sun / 1.0e12).sqrt();
+        let v2 = (2.0 * g * 3.0 * m_sun / 1.0e12).sqrt();
+        // All below escape speed -> total mass (6 Msun).
+        st.u = Some(vec![0.5 * v1, 0.5 * v1, 0.5 * v2]);
+        assert!((super::m_below_vesc_msun(&st, &[]) - 6.0).abs() < 1.0e-12);
+        // Only outer two above escape speed; innermost match k=1 -> 5 Msun.
+        st.u = Some(vec![2.0 * v1, 1.01 * v1, 0.99 * v2]);
+        assert!((super::m_below_vesc_msun(&st, &[]) - 5.0).abs() < 1.0e-12);
+        // Custom cgrav scaling k=1 up by 4x doubles v_esc, so k=1 is bound
+        // and only k=0 (6 Msun) exceeds escape speed.
+        let cg = vec![g, 4.0 * g, g];
+        assert!((super::m_below_vesc_msun(&st, &cg) - 6.0).abs() < 1.0e-12);
+        // Column emitted iff m_below_vesc is Some.
+        let plain = super::HistoryRow::default();
+        assert!(!super::history_columns(Some(&plain)).contains(&"M_below_vesc"));
+        let mut with_v = plain;
+        with_v.m_below_vesc = Some(5.0);
+        let cols = super::history_columns(Some(&with_v));
+        assert_eq!(cols.last().copied(), Some("M_below_vesc"));
+    }
+
+    #[test]
+    fn layers_or_comp_changed_ignores_u_only_and_detects_nz_dm_x() {
+        let base = State {
+            dm: vec![1.0, 2.0],
+            u: Some(vec![10.0, 20.0]),
+            x: spyres_next_engine::state::SpeciesMajor::zeros(2, 2),
+            ..State::default()
+        };
+        let mut u_only = base.clone();
+        u_only.u = Some(vec![5.0, 15.0]);
+        assert!(!super::layers_or_comp_changed(&base, &u_only));
+
+        let mut nz_changed = base.clone();
+        nz_changed.dm.push(3.0);
+        assert!(super::layers_or_comp_changed(&base, &nz_changed));
+
+        let mut dm_changed = base.clone();
+        dm_changed.dm[0] = 1.5;
+        assert!(super::layers_or_comp_changed(&base, &dm_changed));
+
+        let mut x_changed = base.clone();
+        x_changed.x.species_mut(0)[1] = 0.25;
+        assert!(super::layers_or_comp_changed(&base, &x_changed));
     }
 }

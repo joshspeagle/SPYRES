@@ -95,6 +95,12 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     let w_none = ", surf_avg_omega_div_omega_crit: None";
     assert_eq!(text.matches(w_none).count(), out.history.len());
     let text = text.replace(w_none, "");
+    // `M_below_vesc`, added later (`None` without cell-centred `u`):
+    // taken out once per history row so the old hash still covers every older
+    // field.
+    let v_none = ", m_below_vesc: None";
+    assert_eq!(text.matches(v_none).count(), out.history.len());
+    let text = text.replace(v_none, "");
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),

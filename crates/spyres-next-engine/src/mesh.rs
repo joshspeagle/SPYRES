@@ -69,6 +69,13 @@ pub trait Mesh<P: MathPolicy>: Component + RowContributor<P> {
     /// Spatial truncation estimate of the last step.
     fn estimate(&self) -> EstimatorTerm;
 
+    /// Whether the most recent [`Mesh::remap`] call chose to defer the remesh
+    /// and left `to` unused (the engine must then keep `current` and skip
+    /// carrying past states and refreshing caches). Default: `false`.
+    fn last_remap_deferred(&self) -> bool {
+        false
+    }
+
     /// Whether [`Mesh::remap`] carries the cell velocity [`State::u`]
     /// (`u_flag`); the engine refuses a remesh of a state with `u` by any
     /// mesh that does not (`#2225`). The default is `false`.

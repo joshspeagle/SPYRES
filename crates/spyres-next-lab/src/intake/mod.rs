@@ -525,6 +525,7 @@ struct CaseValues<'a> {
     dir: Option<&'a Path>,
     declared_other_torque: bool,
     start_has_u: bool,
+    declared_inactive_calls: &'static [&'static str],
 }
 
 impl<'a> CaseValues<'a> {
@@ -534,6 +535,7 @@ impl<'a> CaseValues<'a> {
         defaults: &'a Defaults,
         header: &'a Path,
         declared_other_torque: bool,
+        declared_inactive_calls: &'static [&'static str],
     ) -> Self {
         Self {
             eff,
@@ -541,6 +543,7 @@ impl<'a> CaseValues<'a> {
             dir: header.parent(),
             declared_other_torque,
             start_has_u: false,
+            declared_inactive_calls,
         }
     }
 
@@ -594,6 +597,10 @@ impl table::Values for CaseValues<'_> {
 
     fn start_has_u(&self) -> bool {
         self.start_has_u
+    }
+
+    fn declared_inactive_extras_calls(&self) -> &[&str] {
+        self.declared_inactive_calls
     }
 }
 
@@ -766,12 +773,29 @@ impl CaseConfig {
         tdc: bool,
         declared_other_torque: bool,
     ) -> Result<Self, ConfigError> {
+        Self::read_with_hooks(header, mesa_dir, tdc, declared_other_torque, &[])
+    }
+
+    /// As [`Self::read_with_torque`], also passing star-library rotation call
+    /// names declared inactive for this part of a multi-part test.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_hooks(
+        header: &Path,
+        mesa_dir: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+        declared_inactive_calls: &'static [&'static str],
+    ) -> Result<Self, ConfigError> {
         let defaults = Defaults::load(mesa_dir)?;
-        Self::read_with_defaults_torque(
+        Self::read_with_defaults_hooks(
             &defaults,
             header,
             tdc,
             declared_other_torque,
+            declared_inactive_calls,
         )
     }
 
@@ -787,12 +811,38 @@ impl CaseConfig {
         tdc: bool,
         declared_other_torque: bool,
     ) -> Result<Self, ConfigError> {
-        Self::read_with_defaults_torque_and_overrides(
+        Self::read_with_defaults_hooks_and_overrides(
             defaults,
             header,
             tdc,
             declared_other_torque,
             &[],
+            &[],
+        )
+    }
+
+    /// As [`Self::read_with_torque`], passing inactive rotation calls and
+    /// `overrides` (supplied by case hooks) before intake classification.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], or if an override value has invalid syntax or type.
+    pub fn read_with_hooks_and_overrides(
+        header: &Path,
+        mesa_dir: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+        declared_inactive_calls: &'static [&'static str],
+        overrides: &[spyres_next_star::hooks::ControlOverride],
+    ) -> Result<Self, ConfigError> {
+        let defaults = Defaults::load(mesa_dir)?;
+        Self::read_with_defaults_hooks_and_overrides(
+            &defaults,
+            header,
+            tdc,
+            declared_other_torque,
+            declared_inactive_calls,
+            overrides,
         )
     }
 
@@ -810,13 +860,37 @@ impl CaseConfig {
         declared_other_torque: bool,
         overrides: &[spyres_next_star::hooks::ControlOverride],
     ) -> Result<Self, ConfigError> {
-        let defaults = Defaults::load(mesa_dir)?;
-        Self::read_with_defaults_torque_and_overrides(
-            &defaults,
+        Self::read_with_hooks_and_overrides(
+            header,
+            mesa_dir,
+            tdc,
+            declared_other_torque,
+            &[],
+            overrides,
+        )
+    }
+
+    /// As [`Self::read_with_defaults_torque`], also passing star-library
+    /// rotation call names declared inactive for this part of a multi-part
+    /// test.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_with_defaults_hooks(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+        declared_inactive_calls: &'static [&'static str],
+    ) -> Result<Self, ConfigError> {
+        Self::read_with_defaults_hooks_and_overrides(
+            defaults,
             header,
             tdc,
             declared_other_torque,
-            overrides,
+            declared_inactive_calls,
+            &[],
         )
     }
 
@@ -832,6 +906,30 @@ impl CaseConfig {
         header: &Path,
         tdc: bool,
         declared_other_torque: bool,
+        overrides: &[spyres_next_star::hooks::ControlOverride],
+    ) -> Result<Self, ConfigError> {
+        Self::read_with_defaults_hooks_and_overrides(
+            defaults,
+            header,
+            tdc,
+            declared_other_torque,
+            &[],
+            overrides,
+        )
+    }
+
+    /// Full reader passing `declared_other_torque`, `declared_inactive_calls`,
+    /// and hook `overrides`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`], or if an override value has invalid syntax or type.
+    pub fn read_with_defaults_hooks_and_overrides(
+        defaults: &Defaults,
+        header: &Path,
+        tdc: bool,
+        declared_other_torque: bool,
+        declared_inactive_calls: &'static [&'static str],
         overrides: &[spyres_next_star::hooks::ControlOverride],
     ) -> Result<Self, ConfigError> {
         let types = read::member_types();
@@ -865,8 +963,13 @@ impl CaseConfig {
         }
         let replacements = levels::find_replacements(&entries);
         let eff = Effective::new(&entries);
-        let values =
-            CaseValues::new(&eff, defaults, header, declared_other_torque);
+        let values = CaseValues::new(
+            &eff,
+            defaults,
+            header,
+            declared_other_torque,
+            declared_inactive_calls,
+        );
         let start_has_u =
             if table::Values::get(&values, "star_job", "load_saved_model", 1)
                 == Some(ControlValue::Logical(true))
@@ -981,9 +1084,9 @@ impl CaseConfig {
             cfg.mix_composition = limits.mix_factor != 0.0;
         }
         push_not_reached(&lines, &mut cfg);
-        cfg.mesa_limits = true;
-        if cfg.coupled_composition && cfg.burn_composition {
-            cfg.enable_burn_row_compose(8);
+        cfg.enable_mesa_defaults();
+        if limits.force_timestep > 0.0 {
+            cfg.dynamical_cap = None;
         }
         // The growth cap MESA's limits imply, as the run takes it
         // (`max_timestep_factor`, or its high-T value when larger).
@@ -2195,7 +2298,7 @@ impl CaseConfig {
         let types = read::member_types();
         let (entries, _) = read_all(header, &types)?;
         let eff = Effective::new(&entries);
-        let values = CaseValues::new(&eff, &defaults, header, false);
+        let values = CaseValues::new(&eff, &defaults, header, false, &[]);
         let settings =
             table::parse_overshoot_with_other(&values).map_err(|why| {
                 ConfigError::InvalidSetting {
@@ -2290,6 +2393,7 @@ const APPLIED_OTHER_HOOKS: &[(&str, &str)] = &[
     ("use_other_timestep_limit", "other_timestep_limit"),
     ("use_other_build_initial_model", "start_model"),
     ("use_other_surface_pt", "other_surface_pt"),
+    ("use_other_kap", "other_kap"),
 ];
 
 /// The class of a declared `use_other_*` switch.

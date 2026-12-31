@@ -430,6 +430,13 @@ controls	max_wind	mass_loss_winds	passed	hot_cool_wind	5	-	PASS
 controls	max_years_for_timestep	stops_limits	passed	timing_10	10	-	PASS
 controls	mdot_omega_power	rotation	pass_weak	16M_tams_10	10	-	PASS_WEAK
 controls	mdot_revise_factor	mass_loss_winds	fail_rc	accreted_material_j	5	rc 1/1: both 1.1/5.0 hit 100 tries; mdot_redo rejected the try	FAIL_RC
+star_job	adv_net	eos_kap_net	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	max_conv_vel_div_csound	mixing_overshoot	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	max_conv_vel_div_csound_maxq	mixing_overshoot	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	min_surface_cell_dq	mesh_remesh	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	retry_for_v_above_clight	timestep_solver	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+eos	mass_fraction_limit_for_skye	eos_kap_net	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	merge_amr_du_div_cs_limit_only_for_compression	mesh_remesh	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	merge_amr_max_abs_du_div_cs	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	merge_if_dlnr_too_small	timestep_solver	fail_no_change	12m_s15	15	-	FAIL_NO_CHANGE
 controls	mesh_adjust_get_t_from_e	mesh_remesh	refused_by_name	12m_s5	5	-	REFUSED_BY_NAME
@@ -673,8 +680,10 @@ controls	smooth_d_st	rotation	passed	conserve_J	10	-	PASS
 controls	smooth_nu_st	rotation	fail_no_change	16M_tams_10	10	-	FAIL_NO_CHANGE
 controls	solver_iters_timestep_limit	timestep_solver	fail_no_change	timing_10	10	-	FAIL_NO_CHANGE
 controls	split_merge_amr_avoid_repeated_remesh	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_dq_min	mesh_remesh	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_hybrid_zoning	mesh_remesh	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_log_zoning	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
+controls	split_merge_amr_logtau_zoning	mesh_remesh	skipped	ppisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_max_iters	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_maxlong	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	split_merge_amr_maxshort	mesh_remesh	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED

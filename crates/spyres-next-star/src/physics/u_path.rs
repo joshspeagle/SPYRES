@@ -53,10 +53,11 @@ use crate::consts::{FOUR_PI, G, LN10, YEAR};
 use crate::dual::Dual;
 use crate::mlt::{radiative_l_per_gradient, MixClass};
 use crate::riemann::{
-    compression_bc, dprad_dm_row, dudt_row, face_work, hllc_face, kinetic_rate,
-    radius_row, radius_row_forced, DpradFace, InnerFace, Side,
+    compression_bc, cut_convection, dprad_dm_row, dudt_row, face_work,
+    hllc_face_g, kinetic_rate, radius_row, radius_row_forced, ConvectionCuts,
+    DpradFace, InnerFace, Side,
 };
-use crate::surface::Surface;
+use crate::surface::{surface_pressure_of_row, Surface};
 use crate::velocity;
 use spyres_next_engine::assembly::AssemblyCtx;
 use spyres_next_engine::error::{EngineError, MicroError, SolveError};
@@ -77,9 +78,11 @@ type D15<P> = Dual<P, NSU>;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Riemann {
     /// `use_compression_outer_BC`: the momentum row of cell 0 is the
-    /// compression boundary. Only this outer boundary is provided with
-    /// `u`; the others are refused.
+    /// compression boundary.
     pub compression_bc: bool,
+    /// `use_fixed_vsurf_outer_BC` paired with `fixed_vsurf` (`cm s^-1`,
+    /// `hydro_eqns.f90:1103-1122`): `(u(1) - fixed_vsurf) / csound_start(1)`.
+    pub fixed_vsurf: Option<f64>,
     /// `use_dPrad_dm_form_of_T_gradient_eqn`. Only this temperature row is
     /// provided with `u`.
     pub dprad_form: bool,
@@ -94,9 +97,8 @@ pub struct Riemann {
     pub velocity_log_t_lower_bound: f64,
     /// `max_dt_yrs_for_velocity_logT_lower_bound` (yr).
     pub max_dt_yrs_for_velocity_log_t_lower_bound: f64,
-    /// `use_fixed_vsurf_outer_BC` paired with `fixed_vsurf` (`cm s^-1`,
-    /// `hydro_eqns.f90:1103-1122`): `(u(1) - fixed_vsurf) / csound_start(1)`.
-    pub fixed_vsurf: Option<f64>,
+    /// Hydro convection cuts (`turb_info.f90:181-208`).
+    pub conv_cuts: ConvectionCuts,
 }
 
 impl Riemann {
@@ -106,12 +108,18 @@ impl Riemann {
     /// -1d99`, `max_dt_yrs_for_velocity_logT_lower_bound = 1d99`.
     pub const MESA_DEFAULTS: Self = Self {
         compression_bc: false,
+        fixed_vsurf: None,
         dprad_form: false,
         min_kap_for_dprad: 1e-4,
         max_log_t_for_mlt: 99.0,
         velocity_log_t_lower_bound: -1e99,
         max_dt_yrs_for_velocity_log_t_lower_bound: 1e99,
-        fixed_vsurf: None,
+        conv_cuts: ConvectionCuts {
+            max_v_kms: 1.0e99,
+            max_q: 1.0e99,
+            max_v_div_cs: 1.0e99,
+            max_abs_du_div_cs: 1.0e99,
+        },
     };
 }
 
@@ -234,6 +242,14 @@ struct UZone {
     /// Start `ln rho` of cells 0 and 1 (read at zone 0).
     ln_rho_start: (f64, f64),
     fixed_vsurf: Option<f64>,
+    momentum_outer_bc: bool,
+    /// Inner-face `fp_rot`, `d(fp_rot)/d(ln r)`, and reference `ln r`
+    /// (`hydro_riemann.f90:305-315`, `hydro_eqns.f90:592-660`).
+    rot_fp_in: Option<f64>,
+    rot_fp_dlnr_in: f64,
+    rot_ln_r_ref_in: f64,
+    /// Set when the inner-face `w_div_wc_flag` solve fails (refuse try).
+    w_div_wc_in_bad: bool,
     /// The held mixing type of face `k` is convective.
     convective: bool,
     /// `log T` of cell `k` (the iterate's, for MESA's `max_logT_for_mlt`).
@@ -246,20 +262,23 @@ struct UZone {
     /// sig_RTI`, `g s^-1`) at outer and inner face (`0.0` when off).
     rti_e_sig_out: f64,
     rti_e_sig_in: f64,
-    /// Whether `use_momentum_outer_BC` replaces the surface momentum row
-    /// with `do_surf_Riemann_dudt_eqn` (`hydro_eqns.f90:1076`,
-    /// `hydro_riemann.f90:52-58`).
-    momentum_outer_bc: bool,
     /// RTI `u_face` density-diffusion kick coefficient
     /// (`dlnddt_RTI_diffusion_factor * eta_RTI / dm_bar`, `cm^2 g^-1`) at
     /// outer and inner face (`0.0` when off).
     rti_kick_out: f64,
     rti_kick_in: f64,
+    /// Optional `(kap, dln_kap_dln_rho, dln_kap_dln_t)` from `other_kap` at
+    /// `k == 0 && u_flag`.
+    other_kap_override: Option<(f64, f64, f64)>,
 }
 
 impl StarStructure {
     /// The `u` rows' constants of zone `k`.
-    fn u_zone<E: Extras>(&self, ctx: &AssemblyCtx<'_, E>, k: usize) -> UZone {
+    fn u_zone<P: MathPolicy, E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        k: usize,
+    ) -> UZone {
         let trial = ctx.trial;
         let nz = trial.n_zones();
         let inner = k + 1 < nz;
@@ -281,6 +300,37 @@ impl StarStructure {
         let force_zero = self.ln_t_start[k] / LN10
             < s.velocity_log_t_lower_bound
             && dt < YEAR * s.max_dt_yrs_for_velocity_log_t_lower_bound;
+        let (rot_fp_in, rot_fp_dlnr_in, w_div_wc_in_bad) = if inner {
+            if let Some(r) = self
+                .rotation
+                .filter(|r| r.controls.w_div_wc_flag && r.gravity_correction)
+            {
+                if let (Some(j_rot), Some(m_f)) =
+                    (trial.j_rot.as_deref(), self.m_face.get(k + 1))
+                {
+                    let cgrav = self.cgrav.get(k + 1).copied().unwrap_or(G);
+                    match crate::rotation::solve_w_and_slopes::<P>(
+                        P::exp(trial.ln_r[k + 1]),
+                        *m_f + trial.inner.m,
+                        j_rot[k + 1],
+                        cgrav,
+                        &r.controls,
+                    ) {
+                        Ok(ev) => (Some(ev.fp), ev.dfp_dlnr, false),
+                        Err(msg) => {
+                            crate::diag::set("w_div_wc", msg);
+                            (None, 0.0, true)
+                        }
+                    }
+                } else {
+                    (self.rot_fp.get(k + 1).copied(), 0.0, false)
+                }
+            } else {
+                (self.rot_fp.get(k + 1).copied(), 0.0, false)
+            }
+        } else {
+            (None, 0.0, false)
+        };
         UZone {
             dm_in: if inner { trial.dm[k + 1] } else { 0.0 },
             g_m: G * (self.m_face[k] + trial.inner.m),
@@ -391,6 +441,27 @@ impl StarStructure {
                     0.0
                 }
             }),
+            rot_fp_in,
+            rot_fp_dlnr_in,
+            rot_ln_r_ref_in: if inner { trial.ln_r[k + 1] } else { 0.0 },
+            w_div_wc_in_bad,
+            other_kap_override: if k == 0 {
+                self.other_kap.as_ref().and_then(|slot| {
+                    let x_h1 = self.h1_idx.map_or(0.0, |i| trial.x.get(i, 0));
+                    let cgrav = self.cgrav.first().copied().unwrap_or(G);
+                    (slot.0)(&crate::hooks::OtherKapView {
+                        k: 0,
+                        u_flag: true,
+                        u: self.u_start[0],
+                        cgrav,
+                        m: self.m_face[0] + trial.inner.m,
+                        r: self.r_start[0],
+                        x_h1,
+                    })
+                })
+            } else {
+                None
+            },
         }
     }
 
@@ -434,7 +505,7 @@ impl StarStructure {
         let mut jac = jac;
         for k in ctx.zones.clone() {
             let z = self.zone_const_at::<P, E>(ctx, k);
-            let uz = self.u_zone(ctx, k);
+            let uz = self.u_zone::<P, E>(ctx, k);
             if let Some(jac) = jac.as_deref_mut() {
                 let rows = u_zone_rows(
                     &z,
@@ -546,9 +617,48 @@ impl StarStructure {
                 component: "star-structure",
                 message: format!("u_flag: the start model's convection: {e:?}"),
             })?;
+            let nz = start.n_zones();
+            if self.m_face.len() < nz
+                || self.cs_start.len() < nz
+                || self.u_start.len() < nz
+            {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: format!(
+                        "u_flag: start arrays too short for nz={nz} \
+                         (m_face={}, cs_start={}, u_start={})",
+                        self.m_face.len(),
+                        self.cs_start.len(),
+                        self.u_start.len()
+                    ),
+                });
+            }
+            let xmstar = self.m_face.first().copied().unwrap_or(1.0).max(1e-99);
+            let cuts = self
+                .riemann
+                .map_or_else(ConvectionCuts::default, |r| r.conv_cuts);
             self.u_conv.push(false);
-            self.u_conv
-                .extend(faces.iter().map(|f| f.2 == MixClass::Convective));
+            let mut n_cut = 0_usize;
+            self.u_conv.extend(faces.iter().enumerate().map(|(idx, f)| {
+                let k = idx + 1;
+                let q_k = self.m_face[k] / xmstar;
+                let cs_k = self.cs_start[k];
+                if f.2 != MixClass::Convective {
+                    return false;
+                }
+                if cut_convection(k, q_k, &self.u_start, cs_k, true, cuts) {
+                    n_cut += 1;
+                    return false;
+                }
+                true
+            }));
+            if n_cut > self.max_conv_cut_faces {
+                self.max_conv_cut_faces = n_cut;
+                eprintln!(
+                    "conv_cut_peak: model={} cut_faces={n_cut} max_v_kms={} max_v_div_cs={}",
+                    start.model_number, cuts.max_v_kms, cuts.max_v_div_cs
+                );
+            }
         }
         self.rti_sig.clear();
         self.rti_eta.clear();
@@ -686,15 +796,8 @@ impl StarStructure {
                     .into(),
             ));
         }
-        // Refuse only when `eps_mdot` is actually active (`prepare_eps_mdot`
-        // populates `self.eps_mdot` whenever `eps_mdot_factor != 0` and
-        // `rec.mdot != 0` in `physics.rs:4874-4878`), so zero-mass-loss runs
-        // with default `eps_mdot_factor = 1` proceed cleanly.
         if !self.eps_mdot.is_empty() {
             return Err(bad("u_flag with eps_mdot".into()));
-        }
-        if !self.rot_fp.is_empty() {
-            return Err(bad("u_flag with rotation".into()));
         }
         Ok(())
     }
@@ -712,8 +815,18 @@ fn u_zone_rows<R: Real, E: Extras>(
     inn: Option<UCell<R>>,
     extras: &E,
 ) -> Result<[R; NU], RowError> {
+    if z.w_div_wc_bad || uz.w_div_wc_in_bad {
+        return Err(RowError::WDivWc);
+    }
     let c = R::cst;
-    let cell = own.c;
+    let mut cell = own.c;
+    if out.is_none() {
+        if let Some((kap, dln_d, dln_t)) = uz.other_kap_override {
+            cell.kap = c(kap)
+                + (cell.ln_rho - c(cell.ln_rho.val())) * c(kap * dln_d)
+                + (cell.ln_t - c(cell.ln_t.val())) * c(kap * dln_t);
+        }
+    }
     let rho = cell.ln_rho.exp();
     let p = cell.ln_p.exp();
     let r = cell.ln_r.exp();
@@ -724,11 +837,20 @@ fn u_zone_rows<R: Real, E: Extras>(
         gamma1: x.gamma1,
         dm,
     };
+    let fp_factor =
+        |ln_r: R, fp_held: Option<f64>, fp_dlnr: f64, ln_r_ref: f64| -> R {
+            match fp_held {
+                Some(fp) if fp_dlnr == 0.0 => c(fp),
+                Some(fp) => c(fp) + (ln_r - c(ln_r_ref)) * c(fp_dlnr),
+                None => c(1.0),
+            }
+        };
+    let g_m_ad = c(uz.g_m) * fp_factor(cell.ln_r, z.fp, z.fp_dlnr, z.ln_r_ref);
     // Face k: the HLLC problem with the cell above, or the surface cell's
     // own `u` and pressure (`hydro_riemann.f90:337-341`).
     let (mut u_face, p_face) = match &out {
         None => (own.u, p),
-        Some(o) => hllc_face(side(&own, z.dm), side(o, z.dm_out), r, uz.g_m)
+        Some(o) => hllc_face_g(side(&own, z.dm), side(o, z.dm_out), r, g_m_ad)
             .map_err(|_| RowError::Riemann)?,
     };
     if let Some(o) = &out {
@@ -743,15 +865,26 @@ fn u_zone_rows<R: Real, E: Extras>(
         None => None,
         Some(i) => {
             let r_in = i.c.ln_r.exp();
-            let (mut uf, pf) =
-                hllc_face(side(i, uz.dm_in), side(&own, z.dm), r_in, uz.g_m_in)
-                    .map_err(|_| RowError::Riemann)?;
+            let g_m_in_ad = c(uz.g_m_in)
+                * fp_factor(
+                    i.c.ln_r,
+                    uz.rot_fp_in,
+                    uz.rot_fp_dlnr_in,
+                    uz.rot_ln_r_ref_in,
+                );
+            let (mut uf, pf) = hllc_face_g(
+                side(i, uz.dm_in),
+                side(&own, z.dm),
+                r_in,
+                g_m_in_ad,
+            )
+            .map_err(|_| RowError::Riemann)?;
             if uz.rti_kick_in != 0.0 {
                 let area_in = c(FOUR_PI) * r_in * r_in;
                 uf =
                     uf + c(uz.rti_kick_in) * area_in * (i.c.ln_rho.exp() - rho);
             }
-            Some((uf, pf, r_in))
+            Some((uf, pf, r_in, g_m_in_ad))
         }
     };
     // Radius row of face k.
@@ -776,7 +909,7 @@ fn u_zone_rows<R: Real, E: Extras>(
     let mut dpe = c(0.5 * G * z.m_face) * dr / (r * c(uz.r_start));
     let w_out = face_work(r, u_face, p_face);
     let mut w_in = c(0.0);
-    if let Some((uf, pf, r_in)) = inner_face {
+    if let Some((uf, pf, r_in, _)) = inner_face {
         let dr_in = r_in - c(uz.r_start_in);
         dpe = dpe + c(0.5 * G * uz.m_in) * dr_in / (r_in * c(uz.r_start_in));
         w_in = face_work(r_in, uf, pf);
@@ -823,7 +956,11 @@ fn u_zone_rows<R: Real, E: Extras>(
             let (p_surf, t_bc) = match z.surface {
                 Surface::Grey => {
                     let r2 = (c(2.0) * cell.ln_r).exp();
-                    let half = if z.surface_half_cell { z.dm } else { 0.0 };
+                    let half = if z.surface_half_cell && !uz.momentum_outer_bc {
+                        z.dm
+                    } else {
+                        0.0
+                    };
                     let tau = c(2.0 / 3.0)
                         + cell.kap * c(half / (2.0 * FOUR_PI)) / r2;
                     let bc = grey(z.mass, cell.ln_r, cell.lum, cell.kap, tau);
@@ -834,26 +971,18 @@ fn u_zone_rows<R: Real, E: Extras>(
                 }
                 _ => {
                     let (p_res, t_res) = t_tau_rows(z, &cell, rho, p)?;
-                    let scale = if cell.ln_p.val() > 1.0 {
-                        cell.ln_p
-                    } else {
-                        c(1.0)
-                    };
-                    let r2 = r * r;
-                    let dp0 = c(z.cgrav * z.mass * z.dm / (2.0 * FOUR_PI))
-                        / (r2 * r2);
-                    ((cell.ln_p + p_res * scale).exp() - dp0, t_res)
+                    (surface_pressure_of_row(cell.ln_p, p_res), t_res)
                 }
             };
             let mom_bc = if uz.momentum_outer_bc {
                 // `do_surf_Riemann_dudt_eqn` (`hydro_eqns.f90:1076`,
                 // `hydro_riemann.f90:52-58`).
                 let mut m = dudt_row(
-                    (p_surf, r, uz.g_m),
-                    inner_face.map(|(_, pf, r_in)| InnerFace {
+                    (p_surf, r, g_m_ad),
+                    inner_face.map(|(_, pf, r_in, g_m)| InnerFace {
                         p_face: pf,
                         r: r_in,
-                        g_m: uz.g_m_in,
+                        g_m,
                     }),
                     p,
                     z.dm,
@@ -914,11 +1043,11 @@ fn u_zone_rows<R: Real, E: Extras>(
                 s.min_kap_for_dprad,
             );
             let mut momentum = dudt_row(
-                (p_face, r, uz.g_m),
-                inner_face.map(|(_, pf, r_in)| InnerFace {
+                (p_face, r, g_m_ad),
+                inner_face.map(|(_, pf, r_in, g_m)| InnerFace {
                     p_face: pf,
                     r: r_in,
-                    g_m: uz.g_m_in,
+                    g_m,
                 }),
                 p,
                 z.dm,
@@ -937,4 +1066,136 @@ fn u_zone_rows<R: Real, E: Extras>(
         }
     };
     Ok([motion, temperature, volume, energy, momentum])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn u_zone_rows_refuses_try_when_w_div_wc_solve_failed() {
+        let z = ZoneConst {
+            k: 0,
+            dm: 1.0,
+            dm_out: 1.0,
+            m_face: 1.0,
+            mass: 1.0,
+            r3_center: 0.0,
+            l_center: 0.0,
+            inner_work: 0.0,
+            e_start: 1.0,
+            rho_start: 1.0,
+            p_start: None,
+            total: None,
+            eps_grav_start: None,
+            vel: None,
+            dt: 1.0,
+            l_scale: 1.0,
+            eps_mdot: 0.0,
+            conv: crate::mlt::Convection {
+                alpha: 2.0,
+                criterion: crate::mlt::Criterion::Schwarzschild,
+                schwarzschild_small_d_limit: None,
+                henyey_y: crate::mlt::HENYEY_Y,
+                henyey_nu: crate::mlt::HENYEY_NU,
+                option: crate::mlt::MltOption::Henyey,
+                zeta_form: crate::mlt::ZetaForm::Identity,
+            },
+            glc: 0.0,
+            eps_diffusion: 0.0,
+            cgrav: G,
+            irradiation_heat: 0.0,
+            entropy_heat: 0.0,
+            relax_extra_heat: 0.0,
+            kap_start_surface: 1.0,
+            surface_half_cell: false,
+            momentum_outer_bc: false,
+            surface: Surface::ConstantPt {
+                ln_p: 0.0,
+                ln_t: 0.0,
+            },
+            atm: super::super::ZoneAtm {
+                point: None,
+                table: None,
+            },
+            tdc: None,
+            sticky: false,
+            masked: None,
+            fp: None,
+            fp_dlnr: 0.0,
+            gradr_factor: 1.0,
+            gradr_dlnr: 0.0,
+            ln_r_ref: 0.0,
+            w_div_wc_bad: false,
+            starspots: None,
+            starspot_face: None,
+            phot: 1.0,
+            excess: None,
+            gradt_fraction: None,
+            mlt_pturb_factor: 0.0,
+            mlt_vc_old: 0.0,
+            mlt_vc_old_in: 0.0,
+            include_mlt_pturb_in_thermo: false,
+            gamma1_face: 1.0,
+        };
+        let uz = UZone {
+            dm_in: 1.0,
+            g_m: 1.0,
+            g_m_in: 1.0,
+            m_in: 1.0,
+            u_start: 0.0,
+            cs_start: 1.0,
+            r_start: 1.0,
+            r_start_in: 1.0,
+            dln: None,
+            force_zero: false,
+            scal: 1.0,
+            ln_rho_start: (0.0, 0.0),
+            fixed_vsurf: None,
+            momentum_outer_bc: false,
+            rot_fp_in: None,
+            rot_fp_dlnr_in: 0.0,
+            rot_ln_r_ref_in: 0.0,
+            w_div_wc_in_bad: true,
+            convective: false,
+            log_t: 7.0,
+            rti_sig_out: 0.0,
+            rti_sig_in: 0.0,
+            rti_e_sig_out: 0.0,
+            rti_e_sig_in: 0.0,
+            rti_kick_out: 0.0,
+            rti_kick_in: 0.0,
+            other_kap_override: None,
+        };
+        let p = |v: f64| Plain::<spyres_next_num::Exact>::new(v);
+        let c = Cell {
+            ln_rho: p(0.0),
+            ln_t: p(16.0),
+            ln_p: p(1.0),
+            e: p(1.0),
+            grad_ad: p(0.4),
+            cp: p(1.0),
+            chi_rho: p(1.0),
+            chi_t: p(1.0),
+            kap: p(1.0),
+            eps: p(0.0),
+            ln_r: p(23.0),
+            lum: p(1.0),
+        };
+        let own = UCell {
+            c,
+            u: p(0.0),
+            gamma1: p(1.4),
+        };
+        let res = u_zone_rows(
+            &z,
+            &uz,
+            &super::super::RIEMANN_DEFAULT,
+            None,
+            own,
+            None,
+            &spyres_next_engine::extras::NoExtras,
+        );
+        assert!(matches!(res, Err(RowError::WDivWc)));
+    }
 }

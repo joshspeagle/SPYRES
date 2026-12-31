@@ -80,12 +80,28 @@ pub fn hllc_face<R: Real>(
     r: R,
     g_m: f64,
 ) -> Result<(R, R), BadFace> {
+    hllc_face_g(inner, outer, r, R::cst(g_m))
+}
+
+/// [`hllc_face`] taking an AD-capable `g_m = cgrav * fp_rot * m_grav`
+/// (`get_G`, `hydro_riemann.f90:305-315`) so live `fp_rot(ln r)` derivatives
+/// under `w_div_wc_flag` propagate cleanly into `u_face` and `P_face`.
+///
+/// # Errors
+///
+/// [`BadFace`] when the denominator of `S_s` is zero or not a number.
+pub fn hllc_face_g<R: Real>(
+    inner: Side<R>,
+    outer: Side<R>,
+    r: R,
+    g_m: R,
+) -> Result<(R, R), BadFace> {
     let c = R::cst;
     let r2 = r * r;
     let area = c(FOUR_PI) * r2;
     let cs_l = (inner.gamma1 * inner.p / inner.rho).sqrt();
     let cs_r = (outer.gamma1 * outer.p / outer.rho).sqrt();
-    let dpdm_grav = c(-g_m) / (r2 * area);
+    let dpdm_grav = (c(0.0) - g_m) / (r2 * area);
     let p_l = inner.p + c(0.5 * inner.dm) * dpdm_grav;
     let p_r = outer.p + c(-0.5 * outer.dm) * dpdm_grav;
     let (u_l, u_r) = (inner.u, outer.u);
@@ -109,6 +125,113 @@ pub fn hllc_face<R: Real>(
     Ok((ss, c(0.5) * (p_face_l + p_face_r)))
 }
 
+/// Convection cut-offs on start velocities (`turb_info.f90:181-208`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConvectionCuts {
+    /// `max_v_for_convection` (`km s^-1`; default `1e99`).
+    pub max_v_kms: f64,
+    /// `max_q_for_convection_with_hydro_on` (default `1e99`).
+    pub max_q: f64,
+    /// `max_v_div_cs_for_convection` (default `1e99`).
+    pub max_v_div_cs: f64,
+    /// `max_abs_du_div_cs_for_convection` (default `1e99`, `u_flag` only).
+    pub max_abs_du_div_cs: f64,
+}
+
+impl Default for ConvectionCuts {
+    fn default() -> Self {
+        Self {
+            max_v_kms: 1.0e99,
+            max_q: 1.0e99,
+            max_v_div_cs: 1.0e99,
+            max_abs_du_div_cs: 1.0e99,
+        }
+    }
+}
+
+/// Whether MESA's hydro convection cuts force `no_mix` at face `k`
+/// (`turb_info.f90:181-208`).
+#[must_use]
+pub fn cut_convection(
+    k: usize,
+    q_k: f64,
+    vel: &[f64],
+    cs_k: f64,
+    u_flag: bool,
+    cuts: ConvectionCuts,
+) -> bool {
+    let nz = vel.len();
+    if cs_k <= 0.0 || k >= nz {
+        return false;
+    }
+    let v_k = vel[k];
+    if v_k / 1.0e5 > cuts.max_v_kms
+        || q_k > cuts.max_q
+        || v_k.abs() >= cs_k * cuts.max_v_div_cs
+    {
+        return true;
+    }
+    if u_flag {
+        let abs_du_div_cs = if k == 0 {
+            1.0e99
+        } else if k + 1 < nz {
+            (v_k - vel[k + 1]).abs().max((v_k - vel[k - 1]).abs()) / cs_k
+        } else {
+            0.0
+        };
+        if abs_du_div_cs > cuts.max_abs_du_div_cs {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod riemann_gravity_and_cuts_tests {
+    use super::*;
+    use spyres_next_num::{Exact, Plain};
+
+    #[test]
+    fn hllc_face_g_scales_gravity_by_fp_rot_and_convection_cuts_match_mesa() {
+        let inner = Side {
+            u: Plain::<Exact>::new(1.0e6),
+            rho: Plain::new(1.0e-3),
+            p: Plain::new(1.0e12),
+            gamma1: Plain::new(4.0 / 3.0),
+            dm: 1.0e32,
+        };
+        let outer = Side {
+            u: Plain::<Exact>::new(1.2e6),
+            rho: Plain::new(0.8e-3),
+            p: Plain::new(0.9e12),
+            gamma1: Plain::new(4.0 / 3.0),
+            dm: 1.0e32,
+        };
+        let r = Plain::new(1.0e11);
+        let g_m = 6.6743e-8 * 2.0e33;
+        let (u1, p1) = hllc_face(inner, outer, r, g_m).unwrap();
+        let (u2, p2) =
+            hllc_face_g(inner, outer, r, Plain::new(g_m * 0.5)).unwrap();
+        assert_eq!(
+            hllc_face_g(inner, outer, r, Plain::new(g_m)).unwrap(),
+            (u1, p1)
+        );
+        assert!(p2.val() != p1.val() || u2.val() != u1.val());
+
+        let cuts = ConvectionCuts {
+            max_v_kms: 100.0,
+            max_q: 0.99,
+            max_v_div_cs: 0.5,
+            max_abs_du_div_cs: 0.25,
+        };
+        let vel = [0.0, 2.0e6, 5.0e6, 1.0e6];
+        assert!(cut_convection(0, 0.5, &vel, 1.0e8, true, cuts));
+        assert!(!cut_convection(1, 0.5, &vel, 1.0e8, true, cuts));
+        assert!(cut_convection(1, 0.995, &vel, 1.0e8, true, cuts));
+        assert!(cut_convection(2, 0.5, &vel, 1.0e7, true, cuts));
+    }
+}
+
 /// The inner face of a cell for [`dudt_row`] (none for the innermost
 /// cell): its pressure `p_face` (dyn cm^-2), radius `r` (cm) and
 /// `g_m = G m` of the face (cm^3 s^-2).
@@ -119,7 +242,7 @@ pub struct InnerFace<R> {
     /// Radius of the inner face (cm).
     pub r: R,
     /// `G m` of the inner face (cm^3 s^-2).
-    pub g_m: f64,
+    pub g_m: R,
 }
 
 /// The momentum row of a cell below the surface (dimensionless)
@@ -141,7 +264,7 @@ pub struct InnerFace<R> {
 /// here they are added in the same order in plain arithmetic.
 #[allow(clippy::too_many_arguments)]
 pub fn dudt_row<R: Real>(
-    (p_face, r, g_m): (R, R, f64),
+    (p_face, r, g_m): (R, R, R),
     inner: Option<InnerFace<R>>,
     p: R,
     dm: f64,
@@ -153,7 +276,7 @@ pub fn dudt_row<R: Real>(
     let area = c(FOUR_PI) * r * r;
     let inv_r2 = c(1.0) / (r * r);
     let flux_out = p_face * area;
-    let gs_r = c(-g_m * 0.5 * dm) * inv_r2;
+    let gs_r = g_m * c(-0.5 * dm) * inv_r2;
     let (flux_in, geometry, gs_l) = match inner {
         None => (c(0.0), p * area, c(0.0)),
         Some(i) => {
@@ -162,7 +285,7 @@ pub fn dudt_row<R: Real>(
             (
                 i.p_face * area_in,
                 p * (area - area_in),
-                c(-i.g_m * 0.5 * dm) * inv_r2_in,
+                i.g_m * c(-0.5 * dm) * inv_r2_in,
             )
         }
     };

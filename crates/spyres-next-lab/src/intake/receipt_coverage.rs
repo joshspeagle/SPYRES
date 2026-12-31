@@ -653,6 +653,26 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
         receipted_at: "crates/spyres-next-star/src/recipe.rs:1958",
     },
     ReceiptedControl {
+        group: "controls",
+        name: "min_q_for_k_const_mass",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2293",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "max_q_for_k_const_mass",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2293",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "max_logt_for_k_const_mass",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2293",
+    },
+    ReceiptedControl {
+        group: "controls",
+        name: "delta_lg_star_mass_limit",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:2293",
+    },
+    ReceiptedControl {
         group: "star_job",
         name: "load_model_filename",
         receipted_at: "crates/spyres-next-lab/src/star_run.rs:1995",
@@ -750,6 +770,36 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "accrete_given_mass_fractions",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2196",
+    },
+    UnreceiptedControl {
+        group: "star_job",
+        name: "adv_net",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:4135",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "max_conv_vel_div_csound",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5930",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "max_conv_vel_div_csound_maxq",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5942",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "min_surface_cell_dq",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5919",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "retry_for_v_above_clight",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5953",
+    },
+    UnreceiptedControl {
+        group: "eos",
+        name: "mass_fraction_limit_for_skye",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:163",
     },
     UnreceiptedControl {
         group: "controls",
@@ -1165,11 +1215,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "delta_lg_star_mass_hard_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:472",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "delta_lg_star_mass_limit",
-        used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:471",
     },
     UnreceiptedControl {
         group: "controls",
@@ -2608,11 +2653,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
-        name: "max_logt_for_k_const_mass",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:4660",
-    },
-    UnreceiptedControl {
-        group: "controls",
         name: "max_logt_for_net",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2281",
     },
@@ -2660,11 +2700,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "max_q_for_dt_div_min_dr_div_cs_limit",
         used_at: "crates/spyres-next-star/src/mesa_limits/controls.rs:489",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "max_q_for_k_const_mass",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:4656",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3020,11 +3055,6 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "min_q_for_k_below_const_q",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:4647",
-    },
-    UnreceiptedControl {
-        group: "controls",
-        name: "min_q_for_k_const_mass",
-        used_at: "crates/spyres-next-lab/src/intake/table.rs:4653",
     },
     UnreceiptedControl {
         group: "controls",
@@ -5120,6 +5150,21 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "split_merge_amr_log_zoning",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:4906",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_logtau_zoning",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5333",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "split_merge_amr_dq_min",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5338",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "merge_amr_du_div_cs_limit_only_for_compression",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5347",
     },
     UnreceiptedControl {
         group: "controls",

@@ -36,6 +36,7 @@ pub mod other_timestep_limit;
 mod output_only;
 mod own_check;
 mod pisn;
+mod ppisn;
 mod pulses;
 mod radiative_levitation;
 mod redo;
@@ -210,6 +211,9 @@ pub fn hooks_for(
     if case == "double_bh" {
         return Ok(Some(Box::new(BrottWind::from_values(values)?)));
     }
+    if case == "ppisn" {
+        return Ok(Some(Box::new(ppisn::PpisnHooks::from_values(values)?)));
+    }
     if case == "jdot_ls_check" {
         return Ok(Some(Box::new(JdotLsCheck)));
     }
@@ -285,7 +289,7 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 63] = [
+pub const HOOKED: [&str; 64] = [
     "other_physics_hooks",
     "accreted_material_j",
     "adjust_net",
@@ -307,6 +311,7 @@ pub const HOOKED: [&str; 63] = [
     "extended_convective_penetration",
     "hse_riemann",
     "pisn",
+    "ppisn",
     "wd_aic",
     "5M_cepheid_blue_loop",
     "cburn_inward",

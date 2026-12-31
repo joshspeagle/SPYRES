@@ -210,8 +210,10 @@ pub struct EosBlendOverrides {
     pub use_simple_skye_blends: Option<bool>,
     /// `logRho_min_for_any_Skye` (`skye/mod.rs:49`, default `2.3`).
     pub log_rho_min_for_any_skye: Option<f64>,
-    /// `logRho_min_for_all_skye` (`skye/mod.rs:51`, default `2.4`).
+    /// `logRho_min_for_all_Skye` (`skye/mod.rs:51`, default `2.4`).
     pub log_rho_min_for_all_skye: Option<f64>,
+    /// `mass_fraction_limit_for_Skye` (`skye/mod.rs:38`, default `1e-4`).
+    pub mass_fraction_limit_for_skye: Option<f64>,
 }
 
 /// How the core edge ([`crate::edge`]) is asked for.
@@ -224,6 +226,19 @@ pub enum CoreEdgeUse {
     Named,
     /// Where it applies; the plain scheme elsewhere.
     WhereItApplies,
+}
+
+/// Shared counter for relax-only deferred remeshes (`PartialEq` compares
+/// identity via `Arc::ptr_eq`, matching other shared slots in `StarConfig`).
+#[derive(Debug, Clone)]
+pub struct RelaxDeferredCounter(
+    pub std::sync::Arc<std::sync::atomic::AtomicU64>,
+);
+
+impl PartialEq for RelaxDeferredCounter {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 /// Settings of one run.
@@ -482,6 +497,17 @@ pub struct StarConfig {
     /// remesher ([`crate::remesh::MeshControls::max_surface_cell_dq`];
     /// `None`, the default: no limit) (`#2225`).
     pub mesh_cell_limits: (Option<f64>, Option<f64>),
+    /// MESA's `min_surface_cell_dq` (`None`: default `1e-99`).
+    pub mesh_min_surface_cell_dq: Option<f64>,
+    /// MESA's `max_num_merge_surface_cells` (default `2`).
+    pub mesh_max_num_merge_surface_cells: usize,
+    /// MESA's `(max_conv_vel_div_csound, max_conv_vel_div_csound_maxq)`
+    /// (`turb_support.f90:271-278`; default `(1e99, -1.0)`).
+    pub conv_vel_cap: (f64, f64),
+    /// MESA's `corr_coeff_limit` (`xa_limits.rs`; `None`: default `1e-2`).
+    pub corr_coeff_limit: Option<f64>,
+    /// MESA's `retry_for_v_above_clight` (`do_one_utils.f90:726-736`; default `true`).
+    pub retry_for_v_above_clight: bool,
     /// MESA's `T_function1_weight` (default `110.0`).
     pub mesh_t_weight: f64,
     /// MESA's `include_L_in_correction_limits` (default `true`).
@@ -552,6 +578,10 @@ pub struct StarConfig {
     pub boundary_origin: BoundaryOrigin,
     /// Lab: remesh at the first step only ([`crate::remesh::StarMesh::once`]).
     pub remesh_once: bool,
+    /// When `Some`, relax-only rule deferring remeshes while
+    /// `|dE_grav| > |L_surf * dt|`; records the count of deferred remeshes.
+    /// `None` (default): normal evolution is untouched.
+    pub relax_deferred_remeshes: Option<RelaxDeferredCounter>,
     /// The run starts from a saved or new model, MESA's
     /// `doing_first_model_of_run` (`star/private/init.f90:921, 1120`,
     /// cleared at `evolve.f90:2366`): no remesh before its first step
@@ -573,6 +603,16 @@ pub struct StarConfig {
     /// Lab (`#2225`): plan the mesh by MESA's planner
     /// ([`crate::remesh::StarMesh::mesa_planner`]); `false` by default.
     pub mesh_mesa_planner: bool,
+    /// Lab: plan the mesh by smooth segment re-cutting
+    /// ([`crate::remesh::StarMesh::smooth_planner`]); `false` by default.
+    pub mesh_smooth_planner: bool,
+    /// Optional target-size scale for [`crate::remesh::StarMesh::smooth_planner`]
+    /// (`STAR_MESH_SMOOTH_SCALE`); `1.0` by default (unscaled).
+    pub mesh_smooth_delta_scale: f64,
+    /// Optional upward target-ratio cap inside unpinned segments of
+    /// [`crate::remesh::StarMesh::smooth_planner`] (`STAR_MESH_SMOOTH_CAP`);
+    /// `None` (default) uses `targets()` verbatim.
+    pub mesh_smooth_target_ratio_cap: Option<f64>,
     /// The remap of split and merged cells whose old cell is degenerate
     /// ([`crate::remesh::DegenerateRemap`]); `Pe` by default (`#2383`).
     pub mesh_degenerate: crate::remesh::DegenerateRemap,
@@ -1040,6 +1080,9 @@ pub struct StarConfig {
     /// LAB (arm B): MESA's default timestep limits as the step rule
     /// ([`crate::mesa_limits`]); our estimates only veto and report.
     pub mesa_limits: bool,
+    /// The step cap in a dynamically unstable star, a departure from MESA
+    /// ([`crate::mesa_limits::DynamicalCap`]); `None` (default): off.
+    pub dynamical_cap: Option<crate::mesa_limits::DynamicalCap>,
     /// The case's timestep controls for `mesa_limits`.
     pub mesa_controls: crate::mesa_limits::MesaLimitControls,
     /// MESA's `op_split_burn_min_T` (K) when the case sets `op_split_burn`,
@@ -1276,6 +1319,11 @@ impl StarConfig {
             mesh_burn: None,
             mesh_logx: Vec::new(),
             mesh_cell_limits: (None, None),
+            mesh_min_surface_cell_dq: None,
+            mesh_max_num_merge_surface_cells: 2,
+            conv_vel_cap: (1e99, -1.0),
+            corr_coeff_limit: None,
+            retry_for_v_above_clight: true,
             mesh_t_weight: crate::remesh::MeshControls::default().t_weight,
             include_l_in_correction_limits: true,
             mesh_high_t: None,
@@ -1292,6 +1340,7 @@ impl StarConfig {
             predictive: crate::predictive::Predictive::new_setup_default(),
             boundary_origin: BoundaryOrigin::NewSetupDefault,
             remesh_once: false,
+            relax_deferred_remeshes: None,
             first_model_of_run: false,
             do_starspots: false,
             mlt_pturb_factor: 0.0,
@@ -1299,6 +1348,9 @@ impl StarConfig {
             fspot: 0.0,
             xspot: 1.0,
             mesh_mesa_planner: false,
+            mesh_smooth_planner: false,
+            mesh_smooth_delta_scale: 1.0,
+            mesh_smooth_target_ratio_cap: None,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
             mesh_mesa_min_dq_for_xa: 1e-14,
@@ -1418,6 +1470,7 @@ impl StarConfig {
             special_weak_rates: None,
             receipts: None,
             mesa_limits: false,
+            dynamical_cap: None,
             mesa_controls: crate::mesa_limits::MesaLimitControls::default(),
             op_split_burn_min_t: None,
             veto: f64::INFINITY,
@@ -1442,7 +1495,18 @@ impl StarConfig {
     pub fn enable_burn_row_compose(&mut self, sweeps: usize) {
         self.corrector = CorrectorPass::Response(Self::response_burn_row());
         self.burn_row_compose = true;
+        self.burn_row_coupled = true;
         self.passes = sweeps;
+    }
+
+    /// Enables MESA timestep limits, the default [`DynamicalCap`], and
+    /// coupled compose-row burn consistency when burning is coupled.
+    pub fn enable_mesa_defaults(&mut self) {
+        self.mesa_limits = true;
+        self.dynamical_cap = Some(crate::mesa_limits::DynamicalCap::default());
+        if self.coupled_composition && self.burn_composition {
+            self.enable_burn_row_compose(8);
+        }
     }
 
     /// Whether the response corrector may run past the step schedule:
@@ -1707,6 +1771,9 @@ impl StarConfig {
         composer.bdf2 = self.bdf2_burn && !composer.bdf2_by_core;
         composer.burn_composition = self.burn_composition;
         composer.mix_composition = self.mix_composition;
+        if let Some(c) = self.corr_coeff_limit {
+            composer.xa_limits.corr_coeff_limit = c;
+        }
         composer.mismatch_gate = self
             .mismatch_gate
             .filter(|_| matches!(self.corrector, CorrectorPass::HeldD));
@@ -1927,6 +1994,9 @@ impl StarConfig {
         }
         if let Some(v) = self.eos_blends.log_rho_min_for_all_skye {
             c.skye.log_rho_min_for_all_skye = v;
+        }
+        if let Some(v) = self.eos_blends.mass_fraction_limit_for_skye {
+            c.skye.mass_fraction_limit_for_skye = v;
         }
         c
     }
@@ -2295,6 +2365,38 @@ impl StarConfig {
             mesh.controls.max_surface_cell_dq,
             mesh.controls.max_center_cell_dq,
         ) = self.mesh_cell_limits;
+        mesh.controls.min_surface_cell_dq = self.mesh_min_surface_cell_dq;
+        mesh.controls.max_num_merge_surface_cells =
+            self.mesh_max_num_merge_surface_cells;
+        if let Some(rc) = &self.receipts {
+            use crate::receipts::ReceiptValue;
+            let at = concat!(file!(), ":", line!());
+            for (k, v) in [
+                (
+                    "min_q_for_k_const_mass",
+                    self.adjust_mass.min_q_for_k_const_mass,
+                ),
+                (
+                    "max_q_for_k_const_mass",
+                    self.adjust_mass.max_q_for_k_const_mass,
+                ),
+                (
+                    "max_logt_for_k_const_mass",
+                    self.adjust_mass.max_logt_for_k_const_mass,
+                ),
+                (
+                    "delta_lg_star_mass_limit",
+                    self.mesa_controls.delta_lg_star_mass_limit,
+                ),
+            ] {
+                rc.take(
+                    k,
+                    ReceiptValue::Float(v),
+                    "StarConfig::components",
+                    at,
+                );
+            }
+        }
         mesh.controls.high_t = self.mesh_high_t;
         mesh.controls.t_weight = self.mesh_t_weight;
         mesh.controls.merge_if_dlnr_too_small =
@@ -2340,7 +2442,14 @@ impl StarConfig {
         mesh.mesa_merge = self.remesh && self.mesh_mesa_merge;
         mesh.once = self.remesh_once;
         mesh.amr = self.amr.clone();
+        if let crate::surface::Surface::TTau(s) = &self.surface {
+            mesh.amr_tau_surf = s.tau_factor * s.tau_base;
+        }
         mesh.skip_first_plan = self.first_model_of_run;
+        mesh.defer_large_grav_during_relax = self
+            .relax_deferred_remeshes
+            .as_ref()
+            .map(|c| Arc::clone(&c.0));
         mesh.merged_ln_t_fault = self.remap_ln_t_fault;
         mesh.plan_e_fault = self.plan_e_fault;
         (mesh.controls.allow_split, mesh.controls.allow_merge) = self.mesh_ops;
@@ -2355,6 +2464,9 @@ impl StarConfig {
         mesh.controls.ratio_splits = self.mesh_ratio_splits;
         mesh.safeguards = self.safeguards.clone();
         mesh.mesa_planner = self.remesh && self.mesh_mesa_planner;
+        mesh.smooth_planner = self.remesh && self.mesh_smooth_planner;
+        mesh.smooth_delta_scale = self.mesh_smooth_delta_scale;
+        mesh.smooth_target_ratio_cap = self.mesh_smooth_target_ratio_cap;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
         mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
         let mesa_faces = (mesh.mesa_planner
@@ -2406,10 +2518,12 @@ impl StarConfig {
         .filter(|_| self.mesa_limits)
         .map(Arc::new);
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
-        // The sound speeds of each try with the cell velocity, for
-        // `dt_div_min_dr_div_cs_limit`.
-        let sound = (self.mesa_limits && self.u_flag == Some(true))
-            .then(|| Arc::new(std::sync::Mutex::new(Default::default())));
+        // The sound speeds of each try, for `dt_div_min_dr_div_cs_limit`
+        // with cell or face velocities (the start may carry them).
+        let sound = (self.mesa_limits
+            && (self.mesa_controls.dt_div_min_dr_div_cs_limit > 0.0
+                || self.dynamical_cap.is_some()))
+        .then(|| Arc::new(std::sync::Mutex::new(Default::default())));
         let eps_nuc_state =
             crate::mesa_limits::eps_nuc_slot(need_eps_nuc_limit);
         // The face coefficients the step mixed with, for `dX_nuc_drop`.
@@ -2679,6 +2793,7 @@ impl StarConfig {
                     self.tdc_hold,
                     self.tdc_hold_after_iter,
                 );
+                s.conv_vel_cap = self.conv_vel_cap;
                 s.face_terms = ledoux.as_ref().map(|l| l.face_terms.clone());
                 s.plan_iterate = self.remesh.then(|| Arc::clone(&mesh.iterate));
                 s.plan_iterate_cats = self.remesh && self.mesh_burn.is_some();
@@ -2725,8 +2840,10 @@ impl StarConfig {
                     conv_bdys.clone(),
                 )
                 .with_regrowth(regrowth.clone().map(|r| (r, regrow_factor)))
+                .with_retry_for_v_above_clight(self.retry_for_v_above_clight)
                 .with_phot_teff(phot_teff)
-                .with_sound(sound),
+                .with_sound(sound)
+                .with_dynamical_cap(self.dynamical_cap),
             events: NoEvents,
             linear: BlockThomas,
             newton: ModularNewton::new(
@@ -3309,6 +3426,14 @@ impl StarConfig {
         w
     }
 
+    /// Detaches any inherited `mixed_faces` and `mesa_faces` buffers so a
+    /// replaced or nested star starts with fresh face caches instead of
+    /// reusing the previous star's (even if `nz` happens to match).
+    pub fn clear_face_caches(&mut self) {
+        self.mixed_faces = None;
+        self.mesa_faces = None;
+    }
+
     /// Whether any wind prescription, fixed `mass_change`, or super-Eddington
     /// wind is enabled on this configuration.
     #[must_use]
@@ -3385,6 +3510,11 @@ impl StarConfig {
             mesh_burn,
             mesh_logx,
             mesh_cell_limits,
+            mesh_min_surface_cell_dq,
+            mesh_max_num_merge_surface_cells,
+            conv_vel_cap,
+            corr_coeff_limit,
+            retry_for_v_above_clight,
             mesh_t_weight,
             include_l_in_correction_limits,
             mesh_high_t,
@@ -3401,6 +3531,7 @@ impl StarConfig {
             predictive,
             boundary_origin,
             remesh_once,
+            relax_deferred_remeshes,
             first_model_of_run,
             do_starspots,
             mlt_pturb_factor,
@@ -3408,6 +3539,9 @@ impl StarConfig {
             fspot,
             xspot,
             mesh_mesa_planner,
+            mesh_smooth_planner,
+            mesh_smooth_delta_scale,
+            mesh_smooth_target_ratio_cap,
             mesh_degenerate,
             relax_eps_grav_form,
             mesh_mesa_min_dq_for_xa,
@@ -3525,6 +3659,7 @@ impl StarConfig {
             rotation_run,
             a21_balance,
             mesa_limits,
+            dynamical_cap,
             mesa_controls,
             op_split_burn_min_t,
             veto,
@@ -3627,6 +3762,14 @@ impl StarConfig {
             ("mesh_burn", d(mesh_burn)),
             ("mesh_logx", d(mesh_logx)),
             ("mesh_cell_limits", d(mesh_cell_limits)),
+            ("mesh_min_surface_cell_dq", d(mesh_min_surface_cell_dq)),
+            (
+                "mesh_max_num_merge_surface_cells",
+                d(mesh_max_num_merge_surface_cells),
+            ),
+            ("conv_vel_cap", d(conv_vel_cap)),
+            ("corr_coeff_limit", d(corr_coeff_limit)),
+            ("retry_for_v_above_clight", d(retry_for_v_above_clight)),
             ("mesh_t_weight", d(mesh_t_weight)),
             (
                 "include_l_in_correction_limits",
@@ -3651,6 +3794,14 @@ impl StarConfig {
                 boundary_origin.describe(conv.criterion, predictive),
             ),
             ("remesh_once", d(remesh_once)),
+            (
+                "relax_deferred_remeshes",
+                if relax_deferred_remeshes.is_some() {
+                    "on".to_owned()
+                } else {
+                    "off".to_owned()
+                },
+            ),
             ("first_model_of_run", d(first_model_of_run)),
             ("do_starspots", d(do_starspots)),
             ("mlt_pturb_factor", d(mlt_pturb_factor)),
@@ -3661,6 +3812,12 @@ impl StarConfig {
             ("fspot", d(fspot)),
             ("xspot", d(xspot)),
             ("mesh_mesa_planner", d(mesh_mesa_planner)),
+            ("mesh_smooth_planner", d(mesh_smooth_planner)),
+            ("mesh_smooth_delta_scale", d(mesh_smooth_delta_scale)),
+            (
+                "mesh_smooth_target_ratio_cap",
+                d(mesh_smooth_target_ratio_cap),
+            ),
             ("mesh_degenerate", d(mesh_degenerate)),
             ("relax_eps_grav_form", d(relax_eps_grav_form)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),
@@ -3785,6 +3942,9 @@ impl StarConfig {
         ];
         // Recorded only when a case sets its own, so that the records of
         // runs at MESA's default do not change.
+        if dynamical_cap.is_some() {
+            v.push(("dynamical_cap", d(dynamical_cap)));
+        }
         if let Some(om) = op_mono {
             v.push(("op_mono", d(om)));
         }

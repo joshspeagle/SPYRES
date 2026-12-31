@@ -258,6 +258,11 @@ pub fn fast_eos_off_reason(cfg: &EosConfig) -> Option<String> {
             cfg.skye.log_rho_min_for_all_skye,
             d.skye.log_rho_min_for_all_skye,
         ),
+        (
+            "mass_fraction_limit_for_Skye",
+            cfg.skye.mass_fraction_limit_for_skye,
+            d.skye.mass_fraction_limit_for_skye,
+        ),
     ] {
         if let Some(msg) = f64_diff(field, val, def) {
             return Some(msg);

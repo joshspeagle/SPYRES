@@ -568,6 +568,17 @@ pub fn run_orbit_check(
     })
 }
 
+const BINARY_ALLOWED_STAR_ENV: &[&str] = &[
+    "STAR_BURN_ROW",
+    "STAR_BURN_ROW_SLOPES",
+    "STAR_DYNAMICAL_DT",
+    "STAR_CASE_NAME",
+    "STAR_ALLOW_MISSING",
+    "STAR_LIVE_DANGEROUSLY",
+    "STAR_REPLACEMENTS_FILE",
+    "STAR_REPLACEMENTS_DIR",
+];
+
 fn load_star(
     opts: &BinaryRunOptions,
     mass_msun: f64,
@@ -578,10 +589,12 @@ fn load_star(
     cfg.remesh = true;
     cfg.mesh_delta_coeff = opts.mesh_delta_coeff;
     cfg.varcontrol_target = opts.varcontrol_target;
-    cfg.mesa_limits = opts.mesa_limits;
-    if cfg.mesa_limits && cfg.coupled_composition && cfg.burn_composition {
-        cfg.enable_burn_row_compose(8);
+    if opts.mesa_limits {
+        cfg.enable_mesa_defaults();
+    } else {
+        cfg.mesa_limits = false;
     }
+    crate::star_run::apply_default_candidate_env(&mut cfg)?;
     cfg.mesa_controls = MesaLimitControls::default();
     cfg.schedule = Vec::new();
     cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
@@ -811,6 +824,7 @@ fn write_summary_json(
 pub fn run_with_options(
     opts: &BinaryRunOptions,
 ) -> Result<BinaryRunSummary, Box<dyn std::error::Error>> {
+    crate::star_run::reject_unread_star_env(BINARY_ALLOWED_STAR_ENV)?;
     fs::create_dir_all(&opts.out_dir)?;
     let (s1, cfg1, sp1) = load_star(opts, opts.m1_msun)?;
     let (s2, cfg2, sp2) = load_star(opts, opts.m2_msun)?;
@@ -1071,17 +1085,22 @@ pub fn check_binary_intake(
     check_extra_groups_with_policy(inlist_path, policy)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_binary_run_txt(
     out_dir: &Path,
     mode: &str,
+    case_name: &str,
+    own_line: &str,
     summary: &BinaryRunSummary,
     policy: &Policy,
     warnings: &[String],
     decl: Option<&crate::intake::levels::ReplacementDeclaration>,
     j_cons_lines: &[String],
+    star_switches: Option<&str>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut txt = String::new();
     let _ = writeln!(txt, "mode: {mode}");
+    let _ = writeln!(txt, "case: {case_name}");
     let _ = writeln!(txt, "outcome: {}", summary.outcome);
     if let Some(r) = &summary.reason {
         let _ = writeln!(txt, "reason: {r}");
@@ -1090,6 +1109,10 @@ fn write_binary_run_txt(
     let _ = writeln!(txt, "total_retries: {}", summary.total_retries);
     let _ = writeln!(txt, "total_redos: {}", summary.total_redos);
     let _ = writeln!(txt, "wall_s: {:.3}", summary.wall_s);
+    let _ = writeln!(txt, "{own_line}");
+    if let Some(line) = star_switches {
+        let _ = writeln!(txt, "{line}");
+    }
     for line in j_cons_lines {
         let _ = writeln!(txt, "{line}");
     }
@@ -1175,6 +1198,7 @@ pub fn prepare_binary_star_config_with_decl(
     cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
     cfg.energy_form = EnergyForm::TotalEnergy;
     cfg.eps_mdot_factor = opts.eps_mdot_factor;
+    crate::star_run::apply_default_candidate_env(&mut cfg)?;
     let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
@@ -1701,6 +1725,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
     (BinaryRunSummary, Option<f64>, Option<f64>),
     Box<dyn std::error::Error>,
 > {
+    crate::star_run::reject_unread_star_env(BINARY_ALLOWED_STAR_ENV)?;
     const PM_HEADER: &str = "model_number\tage\tdt_yr\tperiod_days\tbinary_separation\tstar_1_mass\tstar_2_mass\tlg_mtransfer_rate\tJ_orb\tJdot\tJdot_gr\tJdot_ml\tJdot_ls\tJdot_mb\tredos\tretries\tdt_reason\ts1_logL\ts1_logTeff\trl_relative_overflow_1\ts1_center_h1\n";
 
     let inlist_path = opts
@@ -2286,14 +2311,22 @@ pub fn run_from_inlist_with_hooks_and_extras(
                 );
             }
         }
+        let case_name = binary_case_name(opts);
+        let (own_line, _) =
+            format_binary_inlist_own_check(&case_name, &summary, None, None);
+        let star_switches =
+            crate::star_run::format_default_candidate_settings(&cfg1);
         write_binary_run_txt(
             &opts.out_dir,
             "binary_inlist_both",
+            &case_name,
+            &own_line,
             &summary,
             policy,
             &all_warnings,
             decl.as_ref(),
             &j_cons_lines,
+            Some(&star_switches),
         )?;
         emit_intake_warnings_stderr(policy, &all_warnings);
         write_summary_json(
@@ -2607,14 +2640,26 @@ pub fn run_from_inlist_with_hooks_and_extras(
             ));
         }
     }
+    let case_name = binary_case_name(opts);
+    let (own_line, _) = format_binary_inlist_own_check(
+        &case_name,
+        &summary,
+        analytic_err,
+        opts.max_sep_err,
+    );
+    let star_switches =
+        crate::star_run::format_default_candidate_settings(&cfg1);
     write_binary_run_txt(
         &opts.out_dir,
         "binary_inlist_point_mass",
+        &case_name,
+        &own_line,
         &summary,
         policy,
         &all_warnings,
         decl.as_ref(),
         &j_cons_lines,
+        Some(&star_switches),
     )?;
     emit_intake_warnings_stderr(policy, &all_warnings);
     write_summary_json(
@@ -2634,15 +2679,67 @@ fn binary_trace_enabled() -> bool {
     })
 }
 
-/// Extracts the case folder name from `opts.inlist_project`, falling back to
-/// `"binary"`.
-fn binary_case_name(opts: &BinaryRunOptions) -> &str {
+/// Resolves the case name from `star_case_name` env override, else
+/// `opts.inlist_project`'s parent folder name, else `"binary"`.
+fn binary_case_name_with_env(
+    opts: &BinaryRunOptions,
+    star_case_name: Option<&str>,
+) -> String {
+    if let Some(name) = star_case_name.map(str::trim).filter(|s| !s.is_empty())
+    {
+        return name.to_owned();
+    }
     opts.inlist_project
         .as_deref()
         .and_then(|p| p.parent())
         .and_then(|d| d.file_name())
         .and_then(|n| n.to_str())
         .unwrap_or("binary")
+        .to_owned()
+}
+
+/// Extracts the case name using `STAR_CASE_NAME` first, then
+/// `opts.inlist_project`'s parent folder name, falling back to `"binary"`.
+fn binary_case_name(opts: &BinaryRunOptions) -> String {
+    let env_name = std::env::var("STAR_CASE_NAME").ok();
+    binary_case_name_with_env(opts, env_name.as_deref())
+}
+
+/// Formats the `own_check` line and failure flag for a binary `--inlist` run.
+#[must_use]
+pub fn format_binary_inlist_own_check(
+    case: &str,
+    summary: &BinaryRunSummary,
+    analytic_err: Option<f64>,
+    limit: Option<f64>,
+) -> (String, bool) {
+    if summary.outcome == "max_models" {
+        return (
+            format!(
+                "own_check {case} stop_wrong actual=max_models \
+                 required=terminated"
+            ),
+            true,
+        );
+    }
+    if let Some(lim) = limit {
+        let failed = summary.models == 0
+            || !analytic_err.is_some_and(|e| e.is_finite() && e <= lim);
+        return (
+            format_binary_own_check(case, summary.models, analytic_err, limit),
+            failed,
+        );
+    }
+    if summary.outcome == "terminated" {
+        return (
+            format!(
+                "own_check {case} stop_ok actual=terminated \
+                 required=terminated"
+            ),
+            false,
+        );
+    }
+    (format!("own_check {case} none - -"), false)
 }
 
 /// Formats the canonical `own_check` line for a binary run. When `limit` is
@@ -2701,7 +2798,7 @@ pub fn run_with_hooks_and_extras(
         let case_name = binary_case_name(&opts);
         let err = summary.max_analytic_rel_err;
         let own_line = format_binary_own_check(
-            case_name,
+            &case_name,
             summary.steps,
             Some(err),
             opts.max_sep_err,
@@ -2760,18 +2857,15 @@ pub fn run_with_hooks_and_extras(
             mesa_err,
         );
         let case_name = binary_case_name(&opts);
-        let own = format_binary_own_check(
-            case_name,
-            summary.models,
+        let (own, failed) = format_binary_inlist_own_check(
+            &case_name,
+            &summary,
             analytic_err,
             opts.max_sep_err,
         );
         println!("{own}");
-        if let Some(limit) = opts.max_sep_err {
-            let err = analytic_err.unwrap_or(f64::NAN);
-            if summary.models == 0 || !err.is_finite() || err > limit {
-                return Err(own.into());
-            }
+        if failed {
+            return Err(own.into());
         }
         return Ok(());
     }
@@ -2791,7 +2885,7 @@ pub fn run_with_hooks_and_extras(
     println!(
         "{}",
         format_binary_own_check(
-            binary_case_name(&opts),
+            &binary_case_name(&opts),
             summary.models,
             None,
             opts.max_sep_err,
@@ -2986,5 +3080,135 @@ mod tests {
         cfg_keep.use_accreted_material_j = true;
         apply_binary_j_accretion(&mut cfg_keep, false);
         assert!(cfg_keep.use_accreted_material_j);
+    }
+
+    #[test]
+    fn binary_case_name_prefers_star_case_name_env() {
+        let mut opts = BinaryRunOptions::default();
+        opts.inlist_project =
+            Some(std::path::PathBuf::from("work/inlist_project"));
+        assert_eq!(
+            binary_case_name_with_env(&opts, Some("  jdot_gr_check  ")),
+            "jdot_gr_check"
+        );
+        assert_eq!(binary_case_name_with_env(&opts, Some("   ")), "work");
+        assert_eq!(binary_case_name_with_env(&opts, None), "work");
+        opts.inlist_project = None;
+        assert_eq!(binary_case_name_with_env(&opts, None), "binary");
+    }
+
+    #[test]
+    fn format_binary_inlist_own_check_handles_outcomes_and_limits() {
+        let mk = |outcome: &str, models: u64| BinaryRunSummary {
+            models,
+            outcome: outcome.to_owned(),
+            reason: None,
+            wall_s: 0.0,
+            total_retries: 0,
+            total_redos: 0,
+            max_m_tot_rel: 0.0,
+            final_period_days: 1.0,
+            final_masses_msun: [1.0, 1.0],
+            final_rl_gaps: [0.0, 0.0],
+        };
+        assert_eq!(
+            format_binary_inlist_own_check(
+                "jdot_gr_check",
+                &mk("max_models", 2),
+                Some(1e-6),
+                Some(1e-2),
+            ),
+            (
+                "own_check jdot_gr_check stop_wrong actual=max_models \
+                 required=terminated"
+                    .to_owned(),
+                true
+            )
+        );
+        assert_eq!(
+            format_binary_inlist_own_check(
+                "double_bh",
+                &mk("terminated", 100),
+                None,
+                None,
+            ),
+            (
+                "own_check double_bh stop_ok actual=terminated \
+                 required=terminated"
+                    .to_owned(),
+                false
+            )
+        );
+        let (ok_line, ok_fail) = format_binary_inlist_own_check(
+            "jdot_gr_check",
+            &mk("terminated", 10),
+            Some(5e-3),
+            Some(1e-2),
+        );
+        assert!(!ok_fail);
+        assert!(ok_line.starts_with("own_check jdot_gr_check good "));
+        let (bad_line, bad_fail) = format_binary_inlist_own_check(
+            "jdot_gr_check",
+            &mk("terminated", 10),
+            Some(2e-2),
+            Some(1e-2),
+        );
+        assert!(bad_fail);
+        assert!(bad_line.starts_with("own_check jdot_gr_check bad "));
+        assert_eq!(
+            format_binary_inlist_own_check(
+                "double_bh",
+                &mk("stopped", 5),
+                None,
+                None,
+            ),
+            ("own_check double_bh none - -".to_owned(), false)
+        );
+    }
+
+    #[test]
+    fn write_binary_run_txt_writes_case_and_own_check() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_binary_run_txt_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let summary = BinaryRunSummary {
+            models: 2,
+            outcome: "terminated".to_owned(),
+            reason: None,
+            wall_s: 0.5,
+            total_retries: 0,
+            total_redos: 0,
+            max_m_tot_rel: 0.0,
+            final_period_days: 1.0,
+            final_masses_msun: [1.0, 1.0],
+            final_rl_gaps: [0.0, 0.0],
+        };
+        let (own_line, _) = format_binary_inlist_own_check(
+            "jdot_gr_check",
+            &summary,
+            None,
+            None,
+        );
+        let policy = Policy {
+            accept_ids: std::collections::BTreeSet::new(),
+            live_dangerously: false,
+        };
+        write_binary_run_txt(
+            &dir,
+            "binary_inlist_point_mass",
+            "jdot_gr_check",
+            &own_line,
+            &summary,
+            &policy,
+            &[],
+            None,
+            &[],
+            Some("star_defaults_switches: burn_row_compose=true"),
+        )
+        .expect("write_binary_run_txt succeeds");
+        let txt = fs::read_to_string(dir.join("run.txt")).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+        assert!(txt.contains("case: jdot_gr_check\n"), "{txt}");
+        assert!(txt.contains("own_check jdot_gr_check stop_ok"), "{txt}");
     }
 }

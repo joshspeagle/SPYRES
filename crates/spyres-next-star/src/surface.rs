@@ -637,6 +637,14 @@ pub(crate) fn surface_residuals<R: Real>(
     ))
 }
 
+/// The boundary pressure (dyn cm^-2) that gives the pressure row `p_res` of
+/// [`surface_residuals`] at `ln_p`: the row is
+/// `(ln P_bc - ln P) / max(1, ln P)` (`hydro_eqns.f90`, `set_Psurf_BC`).
+pub(crate) fn surface_pressure_of_row<R: Real>(ln_p: R, p_res: R) -> R {
+    let scale = if ln_p.val() > 1.0 { ln_p } else { R::cst(1.0) };
+    (ln_p + p_res * scale).exp()
+}
+
 /// Outer-cell residuals for MESA's `use_momentum_outer_BC = .true.`
 /// (`hydro_eqns.f90:782-794, 1070-1081`, `hydro_momentum.f90:38-55,
 /// 130-150, 480-520`): `offset_P_to_cell_center = .false.` replaces
@@ -736,7 +744,10 @@ pub fn boundary_rows_momentum_cgrav<R: Real>(
 
 #[cfg(test)]
 mod tests {
-    use super::{t_tau_fixed, TTau, TTauOpacity, TTauRelation};
+    use super::{
+        surface_pressure_of_row, surface_residuals, t_tau_fixed, TTau,
+        TTauOpacity, TTauRelation,
+    };
     use crate::consts::{C_LIGHT, FOUR_PI, PI, SIGMA_SB};
     use spyres_next_num::{Exact, MathPolicy, Plain, Real};
 
@@ -753,6 +764,27 @@ mod tests {
             pextra_factor: pf,
             tau_factor: 1.0,
             surface_no_mixing: false,
+        }
+    }
+
+    #[test]
+    fn surface_pressure_of_row_returns_the_atmosphere_pressure() {
+        // Without the half-cell offset the row of an atmosphere of ln P = 7
+        // must give back that pressure, above and below ln P = 1.
+        for ln_p in [9.0_f64, 7.0, 0.5] {
+            let (p_res, _) = surface_residuals(
+                p(ln_p),
+                p(12.0),
+                p(0.25),
+                (p(12.0), p(7.0)),
+                p(1e11),
+                (1e35, 6.674_30e-8),
+                0.0,
+            )
+            .expect("finite rows");
+            let got = surface_pressure_of_row(p(ln_p), p_res).val();
+            let want = Exact::exp(7.0);
+            assert!((got / want - 1.0).abs() < 1e-14, "{ln_p}: {got} {want}");
         }
     }
 

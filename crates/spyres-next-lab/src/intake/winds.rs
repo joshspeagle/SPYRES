@@ -120,16 +120,12 @@ fn schemes(v: &dyn Values) -> Result<[WindScheme; 3], Class> {
             }
         };
     }
+    // `use_other_wind` replaces every scheme, set or not, by the case's
+    // hook (`use_other`, `winds.f90:319-345`).
     if v.get("controls", "use_other_wind", 1)
         == Some(spyres_schema::ControlValue::Logical(true))
-        && out.iter().any(|s| *s != WindScheme::None)
     {
-        return Err(Class::Refused {
-            key: "use_other_wind".to_owned(),
-            why: "use_other_wind replaces every set scheme with the case's \
-                  other_wind hook (winds.f90:319-345), which the engine lacks"
-                .to_owned(),
-        });
+        out = [WindScheme::Other; 3];
     }
     Ok(out)
 }

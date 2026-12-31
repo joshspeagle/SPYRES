@@ -535,8 +535,8 @@ fn every_other_switch_the_case_turns_on_is_declared_as_its_extras_point_it() {
     // `magnetic_braking`, `double_bh` and `jdot_ls_check` (`w2_hooks`),
     // `other_physics_hooks` (8 src/inc-enabled switches),
     // `simplex_solar_calibration` (`use_other_mesh_functions`),
-    // `ccsn_IIp`, plus the `rsp_*` hooks.
-    assert_eq!(hooked, 28);
+    // `ccsn_IIp`, `ppisn` (3), plus the `rsp_*` hooks.
+    assert_eq!(hooked, 31);
     // The scan finds a pointer where upstream has one.
     let text = std::fs::read_to_string(
         case_dir("12M_pre_ms_to_core_collapse").join("src/run_star_extras.f90"),

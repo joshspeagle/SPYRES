@@ -201,12 +201,31 @@ pub trait RelaxOp {
     }
 
     /// Called once on the starting state `s0` right before the relax loop
-    /// begins (used by `RelaxComposition` for step-1 `adjust_model`).
+    /// begins.
     ///
     /// # Errors
     /// Returns an error if the starting adjustment fails.
     fn adjust_start(&mut self, _state: &mut State) -> Result<(), String> {
         Ok(())
+    }
+
+    /// Whether this operation overrides [`Self::adjust_try`].
+    fn has_adjust_try(&self) -> bool {
+        false
+    }
+
+    /// Adjusts the restored start state before each try of a step, matching
+    /// `relax.f90:4066-4086` (`adjust_model` inside `step_loop`).
+    ///
+    /// # Errors
+    /// Returns an error if the adjustment fails.
+    fn adjust_try(
+        &mut self,
+        _state: &mut State,
+        _dt_s: f64,
+        _next_model: u64,
+    ) -> Result<bool, String> {
+        Ok(false)
     }
 
     /// The next step (`dt_next`, s) restored after the relax ends when
@@ -295,6 +314,19 @@ impl StarHooks for Driver<'_> {
         &RELAX_DECLARATION
     }
 
+    fn has_adjust_try(&self) -> bool {
+        self.op.has_adjust_try()
+    }
+
+    fn adjust_try(
+        &mut self,
+        state: &mut State,
+        dt_s: f64,
+        next_model: u64,
+    ) -> Result<bool, String> {
+        self.op.adjust_try(state, dt_s, next_model)
+    }
+
     fn check_model(
         &mut self,
         view: &FinishView<'_>,
@@ -326,6 +358,8 @@ impl StarHooks for Driver<'_> {
             t_tau_opacity: None,
             diffusion_enabled: None,
             star_cut_k: None,
+            star_cut_flags: None,
+            hydro_mode: None,
         };
         let end = match action {
             RelaxAction::KeepGoing
@@ -481,6 +515,7 @@ fn relax_config(
         if matches!(c.corrector, CorrectorPass::Response(_)) {
             c.corrector = CorrectorPass::Off;
             c.burn_row_compose = false;
+            c.burn_row_coupled = false;
             swapped.push("corrector response -> off".to_owned());
         }
     }
@@ -974,7 +1009,7 @@ pub fn relax_live<P: MathPolicy>(
         .map(crate::receipts::ReceiptHandle::fork_for_relax);
     op.configure(&mut run_cfg, &mut ctl, &start)
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
-    let (run_cfg, swapped) = relax_config(&run_cfg, &ctl);
+    let (mut run_cfg, swapped) = relax_config(&run_cfg, &ctl);
     if let Some(rc) = &run_cfg.receipts {
         op.record_op_receipts(rc);
     }
@@ -1027,6 +1062,12 @@ pub fn relax_live<P: MathPolicy>(
             progress_lines.push(line);
         }
     };
+    let deferred_remeshes =
+        std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    run_cfg.relax_deferred_remeshes =
+        Some(crate::recipe::RelaxDeferredCounter(std::sync::Arc::clone(
+            &deferred_remeshes,
+        )));
     let out = crate::run::evolve_core_stoppable(
         &run_cfg,
         s0,
@@ -1037,6 +1078,18 @@ pub fn relax_live<P: MathPolicy>(
         true,
         stop_flag,
     )?;
+    let n_deferred =
+        deferred_remeshes.load(std::sync::atomic::Ordering::Relaxed);
+    if n_deferred > 0 {
+        let line = format!(
+            "relax {name}: deferred {n_deferred} remesh(es) while \
+             |dE_grav| > |L * dt|; final remesh applied at end of relax"
+        );
+        if let Some(p) = run_txt {
+            append_line_flushed(p, &line);
+        }
+        progress_lines.push(line);
+    }
     let missing = driver.op.missing().to_vec();
     match driver.end.take() {
         Some(Ok(())) if out.stop_kind == StopKind::CaseHook => {}

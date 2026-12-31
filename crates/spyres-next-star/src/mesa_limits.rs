@@ -100,7 +100,7 @@ pub use controls::{
     LimitClaim, LimitClass, LimitEntry, MesaLimitControls, MesaValue, MAX_DX,
 };
 
-use crate::consts::{FOUR_PI, L_SUN, M_SUN, SIGMA_SB, YEAR};
+use crate::consts::{FOUR_PI, G, L_SUN, M_SUN, SIGMA_SB, YEAR};
 use crate::species::{Species, StarNetwork};
 
 const LN10: f64 = crate::consts::LN10;
@@ -386,6 +386,112 @@ pub struct Sound {
     pub cs: Vec<f64>,
     /// The same at the start of the step.
     pub cs_start: Vec<f64>,
+    /// `gamma1` of the trial, read by [`DynamicalCap`].
+    pub gamma1: Vec<f64>,
+}
+
+/// A cap on the step in a dynamically unstable star (departure from MESA,
+/// which has no such limit; `#2225`). While the pressure-weighted mean of
+/// `gamma1 - 4/3` is below `gamma_threshold`, the next step is at most
+/// `factor` dynamical times. An implicit step longer than the growth time
+/// of the instability can hide it or reverse its sign.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DynamicalCap {
+    /// Largest step in dynamical times (`> 0`).
+    pub factor: f64,
+    /// The mean of `gamma1 - 4/3` below which the cap acts. A mean below 0
+    /// is sufficient for instability, not necessary: it is the trial
+    /// function of uniform contraction.
+    pub gamma_threshold: f64,
+}
+
+impl Default for DynamicalCap {
+    fn default() -> Self {
+        Self {
+            factor: 3.0,
+            gamma_threshold: 1e-3,
+        }
+    }
+}
+
+/// Count and model range of accepted steps capped by [`DynamicalCap`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DynamicalCapStats {
+    /// Accepted steps where [`DynamicalCap`] selected the next timestep.
+    pub count: u64,
+    /// Earliest accepted model number capped by [`DynamicalCap`].
+    pub first_model: Option<u64>,
+    /// Latest accepted model number capped by [`DynamicalCap`].
+    pub last_model: Option<u64>,
+}
+
+impl DynamicalCapStats {
+    /// Records one accepted step capped by [`DynamicalCap`].
+    pub fn record(&mut self, model: u64) {
+        self.count += 1;
+        self.first_model =
+            Some(self.first_model.map_or(model, |m| m.min(model)));
+        self.last_model = Some(self.last_model.map_or(model, |m| m.max(model)));
+    }
+
+    /// Combines another count and model range into `self`.
+    pub fn merge(&mut self, other: Self) {
+        if other.count == 0 {
+            return;
+        }
+        self.count += other.count;
+        if let Some(m) = other.first_model {
+            self.first_model =
+                Some(self.first_model.map_or(m, |cur| cur.min(m)));
+        }
+        if let Some(m) = other.last_model {
+            self.last_model = Some(self.last_model.map_or(m, |cur| cur.max(m)));
+        }
+    }
+}
+
+/// The pressure-weighted mean of `gamma1 - 4/3` and the dynamical time
+/// `(G rho_mean)^(-1/2)` (s) of the same cells, `rho_mean` being the mean of
+/// `m / (4/3 pi r^3)` with the same weight `(P / rho) dm`, which lies in the
+/// hot core and needs no choice of a core boundary. Cells surface first:
+/// mass `dm` (g), outer radius `ln_r` (ln cm), sound speed `cs`
+/// (cm s^-1, `P / rho = cs^2 / gamma1`), and `m_center` (g) inside.
+///
+/// # Errors
+///
+/// When the lengths differ or a sum is not finite and positive.
+pub fn dynamical_state(
+    dm: &[f64],
+    ln_r: &[f64],
+    cs: &[f64],
+    gamma1: &[f64],
+    m_center: f64,
+) -> Result<(f64, f64), String> {
+    let nz = dm.len();
+    if nz == 0 || ln_r.len() != nz || cs.len() != nz || gamma1.len() != nz {
+        return Err(format!(
+            "dynamical cap: {nz} cells, {} radii, {} sound speeds, {} gamma1",
+            ln_r.len(),
+            cs.len(),
+            gamma1.len()
+        ));
+    }
+    let m = crate::physics::face_masses(dm);
+    let (mut norm, mut gam, mut den) = (0.0_f64, 0.0_f64, 0.0_f64);
+    for k in 0..nz {
+        let w = cs[k] * cs[k] / gamma1[k] * dm[k];
+        let r3 = Exact::exp(3.0 * ln_r[k]);
+        norm += w;
+        gam += (gamma1[k] - 4.0 / 3.0) * w;
+        den += (m[k] + m_center) / (4.0 / 3.0 * std::f64::consts::PI * r3) * w;
+    }
+    let (mean, rho) = (gam / norm, den / norm);
+    if !(mean.is_finite() && rho.is_finite() && rho > 0.0) {
+        return Err(format!(
+            "dynamical cap: gamma1 mean {mean}, mean density {rho}"
+        ));
+    }
+    Ok((mean, 1.0 / (rho * G).sqrt()))
 }
 
 /// A shared [`Sound`].
@@ -424,6 +530,34 @@ pub fn abs_du_div_cs(
     let du = (u_start[1] - u_start[2]).abs();
     plus[1] = du + cs_start[1];
     div[1] = du / cs_start[1];
+    plus[0] = plus[1];
+    div[0] = div[1];
+    for _ in 0..3 {
+        for i in 1..nz - 1 {
+            div[i] = (div[i - 1] + div[i] + div[i + 1]) / 3.0;
+        }
+    }
+    (plus, div)
+}
+
+/// MESA's `abs_du_plus_cs` and `abs_du_div_cs` with the face velocity
+/// (`set_abs_du_div_cs`, `star/private/star_utils.f90:1276-1290`), faces
+/// surface first, for `v_start` and the sound speeds `cs` of the cells
+/// (all of `nz >= 3` cells), with the same smoothing passes.
+#[must_use]
+pub fn abs_dv_div_cs(v_start: &[f64], cs: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let nz = v_start.len();
+    let mut plus = vec![0.0; nz];
+    let mut div = vec![0.0; nz];
+    for i in 1..nz {
+        let dv = (v_start[i] - v_start[i - 1]).abs();
+        let c = cs[i.saturating_sub(5)..=(i + 5).min(nz - 1)]
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max);
+        plus[i] = dv + c;
+        div[i] = dv / c;
+    }
     plus[0] = plus[1];
     div[0] = div[1];
     for _ in 0..3 {
@@ -905,11 +1039,19 @@ pub struct MesaLimits {
     /// `timestep.f90` (`:1270`, `:1290`, `:1321`, `:1352`, `:1378`, `:1425`,
     /// `:1949`, `:1969`; `#2225`).
     pub doing_relax: bool,
+    /// MESA's `retry_for_v_above_clight` (`do_one_utils.f90:726-736`; default `true`).
+    pub retry_for_v_above_clight: bool,
     /// `L_nuc / L_surf` of the try, written by the structure solve.
     lnuc_div_l: Option<Arc<AtomicU64>>,
     /// The try's sound speeds with the cell velocity `u`, written by the
     /// structure ([`SoundSlot`]).
     sound: Option<SoundSlot>,
+    /// The cap in a dynamically unstable star; `None` (default): off.
+    dynamical: Option<DynamicalCap>,
+    /// Model number of the last judged try where [`DynamicalCap`] won.
+    pending_dynamical_model: Option<u64>,
+    /// Accepted steps where [`DynamicalCap`] selected the next timestep.
+    pub dynamical_stats: Arc<Mutex<DynamicalCapStats>>,
     /// The try's burning powers, written by the structure solve.
     burn_powers: Option<PowerSlot>,
     /// The last judged try's powers, which become `powers_old` when it is
@@ -1006,6 +1148,7 @@ impl Component for MesaLimits {
 
     fn on_reject(&mut self) {
         self.rejected = true;
+        self.pending_dynamical_model = None;
         if self
             .neg_xa_pending
             .as_ref()
@@ -1021,6 +1164,7 @@ impl Component for MesaLimits {
     /// `evolve.f90:2266-2275`), and the next judged try overwrites what this
     /// one left pending.
     fn on_redo(&mut self) {
+        self.pending_dynamical_model = None;
         if let Some(f) = &self.neg_xa_pending {
             f.store(false, Ordering::Relaxed);
         }
@@ -1035,6 +1179,13 @@ impl Component for MesaLimits {
         }
         if let Some(p) = self.pending_powers.take() {
             self.powers_old = Some(p);
+        }
+        if let Some(model) = self.pending_dynamical_model.take() {
+            let mut st = self
+                .dynamical_stats
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            st.record(model);
         }
     }
 
@@ -1088,6 +1239,7 @@ impl Component for MesaLimits {
         }
         self.started = *s != 0.0;
         self.pending = None;
+        self.pending_dynamical_model = None;
         self.rejected = false;
         Ok(())
     }
@@ -1109,8 +1261,12 @@ impl MesaLimits {
             mixed,
             adjust_j_q: None,
             doing_relax: false,
+            retry_for_v_above_clight: true,
             lnuc_div_l: None,
             sound: None,
+            dynamical: None,
+            pending_dynamical_model: None,
+            dynamical_stats: Arc::new(Mutex::new(DynamicalCapStats::default())),
             burn_powers: None,
             pending_powers: None,
             powers_old: None,
@@ -1143,6 +1299,13 @@ impl MesaLimits {
             #[cfg(test)]
             eps_nuc_start_given: None,
         }
+    }
+
+    /// Sets MESA's `retry_for_v_above_clight` (`do_one_utils.f90:726-736`).
+    #[must_use]
+    pub const fn with_retry_for_v_above_clight(mut self, on: bool) -> Self {
+        self.retry_for_v_above_clight = on;
+        self
     }
 
     /// The index of species `name` in the network (`net_iso`); `None`
@@ -1183,6 +1346,48 @@ impl MesaLimits {
     pub fn with_sound(mut self, slot: Option<SoundSlot>) -> Self {
         self.sound = slot;
         self
+    }
+
+    /// Caps the step in a dynamically unstable star ([`DynamicalCap`]).
+    #[must_use]
+    pub const fn with_dynamical_cap(
+        mut self,
+        cap: Option<DynamicalCap>,
+    ) -> Self {
+        self.dynamical = cap;
+        self
+    }
+
+    /// The largest next step of [`DynamicalCap`] after this try (s), `None`
+    /// when it is off or the star is above the threshold.
+    fn dynamical_cap(&self, end: &State) -> Result<Option<f64>, String> {
+        let Some(cap) = self.dynamical else {
+            return Ok(None);
+        };
+        if end.vel.is_none() && end.u.is_none() {
+            return Ok(None);
+        }
+        if self.controls.force_timestep > 0.0 {
+            return Err("the dynamical step cap and force_timestep are both \
+                        set"
+            .into());
+        }
+        let slot = self
+            .sound
+            .as_ref()
+            .ok_or("dynamical cap: no sound speeds of the try")?;
+        let s = slot
+            .lock()
+            .map_err(|_| "dynamical cap: poisoned sound speeds".to_owned())?;
+        let (mean, t_dyn) =
+            dynamical_state(&end.dm, &end.ln_r, &s.cs, &s.gamma1, end.inner.m)?;
+        if crate::diag::enabled() {
+            crate::diag::set(
+                "dynamical",
+                format!("gamma1 mean {mean:.4e} t_dyn {t_dyn:.4e} s"),
+            );
+        }
+        Ok((mean < cap.gamma_threshold).then_some(cap.factor * t_dyn))
     }
 
     /// Takes `Teff` and `L_phot` of the photosphere inside the model from
@@ -2203,14 +2408,13 @@ impl MesaLimits {
         }
         let min_dr_div_cs = match (&t.s0.u, &t.s0.vel) {
             (None, None) => 1e99,
-            (None, Some(_)) => {
-                return Ck::Stop(
-                    "dt_div_min_dr_div_cs_limit with face velocities \
-                     (v_flag) is not transcribed"
-                        .to_owned(),
-                );
-            }
-            (Some(u_start), _) => {
+            (u, vel) => {
+                // `v_flag` is tested first (`star_utils.f90:1510`); a state
+                // holds one of the two.
+                let faces = u.is_none();
+                let Some(v_start) = u.as_ref().or(vel.as_ref()) else {
+                    return Ck::Set(0.0);
+                };
                 let Some(sound) = self
                     .sound
                     .as_ref()
@@ -2224,21 +2428,24 @@ impl MesaLimits {
                 };
                 let s1 = t.s1;
                 let nz = s1.n_zones();
-                if u_start.len() != nz
+                if v_start.len() != nz
                     || sound.cs.len() != nz
-                    || sound.cs_start.len() != nz
+                    || (!faces && sound.cs_start.len() != nz)
                     || nz < 3
                 {
                     return Ck::Stop(format!(
                         "dt_div_min_dr_div_cs_limit: {} start velocities, \
                          {} and {} sound speeds for {nz} cells",
-                        u_start.len(),
+                        v_start.len(),
                         sound.cs.len(),
                         sound.cs_start.len()
                     ));
                 }
-                let (plus, div) =
-                    abs_du_div_cs(u_start, &sound.cs, &sound.cs_start);
+                let (plus, div) = if faces {
+                    abs_dv_div_cs(v_start, &sound.cs)
+                } else {
+                    abs_du_div_cs(v_start, &sound.cs, &sound.cs_start)
+                };
                 // q of every face, from the centre.
                 let xmstar: f64 = s1.dm.iter().sum();
                 let mstar = s1.inner.m + xmstar;
@@ -2275,7 +2482,7 @@ impl MesaLimits {
                     if q[i] < c.min_q_for_dt_div_min_dr_div_cs_limit {
                         break;
                     }
-                    if u_start[i].abs() / sound.cs[i]
+                    if v_start[i].abs() / sound.cs[i]
                         < c.min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit
                     {
                         continue;
@@ -2287,7 +2494,9 @@ impl MesaLimits {
                     }
                     let dr =
                         Exact::exp(s1.ln_r[i]) - Exact::exp(s1.ln_r[i + 1]);
-                    let dt = dr / plus[i];
+                    // `dr / cs` with face velocities, `dr / (|du| + cs)`
+                    // with cell ones.
+                    let dt = dr / if faces { sound.cs[i] } else { plus[i] };
                     if dt < best {
                         best = dt;
                     }
@@ -3033,6 +3242,30 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         if !self.enabled {
             return;
         }
+        // `do_one_utils.f90:726-736`: retry or warn if |v| or |u| > c.
+        let max_v = end
+            .vel
+            .as_deref()
+            .into_iter()
+            .flatten()
+            .chain(end.u.as_deref().into_iter().flatten())
+            .fold(0.0_f64, |acc, &v| acc.max(v.abs()));
+        if max_v > crate::consts::C_LIGHT {
+            if self.retry_for_v_above_clight {
+                self.verdict = Some(LimitVerdict::Retry {
+                    control: "retry_for_v_above_clight",
+                    dt_factor: self
+                        .controls
+                        .min_timestep_factor
+                        .clamp(0.1, 0.5),
+                });
+                return;
+            }
+            eprintln!(
+                "Warning: maximum velocity exceeds speed of light ({max_v:e} cm/s, model={})",
+                end.model_number
+            );
+        }
         self.pending_powers = self.powers_now();
         let model = Self::try_model(start);
         let c = &self.controls;
@@ -3052,6 +3285,7 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
         };
         let factor = c.timestep_factor_for_retries;
         let first = !self.started;
+        self.pending_dynamical_model = None;
         let ratios = match self.evaluate(start, end, dt, skip_hard, first) {
             Outcome::Ratios(r) => r,
             Outcome::Retry(m) => {
@@ -3073,9 +3307,25 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
                 return;
             }
         };
-        let (next, i_limit, r) = self.next_step(&ratios, dt, end, model);
+        let (mut next, i_limit, r) = self.next_step(&ratios, dt, end, model);
+        let mut why = why_str(i_limit);
+        match self.dynamical_cap(end) {
+            Ok(Some(cap)) if cap < next => {
+                next = cap;
+                why = "dynamical";
+                self.pending_dynamical_model =
+                    Some(u64::try_from(model).unwrap_or(end.model_number));
+            }
+            Ok(_) => {}
+            Err(m) => {
+                self.verdict = Some(LimitVerdict::Stop {
+                    control: "mesa_timestep_limits",
+                    message: m,
+                });
+                return;
+            }
+        }
         self.pending = Some((dt, r));
-        let why = why_str(i_limit);
         self.last_why = Some((why, next));
         self.verdict = Some(LimitVerdict::Keep);
         if crate::diag::enabled() {

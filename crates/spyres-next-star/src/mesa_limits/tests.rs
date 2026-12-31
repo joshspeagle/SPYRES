@@ -2475,6 +2475,24 @@ fn abs_du_div_cs_of_a_uniform_shear_is_its_ratio_everywhere() {
     assert!(div.iter().all(|v| *v == 0.25), "{div:?}");
 }
 
+#[test]
+#[allow(clippy::float_cmp)] // exact by construction
+fn abs_dv_div_cs_takes_the_jump_to_the_face_above_and_the_largest_sound_speed()
+{
+    let v: Vec<f64> = (0..8).map(f64::from).collect();
+    let (plus, div) = abs_dv_div_cs(&v, &[4.0; 8]);
+    assert!(plus.iter().all(|x| *x == 5.0), "{plus:?}");
+    assert!(div.iter().all(|x| *x == 0.25), "{div:?}");
+    let v = vec![0.0; 20];
+    let mut cs = vec![4.0; 20];
+    cs[10] = 9.0;
+    let (plus, _) = abs_dv_div_cs(&v, &cs);
+    for (k, p) in plus.iter().enumerate() {
+        let want = if (5..=15).contains(&k) { 9.0 } else { 4.0 };
+        assert_eq!(*p, want, "face {k}");
+    }
+}
+
 /// [`mk`] for thirty cells.
 fn mk30(c: MesaLimitControls) -> MesaLimits {
     let slot = Arc::new(AtomicU64::new(1.0_f64.to_bits()));
@@ -2503,6 +2521,7 @@ fn sound_pair(base: f64) -> (State, State, SoundSlot) {
     let slot = Arc::new(Mutex::new(Sound {
         cs: vec![1e6; n],
         cs_start: vec![1e6; n],
+        gamma1: vec![5.0 / 3.0; n],
     }));
     (a, b, slot)
 }
@@ -2534,10 +2553,182 @@ fn dr_div_cs_limit_takes_the_shortest_crossing_of_the_moving_cells() {
         ratios(&mk30(c.clone()), &a, &b)[tlim::DT_DIV_MIN_DR_DIV_CS],
         0.0
     );
-    // Face velocities: not transcribed, the run stops.
-    a.vel = Some(vec![0.0; 30]);
-    assert!(matches!(
-        mk30(c).evaluate(&a, &b, DT, false, false),
-        Outcome::Stop(m) if m.contains("v_flag")
+    // The same velocities at the faces: the time is dr / cs = 1e9 / 1e6 s
+    // (`star_utils.f90:1510-1527`).
+    let (mut a, mut b, slot) = sound_pair(9e5);
+    a.vel = a.u.take();
+    b.vel = b.u.take();
+    let lim = mk30(c).with_sound(Some(slot));
+    let got = ratios(&lim, &a, &b)[tlim::DT_DIV_MIN_DR_DIV_CS];
+    let want = DT / 1e3 / 5e3;
+    assert!((got - want).abs() <= 1e-12 * want, "{got} vs {want}");
+}
+
+#[test]
+fn dynamical_state_of_a_uniform_sphere_is_the_closed_form() {
+    let (nz, rho) = (40_u32, 1e6_f64);
+    let n = nz as usize;
+    let dm = vec![1e30_f64; n];
+    let ln_r: Vec<f64> = (0..nz)
+        .map(|k| {
+            let m = f64::from(nz - k) * 1e30;
+            Exact::ln(m / (4.0 / 3.0 * std::f64::consts::PI * rho)) / 3.0
+        })
+        .collect();
+    let gamma1: Vec<f64> =
+        (0..n).map(|k| if k < n / 2 { 1.4 } else { 1.3 }).collect();
+    let cs: Vec<f64> = gamma1.iter().map(|g| (g * 1e17).sqrt()).collect();
+    let (mean, t) = dynamical_state(&dm, &ln_r, &cs, &gamma1, 0.0).unwrap();
+    let want = 1.0 / (crate::consts::G * rho).sqrt();
+    assert!((mean - (1.35 - 4.0 / 3.0)).abs() <= 1e-14, "{mean}");
+    assert!((t / want - 1.0).abs() <= 1e-12, "{t} vs {want}");
+    assert!(dynamical_state(&dm, &ln_r, &cs[1..], &gamma1, 0.0).is_err());
+}
+
+#[test]
+fn dynamical_cap_acts_only_below_its_threshold() {
+    let (_, mut b, slot) = sound_pair(1e5);
+    b.vel = b.u.take();
+    let cap = |g| {
+        Some(DynamicalCap {
+            factor: 3.0,
+            gamma_threshold: g,
+        })
+    };
+    let c = MesaLimitControls::default();
+    let lim = |k| {
+        mk30(c.clone())
+            .with_sound(Some(slot.clone()))
+            .with_dynamical_cap(k)
+    };
+    assert_eq!(lim(cap(0.3)).dynamical_cap(&b).unwrap(), None);
+    assert!(lim(cap(0.4)).dynamical_cap(&b).unwrap().unwrap() > 0.0);
+    assert_eq!(lim(None).dynamical_cap(&b).unwrap(), None);
+    assert!(mk30(c.clone())
+        .with_dynamical_cap(cap(0.4))
+        .dynamical_cap(&b)
+        .is_err());
+}
+
+#[test]
+fn dynamical_cap_acts_with_v_or_u_velocity() {
+    let (_, base, slot) = sound_pair(1e5);
+    let lim = mk30(MesaLimitControls::default())
+        .with_sound(Some(slot))
+        .with_dynamical_cap(Some(DynamicalCap {
+            factor: 3.0,
+            gamma_threshold: 0.4,
+        }));
+    let mut with_u = base.clone();
+    with_u.vel = None;
+    let mut with_v = base.clone();
+    with_v.vel = with_v.u.take();
+    let mut with_both = base;
+    with_both.vel = with_both.u.clone();
+    let du = lim.dynamical_cap(&with_u).unwrap().unwrap();
+    let dv = lim.dynamical_cap(&with_v).unwrap().unwrap();
+    let db = lim.dynamical_cap(&with_both).unwrap().unwrap();
+    assert!(du > 0.0);
+    assert_eq!(du, dv);
+    assert_eq!(du, db);
+}
+
+#[test]
+fn dynamical_cap_inactive_without_velocity() {
+    let (_, mut b, slot) = sound_pair(1e5);
+    b.u = None;
+    b.vel = None;
+    let lim = mk30(MesaLimitControls::default())
+        .with_sound(Some(slot))
+        .with_dynamical_cap(Some(DynamicalCap {
+            factor: 3.0,
+            gamma_threshold: 0.4,
+        }));
+    assert_eq!(lim.dynamical_cap(&b).unwrap(), None);
+    // Even without sound speeds, a hydrostatic star skips the cap cleanly.
+    let no_sound = mk30(MesaLimitControls::default()).with_dynamical_cap(Some(
+        DynamicalCap {
+            factor: 3.0,
+            gamma_threshold: 0.4,
+        },
     ));
+    assert_eq!(no_sound.dynamical_cap(&b).unwrap(), None);
+}
+
+#[test]
+fn dynamical_cap_follows_velocity_toggled_on_off_on() {
+    let (_, mut b, slot) = sound_pair(1e5);
+    let saved_v = b.u.take();
+    let lim = mk30(MesaLimitControls::default())
+        .with_sound(Some(slot))
+        .with_dynamical_cap(Some(DynamicalCap {
+            factor: 3.0,
+            gamma_threshold: 0.4,
+        }));
+    b.vel = saved_v.clone();
+    let first = lim.dynamical_cap(&b).unwrap();
+    assert!(first.is_some());
+    b.vel = None;
+    assert_eq!(lim.dynamical_cap(&b).unwrap(), None);
+    b.u = saved_v;
+    assert_eq!(lim.dynamical_cap(&b).unwrap(), first);
+}
+
+#[test]
+fn dynamical_cap_default_matches_promoted_values() {
+    assert_eq!(
+        DynamicalCap::default(),
+        DynamicalCap {
+            factor: 3.0,
+            gamma_threshold: 1e-3,
+        }
+    );
+}
+
+#[test]
+fn dynamical_cap_stats_track_accept_redo_and_restore() {
+    let (mut a, mut b, slot) = sound_pair(1e5);
+    a.model_number = 199;
+    b.model_number = 199;
+    b.vel = b.u.take();
+    // `gamma1 = 1.3 < 4/3` so the default threshold `1e-3` fires.
+    slot.lock().unwrap().gamma1.fill(1.3);
+    let mut lim = mk30(MesaLimitControls {
+        max_timestep_factor: 10.0,
+        ..MesaLimitControls::default()
+    })
+    .with_sound(Some(slot))
+    .with_dynamical_cap(Some(DynamicalCap::default()));
+    lim.pending_dynamical_model = Some(200);
+    lim.on_redo();
+    lim.on_accept(&b);
+    assert_eq!(
+        *lim.dynamical_stats.lock().unwrap(),
+        DynamicalCapStats::default()
+    );
+    lim.pending_dynamical_model = Some(200);
+    lim.restore(&lim.snapshot()).unwrap();
+    lim.on_accept(&b);
+    assert_eq!(
+        *lim.dynamical_stats.lock().unwrap(),
+        DynamicalCapStats::default()
+    );
+    // `limits` records `try_model(start) = start.model_number + 1` (200, not 199).
+    let mut caps = Vec::new();
+    TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 1e6, &mut caps);
+    assert_eq!(lim.pending_dynamical_model, Some(200));
+    lim.on_accept(&b);
+    a.model_number = 210;
+    b.model_number = 210;
+    TimestepLimits::<Exact>::limits(&mut lim, &a, &b, 1e6, &mut caps);
+    assert_eq!(lim.pending_dynamical_model, Some(211));
+    lim.on_accept(&b);
+    assert_eq!(
+        *lim.dynamical_stats.lock().unwrap(),
+        DynamicalCapStats {
+            count: 2,
+            first_model: Some(200),
+            last_model: Some(211),
+        }
+    );
 }

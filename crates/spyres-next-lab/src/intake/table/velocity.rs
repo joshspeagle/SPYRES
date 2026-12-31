@@ -63,8 +63,8 @@ pub(super) fn classify(
         ("controls", "use_compression_outer_bc") if u_on => {
             let want = on(group, name);
             cfg.riemann.compression_bc = want;
-            let alt_bc = on("controls", "use_fixed_vsurf_outer_bc")
-                || on("controls", "use_momentum_outer_bc");
+            let alt_bc = on("controls", "use_momentum_outer_bc")
+                || on("controls", "use_fixed_vsurf_outer_bc");
             Some(if want {
                 Class::Honoured(
                     "the momentum row of cell 1 is the compression boundary (hydro_eqns.f90:1084-1100)"
@@ -72,13 +72,13 @@ pub(super) fn classify(
                 )
             } else if alt_bc {
                 Class::Honoured(
-                    "off; replaced by use_fixed_vsurf_outer_BC or use_momentum_outer_BC"
+                    "off; surface momentum row uses momentum or fixed_vsurf outer BC (hydro_eqns.f90:1076-1122)"
                         .to_owned(),
                 )
             } else {
                 refused(
                     name,
-                    "with u_flag only the compression, fixed_vsurf, or momentum outer boundary is provided (#2225)",
+                    "with u_flag enable use_compression_outer_bc, use_momentum_outer_bc, or use_fixed_vsurf_outer_bc (#2225)",
                 )
             })
         }
@@ -223,17 +223,28 @@ pub(super) fn classify(
             })
         }
         ("controls", n) if CONVECTION_CUTS.contains(&n) => {
-            Some(if v.at_default(group, n, 1) {
-                Class::Honoured(
+            if v.at_default(group, n, 1) {
+                return Some(Class::Honoured(
                     "at its default: no convection cut on the start velocity (turb_info.f90:181-195)"
                         .to_owned(),
-                )
-            } else {
-                refused(
-                    n,
-                    "convection cuts on the start velocity are not implemented",
-                )
-            })
+                ));
+            }
+            let Some(val) = real(v.get(group, n, 1)) else {
+                return Some(refused(n, "expected a finite real number"));
+            };
+            if !val.is_finite() {
+                return Some(refused(n, "must be finite"));
+            }
+            match n {
+                "max_v_for_convection" => cfg.riemann.conv_cuts.max_v_kms = val,
+                "max_v_div_cs_for_convection" => {
+                    cfg.riemann.conv_cuts.max_v_div_cs = val;
+                }
+                _ => cfg.riemann.conv_cuts.max_q = val,
+            }
+            Some(Class::Honoured(format!(
+                "{n} = {val:e} passed to riemann::cut_convection (turb_info.f90:181-208)"
+            )))
         }
         ("controls", "no_mlt_below_shock") => {
             Some(if flag(v.get(group, name, 1)) == Some(false) {
