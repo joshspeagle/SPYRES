@@ -1586,6 +1586,17 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             dt_cap = dt_cap.min(ext);
         }
 
+        let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
+        // Take full engine snapshots before `prepare_step_at_most` (which can
+        // remesh!) so repeating a step with a different trial `mdot` restores
+        // the exact pre-remesh mesh, `accepted_*` face caches, and held state
+        // bit for bit.
+        let step_snaps = if do_rlof {
+            Some((self.star1.snapshot(), self.star2.snapshot()))
+        } else {
+            None
+        };
+
         let mut plan1 =
             match self.star1.prepare_step_at_most(dt_cap).map_err(|source| {
                 BinaryDriverError::Engine { star: 1, source }
@@ -1615,17 +1626,8 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 |source| BinaryDriverError::Engine { star: 1, source },
             )?;
         }
-        let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
         let wind_rates = [self.eval_wind_rate(0)?, self.eval_wind_rate(1)?];
         let has_wind = wind_rates[0] != 0.0 || wind_rates[1] != 0.0;
-        // Take full engine snapshots before the mass-transfer try loop so
-        // repeating a step with a different trial `mdot` restores every piece
-        // of stellar state bit for bit.
-        let step_snaps = if do_rlof {
-            Some((self.star1.snapshot(), self.star2.snapshot()))
-        } else {
-            None
-        };
         let max_redos = self
             .controls
             .max_tries
@@ -3186,6 +3188,18 @@ impl<E: Extras> PointMassDriver<E> {
             dt_cap = dt_cap.min(ext);
         }
 
+        let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
+        let explicit_mdot_mode =
+            do_rlof && self.controls.rlof.max_tries_to_achieve == 0;
+        // Take full engine snapshot before `prepare_step_at_most` (which can
+        // remesh!) so `ImplicitAction::Redo` restores the exact pre-remesh
+        // mesh and `accepted_*` face caches bit for bit.
+        let step_snap = if do_rlof && !explicit_mdot_mode {
+            Some(self.star1.snapshot())
+        } else {
+            None
+        };
+
         let mut plan1 =
             match self.star1.prepare_step_at_most(dt_cap).map_err(|source| {
                 BinaryDriverError::Engine { star: 1, source }
@@ -3200,14 +3214,6 @@ impl<E: Extras> PointMassDriver<E> {
             };
 
         let donor_wind_rate = self.eval_donor_wind_rate()?;
-        let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
-        let explicit_mdot_mode =
-            do_rlof && self.controls.rlof.max_tries_to_achieve == 0;
-        let step_snap = if do_rlof && !explicit_mdot_mode {
-            Some(self.star1.snapshot())
-        } else {
-            None
-        };
         let max_redos = self
             .controls
             .max_tries

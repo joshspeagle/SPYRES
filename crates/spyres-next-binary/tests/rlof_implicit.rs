@@ -901,6 +901,155 @@ fn explicit_mdot_smoothing_and_cap_match_mesa_defaults() {
 }
 
 #[test]
+fn point_mass_redo_with_smooth_remesh_restores_pre_remesh_face_caches() {
+    use spyres_next_binary::driver::PointMassDriver;
+
+    let dt_yr = 1.0e6;
+    let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg.external_mass_change = true;
+    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    cfg.eps_mdot_factor = 1.0;
+    cfg.remesh = true;
+    cfg.mesh_smooth_planner = true;
+    cfg.mesh_smooth_delta_scale = 0.72;
+    cfg.mesh_smooth_target_ratio_cap = Some(1.25);
+    cfg.mixed_faces = Some(spyres_next_star::remesh::MixedFaces::default());
+    cfg.schedule = vec![dt_yr * SECYER; 4];
+
+    let micro = Micro::new(&cfg).expect("microphysics");
+    let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+    let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+    start.dt = dt_yr * SECYER;
+    let build_eng = |st| {
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let gen = Arc::clone(&comps.mesh.generation);
+        let pwf = Arc::clone(&comps.mesh.plans_without_face_maps);
+        let sp = Species::of_net_name(&cfg.net_name).expect("species table");
+        let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
+        let mut eng = Engine::new(
+            comps,
+            NoExtras,
+            st,
+            cfg.engine_settings(nucls).expect("settings"),
+        )
+        .expect("engine");
+        eng.set_composition_sensitivity(
+            cfg.composition_sensitivity()
+                .expect("composition sensitivity"),
+        )
+        .expect("composition sensitivity");
+        (eng, sp, gen, pwf)
+    };
+    let (mut s1, sp1, s1_gen, s1_pwf) = build_eng(start.clone());
+    // Step 1 populates `mixed_faces` and leaves a mesh that `smooth_planner`
+    // wants to refine on step 2.
+    s1.step().expect("seed step to populate mixed_faces");
+    let snap_before = s1.snapshot();
+    let mesh_counters_of =
+        |snap: &spyres_next_engine::engine::EngineSnapshot| {
+            snap.components
+                .iter()
+                .find(|(name, _)| *name == "star-remesh")
+                .map(|(_, data)| data[..7].to_vec())
+                .expect("star-remesh snapshot")
+        };
+
+    // Probe a single `prepare_step_at_most` to record first-try post-remesh
+    // layers (`dm`, `ln_r`, `nz`) and mesh counters.
+    let (mut probe, _, probe_gen, probe_pwf) = build_eng(start);
+    probe.step().expect("probe seed step");
+    probe.restore(&snap_before).expect("probe restore");
+    let _ = probe
+        .prepare_step_at_most(dt_yr * SECYER)
+        .expect("probe prepare");
+    let nz_try1 = probe.state().n_zones();
+    let dm_try1 = probe.state().dm.clone();
+    let r_try1 = probe.state().ln_r.clone();
+    let gen_try1 = probe_gen.load(std::sync::atomic::Ordering::Relaxed);
+    let pwf_try1 = probe_pwf.load(std::sync::atomic::Ordering::Relaxed);
+    let counters_before = mesh_counters_of(&snap_before);
+
+    let m1_0 = star_mass(&s1);
+    let m2_0 = 10.0 * MSUN;
+    let q_rl1 = eval_rlobe(m1_0, m2_0, 1.0).expect("rlobe/a");
+    let r1_post = exp(probe.state().ln_r[0]);
+    let a_init = (r1_post / q_rl1) * 0.9999;
+
+    let mut ctrl = BinaryControls {
+        do_rlof: true,
+        do_jdot_gr: false,
+        do_jdot_mb: false,
+        do_jdot_ml: true,
+        mass_transfer_alpha: 0.2,
+        mass_transfer_beta: 0.1,
+        max_dt_s: dt_yr * SECYER,
+        ..BinaryControls::default()
+    };
+    ctrl.rlof = RlofControls {
+        implicit_scheme_tolerance: 1.0e-2,
+        max_tries_to_achieve: 25,
+        starting_mdot_msun_yr: 1.0e-12,
+        min_mdot_for_implicit_msun_yr: 1.0e-20,
+        ..RlofControls::default()
+    };
+
+    let mut drv = PointMassDriver::new(
+        s1,
+        s_conv(),
+        sp1,
+        m2_0,
+        None,
+        Some(a_init),
+        0.0,
+        ctrl,
+    )
+    .expect("PointMassDriver smooth redo");
+    // Taking `snap_before` above `prepare_step_at_most` ensures `Redo` does
+    // not hit `mixed_faces has N entries for M zones (expected M + 1)` and
+    // restores all mesh counters instead of double-incrementing on redos.
+    let rec = match drv.step().expect("smooth RLOF step must not mismatch") {
+        BinaryOutcome::Accepted(r) => r,
+        BinaryOutcome::Terminated { reason, .. } => {
+            panic!("unexpected termination: {reason}")
+        }
+    };
+    assert!(rec.redos >= 1, "expected at least one RLOF redo");
+    assert_eq!(drv.star1.state().n_zones(), nz_try1);
+    assert_eq!(
+        s1_gen.load(std::sync::atomic::Ordering::Relaxed),
+        gen_try1,
+        "generation counter must not double-increment across RLOF redos"
+    );
+    assert_eq!(
+        s1_pwf.load(std::sync::atomic::Ordering::Relaxed),
+        pwf_try1,
+        "plans_without_face_maps must match single first-try prepare"
+    );
+    // Re-restore `snap_before` and re-run `prepare_step_at_most`: layers and
+    // all 7 mesh counters must match the first try element by element.
+    drv.star1
+        .restore(&snap_before)
+        .expect("restore snap_before after redos");
+    assert_eq!(
+        mesh_counters_of(&drv.star1.snapshot()),
+        counters_before,
+        "all 7 StarMesh counters must restore to pre-prepare values"
+    );
+    let _ = drv
+        .star1
+        .prepare_step_at_most(dt_yr * SECYER)
+        .expect("prepare after restore");
+    assert_eq!(drv.star1.state().n_zones(), nz_try1);
+    assert_eq!(drv.star1.state().dm, dm_try1);
+    assert_eq!(drv.star1.state().ln_r, r_try1);
+}
+
+#[test]
 fn point_mass_driver_records_step_mtransfer_rate_separately_from_accepted_next_rate(
 ) {
     use spyres_next_binary::driver::PointMassDriver;
