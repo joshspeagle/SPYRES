@@ -471,6 +471,9 @@ const ASTERO_ALLOWED_STAR_ENV: &[&str] = &[
     "STAR_BURN_ROW",
     "STAR_BURN_ROW_SLOPES",
     "STAR_DYNAMICAL_DT",
+    "STAR_MESH_PLANNER",
+    "STAR_MESH_SMOOTH_CAP",
+    "STAR_MESH_SMOOTH_SCALE",
     "STAR_ALLOW_MISSING",
     "STAR_LIVE_DANGEROUSLY",
     "STAR_REPLACEMENTS_FILE",
@@ -502,8 +505,11 @@ fn append_astero_star_switches(
     run_txt: &Path,
     cfg: &StarConfig,
 ) -> Result<(), String> {
-    let line =
-        spyres_next_lab::star_run::format_default_candidate_settings(cfg);
+    let line = format!(
+        "{}\n{}",
+        spyres_next_lab::star_run::format_default_candidate_settings(cfg),
+        spyres_next_lab::star_run::format_mesh_planner_settings(cfg),
+    );
     append_astero_star_switches_line(run_txt, &line)
 }
 
@@ -540,6 +546,9 @@ fn read_and_judge_star_config(
         .judge_with_policy(&allow, policy)
         .map_err(|e| format!("star intake refused controls: {e}"))?;
     spyres_next_lab::star_run::apply_default_candidate_env(&mut judged.config)?;
+    spyres_next_lab::star_run::apply_mesh_planner_env_from_process(
+        &mut judged.config,
+    )?;
     let warnings = judged.report.warnings.clone();
     Ok((judged, warnings))
 }
@@ -2385,6 +2394,7 @@ fn run_just_call_my_extras_case(
     let (mut cfg, start_state) =
         load_single_star_start(&case_cfg, &header, &opts.mesa_dir)?;
     spyres_next_lab::star_run::apply_default_candidate_env(&mut cfg)?;
+    spyres_next_lab::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
     let max_steps = resolve_max_steps(
         opts.max_steps_per_trial,
         case_cfg.stops.max_model_number,
@@ -2908,8 +2918,11 @@ fn run_optimizer_case(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let star_switches =
-        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg);
+    let star_switches = format!(
+        "{}\n{}",
+        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg),
+        spyres_next_lab::star_run::format_mesh_planner_settings(&base_cfg),
+    );
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3213,8 +3226,11 @@ fn run_param_rows(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let star_switches =
-        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg);
+    let star_switches = format!(
+        "{}\n{}",
+        spyres_next_lab::star_run::format_default_candidate_settings(&base_cfg),
+        spyres_next_lab::star_run::format_mesh_planner_settings(&base_cfg),
+    );
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3484,5 +3500,15 @@ mod own_check_tests {
             "star_defaults_switches: burn_row_compose=true"
         )
         .is_err());
+    }
+
+    #[test]
+    fn astero_allowed_star_env_includes_mesh_smooth_keys() {
+        for &key in spyres_next_lab::star_run::MESH_SMOOTH_STAR_ENV {
+            assert!(
+                super::ASTERO_ALLOWED_STAR_ENV.contains(&key),
+                "missing {key} in ASTERO_ALLOWED_STAR_ENV"
+            );
+        }
     }
 }

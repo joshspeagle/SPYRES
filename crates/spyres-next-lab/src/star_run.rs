@@ -1306,35 +1306,8 @@ fn apply_env(
     if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
         cfg.tdc_hold_after_iter = n;
     }
-    // `STAR_MESH_PLANNER=mesa|smooth` (lab, `#2225`).
-    if let Some(p) =
-        env.word("STAR_MESH_PLANNER", &["targets", "mesa", "smooth"])?
-    {
-        cfg.mesh_mesa_planner = p == "mesa";
-        cfg.mesh_smooth_planner = p == "smooth";
-    }
-    // `STAR_MESH_SMOOTH_SCALE=<scale>` (lab): optional target-size multiplier
-    // for `STAR_MESH_PLANNER=smooth` (`1.0` by default; `0.72` matches MESA's
-    // realized cell counts because MESA bounds max change per cell whereas
-    // `n = round(I(M))` sets average cell size).
-    if let Some(s) = env.num::<f64>("STAR_MESH_SMOOTH_SCALE")? {
-        if !(s.is_finite() && s > 0.0) {
-            return Err(
-                format!("STAR_MESH_SMOOTH_SCALE={s}: expected > 0").into()
-            );
-        }
-        cfg.mesh_smooth_delta_scale = s;
-    }
-    // `STAR_MESH_SMOOTH_CAP=<ratio>` (lab): optional upward target-ratio cap
-    // inside unpinned smooth-planner segments (off by default).
-    if let Some(r) = env.num::<f64>("STAR_MESH_SMOOTH_CAP")? {
-        if !(r.is_finite() && r > 1.0) {
-            return Err(
-                format!("STAR_MESH_SMOOTH_CAP={r}: expected > 1").into()
-            );
-        }
-        cfg.mesh_smooth_target_ratio_cap = Some(r);
-    }
+    // `STAR_MESH_PLANNER=mesa|smooth` and optional smooth knobs (lab, `#2225`).
+    apply_mesh_planner_env(&env, cfg)?;
     // `STAR_MESH_NO_SPLIT_THIN=1` (lab): MESA's guard against splitting a
     // cell thinner than `2 mesh_min_dlnR` (`adjust_mesh.f90:231-234`) in
     // the targets planner.
@@ -2292,6 +2265,104 @@ fn run_rsp(
 /// `binary_run`, `astero_run`, and `multi_stars_run`.
 pub const DEFAULT_CANDIDATE_STAR_ENV: &[&str] =
     &["STAR_BURN_ROW", "STAR_BURN_ROW_SLOPES", "STAR_DYNAMICAL_DT"];
+
+/// The three opt-in mesh-planner `STAR_*` switches shared across `star_run`,
+/// `binary_run`, `astero_run`, and `multi_stars_run`.
+pub const MESH_SMOOTH_STAR_ENV: &[&str] = &[
+    "STAR_MESH_PLANNER",
+    "STAR_MESH_SMOOTH_CAP",
+    "STAR_MESH_SMOOTH_SCALE",
+];
+
+fn apply_mesh_planner_env(
+    env: &Env,
+    cfg: &mut StarConfig,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if let Some(p) =
+        env.word("STAR_MESH_PLANNER", &["targets", "mesa", "smooth"])?
+    {
+        cfg.mesh_mesa_planner = p == "mesa";
+        cfg.mesh_smooth_planner = p == "smooth";
+    }
+    // `STAR_MESH_SMOOTH_SCALE=<scale>` (lab): optional target-size multiplier
+    // for `STAR_MESH_PLANNER=smooth` (`1.0` by default; `0.72` matches MESA's
+    // realized cell counts because MESA bounds max change per cell whereas
+    // `n = round(I(M))` sets average cell size).
+    if let Some(s) = env.num::<f64>("STAR_MESH_SMOOTH_SCALE")? {
+        if !(s.is_finite() && s > 0.0) {
+            return Err(
+                format!("STAR_MESH_SMOOTH_SCALE={s}: expected > 0").into()
+            );
+        }
+        cfg.mesh_smooth_delta_scale = s;
+    }
+    // `STAR_MESH_SMOOTH_CAP=<ratio>` (lab): optional upward target-ratio cap
+    // inside unpinned smooth-planner segments (off by default).
+    if let Some(r) = env.num::<f64>("STAR_MESH_SMOOTH_CAP")? {
+        if !(r.is_finite() && r > 1.0) {
+            return Err(
+                format!("STAR_MESH_SMOOTH_CAP={r}: expected > 1").into()
+            );
+        }
+        cfg.mesh_smooth_target_ratio_cap = Some(r);
+    }
+    Ok(())
+}
+
+fn apply_mesh_planner_env_pairs(
+    pairs: &[(&str, &str)],
+    cfg: &mut StarConfig,
+) -> Result<(), String> {
+    let filtered: Vec<(String, String)> = pairs
+        .iter()
+        .filter(|(k, _)| MESH_SMOOTH_STAR_ENV.contains(k))
+        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+        .collect();
+    if filtered.is_empty() {
+        return Ok(());
+    }
+    let env = Env::from_owned_pairs(filtered)?;
+    apply_mesh_planner_env(&env, cfg).map_err(|e| e.to_string())
+}
+
+/// Reads only [`MESH_SMOOTH_STAR_ENV`] (`STAR_MESH_PLANNER`,
+/// `STAR_MESH_SMOOTH_CAP`, `STAR_MESH_SMOOTH_SCALE`) from the process
+/// environment using the exact validation logic of `apply_env`. Leaves `cfg`
+/// untouched when none of those three variables are set.
+///
+/// # Errors
+/// Returns a string describing any invalid value.
+pub fn apply_mesh_planner_env_from_process(
+    cfg: &mut StarConfig,
+) -> Result<(), String> {
+    let mut pairs = Vec::new();
+    for &key in MESH_SMOOTH_STAR_ENV {
+        if let Some(val) = std::env::var_os(key) {
+            let val = val
+                .into_string()
+                .map_err(|_| format!("{key}: value is not UTF-8"))?;
+            pairs.push((key, val));
+        }
+    }
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let borrowed: Vec<(&str, &str)> =
+        pairs.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    apply_mesh_planner_env_pairs(&borrowed, cfg)
+}
+
+/// Formats the active mesh-planner settings for inclusion in `run.txt`.
+#[must_use]
+pub fn format_mesh_planner_settings(cfg: &StarConfig) -> String {
+    format!(
+        "star_mesh_planner_switches: mesa={} smooth={} smooth_cap={:?} smooth_scale={}",
+        cfg.mesh_mesa_planner,
+        cfg.mesh_smooth_planner,
+        cfg.mesh_smooth_target_ratio_cap,
+        cfg.mesh_smooth_delta_scale
+    )
+}
 
 fn apply_burn_row_env(
     env: &Env,
@@ -7245,6 +7316,53 @@ mod tests {
         assert!(line.contains("burn_row_compose=true"), "{line}");
         assert!(line.contains("burn_row_coupled=true"), "{line}");
         assert!(line.contains("factor: 3.0"), "{line}");
+    }
+
+    #[test]
+    fn apply_mesh_planner_env_pairs_validates_and_formats() {
+        use super::{
+            apply_mesh_planner_env_pairs, format_mesh_planner_settings,
+        };
+        use spyres_next_star::recipe::StarConfig;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        apply_mesh_planner_env_pairs(&[], &mut cfg).expect("empty is no-op");
+        assert!(!cfg.mesh_smooth_planner);
+        assert_eq!(cfg.mesh_smooth_target_ratio_cap, None);
+        assert!((cfg.mesh_smooth_delta_scale - 1.0).abs() == 0.0);
+
+        apply_mesh_planner_env_pairs(
+            &[
+                ("STAR_MESH_PLANNER", "smooth"),
+                ("STAR_MESH_SMOOTH_CAP", "1.25"),
+                ("STAR_MESH_SMOOTH_SCALE", "0.72"),
+            ],
+            &mut cfg,
+        )
+        .expect("valid smooth env applies");
+        assert!(cfg.mesh_smooth_planner);
+        assert!(!cfg.mesh_mesa_planner);
+        assert_eq!(cfg.mesh_smooth_target_ratio_cap, Some(1.25));
+        assert_eq!(cfg.mesh_smooth_delta_scale, 0.72);
+        let line = format_mesh_planner_settings(&cfg);
+        assert!(line.contains("smooth=true"), "{line}");
+        assert!(line.contains("smooth_cap=Some(1.25)"), "{line}");
+        assert!(line.contains("smooth_scale=0.72"), "{line}");
+
+        assert!(apply_mesh_planner_env_pairs(
+            &[("STAR_MESH_PLANNER", "invalid")],
+            &mut cfg
+        )
+        .is_err());
+        assert!(apply_mesh_planner_env_pairs(
+            &[("STAR_MESH_SMOOTH_CAP", "1.0")],
+            &mut cfg
+        )
+        .is_err());
+        assert!(apply_mesh_planner_env_pairs(
+            &[("STAR_MESH_SMOOTH_SCALE", "0.0")],
+            &mut cfg
+        )
+        .is_err());
     }
 
     /// The fields of `a` and `b` that differ, from their pretty `Debug`

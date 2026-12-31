@@ -1875,6 +1875,34 @@ impl StarMesh {
         }
     }
 
+    /// The last step's convective face flags (`mesa_faces`, `nz` entries,
+    /// column 0 = convective). Mirrors [`Self::mixed`]: before any step is
+    /// accepted an empty buffer yields `Ok(None)`; once a step has been
+    /// accepted, a missing, poisoned, or wrong-length buffer returns an error.
+    fn mesa_conv(&self, nz: usize) -> Result<Option<Vec<bool>>, EngineError> {
+        let Some(slot) = &self.mesa_faces else {
+            if self.accepted_mesa_faces.is_some() {
+                return Err(err(
+                    "mesa_faces unset after a step was accepted".to_owned()
+                ));
+            }
+            return Ok(None);
+        };
+        let f = slot
+            .lock()
+            .map_err(|_| err("mesa_faces lock poisoned".to_owned()))?;
+        if f.len() == nz {
+            Ok(Some(f.iter().map(|p| p[0]).collect()))
+        } else if f.is_empty() && self.accepted_mesa_faces.is_none() {
+            Ok(None)
+        } else {
+            Err(err(format!(
+                "mesa_faces has {} entries for {nz} zones (expected {nz})",
+                f.len()
+            )))
+        }
+    }
+
     /// The cell operations of the target plan: splits by `split_above`,
     /// merges by `merge_below` or, with `merges`, by MESA's merge decision
     /// ([`StarMesh::mesa_merge`]).
@@ -2524,12 +2552,7 @@ impl StarMesh {
                 && !thin(k)
         };
         let mixed = self.mixed(nz)?;
-        let mesa_conv: Option<Vec<bool>> = self
-            .mesa_faces
-            .as_ref()
-            .and_then(|f| f.lock().ok().map(|g| g.clone()))
-            .filter(|f| f.len() == nz)
-            .map(|f| f.into_iter().map(|p| p[0]).collect());
+        let mesa_conv = self.mesa_conv(nz)?;
 
         // `pinned[k]` is the interior face between cell `k - 1` and `k`.
         let mut pinned = vec![false; nz + 1];
@@ -2540,15 +2563,14 @@ impl StarMesh {
                 pinned[k] = true;
                 continue;
             }
-            if let Some(mx) = &mixed {
-                if mx[k] != mx[k + 1] {
-                    pinned[k] = true;
-                }
-            }
-            if let Some(mc) = &mesa_conv {
-                if mc[k - 1] != mc[k] {
-                    pinned[k] = true;
-                }
+            let is_mix = mixed
+                .as_ref()
+                .is_some_and(|mx| !mx[k] && (mx[k - 1] || mx[k + 1]))
+                || mesa_conv.as_ref().is_some_and(|mc| {
+                    !mc[k] && (mc[k - 1] || (k + 1 < nz && mc[k + 1]))
+                });
+            if is_mix {
+                pinned[k] = true;
             }
             if max_dx_between(&state.x, k - 1, k) > c.max_dx_merge {
                 pinned[k] = true;
@@ -3252,6 +3274,12 @@ impl StarMesh {
         } else if self.mesa_planner {
             (self.mesa_ops(state, &ln_p, &eps, &cats)?, Vec::new())
         } else if self.smooth_planner {
+            if state.u.is_some() && !self.amr.use_split_merge_amr {
+                return Err(err(
+                    "smooth_planner does not remap Riemann velocity u"
+                        .to_owned(),
+                ));
+            }
             let t = self.targets(state, &ln_p, &eps, &cats)?;
             self.smooth_ops(state, &t)?
         } else {
@@ -7429,7 +7457,10 @@ mod tests {
         }
         let t = vec![1.0e31; nz];
         let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("smooth_ops");
-        // Verify exact face mass conservation at mixing face 5 and comp jump 8.
+        // Verify exact face mass conservation at mixing edge face 6
+        // (`mx[..6] = true`, so face 6 separates mixed cell 5 from unmixed
+        // cell 6; the old check for face 5 pinned the interior mixed face)
+        // and comp jump face 8.
         let mut fo_old = vec![0.0; nz + 1];
         for k in 0..nz {
             fo_old[k + 1] = fo_old[k] + st.dm[k];
@@ -7464,10 +7495,204 @@ mod tests {
         }
         let has_face =
             |m: f64| fo_new.iter().any(|&f| (f - m).abs() <= 1e-12 * m);
-        assert!(has_face(fo_old[5]), "mixing edge face 5 must stay pinned");
+        assert!(has_face(fo_old[6]), "mixing edge face 6 must stay pinned");
         assert!(
             has_face(fo_old[8]),
             "composition jump face 8 must stay pinned"
+        );
+    }
+
+    fn smooth_face_positions(
+        st: &State,
+        ops: &[CellOp],
+        rdm: &[Vec<f64>],
+    ) -> Vec<f64> {
+        let mut fo_new = vec![0.0];
+        let mut rz = 0;
+        let mut acc = 0.0;
+        for op in ops {
+            match *op {
+                CellOp::Keep(k) => {
+                    acc += st.dm[k];
+                    fo_new.push(acc);
+                }
+                CellOp::Split(k, n) => {
+                    for _ in 0..n {
+                        acc += st.dm[k] / n as f64;
+                        fo_new.push(acc);
+                    }
+                }
+                CellOp::Merge(k, n) => {
+                    acc += st.dm[k..k + n].iter().sum::<f64>();
+                    fo_new.push(acc);
+                }
+                CellOp::Rezone(..) => {
+                    for &d in &rdm[rz] {
+                        acc += d;
+                        fo_new.push(acc);
+                    }
+                    rz += 1;
+                }
+            }
+        }
+        fo_new
+    }
+
+    #[test]
+    fn smooth_pins_interior_core_envelope_and_mesa_conv_edges() {
+        let nz = 20usize;
+        let uniform_state = |ns: usize| {
+            let mut st = minimal_state(nz);
+            st.dm = vec![1.5e31; nz];
+            st.x = SpeciesMajor::zeros(ns, nz);
+            for k in 0..nz {
+                st.x.set(0, k, 0.70);
+                st.x.set(1, k, 0.30);
+            }
+            st
+        };
+        let old_faces = |st: &State| {
+            let mut fo = vec![0.0; nz + 1];
+            for k in 0..nz {
+                fo[k + 1] = fo[k] + st.dm[k];
+            }
+            fo
+        };
+        let has_face = |fo_new: &[f64], m: f64| {
+            fo_new.iter().any(|&f| (f - m).abs() <= 1e-12 * m)
+        };
+        let t = vec![1.0e31; nz];
+
+        // Middle-of-star mixed region: mx[6..12] -> edges at faces 5 and 12;
+        // interior faces 6 and 11 are NOT pinned (rezoned across).
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.controls.protect_outer = 1;
+        mesh.controls.protect_inner = 1;
+        let ns = mesh.net.species.n();
+        let st = uniform_state(ns);
+        let fo_old = old_faces(&st);
+        let mut mx = vec![false; nz + 1];
+        for v in &mut mx[6..12] {
+            *v = true;
+        }
+        mesh.mixed_faces = Some(Arc::new(Mutex::new(mx)));
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("middle smooth_ops");
+        let fo_new = smooth_face_positions(&st, &ops, &rdm);
+        assert!(has_face(&fo_new, fo_old[5]), "outer edge face 5 must stay");
+        assert!(
+            has_face(&fo_new, fo_old[12]),
+            "inner edge face 12 must stay"
+        );
+        assert!(!has_face(&fo_new, fo_old[6]), "interior face 6 not pinned");
+        assert!(
+            !has_face(&fo_new, fo_old[11]),
+            "interior face 11 not pinned"
+        );
+
+        // Convective core: mx[6..=nz] -> outer edge at face 5.
+        let mut mx_core = vec![false; nz + 1];
+        for v in &mut mx_core[6..=nz] {
+            *v = true;
+        }
+        mesh.mixed_faces = Some(Arc::new(Mutex::new(mx_core)));
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("core smooth_ops");
+        let fo_new = smooth_face_positions(&st, &ops, &rdm);
+        assert!(has_face(&fo_new, fo_old[5]), "core edge face 5 must stay");
+        assert!(!has_face(&fo_new, fo_old[6]), "interior face 6 not pinned");
+
+        // Convective envelope: mx[1..6] -> inner edge at face 6.
+        let mut mx_env = vec![false; nz + 1];
+        for v in &mut mx_env[1..6] {
+            *v = true;
+        }
+        mesh.mixed_faces = Some(Arc::new(Mutex::new(mx_env)));
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("env smooth_ops");
+        let fo_new = smooth_face_positions(&st, &ops, &rdm);
+        assert!(has_face(&fo_new, fo_old[6]), "env edge face 6 must stay");
+        assert!(!has_face(&fo_new, fo_old[5]), "interior face 5 not pinned");
+
+        // Matching mesa_faces interior region (incl. k = nz - 1 boundary).
+        mesh.mixed_faces = None;
+        let mut mc = vec![[false, false]; nz];
+        for v in &mut mc[6..12] {
+            *v = [true, false];
+        }
+        mc[nz - 1] = [true, false];
+        mesh.mesa_faces = Some(Arc::new(Mutex::new(mc)));
+        let (ops, rdm) = mesh.smooth_ops(&st, &t).expect("mc smooth_ops");
+        let fo_new = smooth_face_positions(&st, &ops, &rdm);
+        assert!(has_face(&fo_new, fo_old[5]), "mc edge face 5 must stay");
+        assert!(has_face(&fo_new, fo_old[12]), "mc edge face 12 must stay");
+        assert!(
+            !has_face(&fo_new, fo_old[6]),
+            "mc interior face 6 not pinned"
+        );
+        assert!(
+            has_face(&fo_new, fo_old[nz - 2]),
+            "mc bottom edge face nz-2 must stay"
+        );
+    }
+
+    #[test]
+    fn mesa_conv_errors_on_poisoned_wrong_len_and_unset_after_accept() {
+        let nz = 8usize;
+
+        // Wrong length.
+        let mut mesh = test_mesh();
+        mesh.mesa_faces = Some(Arc::new(Mutex::new(vec![[false, false]; 3])));
+        let e = mesh.mesa_conv(nz).expect_err("wrong length must error");
+        assert!(e.to_string().contains("expected 8"), "{e}");
+
+        // Unset after accept.
+        let mut mesh = test_mesh();
+        mesh.mesa_faces = None;
+        mesh.accepted_mesa_faces = Some(vec![[false, false]; nz]);
+        let e = mesh
+            .mesa_conv(nz)
+            .expect_err("unset after accept must error");
+        assert!(e.to_string().contains("unset after a step"), "{e}");
+
+        // Poisoned mutex.
+        let mut mesh = test_mesh();
+        let slot = Arc::new(Mutex::new(vec![[false, false]; nz]));
+        let slot_p = Arc::clone(&slot);
+        let _ = std::thread::spawn(move || {
+            let _g = slot_p.lock().unwrap();
+            panic!("poison mesa_faces");
+        })
+        .join();
+        mesh.mesa_faces = Some(slot);
+        let e = mesh.mesa_conv(nz).expect_err("poisoned lock must error");
+        assert!(e.to_string().contains("poisoned"), "{e}");
+    }
+
+    #[test]
+    fn smooth_planner_refuses_u_state_without_amr() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.amr.use_split_merge_amr = false;
+        let nz = 8usize;
+        let ns = mesh.net.species.n();
+        let mut st = minimal_state(nz);
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            st.x.set(0, k, 0.70);
+            st.x.set(1, k, 0.30);
+        }
+        st.u = Some(vec![0.0; nz]);
+        mesh.held = Some(super::IterateValues {
+            ln_p: vec![20.0; nz],
+            eps_nuc: vec![0.0; nz],
+            cats: Vec::new(),
+        });
+        let e = mesh
+            .plan_inner(&st)
+            .expect_err("smooth_planner must refuse state.u when AMR is off");
+        assert!(
+            e.to_string()
+                .contains("smooth_planner does not remap Riemann velocity u"),
+            "{e}"
         );
     }
 
@@ -7537,8 +7762,11 @@ mod tests {
             st.x.set(1, k, 0.30);
         }
         // Pin face 3 so `[1..3)` is a 2-cell segment with `dm/t = 1.45` (< 1.50).
+        // Under the exact face convention (`!mx[k] && (mx[k-1] || mx[k+1])`),
+        // `mixed[..3] = true` leaves face 3 unmixed next to mixed face 2;
+        // the old `mixed[..4]` relied on the off-by-1 `mx[k] != mx[k+1]` bug.
         let mixed = Arc::new(Mutex::new(vec![false; nz + 1]));
-        for m in &mut mixed.lock().expect("mixed")[..4] {
+        for m in &mut mixed.lock().expect("mixed")[..3] {
             *m = true;
         }
         mesh.mixed_faces = Some(Arc::clone(&mixed));

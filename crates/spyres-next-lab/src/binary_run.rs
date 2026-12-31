@@ -572,6 +572,9 @@ const BINARY_ALLOWED_STAR_ENV: &[&str] = &[
     "STAR_BURN_ROW",
     "STAR_BURN_ROW_SLOPES",
     "STAR_DYNAMICAL_DT",
+    "STAR_MESH_PLANNER",
+    "STAR_MESH_SMOOTH_CAP",
+    "STAR_MESH_SMOOTH_SCALE",
     "STAR_CASE_NAME",
     "STAR_ALLOW_MISSING",
     "STAR_LIVE_DANGEROUSLY",
@@ -595,6 +598,7 @@ fn load_star(
         cfg.mesa_limits = false;
     }
     crate::star_run::apply_default_candidate_env(&mut cfg)?;
+    crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
     cfg.mesa_controls = MesaLimitControls::default();
     cfg.schedule = Vec::new();
     cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
@@ -1199,6 +1203,7 @@ pub fn prepare_binary_star_config_with_decl(
     cfg.energy_form = EnergyForm::TotalEnergy;
     cfg.eps_mdot_factor = opts.eps_mdot_factor;
     crate::star_run::apply_default_candidate_env(&mut cfg)?;
+    crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
     let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
@@ -2314,8 +2319,11 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let case_name = binary_case_name(opts);
         let (own_line, _) =
             format_binary_inlist_own_check(&case_name, &summary, None, None);
-        let star_switches =
-            crate::star_run::format_default_candidate_settings(&cfg1);
+        let star_switches = format!(
+            "{}\n{}",
+            crate::star_run::format_default_candidate_settings(&cfg1),
+            crate::star_run::format_mesh_planner_settings(&cfg1),
+        );
         write_binary_run_txt(
             &opts.out_dir,
             "binary_inlist_both",
@@ -2647,8 +2655,11 @@ pub fn run_from_inlist_with_hooks_and_extras(
         analytic_err,
         opts.max_sep_err,
     );
-    let star_switches =
-        crate::star_run::format_default_candidate_settings(&cfg1);
+    let star_switches = format!(
+        "{}\n{}",
+        crate::star_run::format_default_candidate_settings(&cfg1),
+        crate::star_run::format_mesh_planner_settings(&cfg1),
+    );
     write_binary_run_txt(
         &opts.out_dir,
         "binary_inlist_point_mass",
@@ -3210,5 +3221,15 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         assert!(txt.contains("case: jdot_gr_check\n"), "{txt}");
         assert!(txt.contains("own_check jdot_gr_check stop_ok"), "{txt}");
+    }
+
+    #[test]
+    fn binary_allowed_star_env_includes_mesh_smooth_keys() {
+        for &key in crate::star_run::MESH_SMOOTH_STAR_ENV {
+            assert!(
+                BINARY_ALLOWED_STAR_ENV.contains(&key),
+                "missing {key} in BINARY_ALLOWED_STAR_ENV"
+            );
+        }
     }
 }
