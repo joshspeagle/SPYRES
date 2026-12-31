@@ -276,7 +276,9 @@ pub fn mix_table<P: MathPolicy>(
         peos: derived.eos.ln_p.val.iter().map(|v| P::exp(*v)).collect(),
         ln_peos: derived.eos.ln_p.val.clone(),
         ln_d: state.ln_rho.clone(),
-        m,
+        // MESA's `s% m(k)` includes `M_center` (read by `set_mass_conv_core`
+        // at `report.f90:465` and glitch mass limits).
+        m: m.iter().map(|v| v + state.inner.m).collect(),
         x: sum_charge(1.0),
         y: sum_charge(2.0),
         cgrav: cgrav.to_vec(),

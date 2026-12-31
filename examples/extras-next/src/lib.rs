@@ -50,6 +50,7 @@ pub mod simplex_solar_calibration;
 mod stops;
 mod t_tau_gradr;
 mod thermohaline_1m;
+pub mod tzo;
 pub mod w2_hooks;
 mod wd_acc_small_dm;
 mod wd_diffusion_check;
@@ -124,6 +125,7 @@ pub use stops::{
 };
 pub use t_tau_gradr::TTauGradr;
 pub use thermohaline_1m::Thermohaline1M;
+pub use tzo::{tzo_center_step, tzo_check_ns_mass, TzoHooks, TZO_DECL};
 pub use w2_hooks::{
     eval_brott_wind, eval_magnetic_braking_torque, BrottWind, JdotLsCheck,
     MagneticBraking,
@@ -261,6 +263,9 @@ pub fn hooks_for(
     if case == "other_physics_hooks" {
         return Ok(Some(Box::new(OtherPhysicsHooks::from_values(values)?)));
     }
+    if case == "tzo" {
+        return Ok(Some(Box::new(TzoHooks::from_values(values)?)));
+    }
     if case == "ccsn_IIp" {
         return Ok(Some(Box::new(CcsnIipHooks::from_values(values)?)));
     }
@@ -289,8 +294,9 @@ pub fn hooks_for(
 }
 
 /// The cases with hooks that run, by test-suite directory name.
-pub const HOOKED: [&str; 64] = [
+pub const HOOKED: [&str; 65] = [
     "other_physics_hooks",
+    "tzo",
     "accreted_material_j",
     "adjust_net",
     "ccsn_IIp",

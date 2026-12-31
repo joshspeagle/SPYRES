@@ -93,6 +93,8 @@ pub enum Quantity {
     PowerHe,
     /// `L_nuc_burn_total / L_phot` (`do_one_utils.f90:658-659`).
     LnucDivL,
+    /// `v_surf / sqrt(2 * cgrav(1) * m(1) / r_phot)` (`do_one_utils.f90:637-643`).
+    VSurfDivVEsc,
     /// `center_avg_x` of the species with this network index.
     CenterAvgX(usize),
     /// The star's total mass of the species with this network index
@@ -285,6 +287,7 @@ pub const KINDS: &[Kind] = &[
     k("power_he_burn_lower_limit", 1085, Below, Compare),
     k("center_r_lower_limit", 1097, Below, Compare),
     k("fe_core_infall_limit", 1101, Above, StopIfEnergy),
+    k("v_surf_div_v_esc_limit", 1155, AtLeast, Compare),
     // `stop_near_zams`, with `Lnuc_div_L_zams_limit` as its limit.
     k("stop_near_zams", 1166, AtLeast, Stop),
     k("stop_at_phase_tp_agb", 1222, AtLeast, Stop),
@@ -341,6 +344,7 @@ pub fn mesa_termination_code(control: &str) -> Option<&'static str> {
         "power_he_burn_lower_limit" => "power_he_burn_lower_limit",
         "center_r_lower_limit" => "center_R_lower_limit",
         "fe_core_infall_limit" => "fe_core_infall_limit",
+        "v_surf_div_v_esc_limit" => "v_surf_div_v_esc_limit",
         "stop_near_zams" => "Lnuc_div_L_zams_limit",
         "stop_at_phase_tp_agb" => "phase_TP_AGB",
         "stop_at_phase_c_burn" => "phase_C_Burn",
@@ -383,6 +387,7 @@ impl Kind {
             "max_age_in_seconds" => Q::TimeSeconds,
             "max_model_number" => Q::ModelNumber,
             "stop_near_zams" => Q::LnucDivL,
+            "v_surf_div_v_esc_limit" => Q::VSurfDivVEsc,
             "stop_at_phase_tp_agb" => Q::PhaseTpAgb,
             "stop_at_phase_c_burn" => Q::PhaseCBurn,
             "stop_at_phase_ne_burn" => Q::PhaseNeBurn,
@@ -877,6 +882,8 @@ pub struct StateMeasure<'a> {
     /// `star_utils.f90:2920`), where `phase_of_evolution` is `Starting` and no
     /// phase stop may fire.
     first_model: bool,
+    /// Surface gravitational constant `cgrav(1)` (cm^3 g^-1 s^-2).
+    cgrav_surf: f64,
 }
 
 impl<'a> StateMeasure<'a> {
@@ -898,7 +905,16 @@ impl<'a> StateMeasure<'a> {
             phot: None,
             burn_he_conv: None,
             first_model: false,
+            cgrav_surf: crate::consts::G,
         }
+    }
+
+    /// Supplies the surface gravitational constant `cgrav(1)`
+    /// (cm^3 g^-1 s^-2) for `v_surf_div_v_esc_limit`.
+    #[must_use]
+    pub const fn with_cgrav_surf(mut self, cgrav_surf: f64) -> Self {
+        self.cgrav_surf = cgrav_surf;
+        self
     }
 
     /// Supplies whether any convective region is a helium-burning region
@@ -969,6 +985,7 @@ impl<'a> StateMeasure<'a> {
             phot: None,
             burn_he_conv: None,
             first_model: false,
+            cgrav_surf: crate::consts::G,
         }
     }
 
@@ -1068,6 +1085,30 @@ impl Measure for StateMeasure<'_> {
                     (lnuc / L_SUN) / (s.lum[0] / L_SUN)
                 } else {
                     0.0
+                }
+            }
+            // `v_surf / sqrt(2 * cgrav(1) * m(1) / (photosphere_r * Rsun))`
+            // (`do_one_utils.f90:614, 637-643`).
+            Quantity::VSurfDivVEsc => {
+                let v_surf = s
+                    .vel
+                    .as_deref()
+                    .and_then(|v| v.first().copied())
+                    .unwrap_or(0.0);
+                let r_phot = match self.phot {
+                    Some(p) => {
+                        match p.radius_of(s).map_err(Unmeasured::Failed)? {
+                            Some(r) => r,
+                            None => Exact::exp(s.ln_r[0]),
+                        }
+                    }
+                    None => Exact::exp(s.ln_r[0]),
+                };
+                let m_surf = s.inner.m + s.dm.iter().sum::<f64>();
+                if r_phot <= 0.0 || self.cgrav_surf <= 0.0 || m_surf <= 0.0 {
+                    0.0
+                } else {
+                    v_surf / (2.0 * self.cgrav_surf * m_surf / r_phot).sqrt()
                 }
             }
             Quantity::PowerH | Quantity::PowerHe => {
@@ -1746,6 +1787,7 @@ mod tests {
             ("power_he_burn_lower_limit", "power_he_burn_lower_limit"),
             ("center_r_lower_limit", "center_R_lower_limit"),
             ("fe_core_infall_limit", "fe_core_infall_limit"),
+            ("v_surf_div_v_esc_limit", "v_surf_div_v_esc_limit"),
             ("stop_near_zams", "Lnuc_div_L_zams_limit"),
             ("stop_at_phase_tp_agb", "phase_TP_AGB"),
             ("stop_at_phase_c_burn", "phase_C_Burn"),
@@ -1769,5 +1811,48 @@ mod tests {
             Some("max_number_retries")
         );
         assert_eq!(super::mesa_termination_code("unknown_control"), None);
+    }
+
+    #[test]
+    fn v_surf_div_v_esc_limit_uses_cgrav_and_surface_velocity() {
+        let sp = Species::new(
+            vec!["h1".to_owned(), "he4".to_owned()],
+            vec![1.0, 4.0],
+            vec![1.0, 2.0],
+        )
+        .unwrap();
+        let r = 1.0e11_f64;
+        let m = 2.0_f64 * M_SUN;
+        let cgrav = 2.0 * crate::consts::G;
+        let v_esc = (2.0 * cgrav * m / r).sqrt();
+        let st = State {
+            ln_r: vec![r.ln()],
+            dm: vec![m],
+            vel: Some(vec![0.15 * v_esc]),
+            ..State::default()
+        };
+        let mut stops = Stops::default();
+        assert!(stops.push("v_surf_div_v_esc_limit", 0.1).unwrap());
+        let m_low_g = StateMeasure::of_try(&st, &sp, ReportControls::default())
+            .with_cgrav_surf(cgrav);
+        let v = stops.check(&m_low_g, Phase::Accepted).unwrap();
+        assert!(
+            matches!(&v, Verdict::Stop(s) if s.starts_with("v_surf_div_v_esc_limit:") && s.contains("do_one_utils.f90:1155")),
+            "{v:?}"
+        );
+        // Without velocity, v_surf_div_v_esc is 0 (do_one_utils.f90:614).
+        let st_no_v = State {
+            ln_r: vec![r.ln()],
+            dm: vec![m],
+            vel: None,
+            ..State::default()
+        };
+        let m_no_v =
+            StateMeasure::of_try(&st_no_v, &sp, ReportControls::default())
+                .with_cgrav_surf(cgrav);
+        assert_eq!(
+            stops.check(&m_no_v, Phase::Accepted).unwrap(),
+            Verdict::Continue
+        );
     }
 }

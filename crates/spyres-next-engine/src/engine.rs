@@ -915,6 +915,13 @@ pub struct Engine<P: MathPolicy, R: Recipe<P>, E: Extras> {
     /// `0` keeps no zone across a composition change.
     comp_sensitivity: f64,
     remesh_refresh: RemeshRefresh,
+    /// When true, capture the pre-remesh snapshot before a remesh so a retry
+    /// restores the pre-remesh mesh (MESA `restore_mesh_on_retry`,
+    /// `evolve.f90:2192`).
+    restore_mesh_on_retry: bool,
+    /// Pre-remesh snapshot held for the current step when
+    /// `restore_mesh_on_retry` is enabled and the step remeshed.
+    pre_remesh: Option<EngineSnapshot>,
     /// Cells whose microphysics a remesh moved instead of evaluating.
     moved_cells: u64,
     /// The state the current step began from after a remesh, with its
@@ -1059,6 +1066,8 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             max_tries: settings.max_tries,
             comp_sensitivity: 0.0,
             remesh_refresh: RemeshRefresh::default(),
+            restore_mesh_on_retry: false,
+            pre_remesh: None,
             moved_cells: 0,
             remesh_start: None,
             work: CostCounters::default(),
@@ -1420,6 +1429,13 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     /// ([`RemeshRefresh`], default [`RemeshRefresh::Exact`]).
     pub fn set_remesh_refresh(&mut self, r: RemeshRefresh) {
         self.remesh_refresh = r;
+    }
+
+    /// When enabled, snapshots the state before a step's remesh and restores
+    /// it on retry so the next try runs on the pre-remesh mesh with the cut
+    /// step size (MESA `restore_mesh_on_retry`, `evolve.f90:2192`).
+    pub fn set_restore_mesh_on_retry(&mut self, on: bool) {
+        self.restore_mesh_on_retry = on;
     }
 
     /// Sets the moving inner boundary velocity `v_center` (`cm s^-1`,
@@ -1864,7 +1880,6 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         cause: RetryCause,
     ) -> Result<(), EngineError> {
         self.wasted.accumulate(&self.work.since(&plan.mark));
-        self.for_each_component(|c| c.on_reject());
         // A failed solve is a rejected try like any other: the step is cut
         // until the solve converges or the step reaches the minimum. It
         // does not count towards `max_tries`, which bounds the controller's
@@ -1879,9 +1894,19 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
         // MESA stops when the try that failed was at or below the minimum
         // (`dt <= min_timestep_limit` before the cut, evolve.f90:2240).
         let failed = plan.dt;
-        plan.dt = valid_dt(dt, "retry step")?;
+        let next_dt = match valid_dt(dt, "retry step") {
+            Ok(d) => d,
+            Err(e) => {
+                self.pre_remesh = None;
+                self.for_each_component(|c| c.on_reject());
+                return Err(e);
+            }
+        };
+        plan.dt = next_dt;
         plan.last_cause = Some(cause);
         if failed <= self.rails.min_dt {
+            self.pre_remesh = None;
+            self.for_each_component(|c| c.on_reject());
             return Err(EngineError::TimeStepTooSmall {
                 dt: failed,
                 min_dt: self.rails.min_dt,
@@ -1889,11 +1914,36 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             });
         }
         if plan.tries >= self.max_tries {
+            self.pre_remesh = None;
+            self.for_each_component(|c| c.on_reject());
             return Err(EngineError::TooManyTries {
                 tries: self.max_tries,
                 dt: plan.dt,
                 last_cause: plan.last_cause.clone(),
             });
+        }
+        // Restore the pre-remesh snapshot before `on_reject` so rejection
+        // flags recorded by components (e.g. `MesaLimits::rejected`) survive.
+        let restored = if let Some(snap) = self.pre_remesh.take() {
+            self.restore(&snap)?;
+            true
+        } else {
+            false
+        };
+        self.for_each_component(|c| c.on_reject());
+        if restored {
+            self.remap_term = None;
+            self.remesh_start = None;
+            self.step_start.0.clone_from(&self.derived);
+            self.step_start.1.clone_from(&self.products);
+            let _prep = timers::guard(Slot::StepPrepare);
+            let c = &mut self.components;
+            c.physics.prepare(
+                self.state.current(),
+                &self.derived,
+                &mut self.work,
+            )?;
+            c.burn.prepare(self.state.current(), &self.derived)?;
         }
         Ok(())
     }
@@ -2254,24 +2304,34 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
     fn remesh_if_needed(&mut self) -> Result<(), EngineError> {
         self.remap_term = None;
         self.remesh_start = None;
+        self.pre_remesh = None;
         let _whole = timers::guard(Slot::StepRemesh);
-        let c = &mut self.components;
         let planned = {
             let _t = timers::guard(Slot::RemeshPlan);
-            c.mesh.plan(self.state.current(), &self.budget)?
+            self.components
+                .mesh
+                .plan(self.state.current(), &self.budget)?
         };
         if let Some(plan) = planned {
-            carries_u(self.state.current(), c.mesh.carries_cell_velocity())?;
+            carries_u(
+                self.state.current(),
+                self.components.mesh.carries_cell_velocity(),
+            )?;
+            if self.restore_mesh_on_retry {
+                self.pre_remesh = Some(self.capture());
+            }
             let old = {
                 let _t = timers::guard(Slot::RemeshCopy);
                 self.state.current().clone()
             };
+            let c = &mut self.components;
             let (cur, trial) = self.state.split();
             let term = {
                 let _t = timers::guard(Slot::RemeshRemap);
                 c.mesh.remap(&plan, cur, trial, &mut self.work)?
             };
             if c.mesh.last_remap_deferred() {
+                self.pre_remesh = None;
                 return Ok(());
             }
             trial.validate()?;
@@ -3007,6 +3067,7 @@ impl<P: MathPolicy, R: Recipe<P>, E: Extras> Engine<P, R, E> {
             }
         }
         self.state.accept();
+        self.pre_remesh = None;
         self.work.record(WorkEvent::Step, 1);
         let depth = self.components.integrator.predictor_depth();
         if depth > 0 {

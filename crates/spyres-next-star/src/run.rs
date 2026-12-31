@@ -3821,7 +3821,8 @@ fn accepted_verdict(
     )
     .with_phot(phot)
     .with_burn_he_conv(burn_he_conv)
-    .with_first_model(first_model);
+    .with_first_model(first_model)
+    .with_cgrav_surf(cfg.cgrav_surf());
     stops.check(&m, crate::stops::Phase::Accepted)
 }
 
@@ -4000,7 +4001,7 @@ fn step_with_adjust_try<'h>(
     hooks: &mut (dyn crate::hooks::StarHooks + 'h),
     hold_plan: &std::sync::atomic::AtomicBool,
     min_dt: f64,
-    max_retries: u64,
+    max_retries: Option<u64>,
 ) -> Result<StepOutcome, spyres_next_engine::EngineError> {
     use spyres_next_engine::engine::{Prepared, TryResult, TryVerdict};
     struct ResetHold<'a>(&'a std::sync::atomic::AtomicBool);
@@ -4059,12 +4060,14 @@ fn step_with_adjust_try<'h>(
             });
         }
         retries += 1;
-        if retries > max_retries {
-            return Err(spyres_next_engine::EngineError::TooManyTries {
-                tries: u32::try_from(max_retries).unwrap_or(u32::MAX),
-                dt,
-                last_cause: Some(cause),
-            });
+        if let Some(max) = max_retries {
+            if retries > max {
+                return Err(spyres_next_engine::EngineError::TooManyTries {
+                    tries: u32::try_from(max).unwrap_or(u32::MAX),
+                    dt,
+                    last_cause: Some(cause),
+                });
+            }
         }
         dt_try = dt;
     }
@@ -4073,7 +4076,11 @@ fn step_with_adjust_try<'h>(
 fn step_checked<'h>(
     engine: &mut StarEngine,
     stops: &crate::stops::Stops,
-    (species, phot): (&Species, Option<&crate::photosphere::PhotTeff>),
+    (species, phot, cgrav_surf): (
+        &Species,
+        Option<&crate::photosphere::PhotTeff>,
+        f64,
+    ),
     ctl: crate::report::ReportControls,
     cap: Option<f64>,
     redos: &mut Redos,
@@ -4107,7 +4114,8 @@ fn step_checked<'h>(
                             species,
                             ctl,
                         )
-                        .with_phot(phot);
+                        .with_phot(phot)
+                        .with_cgrav_surf(cgrav_surf);
                         match stops.check(&m, crate::stops::Phase::Try) {
                             Ok(crate::stops::Verdict::Redo(_)) => {
                                 redos.stop += 1;
@@ -4410,6 +4418,94 @@ type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 /// next remesh plan.
 type PlanSlot = Arc<std::sync::Mutex<Option<PlanInputs>>>;
 
+/// Chooses [`Start`] and drains `remap_slot` for an accepted step.
+///
+/// With `restore_mesh_on_retry`, try 1 can remesh (advancing `gen_after` and
+/// writing `remap_slot`) and then retry onto the restored pre-remesh mesh,
+/// leaving `engine.remeshed_start()` as `None`. Checking `remeshed_accepted`
+/// ensures that accepted try still measures against `Start::Same(prev)`
+/// instead of `Start::Remeshed` with `None` (which produces `NaN` energy).
+fn accepted_step_start<'a>(
+    prev: &'a State,
+    gen_before: u64,
+    gen_after: u64,
+    remeshed_accepted: bool,
+    remap_slot: Option<&Arc<std::sync::Mutex<Option<RemapRecord>>>>,
+) -> (Start<'a>, Option<RemapRecord>) {
+    let remap_step = if gen_after == gen_before {
+        None
+    } else {
+        let rec = remap_slot.and_then(|r| r.lock().ok()?.take());
+        if remeshed_accepted {
+            rec
+        } else {
+            None
+        }
+    };
+    let start = if remeshed_accepted {
+        Start::Remeshed {
+            old: prev,
+            record: remap_step.clone(),
+        }
+    } else {
+        Start::Same(prev)
+    };
+    (start, remap_step)
+}
+
+/// Validates and applies a [`crate::hooks::StartStepEdit`] to `engine`
+/// through `snapshot`/`restore`.
+fn apply_start_step_edit(
+    engine: &mut StarEngine,
+    edit: &crate::hooks::StartStepEdit,
+) -> Result<(), StarError> {
+    if let Some(m) = edit.inner_m {
+        if !(m.is_finite() && m > 0.0) {
+            return Err(StarError::Hook(format!(
+                "start_step_edit: inner.m must be finite and > 0, got {m}"
+            )));
+        }
+    }
+    if let Some(l) = edit.inner_l {
+        if !(l.is_finite() && l > 0.0) {
+            return Err(StarError::Hook(format!(
+                "start_step_edit: inner.l must be finite and > 0, got {l}"
+            )));
+        }
+    }
+    let mut snap = engine.snapshot();
+    if let Some(m) = edit.inner_m {
+        if edit.keep_mstar {
+            let old_xmstar: f64 = snap.state.dm.iter().sum();
+            let mstar = snap.state.inner.m + old_xmstar;
+            let new_xmstar = mstar - m;
+            if !(old_xmstar.is_finite()
+                && old_xmstar > 0.0
+                && new_xmstar.is_finite()
+                && new_xmstar > 0.0)
+            {
+                return Err(StarError::Hook(format!(
+                    "start_step_edit: keep_mstar failed (mstar={mstar:e}, \
+                     inner_m={m:e}, xmstar={old_xmstar:e} -> {new_xmstar:e})"
+                )));
+            }
+            let f = new_xmstar / old_xmstar;
+            for dm in &mut snap.state.dm {
+                *dm *= f;
+            }
+        }
+        snap.state.inner.m = m;
+    }
+    if let Some(l) = edit.inner_l {
+        snap.state.inner.l = l;
+    }
+    if edit.v_flag.is_some() {
+        crate::velocity::apply_v_flag(edit.v_flag, &mut snap.state);
+    }
+    engine.restore(&snap)?;
+    Ok(())
+}
+
 /// What [`evolve`] shares with the remesher.
 struct MeshHandles {
     /// The count of remeshes: a step that changed it began on another
@@ -4482,6 +4578,10 @@ struct MeshHandles {
     diffusion_core_field: Option<Arc<std::sync::Mutex<Option<f64>>>>,
     injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     rti_alpha: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    /// Shared upper bound (exclusive) of `model_number` for holding the mesh
+    /// after a retry (`restore_mesh_on_retry` +
+    /// `num_steps_to_hold_mesh_after_retry`, `evolve.f90:1971-1972`).
+    hold_until_model: Option<Arc<std::sync::atomic::AtomicU64>>,
 }
 
 /// The star's engine from `start`, the handles it shares with [`evolve`],
@@ -4876,6 +4976,10 @@ fn star_engine(
         .map(|d| Arc::clone(&d.last_core_e_over_amu_g));
     let injected_extra_heat = comps.physics.last_injected_extra_heat.clone();
     let rti_alpha = comps.physics.rti_alpha_slot.clone();
+    let hold_until_model = (cfg.restore_mesh_on_retry
+        && cfg.num_steps_to_hold_mesh_after_retry > 0)
+        .then(|| Arc::new(std::sync::atomic::AtomicU64::new(0)));
+    comps.mesh.hold_until_model.clone_from(&hold_until_model);
     let handles = MeshHandles {
         generation: Arc::clone(&comps.mesh.generation),
         hold_plan: Arc::clone(&comps.mesh.hold_plan),
@@ -4915,6 +5019,7 @@ fn star_engine(
         diffusion_core_field,
         injected_extra_heat,
         rti_alpha,
+        hold_until_model,
     };
     let settings = cfg.engine_settings(species)?;
     let budgeted = settings
@@ -4926,6 +5031,7 @@ fn star_engine(
     let mut engine = Engine::new(comps, NoExtras, start, settings)?;
     engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     engine.set_remesh_refresh(cfg.remesh_refresh);
+    engine.set_restore_mesh_on_retry(cfg.restore_mesh_on_retry);
     engine.set_v_center(cfg.set_v_center.unwrap_or(0.0))?;
     Ok((engine, handles, budgeted))
 }
@@ -5710,6 +5816,10 @@ pub(crate) fn evolve_core_stoppable(
         }
     }
     let (mut history, mut kept) = start_rows(&micro, &start, cfg)?;
+    // Last accepted step's `dt` before `max_years_for_timestep` clips the
+    // upcoming step, matching MESA's `s% dt` in `extras_start_step`
+    // (`run_star_support.f90:194`).
+    let mut prev_dt = start.dt;
     // MESA clips the loaded model's next step to `max_years_for_timestep`
     // (`init.f90:1052-1053`); later steps take it in the controller. The
     // start's history row keeps the step that made it.
@@ -6088,6 +6198,36 @@ pub(crate) fn evolve_core_stoppable(
             .map(|_| crate::rotation::total_angular_momentum(engine.state()));
         let redone_before = *engine.redone_work();
         let backoffs0 = engine.eval_backoffs();
+        if let Some(h) = hooks.as_deref_mut() {
+            if h.edits_start_step() {
+                let kap_base = if let Some((_, (d, _))) = kept.as_ref() {
+                    d.kap.kap.val.last().copied().unwrap_or(f64::NAN)
+                } else {
+                    micro
+                        .evaluate(engine.state())?
+                        .0
+                        .kap
+                        .kap
+                        .val
+                        .last()
+                        .copied()
+                        .unwrap_or(f64::NAN)
+                };
+                let view = crate::hooks::StartStepView {
+                    state: engine.state(),
+                    species: &micro.net.species,
+                    dt: engine.state().dt,
+                    prev_dt,
+                    kap_base,
+                };
+                let start_edit =
+                    h.start_step_edit(&view).map_err(StarError::Hook)?;
+                if !start_edit.is_empty() {
+                    apply_start_step_edit(&mut engine, &start_edit)?;
+                    kept = None;
+                }
+            }
+        }
         let prev = engine.state().clone();
         maybe_reset_cum_e_err(
             cfg.reset_cum_e_err_below_age_yr,
@@ -6188,7 +6328,7 @@ pub(crate) fn evolve_core_stoppable(
             let r = step_checked(
                 &mut engine,
                 &stop_table,
-                (&micro.net.species, phot_teff.as_ref()),
+                (&micro.net.species, phot_teff.as_ref(), cfg.cgrav_surf()),
                 cfg.report,
                 cap,
                 &mut redos,
@@ -6320,12 +6460,14 @@ pub(crate) fn evolve_core_stoppable(
                 s.reason
             }
         });
-        let remap_step =
-            if mesh.generation.load(Ordering::Acquire) == generation {
-                None
-            } else {
-                mesh.remap.as_ref().and_then(|r| r.lock().ok()?.take())
-            };
+        let remeshed_accepted = engine.remeshed_start().is_some();
+        let (start, remap_step) = accepted_step_start(
+            &prev,
+            generation,
+            mesh.generation.load(Ordering::Acquire),
+            remeshed_accepted,
+            mesh.remap.as_ref(),
+        );
         if let Some(slot) = &mesh.rti_alpha {
             let next_alpha = slot
                 .lock()
@@ -6341,14 +6483,6 @@ pub(crate) fn evolve_core_stoppable(
                 )?;
             }
         }
-        let start = if mesh.generation.load(Ordering::Acquire) == generation {
-            Start::Same(&prev)
-        } else {
-            Start::Remeshed {
-                old: &prev,
-                record: remap_step.clone(),
-            }
-        };
         let same_mesh = matches!(start, Start::Same(_));
         let split = accepted_split(
             mesh.op_split.as_ref(),
@@ -6760,6 +6894,14 @@ pub(crate) fn evolve_core_stoppable(
         row.fe_core_infall = report.fe_core_infall()? * 1e-5;
         rec.post_s = t_post.elapsed().as_secs_f64();
         run_retries += row.num_retries;
+        if row.num_retries > 0 {
+            if let Some(slot) = &mesh.hold_until_model {
+                let until = row
+                    .model_number
+                    .saturating_add(cfg.num_steps_to_hold_mesh_after_retry);
+                slot.fetch_max(until, Ordering::Relaxed);
+            }
+        }
         if let Some(max) =
             cfg.max_number_retries.filter(|max| run_retries > *max)
         {
@@ -6924,6 +7066,7 @@ pub(crate) fn evolve_core_stoppable(
             hook_retries = 0;
             hook_retries_model = u64::MAX;
         }
+        prev_dt = rec.dt;
         on_step(&row, &rec, engine.state());
         history.push(row);
         steps.push(rec);
@@ -8474,5 +8617,41 @@ mod mdot_redo_fix_tests {
         let mut x_changed = base.clone();
         x_changed.x.species_mut(0)[1] = 0.25;
         assert!(super::layers_or_comp_changed(&base, &x_changed));
+    }
+
+    #[test]
+    fn accepted_step_start_uses_same_after_restore_mesh_on_retry() {
+        use std::sync::{Arc, Mutex};
+        let prev = State::default();
+        let rec = crate::remesh::RemapRecord {
+            old_e: vec![1.0],
+            ..Default::default()
+        };
+
+        // Try 1 remeshed (advancing generation and filling remap slot), then
+        // retried with restore_mesh_on_retry so accepted try 2 has
+        // remeshed_start() == None. The stale remap record must be drained
+        // and Start::Same(&prev) chosen so measure() never falls into
+        // not_measured (NaN).
+        let slot = Arc::new(Mutex::new(Some(rec.clone())));
+        let (start, drained) =
+            super::accepted_step_start(&prev, 3, 4, false, Some(&slot));
+        assert!(matches!(start, super::Start::Same(_)));
+        assert!(drained.is_none());
+        assert!(slot.lock().expect("lock").is_none());
+
+        // When try 2 actually started from the remeshed state, keep record.
+        let slot2 = Arc::new(Mutex::new(Some(rec)));
+        let (start2, kept) =
+            super::accepted_step_start(&prev, 3, 4, true, Some(&slot2));
+        assert!(matches!(
+            start2,
+            super::Start::Remeshed {
+                record: Some(_),
+                ..
+            }
+        ));
+        assert!(kept.is_some());
+        assert!(slot2.lock().expect("lock").is_none());
     }
 }

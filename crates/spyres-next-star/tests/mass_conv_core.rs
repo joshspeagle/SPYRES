@@ -362,3 +362,76 @@ fn the_core_column_follows_the_mixing_table_by_default_and_names_the_faces_witho
     assert!(out.steps.is_empty(), "{} steps", out.steps.len());
     assert!(out.stop.contains("needs the mixing table"), "{}", out.stop);
 }
+
+#[test]
+fn cut_core_convective_region_reports_top_mass_including_m_center() {
+    use spyres_next_engine::state::{
+        Derived, InnerBoundary, SpeciesMajor, State,
+    };
+    use spyres_next_num::Plain;
+    use spyres_next_star::mixstages::mix_table;
+    use spyres_next_star::mlt::FaceOut;
+
+    let m_center = 1.4 * M_SUN;
+    // Total mass 5.0 Msun: envelope 3.6 Msun split into 4 cells with
+    // cell 0 = 0.093 Msun, so `m[1] = m_center + 3.507 = 4.907 Msun` at
+    // face 1 (the first non-convective face above convective faces 2..=3).
+    let dm = vec![0.093 * M_SUN, 0.500 * M_SUN, 2.000 * M_SUN, 1.007 * M_SUN];
+    let nz = dm.len();
+    let state = State {
+        dm: dm.clone(),
+        ln_rho: vec![0.0; nz],
+        ln_t: vec![16.0; nz],
+        ln_r: vec![24.0; nz],
+        lum: vec![1.0e38; nz],
+        vel: None,
+        u: None,
+        j_rot: None,
+        x: SpeciesMajor::zeros(1, nz),
+        age: 0.0,
+        dt: 1.0,
+        model_number: 1,
+        inner: InnerBoundary {
+            m: m_center,
+            r: 1.0e6,
+            l: 0.0,
+        },
+        fields: Vec::new(),
+    };
+    let mut derived = Derived::default();
+    derived.eos.grad_ad.val = vec![0.4; nz];
+    derived.eos.ln_p.val = vec![20.0; nz];
+    let p = Plain::<Exact>::new;
+    let face_out = FaceOut {
+        grad_rad: p(0.5),
+        grad_t: p(0.4),
+        v_c: p(0.0),
+        d_mix: p(0.0),
+        h_p: p(1.0e10),
+        y: p(0.1),
+    };
+    let prof = vec![
+        (1.0, face_out, N),
+        (1.0, face_out, N),
+        (1.0, face_out, C),
+        (1.0, face_out, C),
+    ];
+    let t = mix_table::<Exact>(
+        &state,
+        &derived,
+        &prof,
+        &[],
+        (1.5, &[]),
+        (&[(1.0, 1.0)], &[]),
+    );
+    let expected_inner = m_center + dm[nz - 1];
+    assert_eq!(t.m[nz - 1], expected_inner);
+    let want = 4.907 * M_SUN;
+    let got = t.mass_conv_core(0.0);
+    assert!(
+        ((got - want) / want).abs() <= 1e-13,
+        "got={} Msun want={} Msun",
+        got / M_SUN,
+        want / M_SUN
+    );
+}

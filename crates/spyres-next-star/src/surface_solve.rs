@@ -43,7 +43,7 @@ use crate::dual::Dual;
 use crate::ledoux_term::I_LN_PGAS;
 use crate::predictive_trial::solve_pgas_t;
 use crate::surface::{
-    t_tau_fixed_at, AtmPoint, SurfaceError, TTau, TTauRelation,
+    t_tau_fixed_cgrav, AtmPoint, SurfaceError, TTau, TTauRelation,
 };
 
 /// The opacity and EOS answers at one atmosphere point.
@@ -157,7 +157,8 @@ fn teff_of(lum: f64, r: f64) -> f64 {
 
 /// `'iterated'`: the uniform-opacity atmosphere at the opacity of its own
 /// surface point (`eval_T_tau_uniform` with `max_iters > 0`) at optical
-/// depth `tau`, at surface luminosity `lum`, `ln r = ln_r` and mass `m`,
+/// depth `tau`, at surface luminosity `lum`, `ln r = ln_r`, mass `m` and
+/// the surface face's gravitational constant `cgrav` ([`crate::cgrav`]),
 /// with `Teff` at the photosphere `r phot` (`phot = 1`: the surface face;
 /// below `tau_factor` 1 inside the model, [`crate::photosphere`]).
 ///
@@ -175,18 +176,18 @@ pub fn iterated(
     (errtol, max_iters): (f64, u32),
     lum: f64,
     (ln_r, phot): (f64, f64),
-    m: f64,
+    (m, cgrav): (f64, f64),
     cell: &OuterCell<'_>,
 ) -> Result<AtmPoint, SurfaceError> {
     type D = Dual<Exact, 3>;
     // Partials in L, ln R and ln kap, as `eval_data` returns them.
     let eval = |kap: f64| {
-        t_tau_fixed_at(
+        t_tau_fixed_cgrav(
             s,
             tau,
             D::var(lum, 0),
             D::var(ln_r, 1).exp(),
-            m,
+            (m, cgrav),
             D::var(Exact::ln(kap), 2).exp(),
             phot,
         )

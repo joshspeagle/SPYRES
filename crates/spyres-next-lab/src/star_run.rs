@@ -3214,6 +3214,23 @@ fn run_inner(
     if cfg.mesa_faces.is_none() {
         cfg.mesa_faces = Some(spyres_next_star::remesh::MesaFaces::default());
     }
+    // Pre-evolve relaxes build their config on demand from the current `cfg`
+    // (after `cfg.set_network(&mod_net)` and any other mutations) with the
+    // case's `other_cgrav` attached, keeping `cfg.cgrav` untouched so
+    // `evolve_hooked` installs `hooks.cgrav()` itself without tripping the
+    // double-source check (`run.rs:5476`).
+    let hook_cgrav = hooks
+        .as_deref()
+        .and_then(StarHooks::cgrav)
+        .filter(|_| cfg.cgrav.is_none())
+        .map(spyres_next_star::cgrav::Cgrav::new);
+    let with_hook_cgrav = |base: &StarConfig| -> StarConfig {
+        let mut c = base.clone();
+        if let Some(cg) = &hook_cgrav {
+            c.cgrav = Some(cg.clone());
+        }
+        c
+    };
     let loaded_mod = match &start_source {
         Some(crate::intake::start::StartSource::SavedMod { spec, .. }) => {
             // The model the case's `extras_controls` builds in place of the
@@ -3389,7 +3406,7 @@ fn run_inner(
             }
             if let Some(rc_spec) = &spec.profile_relaxes.composition {
                 relaxed_start |= run_relax_composition(
-                    &cfg,
+                    &with_hook_cgrav(&cfg),
                     rc_spec,
                     &mut loaded,
                     !relaxed_start,
@@ -3412,7 +3429,8 @@ fn run_inner(
                 )?;
                 // The loaded model is the first model of the run: the
                 // relax's first step does not remesh (`evolve.f90:1883`).
-                let mut rcfg = crate::intake::start::relax_config(&cfg);
+                let mut rcfg =
+                    crate::intake::start::relax_config(&with_hook_cgrav(&cfg));
                 rcfg.first_model_of_run = !relaxed_start;
                 let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
                     &rcfg,
@@ -3437,7 +3455,7 @@ fn run_inner(
             }
             if let Some(rj) = &spec.profile_relaxes.angular_momentum {
                 relaxed_start |= run_relax_angular_momentum(
-                    &cfg,
+                    &with_hook_cgrav(&cfg),
                     rj,
                     &mut loaded,
                     !relaxed_start,
@@ -3448,7 +3466,7 @@ fn run_inner(
             }
             if let Some(re) = &spec.profile_relaxes.entropy {
                 relaxed_start |= run_relax_entropy(
-                    &cfg,
+                    &with_hook_cgrav(&cfg),
                     re,
                     &mut loaded,
                     !relaxed_start,
@@ -3456,6 +3474,64 @@ fn run_inner(
                     &relax_stop_flag,
                     &mut relax_log,
                 )?;
+            }
+            if let Some(rz) = &spec.relax_z {
+                use spyres_next_star::relax::RelaxOp as _;
+                let mut op = spyres_next_star::relax_ops::RelaxZ::new(
+                    rz.new_z, rz.dlnz, rz.minq, rz.maxq,
+                );
+                let mut rcfg =
+                    crate::intake::start::relax_config(&with_hook_cgrav(&cfg));
+                rcfg.first_model_of_run = !relaxed_start;
+                let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
+                    &rcfg,
+                    loaded.state,
+                    &mut op,
+                    Some(&run_txt_path),
+                    Some(&relax_stop_flag),
+                )?;
+                relax_log.extend(ro.progress_lines);
+                relaxed_start |= ro.steps > 0;
+                eprintln!(
+                    "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+                    op.name(),
+                    ro.steps,
+                    ro.wall_s,
+                    ro.stop,
+                    ro.second_attempts.0,
+                    ro.second_attempts.1
+                );
+                loaded.state = ro.final_state;
+                loaded.dt_next = Some(loaded.state.dt);
+            }
+            if let Some(ry) = &spec.relax_y {
+                use spyres_next_star::relax::RelaxOp as _;
+                let mut op = spyres_next_star::relax_ops::RelaxY::new(
+                    ry.new_y, ry.dy, ry.minq, ry.maxq,
+                );
+                let mut rcfg =
+                    crate::intake::start::relax_config(&with_hook_cgrav(&cfg));
+                rcfg.first_model_of_run = !relaxed_start;
+                let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
+                    &rcfg,
+                    loaded.state,
+                    &mut op,
+                    Some(&run_txt_path),
+                    Some(&relax_stop_flag),
+                )?;
+                relax_log.extend(ro.progress_lines);
+                relaxed_start |= ro.steps > 0;
+                eprintln!(
+                    "relax {}: {} steps, wall {:.2} s ({}); second attempts {} ({} converged)",
+                    op.name(),
+                    ro.steps,
+                    ro.wall_s,
+                    ro.stop,
+                    ro.second_attempts.0,
+                    ro.second_attempts.1
+                );
+                loaded.state = ro.final_state;
+                loaded.dt_next = Some(loaded.state.dt);
             }
             if let Some(rm) = &spec.relax_mass {
                 use spyres_next_star::relax::RelaxOp as _;
@@ -3492,7 +3568,8 @@ fn run_inner(
                 op.rho_from_volume = rm.rho_from_volume;
                 // The loaded model is the first model of the run: the
                 // relax's first step does not remesh (`evolve.f90:1883`).
-                let mut rcfg = crate::intake::start::relax_config(&cfg);
+                let mut rcfg =
+                    crate::intake::start::relax_config(&with_hook_cgrav(&cfg));
                 rcfg.first_model_of_run = !relaxed_start;
                 let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
                     &rcfg,
@@ -3525,7 +3602,8 @@ fn run_inner(
                 op.rho_from_volume = ms.rho_from_volume;
                 // A start already at `new_mass` relaxes nothing
                 // (`relax.f90:2219-2224`, [`RelaxOp::skip`]).
-                let mut rcfg = crate::intake::start::relax_config(&cfg);
+                let mut rcfg =
+                    crate::intake::start::relax_config(&with_hook_cgrav(&cfg));
                 rcfg.first_model_of_run = !relaxed_start;
                 let (ro, _) = spyres_next_star::relax::relax_live::<Exact>(
                     &rcfg,
@@ -3549,7 +3627,7 @@ fn run_inner(
                 loaded.dt_next = Some(loaded.state.dt);
             }
             relaxed_start |= relax_surface(
-                &cfg,
+                &with_hook_cgrav(&cfg),
                 &spec.relax_surface,
                 &mut loaded,
                 !relaxed_start,
@@ -3582,7 +3660,7 @@ fn run_inner(
             }
             if let Some(rc_spec) = &spec.profile_relaxes.composition {
                 zams_relaxed |= run_relax_composition(
-                    &cfg,
+                    &with_hook_cgrav(&cfg),
                     rc_spec,
                     &mut lm,
                     !zams_relaxed,
@@ -3593,7 +3671,7 @@ fn run_inner(
             }
             if let Some(rj) = &spec.profile_relaxes.angular_momentum {
                 zams_relaxed |= run_relax_angular_momentum(
-                    &cfg,
+                    &with_hook_cgrav(&cfg),
                     rj,
                     &mut lm,
                     !zams_relaxed,
@@ -3604,7 +3682,7 @@ fn run_inner(
             }
             if let Some(re) = &spec.profile_relaxes.entropy {
                 let _ = run_relax_entropy(
-                    &cfg,
+                    &with_hook_cgrav(&cfg),
                     re,
                     &mut lm,
                     !zams_relaxed,
@@ -3631,7 +3709,10 @@ fn run_inner(
     }
     let loaded_prems = match &start_source {
         Some(crate::intake::start::StartSource::PreMs { req, .. }) => {
-            Some(crate::intake::start::build_and_relax_pre_ms(&cfg, req)?)
+            Some(crate::intake::start::build_and_relax_pre_ms(
+                &with_hook_cgrav(&cfg),
+                req,
+            )?)
         }
         Some(crate::intake::start::StartSource::InitialModel {
             req, ..
@@ -3659,7 +3740,8 @@ fn run_inner(
             } else {
                 let (st, stats) =
                     crate::intake::start::build_and_relax_initial_model(
-                        &cfg, req,
+                        &with_hook_cgrav(&cfg),
+                        req,
                     )?;
                 eprintln!(
                     "create_initial_model: converged in {} shoots, {} FastEos \
@@ -7574,6 +7656,8 @@ mod tests {
                 relax_to_xaccrete: None,
                 profile_relaxes:
                     crate::intake::start::InitialProfileRelaxes::default(),
+                relax_z: None,
+                relax_y: None,
                 path: "m.mod".into(),
                 overrides: StartOverrides::default(),
                 relax_mass: None,

@@ -2510,6 +2510,9 @@ pub struct StarStructure {
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
     pub lnuc_div_l: Option<Arc<AtomicU64>>,
+    /// Central `ln P` (dyn cm^-2) of the last network evaluation (bits of
+    /// an `f64`), for `delta_lgP_cntr_limit` / `delta_lgP_cntr_hard_limit`.
+    pub ln_p_cntr: Option<Arc<AtomicU64>>,
     /// Where each network evaluation writes the burning powers of the
     /// iterate ([`crate::mesa_limits::BurnPowers`]), for
     /// [`crate::mesa_limits::MesaLimits`] (`None`: the limits are off).
@@ -3077,6 +3080,7 @@ impl StarStructure {
             total_work: TotalWork::EndPressure,
             eps_nuc_factor: 1.0,
             lnuc_div_l: None,
+            ln_p_cntr: None,
             burn_powers: None,
             eps_nuc_state: None,
             burn_record: None,
@@ -3233,6 +3237,11 @@ impl StarStructure {
                 .map(|(dm, e)| dm * e)
                 .sum();
             slot.store((lnuc / trial.lum[0]).to_bits(), Ordering::Relaxed);
+        }
+        if let Some(slot) = &self.ln_p_cntr {
+            if let Some(&lp) = ln_p.last() {
+                slot.store(lp.to_bits(), Ordering::Relaxed);
+            }
         }
         if let Some(slot) = &self.burn_powers {
             // `set_power_info` (`report.f90:76-101`).
@@ -3794,6 +3803,7 @@ impl StarStructure {
             Some(sp) => lum / crate::mlt::starspot_alp(sp.fspot, sp.xspot),
             None => lum,
         };
+        let cgrav = crate::cgrav::at(&self.cgrav, 0);
         let key: Vec<u64> = [
             lum,
             ln_r,
@@ -3805,6 +3815,7 @@ impl StarStructure {
             s.tau_factor,
             s.tau_base,
             f64::from(s.relation as u8),
+            cgrav,
         ]
         .into_iter()
         .chain(opacity_key(s.opacity))
@@ -3854,7 +3865,7 @@ impl StarStructure {
                         (errtol, max_iters),
                         lum_atm,
                         (ln_r, phot),
-                        m,
+                        (m, cgrav),
                         &cell,
                     )
                 }

@@ -167,7 +167,7 @@ pub enum TTauOpacity {
     /// `star/private/atm_support.f90:293-317`,
     /// [`crate::surface_solve::iterated`]).
     Iterated {
-        /// `atm_T_tau_errtol`.
+        /// The tolerance solved to ([`Self::iterated`]).
         errtol: f64,
         /// `atm_T_tau_max_iters`.
         max_iters: u32,
@@ -186,7 +186,28 @@ pub enum TTauOpacity {
     },
 }
 
+/// Loosest opacity tolerance the `'iterated'` atmosphere is solved to
+/// (dimensionless, MESA's `|d kap| / (1 + kap)`).
+///
+/// Departure from MESA (`#2205`, proposed): MESA stops at
+/// `atm_T_tau_errtol` (default `1e-7`; `atm/private/
+/// atm_t_tau_uniform.f90`). The number of rounds then changes with the
+/// surface state, `P_surf` jumps by about the tolerance where it does, and
+/// a Newton solve that asks for smaller corrections cycles between the two
+/// sides of the jump at every step size. A tighter setting is kept.
+pub const ITERATED_ERRTOL_MAX: f64 = 1e-10;
+
 impl TTauOpacity {
+    /// The `'iterated'` choice solved to the tighter of `errtol`
+    /// (`atm_T_tau_errtol`) and [`ITERATED_ERRTOL_MAX`].
+    #[must_use]
+    pub const fn iterated(errtol: f64, max_iters: u32) -> Self {
+        Self::Iterated {
+            errtol: errtol.min(ITERATED_ERRTOL_MAX),
+            max_iters,
+        }
+    }
+
     /// MESA's name of the choice (without its parameters).
     #[must_use]
     pub const fn mesa_name(self) -> &'static str {
@@ -786,6 +807,19 @@ mod tests {
             let want = Exact::exp(7.0);
             assert!((got / want - 1.0).abs() < 1e-14, "{ln_p}: {got} {want}");
         }
+    }
+
+    #[test]
+    fn the_iterated_opacity_takes_the_tighter_of_the_setting_and_the_bound() {
+        let tol = |set: f64| match TTauOpacity::iterated(set, 50) {
+            TTauOpacity::Iterated {
+                errtol,
+                max_iters: 50,
+            } => errtol,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(tol(1e-7).to_bits(), super::ITERATED_ERRTOL_MAX.to_bits());
+        assert_eq!(tol(1e-12).to_bits(), 1e-12_f64.to_bits());
     }
 
     #[test]

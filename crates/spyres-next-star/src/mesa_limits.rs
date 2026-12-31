@@ -568,6 +568,14 @@ pub fn abs_dv_div_cs(v_start: &[f64], cs: &[f64]) -> (Vec<f64>, Vec<f64>) {
     (plus, div)
 }
 
+/// A slot for the central EOS pressure `ln P` (dyn cm^-2) of each try,
+/// shared by the structure solve (writer) and [`MesaLimits`] (reader) of
+/// one engine; `None` when the limits are off. NaN until written.
+#[must_use]
+pub fn ln_p_cntr_slot(on: bool) -> Option<Arc<AtomicU64>> {
+    on.then(|| Arc::new(AtomicU64::new(f64::NAN.to_bits())))
+}
+
 /// One check's result: no write to its slot, a ratio, a retry or a stop.
 #[derive(Debug, Clone, PartialEq)]
 enum Ck {
@@ -806,6 +814,8 @@ struct Try<'a> {
     skip: Vec<bool>,
     /// `L_nuc / L_phot` of the try (approximation 2), if passed in.
     lnuc_div_l: Option<f64>,
+    /// Central `ln P` `(new, old)` (dyn cm^-2) for `check_dlgP_cntr_change`.
+    ln_p_cntr: Option<(f64, f64)>,
     /// The try's burning powers (approximation 5), if passed in.
     powers: Option<BurnPowers>,
     /// The last accepted try's, if any.
@@ -841,6 +851,7 @@ const CHECKS: &[(usize, Check)] = &[
     (tlim::DLGL_NUC, |m, t| m.lgl(t, Burn::Nuc)),
     (tlim::DLGTEFF, MesaLimits::dlg_teff),
     (tlim::DLGRHO_CNTR, MesaLimits::dlg_rho_cntr),
+    (tlim::DLGP_CNTR, MesaLimits::dlg_p_cntr),
     (tlim::DLGT_CNTR, MesaLimits::dlg_t_cntr),
     (tlim::DLOG_EPS_NUC, MesaLimits::dlog_eps_nuc),
     (tlim::DLGT_MAX, MesaLimits::dlg_t_max),
@@ -1046,6 +1057,12 @@ pub struct MesaLimits {
     /// The try's sound speeds with the cell velocity `u`, written by the
     /// structure ([`SoundSlot`]).
     sound: Option<SoundSlot>,
+    /// Central `ln P` (dyn cm^-2) of the try, written by the structure solve.
+    ln_p_cntr: Option<Arc<AtomicU64>>,
+    /// The last judged try's central `ln P`, saved on acceptance.
+    pending_ln_p_cntr: Option<f64>,
+    /// The last accepted step's central `ln P` (`lnPeos_start(nz)`).
+    ln_p_cntr_old: Option<f64>,
     /// The cap in a dynamically unstable star; `None` (default): off.
     dynamical: Option<DynamicalCap>,
     /// Model number of the last judged try where [`DynamicalCap`] won.
@@ -1180,6 +1197,9 @@ impl Component for MesaLimits {
         if let Some(p) = self.pending_powers.take() {
             self.powers_old = Some(p);
         }
+        if let Some(lp) = self.pending_ln_p_cntr.take() {
+            self.ln_p_cntr_old = Some(lp);
+        }
         if let Some(model) = self.pending_dynamical_model.take() {
             let mut st = self
                 .dynamical_stats
@@ -1190,8 +1210,8 @@ impl Component for MesaLimits {
     }
 
     /// `[dt_old, ratio_old (0: none), timestep_hold,
-    /// model_number_for_last_retry, started (0 or 1)]` and the old burning
-    /// powers `[nuc, h, he, z, photo]` (NaN: none).
+    /// model_number_for_last_retry, started (0 or 1)]`, the old burning
+    /// powers `[nuc, h, he, z, photo]`, and `ln_p_cntr_old` (NaN: none).
     fn snapshot(&self) -> Vec<f64> {
         let (d, r) = self.old.unwrap_or((0.0, 0.0));
         let p = self.powers_old.unwrap_or(BurnPowers::UNSET);
@@ -1208,14 +1228,15 @@ impl Component for MesaLimits {
             p.he,
             p.z,
             p.photo,
+            self.ln_p_cntr_old.unwrap_or(f64::NAN),
         ];
         v
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
-        let [d, r, h, l, s, nuc, ph, he, z, photo] = data else {
+        let [d, r, h, l, s, nuc, ph, he, z, photo, lp] = data else {
             return Err(format!(
-                "{}: a snapshot has 10 numbers, got {}",
+                "{}: a snapshot has 11 numbers, got {}",
                 self.name(),
                 data.len()
             ));
@@ -1229,6 +1250,8 @@ impl Component for MesaLimits {
         };
         self.powers_old = p.is_finite().then_some(p);
         self.pending_powers = None;
+        self.ln_p_cntr_old = lp.is_finite().then_some(*lp);
+        self.pending_ln_p_cntr = None;
         self.old = (*r > 0.0).then_some((*d, *r));
         #[allow(clippy::cast_possible_truncation)]
         {
@@ -1264,6 +1287,9 @@ impl MesaLimits {
             retry_for_v_above_clight: true,
             lnuc_div_l: None,
             sound: None,
+            ln_p_cntr: None,
+            pending_ln_p_cntr: None,
+            ln_p_cntr_old: None,
             dynamical: None,
             pending_dynamical_model: None,
             dynamical_stats: Arc::new(Mutex::new(DynamicalCapStats::default())),
@@ -1335,6 +1361,15 @@ impl MesaLimits {
     #[must_use]
     pub fn with_lnuc_div_l(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
         self.lnuc_div_l = slot;
+        self
+    }
+
+    /// Takes the central EOS pressure `ln P` (dyn cm^-2) of each try from
+    /// `slot` (bits of an `f64`, NaN until written), which the structure
+    /// solve fills ([`crate::physics::StarStructure::ln_p_cntr`]).
+    #[must_use]
+    pub fn with_ln_p_cntr(mut self, slot: Option<Arc<AtomicU64>>) -> Self {
+        self.ln_p_cntr = slot;
         self
     }
 
@@ -1790,6 +1825,14 @@ impl MesaLimits {
             .filter(BurnPowers::is_finite)
     }
 
+    /// The central `ln P` in the slot, if written and finite.
+    fn ln_p_cntr_now(&self) -> Option<f64> {
+        self.ln_p_cntr
+            .as_ref()
+            .map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
+            .filter(|v| v.is_finite())
+    }
+
     /// The limiting reason (MESA's `dt_why_str`) and the next step (s) of
     /// the last judged try; `("retry", retry step)` after a hard limit.
     #[must_use]
@@ -1859,6 +1902,7 @@ impl MesaLimits {
                 .as_ref()
                 .map(|a| f64::from_bits(a.load(Ordering::Relaxed)))
                 .filter(|v| v.is_finite()),
+            ln_p_cntr: self.ln_p_cntr_now().zip(self.ln_p_cntr_old),
             powers: self.powers_now(),
             powers_old: self.powers_old,
             skip_hard,
@@ -2315,6 +2359,25 @@ impl MesaLimits {
             )
         })?;
         Ok(r < self.controls.lnuc_div_l_zams_limit)
+    }
+
+    /// `check_dlgP_cntr_change` (`timestep.f90:1394-1412`).
+    fn dlg_p_cntr(&self, t: &Try) -> Ck {
+        if self.doing_relax {
+            return Ck::Set(0.0);
+        }
+        let Some((new_lp, old_lp)) = t.ln_p_cntr else {
+            return Ck::Skip;
+        };
+        let c = &self.controls;
+        zero_first(check_change(
+            (new_lp - old_lp) / LN10,
+            c.delta_lgp_cntr_limit,
+            c.delta_lgp_cntr_hard_limit,
+            c.time_delta_coeff,
+            t.skip_hard,
+            "delta_lgP_cntr",
+        ))
     }
 
     /// `check_dlgT_cntr_change` (`timestep.f90:1369-1391`).
@@ -3267,6 +3330,7 @@ impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {
             );
         }
         self.pending_powers = self.powers_now();
+        self.pending_ln_p_cntr = self.ln_p_cntr_now();
         let model = Self::try_model(start);
         let c = &self.controls;
         let skip_hard = {

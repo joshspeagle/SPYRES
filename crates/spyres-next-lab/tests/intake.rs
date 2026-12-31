@@ -1436,7 +1436,6 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
         "max_age_in_days",
         "max_mdot_redo_cnt",
         "iwind_lambda",
-        "restore_mesh_on_retry",
         "solver_test_partials_call_number",
         "scale_max_correction",
     ] {
@@ -1446,6 +1445,11 @@ fn the_evolve_and_solver_controls_are_classed_by_what_mesa_and_the_engine_do() {
             class(&c, name)
         );
     }
+    assert!(
+        matches!(class(&c, "restore_mesh_on_retry"), Class::Honoured(_)),
+        "restore_mesh_on_retry: {:?}",
+        class(&c, "restore_mesh_on_retry")
+    );
     // The engine's own Newton stop and iteration, and its step rules at
     // MESA's default.
     for name in [
@@ -1608,12 +1612,13 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
     );
     // 'iterated' and 'varying' with MESA's defaults
     // (controls.defaults: errtol 1e-7, max_iters 50, max_steps 500) and
-    // as set.
+    // as set; 'iterated' takes the tighter of the setting and 1e-10, a
+    // departure from MESA (`ITERATED_ERRTOL_MAX`).
     for (controls, want) in [
         (
             "  atm_T_tau_opacity = 'iterated'\n",
             TTauOpacity::Iterated {
-                errtol: 1e-7,
+                errtol: 1e-10,
                 max_iters: 50,
             },
         ),
@@ -1621,8 +1626,15 @@ fn the_atmosphere_is_taken_for_t_tau_fixed_and_refused_otherwise() {
             "  atm_T_tau_opacity = 'iterated'\n  atm_T_tau_errtol = 1d-9\n  \
              atm_T_tau_max_iters = 7\n  atm_T_tau_max_steps = 3\n",
             TTauOpacity::Iterated {
-                errtol: 1e-9,
+                errtol: 1e-10,
                 max_iters: 7,
+            },
+        ),
+        (
+            "  atm_T_tau_opacity = 'iterated'\n  atm_T_tau_errtol = 1d-12\n",
+            TTauOpacity::Iterated {
+                errtol: 1e-12,
+                max_iters: 50,
             },
         ),
         (
@@ -1757,7 +1769,7 @@ fn the_table_atmosphere_is_taken_with_its_table_and_off_table_choice_and_refused
                 off_table: t_tau(
                     TTauRelation::Eddington,
                     TTauOpacity::Iterated {
-                        errtol: 1e-7,
+                        errtol: 1e-10,
                         max_iters: 50,
                     },
                 ),
@@ -5059,7 +5071,7 @@ fn relax_to_star_cut_and_relax_max_number_retries_are_honoured() {
         class(&c, "relax_max_number_retries"),
         Class::Honoured(_)
     ));
-    assert_eq!(c.config.relax_max_number_retries, 3000);
+    assert_eq!(c.config.relax_max_number_retries, Some(3000));
     let cut = c.config.star_cut.as_ref().expect("star_cut");
     assert!(cut.enabled);
     assert!(!cut.do_jrot);
@@ -5088,6 +5100,7 @@ fn relax_to_star_cut_and_relax_max_number_retries_are_honoured() {
     ));
     assert!(matches!(
         class(&cb, "relax_max_number_retries"),
-        Class::Refused { .. }
+        Class::Honoured(_)
     ));
+    assert_eq!(cb.config.relax_max_number_retries, None);
 }

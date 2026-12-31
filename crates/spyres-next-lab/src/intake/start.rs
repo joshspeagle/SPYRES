@@ -129,8 +129,13 @@ pub struct SavedModSpec {
     /// Optional pre-evolution mass relaxation (`relax_initial_mass` or
     /// `relax_initial_mass_to_remove_H_env`).
     pub relax_mass: Option<RelaxMassSpec>,
-    /// `relax_initial_mass_scale`, after the mass relaxes and before
-    /// `relax_core` (`run_star_support.f90:2467-2496`).
+    /// `relax_Z` / `relax_initial_Z` (`run_star_support.f90:2386-2401`).
+    /// Runs before `relax_Y` (since `relax_Z` can change `Y`).
+    pub relax_z: Option<RelaxZSpec>,
+    /// `relax_Y` / `relax_initial_Y` (`run_star_support.f90:2403-2418`).
+    pub relax_y: Option<RelaxYSpec>,
+    /// `relax_initial_mass_scale` / `relax_mass_scale`, after the mass
+    /// relaxes and before `relax_core` (`run_star_support.f90:2467-2496`).
     pub relax_mass_scale: Option<RelaxMassScaleSpec>,
     /// Relaxes of `tau_factor` and the irradiation, after the mass's
     /// (`run_star_support.f90:2542-2566`).
@@ -1397,6 +1402,8 @@ pub fn parse_saved_mod(
     let overrides = parse_start_overrides(report)?;
     let relax_to_xaccrete = parse_relax_to_xaccrete(report)?;
     let profile_relaxes = parse_initial_profile_relaxes(case_dir, report)?;
+    let relax_z = parse_relax_z(report)?;
+    let relax_y = parse_relax_y(report)?;
     let relax_mass = parse_relax_mass(report)?;
     let relax_mass_scale = parse_relax_mass_scale(report)?;
     let relax_surface = parse_relax_surface(report, &path)?;
@@ -1405,6 +1412,8 @@ pub fn parse_saved_mod(
         overrides,
         relax_to_xaccrete,
         profile_relaxes,
+        relax_z,
+        relax_y,
         relax_mass,
         relax_mass_scale,
         relax_surface,
@@ -1864,13 +1873,16 @@ pub fn parse_relax_y(report: &Report) -> Result<Option<RelaxYSpec>, String> {
     }))
 }
 
-/// `relax_initial_mass_scale` with `new_mass`, `dlgm_per_step` and
-/// `change_mass_years_for_dt` (`run_star_support.f90:2480-2487`); MESA's
-/// own checks of them are [`spyres_next_star::relax_ops::RelaxMassScale`]'s.
+/// `relax_initial_mass_scale` / `relax_mass_scale` with `new_mass`,
+/// `dlgm_per_step` and `change_mass_years_for_dt`
+/// (`run_star_support.f90:2480-2487`); MESA's own checks of them are
+/// [`spyres_next_star::relax_ops::RelaxMassScale`]'s.
 fn parse_relax_mass_scale(
     report: &Report,
 ) -> Result<Option<RelaxMassScaleSpec>, String> {
-    if !job_bool(report, "relax_initial_mass_scale") {
+    if !(job_bool(report, "relax_initial_mass_scale")
+        || job_bool(report, "relax_mass_scale"))
+    {
         return Ok(None);
     }
     Ok(Some(RelaxMassScaleSpec {
@@ -1985,7 +1997,12 @@ fn validate_common_start_gates(
                 "relax_mass"
                     | "relax_initial_mass"
                     | "relax_initial_mass_to_remove_h_env"
+                    | "relax_mass_scale"
                     | "relax_initial_mass_scale"
+                    | "relax_z"
+                    | "relax_initial_z"
+                    | "relax_y"
+                    | "relax_initial_y"
                     | "relax_initial_tau_factor"
                     | "relax_initial_irradiation"
                     | "relax_initial_core"
@@ -3937,6 +3954,34 @@ mod tests {
         // Without `new_mass` the request is refused by name.
         let e = parse_saved_mod(h, &report(&base[..3])).unwrap_err();
         assert!(e.contains("new_mass"), "{e}");
+        let _ = std::fs::remove_file(dir.join("m.mod"));
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
+    fn relax_mass_scale_relax_z_and_relax_y_parse_on_saved_mod() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres-relax-zy-intake-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join("m.mod"), "dummy").unwrap();
+        let h = &dir.join("inlist_header");
+        let base = [
+            ("load_saved_model", ".true."),
+            ("load_model_filename", "'m.mod'"),
+            ("relax_mass_scale", ".true."),
+            ("new_mass", "5.0d0"),
+            ("relax_z", ".true."),
+            ("new_z", "1d-4"),
+            ("relax_y", ".true."),
+            ("new_y", "0.4d0"),
+        ];
+        let r = report(&base);
+        let spec = parse_saved_mod(h, &r).unwrap().expect("spec");
+        assert!(spec.relax_mass_scale.is_some());
+        assert_eq!(spec.relax_z.expect("z").new_z, 1.0e-4);
+        assert_eq!(spec.relax_y.expect("y").new_y, 0.4);
+        validate_saved_mod_start(&r, Some(&spec), false)
+            .expect("allowed on mod");
         let _ = std::fs::remove_file(dir.join("m.mod"));
         let _ = std::fs::remove_dir(&dir);
     }

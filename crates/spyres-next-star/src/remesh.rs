@@ -988,6 +988,10 @@ pub struct StarMesh {
     /// of a run from a saved or new model, which MESA does not remesh
     /// (`star/private/evolve.f90:1883`, `doing_first_model_of_run`).
     pub skip_first_plan: bool,
+    /// Shared upper bound (exclusive) of `model_number` for holding the mesh
+    /// after a retry (`restore_mesh_on_retry` +
+    /// `num_steps_to_hold_mesh_after_retry`, `evolve.f90:1971-1972`).
+    pub hold_until_model: Option<Arc<AtomicU64>>,
     /// When set, skip planning without consuming `skip_first_plan` (used
     /// on retries inside `step_with_adjust_try`, matching MESA
     /// `evolve.f90:376, 2176-2260`, which calls `do_mesh` on `first_try`
@@ -1308,6 +1312,7 @@ impl StarMesh {
             mesa_merge: false,
             once: false,
             skip_first_plan: false,
+            hold_until_model: None,
             hold_plan: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             defer_large_grav_during_relax: None,
             force_final_remesh: Arc::new(std::sync::atomic::AtomicBool::new(
@@ -4012,6 +4017,14 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         self.ops.clear();
         self.rezone_dm.clear();
         self.amr_pending = None;
+        if let Some(slot) = &self.hold_until_model {
+            let until = slot.load(Ordering::Relaxed);
+            if state.model_number < until {
+                self.held = None;
+                drop(self.plan_inputs.lock().ok().and_then(|mut g| g.take()));
+                return Ok(None);
+            }
+        }
         if self.amr.use_split_merge_amr && self.enabled {
             if self.hold_plan.load(Ordering::Relaxed) {
                 return Ok(None);
@@ -8332,5 +8345,35 @@ mod tests {
                 .clone(),
             mesa_vec
         );
+    }
+
+    #[test]
+    fn hold_until_model_skips_remesh_until_window_expires() {
+        use spyres_next_engine::budget::{ErrorBudget, ErrorSource};
+        use spyres_next_engine::dial::Accuracy;
+        use spyres_next_engine::mesh::Mesh;
+
+        let cfg = crate::StarConfig::new("basic.net", 0.02, 1.0);
+        let micro = crate::run::Micro::new(&cfg).expect("micro");
+        let mut mesh = StarMesh::new(
+            WindMesh::new(true),
+            &micro.eos,
+            Arc::clone(&micro.net),
+            true,
+        );
+        let mut st = State::default();
+        st.model_number = 12;
+        let hold = Arc::new(std::sync::atomic::AtomicU64::new(15));
+        mesh.hold_until_model = Some(Arc::clone(&hold));
+        let budget = ErrorBudget::new(
+            1e-4,
+            Accuracy::One,
+            &[(ErrorSource::Newton, 1.0)],
+        )
+        .expect("budget");
+        assert!(<StarMesh as Mesh<Exact>>::plan(&mut mesh, &st, &budget)
+            .expect("plan held")
+            .is_none());
+        assert_eq!(hold.load(std::sync::atomic::Ordering::Relaxed), 15);
     }
 }

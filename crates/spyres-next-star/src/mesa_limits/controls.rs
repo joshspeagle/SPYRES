@@ -596,11 +596,6 @@ const OFF_RULES: &[OffRule] = &[
         "the specific internal energy of each cell is not passed to the limits",
     ),
     (
-        &["delta_lgp_cntr_limit", "delta_lgp_cntr_hard_limit"],
-        |c| both_off(c.delta_lgp_cntr_limit, c.delta_lgp_cntr_hard_limit),
-        "the central EOS pressure is not passed to the limits",
-    ),
-    (
         &["delta_lgl_nuc_cat_limit", "delta_lgl_nuc_cat_hard_limit"],
         |c| both_off(c.delta_lgl_nuc_cat_limit, c.delta_lgl_nuc_cat_hard_limit),
         "luminosity by burning category is not passed to the limits",

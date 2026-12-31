@@ -54,6 +54,7 @@ controls	burn_steps_hard_limit	net_burn	passed	12m_s5	5	-	PASS
 controls	burn_steps_limit	net_burn	fail_no_change	12m_s15	15	-	FAIL_NO_CHANGE
 controls	calculate_brunt_b	mixing_overshoot	fail_no_change	1.3M_ms	10	-	FAIL_NO_CHANGE
 controls	calculate_brunt_n2	mixing_overshoot	fail_no_change	1.3M_ms	10	-	FAIL_NO_CHANGE
+controls	center_avg_value_dq	start_misc	skipped	tzo	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	center_r_lower_limit	stops_limits	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
 controls	cgs_thermal_diffusion_eta_full_off	diffusion	passed	wd_diff	10	-	PASS
 controls	cgs_thermal_diffusion_eta_full_on	diffusion	passed	wd_diff	10	-	PASS
@@ -474,6 +475,7 @@ controls	mesh_dlogx_dlogp_full_on	mesh_remesh	fail_no_change	1.3M_ms	10	-	FAIL_N
 controls	mesh_logx_min_for_extra	mesh_remesh	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	mesh_logx_species	mesh_remesh	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
 controls	mesh_max_allowed_ratio	mesh_remesh	refused_by_name	1.3M_ms	10	-	REFUSED_BY_NAME
+controls	mesh_min_dlnr	mesh_remesh	skipped	tzo	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	mesh_ok_to_merge	mesh_remesh	passed	1.3M_ms	10	-	PASS
 controls	min_abs_du_div_cs_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	min_abs_u_div_cs_for_dt_div_min_dr_div_cs_limit	solver_timestep	skipped	hse_riemann	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
@@ -525,6 +527,7 @@ controls	non_nuc_neu_factor	net_burn	passed	12m_s5	5	-	PASS
 controls	num_accretion_species	mass_loss_winds	fail_rc	timing	5	-	FAIL_RC
 controls	num_cells_for_smooth_brunt_b	mixing_overshoot	fail_no_change	1.3M_ms	10	-	FAIL_NO_CHANGE
 controls	num_cells_for_smooth_gradl_composition_term	mixing_overshoot	fail_no_change	16M_tams_15	5	-	FAIL_NO_CHANGE
+controls	num_steps_to_hold_mesh_after_retry	mesh_remesh	skipped	tzo	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	okay_to_reduce_gradt_excess	mixing_overshoot	fail_no_change	16M_tams_25	5	-	FAIL_NO_CHANGE
 controls	okay_to_remesh	mesh_remesh	passed	timing	5	-	PASS
 controls	okay_to_remove_mixing_singleton	mixing_overshoot	fail_no_change	16M_tams_25	5	-	FAIL_NO_CHANGE
@@ -583,6 +586,7 @@ controls	remove_embedded_semiconvection	mixing_overshoot	fail_no_change	semiconv
 controls	remove_mixing_glitches	mixing_overshoot	passed	16M_tams_10	10	-	PASS
 controls	remove_small_d_limit	mixing_overshoot	passed	16M_tams_10	10	-	PASS
 controls	report_max_infall_inside_fe_core	stops_limits	fail_no_change	12m_s5	5	-	FAIL_NO_CHANGE
+controls	restore_mesh_on_retry	mesh_remesh	skipped	tzo	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	retry_hold	timestep_solver	passed	timing_10	10	-	PASS
 controls	rgb_to_agb_wind_switch	mass_loss_winds	fail_no_change	c13_pocket	5	-	FAIL_NO_CHANGE
 controls	rotational_mdot_boost_fac	rotation	pass_weak	16M_tams_10	10	-	PASS_WEAK
@@ -719,6 +723,7 @@ controls	surf_avg_tau	rotation	skipped	relax_composition_j_entropy	5	SKIPPED_NEW
 controls	surf_avg_tau_min	rotation	skipped	relax_composition_j_entropy	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	surf_omega_div_omega_crit_limit	rotation	fail_rc	accreted_material_j	5	rc 0/1 split: 0.095 hit 12 tries; mdot_redo rejected the try	FAIL_RC
 controls	surf_omega_div_omega_crit_tol	rotation	fail_rc	accreted_material_j	5	rc 1/1: both 0.08/0.001 at 0.095 hit 12 tries; mdot_redo rejected the try	FAIL_RC
+controls	surface_avg_abundance_dq	start_misc	skipped	tzo	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	t_function1_weight	binary_rsp_other	fail_base_rc	timing	5	-	FAIL_BASE_RC
 controls	t_mix_limit	mixing_overshoot	pass_weak	timing_10	10	-	PASS_WEAK
 controls	tcenter_max_for_sig_min_factor_full_off	binary_rsp_other	pass_weak	12m_s5	5	-	PASS_WEAK
@@ -783,6 +788,7 @@ controls	use_tdc_enthalpy_flux_limiter	enforced_invariant	cannot_matter	timing	5
 controls	use_time_centered_eps_grav	start_misc	passed	timing	5	-	PASS
 controls	use_type2_opacities	eos_kap	refused_by_name	timing	5	-	REFUSED_BY_NAME
 controls	use_zero_pgas_outer_bc	enforced_invariant	cannot_matter	timing	5	crates/spyres-next-lab/src/intake/table.rs:1254 enforced OFF_SWITCHES invariant (.false. only)	CANNOT_MATTER_BY_CODE
+controls	v_surf_div_v_esc_limit	stops_limits	skipped	tzo	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	van_loon_scaling_factor	mass_loss_winds	passed	c13_pocket	5	-	PASS
 controls	varcontrol_dt_limit_ratio_hard_max	timestep_solver	fail_no_change	timing_10	10	-	FAIL_NO_CHANGE
 controls	varcontrol_target	timestep_solver	passed	timing_10	10	-	PASS

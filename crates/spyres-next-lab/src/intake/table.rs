@@ -981,9 +981,10 @@ pub(crate) const START_ONLY: &[&str] = &[
     "extra_mass_retained_by_remove_h_env",
     "new_mass",
     "lg_max_abs_mdot",
-    // `relax_initial_mass_scale` with its step and time scale
-    // (`run_star_support.f90:2480-2487`, `relax.f90:2195-2336`).
+    // `relax_initial_mass_scale` / `relax_mass_scale` with its step and time
+    // scale (`run_star_support.f90:2480-2487`, `relax.f90:2195-2336`).
     "relax_initial_mass_scale",
+    "relax_mass_scale",
     "dlgm_per_step",
     "change_mass_years_for_dt",
     // `relax_Z` / `relax_initial_Z` and `relax_Y` / `relax_initial_Y`
@@ -1325,8 +1326,6 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("do_conv_premix", "off at its default (evolve.f90:609)"),
     ("premix_omega", "acts only with rotation (evolve.f90:648, struct_burn_mix.f90:235-243)"),
     ("use_split_merge_amr", "off at its default (evolve.f90:1975)"),
-    ("restore_mesh_on_retry", "off at its default (evolve.f90:1971, 2190)"),
-    ("num_steps_to_hold_mesh_after_retry", "acts only with restore_mesh_on_retry (evolve.f90:1971-1972)"),
     ("op_split_burn_min_t", "acts only with op_split_burn (evolve.f90:1221-1225)"),
     ("max_timestep_hi_t_limit", "acts only when positive (evolve.f90:705)"),
     ("hi_t_max_years_for_timestep", "acts only with max_timestep_hi_T_limit > 0 (evolve.f90:705-709)"),
@@ -1732,7 +1731,19 @@ fn atmosphere(
         },
         "atm_t_tau_opacity" => match t_tau_opacity(v, &opacity)? {
             OpacityChoice::Known(TTauOpacity::Fixed) => Class::Honoured("the outer cell's current opacity (star/private/atm_support.f90:283-284)".to_owned()),
-            OpacityChoice::Known(o) => Class::Honoured(format!("{} (star/private/atm_support.f90:293-336)", o.describe())),
+            OpacityChoice::Known(o) => {
+                // Said here too: the tolerance may be MESA's default, which
+                // has no line of its own.
+                let set = real(v.get(g, "atm_t_tau_errtol", 1));
+                let max = spyres_next_star::surface::ITERATED_ERRTOL_MAX;
+                let note = match (o, set) {
+                    (TTauOpacity::Iterated { .. }, Some(e)) if e > max => {
+                        format!("; atm_T_tau_errtol {e:e} TIGHTENED to {max:e}, a departure from MESA")
+                    }
+                    _ => String::new(),
+                };
+                Class::Honoured(format!("{} (star/private/atm_support.f90:293-336){note}", o.describe()))
+            }
             OpacityChoice::Unknown => refused("atm_t_tau_opacity", "not one of 'fixed', 'iterated' and 'varying'"),
         },
         // Read by the opacity choices that use them; MESA does not read
@@ -1745,7 +1756,10 @@ fn atmosphere(
                     | ("atm_t_tau_max_steps", "varying")
             );
             let val = real(v.get(g, name, 1))?;
-            Class::Honoured(if used {
+            let floor = spyres_next_star::surface::ITERATED_ERRTOL_MAX;
+            Class::Honoured(if used && name == "atm_t_tau_errtol" && opacity == "iterated" && val > floor {
+                format!("{val:e} TIGHTENED to {floor:e} (atm_T_tau_opacity 'iterated'; a departure from MESA: at the setting the surface pressure jumps with the number of rounds and the Newton solve can cycle)")
+            } else if used {
                 format!("{val} (atm_T_tau_opacity '{opacity}')")
             } else {
                 format!("{val}: not read under atm_T_tau_opacity '{opacity}' (star/private/atm_support.f90:280-336)")
@@ -1921,10 +1935,10 @@ fn t_tau_opacity(v: &dyn Values, name: &str) -> Option<OpacityChoice> {
     };
     Some(match name {
         "fixed" => OpacityChoice::Known(TTauOpacity::Fixed),
-        "iterated" => OpacityChoice::Known(TTauOpacity::Iterated {
-            errtol: real(v.get(g, "atm_t_tau_errtol", 1))?,
-            max_iters: count("atm_t_tau_max_iters")?,
-        }),
+        "iterated" => OpacityChoice::Known(TTauOpacity::iterated(
+            real(v.get(g, "atm_t_tau_errtol", 1))?,
+            count("atm_t_tau_max_iters")?,
+        )),
         "varying" => OpacityChoice::Known(TTauOpacity::Varying {
             errtol: real(v.get(g, "atm_t_tau_errtol", 1))?,
             max_steps: count("atm_t_tau_max_steps")?,
@@ -2610,6 +2624,11 @@ pub const NAMED: &[(&str, &str)] = &[
     ("controls", "mesh_max_allowed_ratio"),
     ("controls", "p_function_weight"),
     ("controls", "t_function1_weight"),
+    ("controls", "mesh_min_dlnr"),
+    ("controls", "restore_mesh_on_retry"),
+    ("controls", "num_steps_to_hold_mesh_after_retry"),
+    ("controls", "surface_avg_abundance_dq"),
+    ("controls", "center_avg_value_dq"),
     ("controls", "include_l_in_correction_limits"),
     ("controls", "xa_function_species"),
     ("controls", "xa_function_weight"),
@@ -5791,6 +5810,57 @@ pub fn classify(
                 ))
             }
         }
+        "mesh_min_dlnr" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x >= 0.0 {
+                cfg.mesh_min_dlnr = x;
+                Class::Honoured(format!(
+                    "mesh_min_dlnR = {x:e} (mesh_plan.f90:511, 833)"
+                ))
+            } else {
+                refused(name, "must be finite and >= 0")
+            }
+        }
+        "restore_mesh_on_retry" => {
+            let on = flag(get(name))?;
+            cfg.restore_mesh_on_retry = on;
+            Class::Honoured(format!(
+                "restore_mesh_on_retry = {on} (evolve.f90:1971-1972, 2192)"
+            ))
+        }
+        "num_steps_to_hold_mesh_after_retry" => {
+            let Some(n) =
+                int_val(get(name)).and_then(|x| u64::try_from(x).ok())
+            else {
+                return Some(refused(name, "expected non-negative integer"));
+            };
+            cfg.num_steps_to_hold_mesh_after_retry = n;
+            Class::Honoured(format!(
+                "num_steps_to_hold_mesh_after_retry = {n} (evolve.f90:1971-1972)"
+            ))
+        }
+        "surface_avg_abundance_dq" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x > 0.0 && x <= 1.0 {
+                cfg.report.surface_avg_abundance_dq = x;
+                Class::Honoured(format!(
+                    "surface_avg_abundance_dq = {x:e} (star_utils.f90:3626)"
+                ))
+            } else {
+                refused(name, "must be finite and in (0, 1]")
+            }
+        }
+        "center_avg_value_dq" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x > 0.0 && x <= 1.0 {
+                cfg.report.center_avg_value_dq = x;
+                Class::Honoured(format!(
+                    "center_avg_value_dq = {x:e} (report.f90:125, star_utils.f90:3644)"
+                ))
+            } else {
+                refused(name, "must be finite and in (0, 1]")
+            }
+        }
         "include_l_in_correction_limits" => {
             let on = flag(get(name))?;
             cfg.include_l_in_correction_limits = on;
@@ -5961,17 +6031,16 @@ pub fn classify(
         }
         "relax_max_number_retries" => {
             let n = real(get(name))?;
-            if !n.is_finite() || n < 0.0 {
-                return Some(refused(name, "must be finite and >= 0"));
+            if !n.is_finite() {
+                return Some(refused(name, "must be finite"));
             }
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             {
-                cfg.relax_max_number_retries = n as u64;
+                cfg.relax_max_number_retries = (n >= 0.0).then_some(n as u64);
             }
-            Class::Honoured(format!(
-                "relax retry cap {} (relax.rs; relax.f90:3990)",
-                cfg.relax_max_number_retries
-            ))
+            Class::Honoured(
+                "relax retry cap; no limit below 0 (relax.f90:3990)".to_owned(),
+            )
         }
         "max_number_retries" => {
             let n = real(get(name))?;
@@ -6496,6 +6565,17 @@ pub fn classify(
                 refused(name, "must be in (0, 1]")
             }
         }
+        "min_xa_hard_limit" => {
+            let x = real(get(name))?;
+            if x.is_finite() && x <= 0.0 {
+                cfg.xa_limits.min_xa_hard_limit = x;
+                Class::Honoured(format!(
+                    "min_xa_hard_limit = {x:e} (star_utils.f90:3162, solver_support.f90:680,1384)"
+                ))
+            } else {
+                refused(name, "must be finite and <= 0")
+            }
+        }
         n if XA_LIMITS.contains(&n) => {
             if at_default(n) {
                 Class::Honoured("MESA's mass-fraction limits (xa_limits)".to_owned())
@@ -6702,6 +6782,66 @@ mod tests {
         )
         .expect("classified");
         assert!(matches!(cls_g, Class::Refused { .. }), "{cls_g:?}");
+    }
+
+    #[test]
+    fn min_dlnr_hold_mesh_avg_dq_min_xa_and_relax_retries_parse() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let mut stops = CaseStops::default();
+        let mut map = HashMap::new();
+        map.insert(
+            ("controls", "t_function1_weight"),
+            ControlValue::Float(175.0),
+        );
+        map.insert(("controls", "mesh_min_dlnr"), ControlValue::Float(1.0e-8));
+        map.insert(
+            ("controls", "restore_mesh_on_retry"),
+            ControlValue::Logical(true),
+        );
+        map.insert(
+            ("controls", "num_steps_to_hold_mesh_after_retry"),
+            ControlValue::Integer(2),
+        );
+        map.insert(
+            ("controls", "surface_avg_abundance_dq"),
+            ControlValue::Float(1.0e-1),
+        );
+        map.insert(
+            ("controls", "center_avg_value_dq"),
+            ControlValue::Float(1.0e-13),
+        );
+        map.insert(
+            ("controls", "relax_max_number_retries"),
+            ControlValue::Integer(-1),
+        );
+        map.insert(
+            ("controls", "min_xa_hard_limit"),
+            ControlValue::Float(-5.0e-5),
+        );
+        let vals = FakeValues(map);
+        for key in [
+            "t_function1_weight",
+            "mesh_min_dlnr",
+            "restore_mesh_on_retry",
+            "num_steps_to_hold_mesh_after_retry",
+            "surface_avg_abundance_dq",
+            "center_avg_value_dq",
+            "relax_max_number_retries",
+            "min_xa_hard_limit",
+        ] {
+            let cls =
+                classify("controls", key, &vals, &mut cfg, &mut stops, false)
+                    .expect("classified");
+            assert!(matches!(cls, Class::Honoured(_)), "{key}: {cls:?}");
+        }
+        assert_eq!(cfg.mesh_t_weight, 175.0);
+        assert_eq!(cfg.mesh_min_dlnr, 1.0e-8);
+        assert!(cfg.restore_mesh_on_retry);
+        assert_eq!(cfg.num_steps_to_hold_mesh_after_retry, 2);
+        assert_eq!(cfg.report.surface_avg_abundance_dq, 1.0e-1);
+        assert_eq!(cfg.report.center_avg_value_dq, 1.0e-13);
+        assert_eq!(cfg.relax_max_number_retries, None);
+        assert_eq!(cfg.xa_limits.min_xa_hard_limit, -5.0e-5);
     }
 }
 

@@ -2732,3 +2732,37 @@ fn dynamical_cap_stats_track_accept_redo_and_restore() {
         }
     );
 }
+
+#[test]
+fn delta_lgp_cntr_limit_tracks_old_and_retries_on_hard_limit() {
+    let (a, b) = pair();
+    let mut c = MesaLimitControls::default();
+    c.delta_lgp_cntr_limit = 0.1;
+    c.delta_lgp_cntr_hard_limit = 0.25;
+    let slot = Arc::new(AtomicU64::new((10.0 * LN10).to_bits()));
+    let mut lim = mk(c).with_ln_p_cntr(Some(Arc::clone(&slot)));
+    lim.pending_ln_p_cntr = Some(10.0 * LN10);
+    lim.on_accept(&a);
+
+    // 0.15 dex change exceeds soft limit (0.1) -> ratio = 1.5.
+    slot.store((10.15 * LN10).to_bits(), Ordering::Relaxed);
+    match lim.evaluate(&a, &b, 1.0, false, false) {
+        Outcome::Ratios(r) => {
+            assert!((r[tlim::DLGP_CNTR] - 1.5).abs() < 1.0e-12);
+        }
+        other => panic!("expected Ratios, got {other:?}"),
+    }
+
+    // 0.30 dex change exceeds hard limit (0.25) -> retry.
+    slot.store((10.30 * LN10).to_bits(), Ordering::Relaxed);
+    assert!(matches!(
+        lim.evaluate(&a, &b, 1.0, false, false),
+        Outcome::Retry(_)
+    ));
+
+    // Snapshot/restore preserves ln_p_cntr_old.
+    let snap = Component::snapshot(&lim);
+    let mut back = mk(MesaLimitControls::default());
+    Component::restore(&mut back, &snap).unwrap();
+    assert_eq!(back.ln_p_cntr_old, Some(10.0 * LN10));
+}

@@ -700,3 +700,69 @@ fn newton_converges_when_the_surface_crosses_a_margin_edge_between_iterations()
         }
     }
 }
+
+#[test]
+fn iterated_atmosphere_with_double_cgrav_matches_double_mass() {
+    let (start, _cfg, micro) = toy();
+    let (d0, _) = micro.evaluate(&start).expect("microphysics");
+    let atm_micro = AtmMicro::new(
+        micro.eos.fast().cloned().expect("fast EOS"),
+        micro.kap.clone(),
+    );
+    let s = TTau {
+        relation: TTauRelation::Eddington,
+        tau_base: TTauRelation::Eddington.tau_base(),
+        opacity: TTauOpacity::iterated(1e-7, 50),
+        pextra_factor: 1.0,
+        tau_factor: 1.0,
+        surface_no_mixing: false,
+    };
+    let ns = start.x.n_species();
+    let xa: Vec<f64> = (0..ns).map(|i| start.x.get(i, 0)).collect();
+    let cell = spyres_next_star::surface_solve::OuterCell {
+        xa: &xa,
+        ln_rho: start.ln_rho[0],
+        ln_t: start.ln_t[0],
+        kap_start: d0.kap.kap.val[0],
+    };
+    let mass = start.inner.m + start.dm.iter().sum::<f64>();
+    let g0 = spyres_next_star::consts::G;
+    let pt_2g = spyres_next_star::surface_solve::iterated(
+        &atm_micro,
+        &s,
+        s.tau_base,
+        (spyres_next_star::surface::ITERATED_ERRTOL_MAX, 50),
+        start.lum[0],
+        (start.ln_r[0], 1.0),
+        (mass, 2.0 * g0),
+        &cell,
+    )
+    .expect("iterated with 2*G");
+    let pt_2m = spyres_next_star::surface_solve::iterated(
+        &atm_micro,
+        &s,
+        s.tau_base,
+        (spyres_next_star::surface::ITERATED_ERRTOL_MAX, 50),
+        start.lum[0],
+        (start.ln_r[0], 1.0),
+        (2.0 * mass, g0),
+        &cell,
+    )
+    .expect("iterated with 2*M");
+    for i in 0..3 {
+        assert!(
+            (pt_2g.ln_t[i] - pt_2m.ln_t[i]).abs()
+                <= 1e-13 * pt_2m.ln_t[i].abs().max(1.0),
+            "ln_t[{i}]: 2G={} vs 2M={}",
+            pt_2g.ln_t[i],
+            pt_2m.ln_t[i]
+        );
+        assert!(
+            (pt_2g.ln_p[i] - pt_2m.ln_p[i]).abs()
+                <= 1e-13 * pt_2m.ln_p[i].abs().max(1.0),
+            "ln_p[{i}]: 2G={} vs 2M={}",
+            pt_2g.ln_p[i],
+            pt_2m.ln_p[i]
+        );
+    }
+}

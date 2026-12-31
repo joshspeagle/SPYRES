@@ -76,10 +76,11 @@ pub struct RelaxControls {
     pub mixing: bool,
     /// `relax_max_number_retries` (`controls.defaults`, `300`): the relax
     /// fails on the model whose rejected tries take the relax's count past
-    /// it. MESA's other `relax_*` solver controls (tolerances, gold
-    /// tolerances) set its own Newton targets, which this engine does not
-    /// share, so they are not taken.
-    pub max_retries: u64,
+    /// it; `None` (negative value in MESA, `relax.f90:3990`,
+    /// `evolve.f90:2259`) means no limit. MESA's other `relax_*` solver
+    /// controls (tolerances, gold tolerances) set its own Newton targets,
+    /// which this engine does not share, so they are not taken.
+    pub max_retries: Option<u64>,
     /// `restore_at_end`: the age, model number and next step are put back.
     pub restore_at_end: bool,
     /// Whether the operation's `before_evolve` calls `setup_before_relax`
@@ -103,7 +104,7 @@ impl RelaxControls {
             max_timestep_factor: 2.0,
             burn_composition: false,
             mixing: true,
-            max_retries: 300,
+            max_retries: Some(300),
             restore_at_end: true,
             setup_before_relax: true,
         }
@@ -303,7 +304,7 @@ struct Driver<'o> {
     op: &'o mut dyn RelaxOp,
     cfg: StarConfig,
     max_steps: Option<u64>,
-    max_retries: u64,
+    max_retries: Option<u64>,
     retries: u64,
     pending: StepEdit,
     end: Option<Result<(), String>>,
@@ -340,12 +341,14 @@ impl StarHooks for Driver<'_> {
             cfg: &self.cfg,
         };
         self.retries += view.row.num_retries;
-        if self.retries > self.max_retries {
-            self.end = Some(Err(format!(
-                "{} rejected tries, more than relax_max_number_retries {}",
-                self.retries, self.max_retries
-            )));
-            return Ok(StepAction::Terminate(RELAX_END.to_owned()));
+        if let Some(max) = self.max_retries {
+            if self.retries > max {
+                self.end = Some(Err(format!(
+                    "{} rejected tries, more than relax_max_number_retries {max}",
+                    self.retries
+                )));
+                return Ok(StepAction::Terminate(RELAX_END.to_owned()));
+            }
         }
         let mut edit = RelaxEdit::default();
         let action = self.op.check(&v, &mut edit)?;
@@ -1011,6 +1014,9 @@ pub fn relax_live<P: MathPolicy>(
         .map_err(|e| StarError::Model(format!("{name}: {e}")))?;
     let (mut run_cfg, swapped) = relax_config(&run_cfg, &ctl);
     if let Some(rc) = &run_cfg.receipts {
+        op.record_op_receipts(rc);
+    }
+    if let Some(rc) = &cfg.receipts {
         op.record_op_receipts(rc);
     }
     for line in &swapped {

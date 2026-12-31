@@ -323,6 +323,59 @@ impl PhotTeff {
             (tau_factor, self.tau_base),
         )))
     }
+
+    /// Photospheric radius (cm) of `state` at the `tau_factor` now;
+    /// `None` when that is at least 1, where it is the surface face's.
+    ///
+    /// # Errors
+    /// When the opacity of a cell cannot be evaluated.
+    pub fn radius_of(
+        &self,
+        state: &spyres_next_engine::state::State,
+    ) -> Result<Option<f64>, String> {
+        use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
+        let tau_factor = self
+            .live
+            .as_ref()
+            .map_or(self.tau_factor, |l| l.get().tau_factor);
+        if tau_factor >= 1.0 {
+            return Ok(None);
+        }
+        let b = crate::physics::thermo_batch(&self.species, state);
+        let mut kap = spyres_next_engine::micro::KapOut::default();
+        eval_chunked::<spyres_next_num::Exact, _>(
+            &Arc::new(self.kap.clone()),
+            spyres_next_engine::micro::BatchKey::new(state.model_number, 7),
+            &b,
+            &mut kap,
+            &mut Vec::new(),
+            &mut spyres_next_num::CostCounters::default(),
+            DEFAULT_CHUNK,
+        )
+        .map_err(|e| format!("the photosphere's opacity: {e}"))?;
+        let r: Vec<f64> = state
+            .ln_r
+            .iter()
+            .map(|v| spyres_next_num::Exact::exp(*v))
+            .collect();
+        let rmid = crate::rotation_hook::rmid::<spyres_next_num::Exact>(
+            &r,
+            state.inner.r,
+        );
+        let m = crate::rotation::enclosed_masses(state);
+        Ok(Some(
+            photosphere::<spyres_next_num::Exact>(
+                &r,
+                &m,
+                &state.dm,
+                &kap.kap.val,
+                &rmid,
+                (tau_factor, self.tau_base),
+                (state.inner.r, state.inner.m),
+            )
+            .r,
+        ))
+    }
 }
 
 /// MESA's `use_T_tau_gradr_factor` for the convective mixing's own

@@ -794,6 +794,7 @@ python_name = "controls.atm_t_tau_errtol"
 status = "ported"
 transform = "identity"
 evidence = "case:astero/astero_adipls case:astero/astero_gyre case:astero/example_astero"
+notes = "Departure from MESA 26.4.1 (dep-atm-t-tau-iterated-errtol, proposed-v030, crates/spyres-next-star/src/surface.rs::ITERATED_ERRTOL_MAX): under atm_T_tau_opacity = 'iterated', MESA (atm/private/atm_t_tau_uniform.f90, eval_T_tau_uniform) stops its opacity loop when |d kap| < atm_T_tau_errtol (1 + kap) (default 1e-7), where round-count jumps cause P_surf jumps and Newton cycling (tzo model 5 stuck at 4.7e-5). SPYRES solves to the tighter of the setting and 1e-10 and reports this in intake; 'fixed' and 'varying' are unchanged. Evidence: crates/spyres-next-star/src/surface.rs::the_iterated_opacity_takes_the_tighter_of_the_setting_and_the_bound."
 issues = []
 
 [[rows]]

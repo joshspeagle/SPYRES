@@ -287,7 +287,7 @@ fn the_iterated_and_varying_atmospheres_match_the_frozen_atmosphere_with_the_sam
                         (errtol, iters),
                         *l,
                         (*ln_r, 1.0),
-                        *m,
+                        (*m, spyres_next_star::consts::G),
                         &cell,
                     )
                     .expect("ours");

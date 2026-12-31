@@ -504,11 +504,18 @@ fn decision4_saved_mod_validation_and_refusals() {
         .err()
         .expect("relax_initial_mass without new_mass must be refused");
     assert!(err.to_string().contains("new_mass"), "{err}");
-    check_refused(
-        "relax_z",
-        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  relax_initial_z = .true.\n/\n",
-        "relax_initial_z",
-    );
+    // relax_initial_z runs from a saved model, but not without a valid
+    // target: MESA's default new_z = -1 is outside [0, 1].
+    let p_rz = tmp.join("inlist_relax_z");
+    std::fs::write(
+        &p_rz,
+        "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  relax_initial_z = .true.\n/\n&controls\n/\n",
+    )
+    .expect("write");
+    let err_rz = CaseConfig::read(&p_rz, &mesa)
+        .err()
+        .expect("relax_initial_z without new_z must be refused");
+    assert!(err_rz.to_string().contains("new_z"), "{err_rz}");
     std::fs::write(
         tmp.join("inlist_near_zams_nonzero"),
         "&star_job\n  load_saved_model = .true.\n  load_model_filename = 'ok.mod'\n  near_zams_relax_omega_div_omega_crit = .true.\n  new_omega_div_omega_crit = 0.3\n/\n&controls\n/\n",

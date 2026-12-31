@@ -81,9 +81,16 @@ pub(crate) fn classify(
             "controls only warnings for unhooked default run_star_extras \
              routines",
         )),
-        ("controls", "pulse_data_format" | "add_atmosphere_to_pulse_data") => {
-            Some(pulse(v))
-        }
+        ("star_job", "disable_pgstar_during_relax_flag") => Some(Class::Inert(
+            "pgstar display control; the engine does not run pgstar",
+        )),
+        (
+            "controls",
+            "pulse_data_format"
+            | "add_atmosphere_to_pulse_data"
+            | "add_center_point_to_pulse_data"
+            | "add_double_points_to_pulse_data",
+        ) => Some(pulse(v)),
         ("controls", n) if SUPERAD.contains(&n) => {
             (!on(v, "controls", "use_superad_reduction")).then_some(
                 Class::Inert(

@@ -1283,6 +1283,27 @@ pub trait StarHooks {
         &[]
     }
 
+    /// Whether [`Self::start_step_edit`] may modify the state before a step
+    /// begins (MESA's `extras_start_step`); `false` (the default) skips
+    /// start-of-step opacity evaluation and snapshotting.
+    fn edits_start_step(&self) -> bool {
+        false
+    }
+
+    /// Optional state mutation applied before the step begins (MESA's
+    /// `extras_start_step`). Only called when [`Self::edits_start_step`] is
+    /// `true`.
+    ///
+    /// # Errors
+    /// Returns an error message when computing the edit fails.
+    fn start_step_edit(
+        &mut self,
+        view: &StartStepView<'_>,
+    ) -> Result<StartStepEdit, String> {
+        let _ = view;
+        Ok(StartStepEdit::default())
+    }
+
     /// Optional external linear pulsation analysis replacing `LINA` on a fresh
     /// `RSP` model (`other_rsp_linear_analysis`).
     ///
@@ -1453,6 +1474,52 @@ impl StepEdit {
             && self.star_cut_k.is_none()
             && self.star_cut_flags.is_none()
             && self.hydro_mode.is_none()
+    }
+}
+
+/// Inputs handed to [`StarHooks::start_step_edit`] at the start of a step
+/// (MESA's `extras_start_step`).
+#[derive(Debug, Clone, Copy)]
+pub struct StartStepView<'a> {
+    /// Current model state before the step.
+    pub state: &'a State,
+    /// Network species table.
+    pub species: &'a Species,
+    /// Next step size `dt` (`s`).
+    pub dt: f64,
+    /// Previous accepted step's size `dt` (`s`, MESA's `s% dt` when
+    /// `extras_start_step` runs at `run_star_support.f90:194` before
+    /// `prepare_for_new_step`). On step 1 this is `start.dt`.
+    pub prev_dt: f64,
+    /// Opacity of the innermost cell (`cm^2 g^-1`, MESA's `s% opacity(s% nz)`).
+    pub kap_base: f64,
+}
+
+/// What [`StarHooks::start_step_edit`] changes before the step begins.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StartStepEdit {
+    /// Updated inner-boundary mass `inner.m` (`g`); must be finite and `> 0`.
+    pub inner_m: Option<f64>,
+    /// When `true` and `inner_m` is set, hold total star mass
+    /// `mstar = inner.m + sum(dm)` constant by rescaling envelope cell masses
+    /// to `xmstar = mstar - inner_m` (preserving `q`, matching
+    /// `s% xmstar = s% mstar - s% M_center`).
+    pub keep_mstar: bool,
+    /// Updated inner-boundary luminosity `inner.l` (`erg s^-1`); must be
+    /// finite and `> 0`.
+    pub inner_l: Option<f64>,
+    /// Optional change to the face velocity flag (`Some(true)` enables `v_flag`
+    /// with zero initial velocities if absent; `Some(false)` clears it).
+    pub v_flag: Option<bool>,
+}
+
+impl StartStepEdit {
+    /// Whether the edit changes nothing.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.inner_m.is_none()
+            && self.inner_l.is_none()
+            && self.v_flag.is_none()
     }
 }
 

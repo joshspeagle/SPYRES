@@ -1018,6 +1018,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "center_avg_value_dq",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5853",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "center_r_lower_limit",
         used_at: "crates/spyres-next-star/src/stops.rs:286",
     },
@@ -2948,6 +2953,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "mesh_min_dlnr",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5813",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "mesh_ok_to_merge",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2381",
     },
@@ -3178,6 +3188,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "num_steps_to_hold_mesh_after_retry",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5831",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "okay_to_reduce_gradt_excess",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2198",
     },
@@ -3380,6 +3395,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "report_max_infall_inside_fe_core",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:2286",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "restore_mesh_on_retry",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5824",
     },
     UnreceiptedControl {
         group: "controls",
@@ -3953,6 +3973,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
     },
     UnreceiptedControl {
         group: "controls",
+        name: "surface_avg_abundance_dq",
+        used_at: "crates/spyres-next-lab/src/intake/table.rs:5842",
+    },
+    UnreceiptedControl {
+        group: "controls",
         name: "surf_omega_div_omega_crit_limit",
         used_at: "crates/spyres-next-lab/src/intake/rotation.rs:1188",
     },
@@ -4165,6 +4190,11 @@ pub const UNRECEIPTED_HONOURED: &[UnreceiptedControl] = &[
         group: "controls",
         name: "use_zero_pgas_outer_bc",
         used_at: "crates/spyres-next-lab/src/intake/table.rs:1211",
+    },
+    UnreceiptedControl {
+        group: "controls",
+        name: "v_surf_div_v_esc_limit",
+        used_at: "crates/spyres-next-star/src/stops.rs:290",
     },
     UnreceiptedControl {
         group: "controls",

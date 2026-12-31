@@ -434,8 +434,9 @@ pub struct StarConfig {
         Option<Arc<crate::relax_profiles::EntropyRelaxHeat>>,
     /// Controls for `do_relax_to_star_cut` (`remove_shells.f90:1024-1404`).
     pub star_cut: Option<crate::relax_profiles::StarCutControls>,
-    /// `relax_max_number_retries` (`controls.defaults`, `300`).
-    pub relax_max_number_retries: u64,
+    /// MESA's `relax_max_number_retries` (`controls.defaults`, `300`);
+    /// `None` (negative value in MESA, `relax.f90:3990`) means no limit.
+    pub relax_max_number_retries: Option<u64>,
     /// Winds through the engine's conservative remap with a homologous
     /// starting guess ([`WindMesh::engine_remap`]).
     pub wind_engine_remap: bool,
@@ -516,6 +517,16 @@ pub struct StarConfig {
     /// ([`crate::remesh::MeshControls::merge_if_dlnr_too_small`]; `false`,
     /// MESA's default).
     pub mesh_merge_if_dlnr_too_small: bool,
+    /// MESA's `mesh_min_dlnR` in the remesher
+    /// ([`crate::remesh::MeshControls::min_dlnr`]; default `1e-9`).
+    pub mesh_min_dlnr: f64,
+    /// MESA's `restore_mesh_on_retry` (`evolve.f90:1971-1972, 2192`).
+    pub restore_mesh_on_retry: bool,
+    /// MESA's `num_steps_to_hold_mesh_after_retry` (`evolve.f90:1971-1972`).
+    pub num_steps_to_hold_mesh_after_retry: u64,
+    /// MESA's mass-fraction limits in the composition solve
+    /// ([`crate::xa_limits::XaLimits`], `solver_support.f90:680,1384`).
+    pub xa_limits: crate::xa_limits::XaLimits,
     /// The composition of accreted matter when it is not the surface's
     /// (`accrete_same_as_surface = .false.`): MESA's
     /// `get_xa_for_accretion` from these controls
@@ -1300,7 +1311,7 @@ impl StarConfig {
             live: None,
             entropy_relax_heat: None,
             star_cut: None,
-            relax_max_number_retries: 300,
+            relax_max_number_retries: Some(300),
             wind_engine_remap: true,
             external_mass_change: false,
             wind_mass_rule: crate::wind_mesh::WindMassRule::MesaThreeRegion,
@@ -1454,6 +1465,10 @@ impl StarConfig {
             screening_mode: spyres_next_net::ScreeningMode::Chugunov,
             max_number_retries: None,
             mesh_merge_if_dlnr_too_small: false,
+            mesh_min_dlnr: crate::remesh::MeshControls::default().min_dlnr,
+            restore_mesh_on_retry: false,
+            num_steps_to_hold_mesh_after_retry: 0,
+            xa_limits: crate::xa_limits::XaLimits::default(),
             accretion: None,
             mesh_no_split_thin: false,
             remap_ln_t_fault: 0.0,
@@ -1717,6 +1732,7 @@ impl StarConfig {
         face_sig: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
         floor_faces: Option<crate::mesa_limits::FloorFaces>,
         lnuc_div_l: Option<Arc<std::sync::atomic::AtomicU64>>,
+        ln_p_cntr: Option<Arc<std::sync::atomic::AtomicU64>>,
         burn_powers: Option<crate::mesa_limits::PowerSlot>,
         net: &Arc<StarNetwork>,
     ) -> crate::mesa_limits::MesaLimits {
@@ -1727,6 +1743,7 @@ impl StarConfig {
             Arc::clone(&net.species),
         )
         .with_lnuc_div_l(lnuc_div_l)
+        .with_ln_p_cntr(ln_p_cntr)
         .with_burn_powers(burn_powers)
         .with_nuc_drop(face_sig, Some(Arc::clone(net)))
         .with_split_burn(self.op_split_burn_min_t)
@@ -1742,6 +1759,7 @@ impl StarConfig {
     ) -> Composer {
         let mut composer = Composer::new(Arc::clone(net), self.x_floor);
         composer.safeguards = self.safeguards.clone();
+        composer.xa_limits = self.xa_limits;
         composer.lte = self.burn_lte;
         composer.corrector = self.corrector.is_on() && self.coupled_composition;
         // The stop belongs to the method (`#2226`).
@@ -2401,6 +2419,7 @@ impl StarConfig {
         mesh.controls.t_weight = self.mesh_t_weight;
         mesh.controls.merge_if_dlnr_too_small =
             self.mesh_merge_if_dlnr_too_small;
+        mesh.controls.min_dlnr = self.mesh_min_dlnr;
         mesh.controls.no_split_thin = self.mesh_no_split_thin;
         mesh.controls.conv_bdy = self.mesh_conv_bdy;
         // `delta_log_eps_nuc_limit` / `delta_log_eps_nuc_hard_limit` need
@@ -2505,6 +2524,7 @@ impl StarConfig {
         });
         composer.op_split.clone_from(&op_split);
         let lnuc_div_l = crate::mesa_limits::lnuc_slot(self.mesa_limits);
+        let ln_p_cntr = crate::mesa_limits::ln_p_cntr_slot(self.mesa_limits);
         let neg_xa_retry = self
             .mesa_limits
             .then(|| Arc::new(std::sync::atomic::AtomicBool::new(false)));
@@ -2780,6 +2800,7 @@ impl StarConfig {
                 }
                 s.eps_nuc_factor = self.structure_eps_nuc_factor;
                 s.lnuc_div_l.clone_from(&lnuc_div_l);
+                s.ln_p_cntr.clone_from(&ln_p_cntr);
                 s.burn_powers.clone_from(&burn_powers);
                 s.eps_nuc_state.clone_from(&eps_nuc_state);
                 s.burn_record.clone_from(&composer.burn_record);
@@ -2829,6 +2850,7 @@ impl StarConfig {
                     face_sig.clone(),
                     floor_faces.clone(),
                     lnuc_div_l,
+                    ln_p_cntr,
                     burn_powers,
                     &net,
                 )
@@ -3372,7 +3394,11 @@ impl StarConfig {
         let surface_ok = matches!(
             &self.surface,
             crate::surface::Surface::TTau(t)
-                if t.opacity == crate::surface::TTauOpacity::Fixed
+                if matches!(
+                    t.opacity,
+                    crate::surface::TTauOpacity::Fixed
+                        | crate::surface::TTauOpacity::Iterated { .. }
+                )
         );
         let refused = [
             (self.rotation.is_some(), "rotation"),
@@ -3386,7 +3412,8 @@ impl StarConfig {
             ),
             (
                 !surface_ok,
-                "a surface other than T_tau with 'fixed' opacity",
+                "a surface other than T_tau with 'fixed' or 'iterated' \
+                 opacity",
             ),
         ];
         match refused.iter().find(|(on, _)| *on) {
@@ -3624,6 +3651,10 @@ impl StarConfig {
             screening_mode,
             max_number_retries,
             mesh_merge_if_dlnr_too_small,
+            mesh_min_dlnr,
+            restore_mesh_on_retry,
+            num_steps_to_hold_mesh_after_retry,
+            xa_limits,
             accretion,
             mesh_no_split_thin,
             remap_ln_t_fault,
@@ -3905,6 +3936,13 @@ impl StarConfig {
                 "mesh_merge_if_dlnr_too_small",
                 d(mesh_merge_if_dlnr_too_small),
             ),
+            ("mesh_min_dlnr", d(mesh_min_dlnr)),
+            ("restore_mesh_on_retry", d(restore_mesh_on_retry)),
+            (
+                "num_steps_to_hold_mesh_after_retry",
+                d(num_steps_to_hold_mesh_after_retry),
+            ),
+            ("xa_limits", d(xa_limits)),
             ("accretion", d(accretion)),
             ("mesh_no_split_thin", d(mesh_no_split_thin)),
             ("remap_ln_t_fault", d(remap_ln_t_fault)),
