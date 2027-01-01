@@ -2334,6 +2334,67 @@ fn max_adj_ratio(dm: &[f64]) -> f64 {
         .fold(1.0_f64, f64::max)
 }
 
+/// For each energy group emitted by a `Rezone(k, m, n)` cluster, returns
+/// `(local_start, len, degen_old_cell)`: non-degenerate new cells emit one
+/// single-cell group `(j, 1, None)`; each contiguous run of new cells
+/// overlapping any degenerate old cell (`degen_mask[k + idx] == true`) is
+/// pooled into one group `(start, len, Some(old_cell))` so `solve_energy`
+/// applies a single common `d ln T` shift while preserving the carried
+/// `ln_t` profile (`#2462`).
+fn rezone_group_spans(
+    old_dm: &[f64],
+    k: usize,
+    m: usize,
+    new_dm: &[f64],
+    degen_mask: Option<&[bool]>,
+) -> Vec<(usize, usize, Option<usize>)> {
+    let n = new_dm.len();
+    let mut fo = Vec::with_capacity(m + 1);
+    fo.push(0.0);
+    for i in 0..m {
+        fo.push(fo[i] + old_dm[k + i]);
+    }
+    let mut spans: Vec<(usize, usize, Option<usize>)> = Vec::with_capacity(n);
+    let mut run: Option<(usize, usize, usize)> = None;
+    let mut top = 0.0;
+    let mut oi = 0;
+    for (j, &w_dm) in new_dm.iter().enumerate() {
+        let bot = if j + 1 == n { fo[m] } else { top + w_dm };
+        while oi + 1 < m && fo[oi + 1] <= top {
+            oi += 1;
+        }
+        let mut degen_src: Option<usize> = None;
+        if let Some(ds) = degen_mask {
+            let mut idx = oi;
+            while idx < m && fo[idx] < bot {
+                let lo = fo[idx].max(top);
+                let hi = fo[idx + 1].min(bot);
+                if hi > lo && ds[k + idx] {
+                    degen_src = Some(k + idx);
+                    break;
+                }
+                idx += 1;
+            }
+        }
+        if let Some(src) = degen_src {
+            match &mut run {
+                Some((_, len, _)) => *len += 1,
+                None => run = Some((j, 1, src)),
+            }
+        } else {
+            if let Some((start, len, src)) = run.take() {
+                spans.push((start, len, Some(src)));
+            }
+            spans.push((j, 1, None));
+        }
+        top = bot;
+    }
+    if let Some((start, len, src)) = run.take() {
+        spans.push((start, len, Some(src)));
+    }
+    spans
+}
+
 /// Old cell (0-based) containing the outer face of each new cell in a
 /// `Rezone(k, m, n)` cluster.
 fn rezone_comes_from(
@@ -4164,7 +4225,13 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         if let (DegenerateRemap::Mesa, Some(d)) =
             (self.controls.degenerate, degenerate.as_deref())
         {
-            self.keep_degenerate_ln_t(from, &mut out, &groups, d);
+            self.keep_degenerate_ln_t(
+                from,
+                &mut out,
+                &groups,
+                d,
+                self.last_degen_splits.as_deref(),
+            );
             let mut on = d.iter();
             groups.retain(|_| !on.next().copied().unwrap_or(false));
         }
@@ -4189,6 +4256,7 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
         if std::env::var("STAR_REMESH_DEBUG").is_ok() {
             if let Some(ds) = self.last_degen_splits.as_deref() {
                 let mut gidx = 0_usize;
+                let mut rz = 0_usize;
                 for op in &self.ops {
                     match *op {
                         CellOp::Keep(_) => {}
@@ -4262,8 +4330,16 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
                         CellOp::Split(_, n) if self.controls.split_slopes => {
                             gidx += n;
                         }
-                        CellOp::Rezone(_, _, n) => {
-                            gidx += n;
+                        CellOp::Rezone(k, m, _) => {
+                            gidx += rezone_group_spans(
+                                &self.old_dm,
+                                k,
+                                m,
+                                &self.rezone_dm[rz],
+                                Some(ds),
+                            )
+                            .len();
+                            rz += 1;
                         }
                         CellOp::Split(_, _) | CellOp::Merge(_, _) => {
                             gidx += 1;
@@ -4512,26 +4588,26 @@ impl<P: MathPolicy> Mesh<P> for StarMesh {
 }
 
 impl StarMesh {
-    /// Per-old-cell mask of degenerate splits (`eta >= REMAP_ETA_LIMIT`,
-    /// `CellOp::Split(k, n)` with `n >= 2`) under [`DegenerateRemap::Pe`]
-    /// with [`MeshControls::split_slopes`] enabled. Returns `Ok(None)` when
-    /// inactive or when the plan has no multi-child splits (zero extra EOS
-    /// calls).
+    /// Per-old-cell mask of degenerate cells (`eta >= REMAP_ETA_LIMIT`)
+    /// inside multi-child splits (with [`MeshControls::split_slopes`]) and
+    /// `Rezone` stretches under [`DegenerateRemap::Pe`]. Returns `Ok(None)`
+    /// when inactive or when the plan has none (zero extra EOS calls).
     fn degenerate_split_mask(
         &self,
         from: &State,
     ) -> Result<Option<Vec<bool>>, EngineError> {
-        if self.controls.degenerate != DegenerateRemap::Pe
-            || !self.controls.split_slopes
-        {
+        if self.controls.degenerate != DegenerateRemap::Pe {
             return Ok(None);
         }
         let mut parents: Vec<usize> = self
             .ops
             .iter()
-            .filter_map(|op| match *op {
-                CellOp::Split(k, n) if n >= 2 => Some(k),
-                _ => None,
+            .flat_map(|op| match *op {
+                CellOp::Split(k, n) if self.controls.split_slopes && n >= 2 => {
+                    k..k + 1
+                }
+                CellOp::Rezone(k, m, _) => k..k + m,
+                _ => 0..0,
             })
             .collect();
         if parents.is_empty() {
@@ -4611,12 +4687,13 @@ impl StarMesh {
                 }
                 CellOp::Split(k, _) | CellOp::Merge(k, _) => old.push(k),
                 CellOp::Rezone(k, m, _) => {
-                    old.extend(rezone_comes_from(
-                        &from.dm,
-                        k,
-                        m,
-                        &self.rezone_dm[rz],
-                    ));
+                    let rdm = &self.rezone_dm[rz];
+                    let cf = rezone_comes_from(&from.dm, k, m, rdm);
+                    let spans =
+                        rezone_group_spans(&from.dm, k, m, rdm, degen_splits);
+                    for (start, _, degen_src) in spans {
+                        old.push(degen_src.unwrap_or(cf[start]));
+                    }
                     rz += 1;
                 }
             }
@@ -4664,13 +4741,25 @@ impl StarMesh {
         out: &mut State,
         groups: &[(usize, usize, f64)],
         degenerate: &[bool],
+        degen_splits: Option<&[bool]>,
     ) {
         let mut at = 0;
+        let mut rz = 0_usize;
         for op in &self.ops {
             match *op {
                 CellOp::Keep(_) => {}
                 CellOp::Split(_, n) if self.controls.split_slopes => at += n,
-                CellOp::Rezone(_, _, n) => at += n,
+                CellOp::Rezone(k, m, _) => {
+                    at += rezone_group_spans(
+                        &self.old_dm,
+                        k,
+                        m,
+                        &self.rezone_dm[rz],
+                        degen_splits,
+                    )
+                    .len();
+                    rz += 1;
+                }
                 CellOp::Merge(..) => at += 1,
                 CellOp::Split(k, _) => {
                     if degenerate[at] {
@@ -4804,6 +4893,8 @@ impl StarMesh {
                 CellOp::Rezone(k, m, n) => {
                     let rdm = &self.rezone_dm[rz];
                     rz += 1;
+                    let spans =
+                        rezone_group_spans(&from.dm, k, m, rdm, degen_splits);
                     let mut fo = Vec::with_capacity(m + 1);
                     fo.push(0.0);
                     for i in 0..m {
@@ -4814,14 +4905,22 @@ impl StarMesh {
                     // guard as sloped splits (`#2225`, `#2383`, `#2462`).
                     let first = at;
                     let (mut d_all, mut e_all, mut w_all) = (0.0, 0.0, 0.0);
-                    let mut top = 0.0;
-                    let mut oi = 0;
-                    for (j, &w_dm) in rdm.iter().enumerate() {
-                        let bot = if j + 1 == n { fo[m] } else { top + w_dm };
-                        while oi + 1 < m && fo[oi + 1] <= top {
-                            oi += 1;
-                        }
-                        if !skip(at) {
+                    let mut cell_top = vec![0.0; n + 1];
+                    for j in 0..n {
+                        cell_top[j + 1] = if j + 1 == n {
+                            fo[m]
+                        } else {
+                            cell_top[j] + rdm[j]
+                        };
+                    }
+                    for (start, len, _) in spans {
+                        if !skip(at) && len == 1 {
+                            let top = cell_top[start];
+                            let bot = cell_top[start + 1];
+                            let mut oi = 0;
+                            while oi + 1 < m && fo[oi + 1] <= top {
+                                oi += 1;
+                            }
                             let (mut pe_sum, mut w_sum) = (0.0, 0.0);
                             let mut idx = oi;
                             while idx < m && fo[idx] < bot {
@@ -4842,7 +4941,6 @@ impl StarMesh {
                             w_all += out.dm[i_new];
                         }
                         at += 1;
-                        top = bot;
                     }
                     if w_all > 0.0 {
                         let max = e_all / w_all * cap;
@@ -5257,6 +5355,7 @@ impl StarMesh {
                         })
                         .collect();
                     let mut xs = vec![0.0; ns];
+                    let mut cell_e = Vec::with_capacity(n);
                     let (mut top, mut oi) = (0.0, 0usize);
                     for (j, &w_dm) in rdm.iter().enumerate() {
                         let bot = if j + 1 == n { fo[m] } else { top + w_dm };
@@ -5309,8 +5408,19 @@ impl StarMesh {
                         for (s, &xv) in xs.iter().enumerate() {
                             out.x.set(s, first + j, xv / w_sum);
                         }
-                        groups.push((first + j, 1, e));
+                        cell_e.push(e);
                         top = bot;
+                    }
+                    // Non-degenerate new cells keep one group per cell (part B);
+                    // each contiguous run overlapping any degenerate old cell
+                    // is pooled into one group solving a single common `d ln T`
+                    // shift (`#2462`).
+                    for (start, len, _) in
+                        rezone_group_spans(&from.dm, k, m, rdm, degen_splits)
+                    {
+                        let e_sum: f64 =
+                            cell_e[start..start + len].iter().sum();
+                        groups.push((first + start, len, e_sum));
                     }
                 }
             }
@@ -9234,5 +9344,218 @@ mod tests {
         assert_eq!(jn[0], j_old[0]);
         assert_eq!(jn[4], j_old[4]);
         assert_eq!(&jn[1..=3], &baseline[1..=3]);
+    }
+
+    #[test]
+    fn rezone_degenerate_pooled_dlnt_avoids_per_cell_fermi_collapse() {
+        // 4 equal cells of an isothermal (T = 1e6 K) degenerate gas:
+        // e(v, T) = K v^{-2/3} + 0.5 a T^2 v^{2/3}, e_th / e_F = 1e-4.
+        let t0 = 1.0e6_f64;
+        let k_f = 1.0e16_f64; // K * v0^{-2/3} = 1e16 erg/g
+        let a_th = 1.0e12_f64 / (t0 * t0); // c_v * T = a * T^2 * v0^{2/3} = 1e12 erg/g
+        let eos_fn = |ln_rho: f64, ln_t: f64| -> (f64, f64) {
+            let v = (-ln_rho).exp();
+            let t = ln_t.exp();
+            let v23 = v.powf(2.0 / 3.0);
+            let e_f = k_f / v23;
+            let e_th = 0.5 * a_th * t * t * v23;
+            (e_f + e_th, 2.0 * e_th) // d e / d ln T = a T^2 v^{2/3} = 2 e_th
+        };
+        let mut mesh = test_mesh();
+        let nz = 4usize;
+        let mut st = minimal_state(nz);
+        st.dm = vec![1.0e30; nz];
+        st.inner.m = 1.0e32;
+        st.inner.r = 1.0e9;
+        let vs: [f64; 4] = [1.0, 1.05, 1.20, 1.50];
+        st.ln_rho = vs.iter().map(|v| -v.ln()).collect();
+        st.ln_t = vec![t0.ln(); nz];
+        let mut r3 = vec![0.0; nz];
+        let mut acc = st.inner.r.powi(3);
+        for i in (0..nz).rev() {
+            acc += (3.0 / (4.0 * std::f64::consts::PI)) * vs[i] * st.dm[i];
+            r3[i] = acc;
+        }
+        st.ln_r = r3.iter().map(|v| v.ln() / 3.0).collect();
+        let ns = mesh.net.species.n();
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for i in 0..nz {
+            st.x.set(0, i, 0.5);
+            st.x.set(1, i, 0.5);
+        }
+        let old_e: Vec<f64> = (0..nz)
+            .map(|i| eos_fn(st.ln_rho[i], st.ln_t[i]).0)
+            .collect();
+        mesh.ops =
+            vec![CellOp::Keep(0), CellOp::Rezone(1, 2, 2), CellOp::Keep(3)];
+        mesh.rezone_dm = vec![vec![0.7e30, 1.3e30]];
+        mesh.old_dm = st.dm.clone();
+        mesh.old_e = old_e.clone();
+        let eval_mock = &mut |_key: BatchKey,
+                              b: &ThermoBatch|
+         -> Result<EosOut, super::EngineError> {
+            let mut out = EosOut::default();
+            out.e.val = vec![0.0; b.ln_t.len()];
+            out.e.d_ln_t = vec![0.0; b.ln_t.len()];
+            for i in 0..b.ln_t.len() {
+                let (ev, de) = eos_fn(b.ln_rho[i], b.ln_t[i]);
+                out.e.val[i] = ev;
+                out.e.d_ln_t[i] = de;
+            }
+            Ok(out)
+        };
+        // Baseline (per-cell, no degenerate mask — matches 1568ed54d):
+        // cell 1 gets target < e_F(v_new), so per-cell solve cannot match T.
+        let (mut out_old, groups_old) =
+            mesh.reconstruct(&st, 4, None).expect("reconstruct old");
+        assert_eq!(groups_old.len(), 2);
+        let old_res = mesh.solve_energy_with_eval(
+            &mut out_old,
+            &groups_old,
+            |_| {},
+            eval_mock,
+        );
+        let cell0_ef = eos_fn(out_old.ln_rho[1], -100.0).0;
+        let cell0_target = groups_old[0].2 / out_old.dm[1];
+        let cell1_ef = eos_fn(out_old.ln_rho[2], -100.0).0;
+        let cell1_target = groups_old[1].2 / out_old.dm[2];
+        let cv_t = a_th * t0 * t0;
+        eprintln!(
+            "DEGEN_OLD groups={} cell0_d_over_cvt={:+.2} cell1_d_over_cvt={:+.2} solve_ok={}",
+            groups_old.len(),
+            (cell0_target - cell0_ef) / cv_t,
+            (cell1_target - cell1_ef) / cv_t,
+            old_res.is_ok(),
+        );
+        assert!(
+            cell0_target < cell0_ef || cell1_target < cell1_ef,
+            "baseline cell should fall below e_F (prove 1568ed54d failure)"
+        );
+        assert!(
+            old_res.is_err(),
+            "baseline per-cell solve unexpectedly succeeded"
+        );
+
+        // Pooled d ln T rule (degen_mask = true on all 4 cells):
+        let mask = [true; 4];
+        let (mut out_new, groups_new) = mesh
+            .reconstruct(&st, 4, Some(&mask))
+            .expect("reconstruct new");
+        assert_eq!(
+            groups_new.len(),
+            1,
+            "contiguous degenerate run must pool into 1 group"
+        );
+        assert_eq!(groups_new[0].0, 1);
+        assert_eq!(groups_new[0].1, 2);
+        mesh.solve_energy_with_eval(
+            &mut out_new,
+            &groups_new,
+            |_| {},
+            eval_mock,
+        )
+        .expect("pooled degenerate solve must converge");
+        let e_old_tot: f64 = (1..=2).map(|i| st.dm[i] * old_e[i]).sum();
+        let e_new_tot: f64 = (1..=2)
+            .map(|j| {
+                out_new.dm[j] * eos_fn(out_new.ln_rho[j], out_new.ln_t[j]).0
+            })
+            .sum();
+        let e_err = ((e_new_tot - e_old_tot) / e_old_tot).abs();
+        let dln_t = out_new.ln_t[1] - t0.ln();
+        eprintln!(
+            "DEGEN_NEW groups={} dln_t={dln_t:+.4} e_err={e_err:.3e} T_new={:.3e}",
+            groups_new.len(),
+            out_new.ln_t[1].exp(),
+        );
+        assert!(e_err <= 1e-12, "pooled total energy error {e_err:.3e}");
+        assert!((out_new.ln_t[1] - out_new.ln_t[2]).abs() <= 1e-14);
+        assert!(
+            out_new.ln_t[1].exp() >= t0 * 0.5,
+            "T collapsed: {:.3e}",
+            out_new.ln_t[1].exp()
+        );
+    }
+
+    #[test]
+    fn rezone_mixed_stretch_across_eta_limit_keeps_monotone_t_and_part_b() {
+        let mut mesh = test_mesh();
+        let nz = 6usize;
+        let mut st = minimal_state(nz);
+        st.dm = vec![1.0e30; nz];
+        st.inner.m = 1.0e32;
+        st.inner.r = 1.0e9;
+        let vs: [f64; 6] = [1.4, 1.3, 1.2, 1.1, 1.02, 0.95];
+        st.ln_rho = vs.iter().map(|v| -v.ln()).collect();
+        // Strictly increasing T inward (monotone).
+        st.ln_t = (0..nz).map(|i| (1.0e6 + 1.0e5 * i as f64).ln()).collect();
+        let mut r3 = vec![0.0; nz];
+        let mut acc = st.inner.r.powi(3);
+        for i in (0..nz).rev() {
+            acc += (3.0 / (4.0 * std::f64::consts::PI)) * vs[i] * st.dm[i];
+            r3[i] = acc;
+        }
+        st.ln_r = r3.iter().map(|v| v.ln() / 3.0).collect();
+        let ns = mesh.net.species.n();
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for i in 0..nz {
+            st.x.set(0, i, 0.5);
+            st.x.set(1, i, 0.5);
+        }
+        let old_e: Vec<f64> =
+            (0..nz).map(|i| 1.0e15 + 1.0e14 * i as f64).collect();
+        // Outer cells 0..3 non-degenerate, inner cells 3..6 degenerate.
+        let mask = [false, false, false, true, true, true];
+        mesh.ops =
+            vec![CellOp::Keep(0), CellOp::Rezone(1, 4, 4), CellOp::Keep(5)];
+        mesh.rezone_dm = vec![vec![0.8e30, 0.8e30, 1.2e30, 1.2e30]];
+        mesh.old_dm = st.dm.clone();
+        mesh.old_e = old_e.clone();
+
+        let (_out_full, g_full) =
+            mesh.reconstruct(&st, 6, None).expect("reconstruct none");
+        let (out_mix, g_mix) = mesh
+            .reconstruct(&st, 6, Some(&mask))
+            .expect("reconstruct mixed");
+        // New cells 0 (0..0.8 in old 1) and 1 (0.8..1.6 in old 1..2) are purely
+        // non-degenerate; new cells 2 (1.6..2.8 in old 2..3) and 3 (2.8..4.0 in old 3..4)
+        // both touch degenerate old cells 3/4 and pool into ONE group.
+        assert_eq!(
+            g_mix.len(),
+            3,
+            "expected 2 single + 1 pooled group, got {g_mix:?}"
+        );
+        assert_eq!(
+            g_mix[0], g_full[0],
+            "non-degenerate cell 0 must keep exact part B"
+        );
+        assert_eq!(
+            g_mix[1], g_full[1],
+            "non-degenerate cell 1 must keep exact part B"
+        );
+        assert_eq!(g_mix[2].0, 3);
+        assert_eq!(g_mix[2].1, 2);
+        assert!(
+            ((g_mix[2].2 - (g_full[2].2 + g_full[3].2))
+                / (g_full[2].2 + g_full[3].2))
+                .abs()
+                <= 1e-14
+        );
+        // Total mass and energy conserved.
+        let m_old: f64 = st.dm[1..5].iter().sum();
+        let m_new: f64 = out_mix.dm[1..5].iter().sum();
+        assert!(((m_new - m_old) / m_old).abs() <= 1e-14);
+        let e_old: f64 = (1..5).map(|i| st.dm[i] * old_e[i]).sum();
+        let e_new: f64 = g_mix.iter().map(|g| g.2).sum();
+        assert!(((e_new - e_old) / e_old).abs() <= 1e-14);
+        // Carried ln_t remains strictly monotone across the whole stretch.
+        for j in 0..5 {
+            assert!(
+                out_mix.ln_t[j] < out_mix.ln_t[j + 1],
+                "ln_t not monotone at {j}: {} >= {}",
+                out_mix.ln_t[j],
+                out_mix.ln_t[j + 1]
+            );
+        }
     }
 }
