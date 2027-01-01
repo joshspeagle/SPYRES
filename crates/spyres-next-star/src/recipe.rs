@@ -1255,7 +1255,13 @@ impl StarConfig {
     }
 
     /// Settings for a network, `Zbase` and mixing-length `alpha`, with
-    /// MESA-like targets (`varcontrol_target = 1e-3`, the MESA default).
+    /// minimal library defaults (`varcontrol_target = 1e-3`, MESA's default;
+    /// `bdf2_burn = false`, `core_edge_use = CoreEdgeUse::Off`).
+    ///
+    /// Canonical engine defaults shared by all four runners (`case_run`,
+    /// `binary_run`, `astero_run`, `multi_stars_run`) live in
+    /// `spyres_next_lab::star_run::apply_unified_star_defaults_pairs` /
+    /// `apply_unified_star_defaults_from_process`.
     #[must_use]
     #[allow(clippy::too_many_lines)] // one line per field, by design
     pub fn new(net_name: &str, zbase: f64, alpha: f64) -> Self {

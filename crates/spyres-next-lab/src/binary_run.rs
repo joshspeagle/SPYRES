@@ -109,8 +109,12 @@ pub struct BinaryRunOptions {
     pub mesa_limits: bool,
     /// Enable conservative implicit Ritter RLOF (`true` default).
     pub do_rlof: bool,
-    /// Scale factor on `eps_mdot` when `do_rlof` is enabled (`1.0` default).
+    /// Scale factor on `eps_mdot` when mass changes (`1.0` default when
+    /// unset in the inlist and not explicitly overridden on the CLI).
     pub eps_mdot_factor: f64,
+    /// Whether `--eps-mdot-factor` was supplied explicitly on the CLI (so it
+    /// overrides the inlist value instead of deferring to it).
+    pub eps_mdot_factor_explicit: bool,
     /// Terminate when accretor relative gap reaches this threshold.
     pub accretor_overflow_terminate: f64,
     /// Terminate when donor mass transfer starts or `rl_relative_gap >= 0`
@@ -166,6 +170,7 @@ impl Default for BinaryRunOptions {
             mesa_limits: true,
             do_rlof: true,
             eps_mdot_factor: 1.0,
+            eps_mdot_factor_explicit: false,
             accretor_overflow_terminate: 0.0,
             stop_on_rlo: false,
             max_sep_err: None,
@@ -270,6 +275,7 @@ pub fn parse_args(args: &[String]) -> Result<BinaryRunOptions, String> {
             "--fr-limit" => opts.fr_limit = parse_f64(a, next(&mut i, a)?)?,
             "--eps-mdot-factor" => {
                 opts.eps_mdot_factor = parse_f64(a, next(&mut i, a)?)?;
+                opts.eps_mdot_factor_explicit = true;
             }
             "--accretor-overflow-terminate" => {
                 opts.accretor_overflow_terminate =
@@ -568,55 +574,18 @@ pub fn run_orbit_check(
     })
 }
 
-const BINARY_ALLOWED_STAR_ENV: &[&str] = &[
-    "STAR_BURN_ROW",
-    "STAR_BURN_ROW_SLOPES",
-    "STAR_DYNAMICAL_DT",
-    "STAR_MESH_PLANNER",
-    "STAR_MESH_SMOOTH_CAP",
-    "STAR_MESH_SMOOTH_SCALE",
-    "STAR_MIX_CARRIES_HEAT",
-    "STAR_MIX_HEAT_CHECK_HALF_E",
-    "STAR_SPECIES_D",
-    "STAR_ACCURACY",
-    "STAR_ACCURACY_STEPS",
-    "STAR_ACCURACY_LAYERS",
-    "STAR_ACCURACY_SOLVER",
-    "STAR_CASE_NAME",
-    "STAR_ALLOW_MISSING",
-    "STAR_LIVE_DANGEROUSLY",
-    "STAR_REPLACEMENTS_FILE",
-    "STAR_REPLACEMENTS_DIR",
-];
-
-fn reject_non_identity_accuracy(
-    primary: spyres_next_engine::dial::Accuracy,
-    factors: spyres_next_star::accuracy::AccuracyFactors,
-) -> Result<(), String> {
-    if factors.is_identity() {
-        return Ok(());
-    }
-    Err(format!(
-        "accuracy dial (A={} steps={} layers={} solver={}) is refused in \
-         binary_run until binary limits (fr, fj, fm, fe, hard limits, pair \
-         growth) are scaled",
-        primary.factor(),
-        factors.steps.factor(),
-        factors.layers.factor(),
-        factors.solver.factor(),
-    ))
-}
-
-fn reject_non_identity_accuracy_from_process() -> Result<(), String> {
-    let (primary, factors) =
-        crate::star_run::parse_accuracy_env_from_process()?;
-    reject_non_identity_accuracy(primary, factors)
-}
-
 fn load_star(
     opts: &BinaryRunOptions,
     mass_msun: f64,
 ) -> Result<(StarEngine, StarConfig, Species), Box<dyn std::error::Error>> {
+    if opts.inlist_mode
+        || opts.inlist_project.is_some()
+        || std::env::var_os("STAR_CASE_NAME").is_some()
+    {
+        return Err("binary_run::load_star is the synthetic no-inlist path; \
+             suite cases must enter load_star_from_inlist"
+            .into());
+    }
     let mut cfg =
         StarConfig::new(&opts.net_name, opts.initial_z, opts.alpha_mlt);
     cfg.first_model_of_run = true;
@@ -628,20 +597,30 @@ fn load_star(
     } else {
         cfg.mesa_limits = false;
     }
-    crate::star_run::apply_default_candidate_env(&mut cfg)?;
-    crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
-    crate::star_run::apply_mix_carries_heat_env_from_process(&mut cfg)?;
-    crate::star_run::apply_species_d_env_from_process(&mut cfg)?;
     cfg.mesa_controls = MesaLimitControls::default();
-    reject_non_identity_accuracy_from_process()?;
     cfg.schedule = Vec::new();
     cfg.conv.option = MltOption::Tdc(TdcControls::mesa(cfg.conv.alpha));
     if opts.do_rlof {
         cfg.external_mass_change = true;
         cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
         cfg.energy_form = EnergyForm::TotalEnergy;
-        cfg.eps_mdot_factor = opts.eps_mdot_factor;
     }
+    let owned_pairs = crate::star_run::process_star_env_pairs()?;
+    let pairs: Vec<(&str, &str)> = owned_pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    let eps_cli = opts
+        .eps_mdot_factor_explicit
+        .then_some(opts.eps_mdot_factor);
+    apply_binary_star_config_with_pairs(
+        None,
+        &mut cfg,
+        &pairs,
+        opts.do_rlof,
+        eps_cli,
+        false,
+    )?;
 
     let sp = Species::of_net_in_dir(
         &cfg.net_name,
@@ -862,7 +841,7 @@ fn write_summary_json(
 pub fn run_with_options(
     opts: &BinaryRunOptions,
 ) -> Result<BinaryRunSummary, Box<dyn std::error::Error>> {
-    crate::star_run::reject_unread_star_env(BINARY_ALLOWED_STAR_ENV)?;
+    crate::star_run::reject_unread_star_env(crate::star_run::UNIFIED_STAR_ENV)?;
     fs::create_dir_all(&opts.out_dir)?;
     let (s1, cfg1, sp1) = load_star(opts, opts.m1_msun)?;
     let (s2, cfg2, sp2) = load_star(opts, opts.m2_msun)?;
@@ -1174,6 +1153,9 @@ pub struct BinaryStarConfigPrep {
     pub start_rotation_wired: bool,
     /// Whether the binary driver populates and follows `auto_extend_net`.
     pub extend_net_wired: bool,
+    /// Output from the single unified-defaults pass (preserving the first
+    /// `resolve_core_edge()` reason line for `run.txt`).
+    pub applied: crate::star_run::AppliedStarDefaults,
 }
 
 /// Reads `inlist_path` through [`CaseConfig::read_with_torque`] (matching
@@ -1197,6 +1179,46 @@ pub fn prepare_binary_star_config(
     )
 }
 
+/// Applies `binary_run`'s explicit pair overrides and the shared unified star
+/// defaults to `cfg` using caller-supplied `STAR_*` pairs.
+///
+/// The single `eps_mdot_factor` rule is: explicit CLI override wins; otherwise
+/// an inlist-set `eps_mdot_factor` wins; otherwise `1.0` whenever mass changes
+/// (`do_rlof || cfg.has_active_winds()`).
+///
+/// # Errors
+/// Propagates errors from
+/// [`crate::star_run::apply_unified_star_defaults_pairs`].
+pub fn apply_binary_star_config_with_pairs(
+    case: Option<&mut CaseConfig>,
+    cfg: &mut StarConfig,
+    pairs: &[(&str, &str)],
+    do_rlof: bool,
+    eps_mdot_factor_cli: Option<f64>,
+    eps_mdot_factor_inlist_set: bool,
+) -> Result<crate::star_run::AppliedStarDefaults, Box<dyn std::error::Error>> {
+    cfg.first_model_of_run = true;
+    cfg.external_mass_change = true;
+    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+    // Our explicit choice (not MESA's `dedt` default): total-energy form.
+    cfg.energy_form = EnergyForm::TotalEnergy;
+    if let Some(val) = eps_mdot_factor_cli {
+        if do_rlof || cfg.has_active_winds() {
+            cfg.eps_mdot_factor = val;
+        }
+    } else if !eps_mdot_factor_inlist_set && (do_rlof || cfg.has_active_winds())
+    {
+        cfg.eps_mdot_factor = 1.0;
+    }
+    crate::star_run::apply_unified_star_defaults_pairs(
+        case,
+        pairs,
+        cfg,
+        crate::star_run::StarRunnerKind::Binary,
+        true,
+    )
+}
+
 /// As [`prepare_binary_star_config`], applying an optional
 /// `run_star_extras` [`StarHooksDeclaration`] before judging refused settings,
 /// and accepting `use_other_torque` only when `binary_tidal_torque` is `true`
@@ -1211,6 +1233,35 @@ pub fn prepare_binary_star_config_with_decl(
     opts: &BinaryRunOptions,
     decl: Option<&StarHooksDeclaration>,
     binary_tidal_torque: bool,
+) -> Result<(CaseConfig, BinaryStarConfigPrep), Box<dyn std::error::Error>> {
+    let owned_pairs = crate::star_run::process_star_env_pairs()?;
+    let pairs: Vec<(&str, &str)> = owned_pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    prepare_binary_star_config_with_decl_and_pairs(
+        inlist_path,
+        mesa_dir,
+        opts,
+        decl,
+        binary_tidal_torque,
+        &pairs,
+    )
+}
+
+/// As [`prepare_binary_star_config_with_decl`], accepting explicit `STAR_*`
+/// pairs instead of reading the process environment.
+///
+/// # Errors
+/// Propagates intake parse errors, declaration errors, or refused star
+/// settings.
+pub fn prepare_binary_star_config_with_decl_and_pairs(
+    inlist_path: &Path,
+    mesa_dir: &Path,
+    opts: &BinaryRunOptions,
+    decl: Option<&StarHooksDeclaration>,
+    binary_tidal_torque: bool,
+    pairs: &[(&str, &str)],
 ) -> Result<(CaseConfig, BinaryStarConfigPrep), Box<dyn std::error::Error>> {
     let torque = decl.is_some_and(crate::intake::decl_handles_other_torque)
         || binary_tidal_torque;
@@ -1230,17 +1281,23 @@ pub fn prepare_binary_star_config_with_decl(
         )
         .into());
     }
+    let eps_inlist_set = case.report.lines.iter().any(|l| {
+        l.group == "controls"
+            && l.name == "eps_mdot_factor"
+            && l.source != "default"
+    });
+    let eps_cli = opts
+        .eps_mdot_factor_explicit
+        .then_some(opts.eps_mdot_factor);
     let mut cfg = case.config.clone();
-    cfg.first_model_of_run = true;
-    cfg.external_mass_change = true;
-    cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
-    cfg.energy_form = EnergyForm::TotalEnergy;
-    cfg.eps_mdot_factor = opts.eps_mdot_factor;
-    crate::star_run::apply_default_candidate_env(&mut cfg)?;
-    crate::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
-    crate::star_run::apply_mix_carries_heat_env_from_process(&mut cfg)?;
-    crate::star_run::apply_species_d_env_from_process(&mut cfg)?;
-    reject_non_identity_accuracy_from_process()?;
+    let applied = apply_binary_star_config_with_pairs(
+        Some(&mut case),
+        &mut cfg,
+        pairs,
+        opts.do_rlof,
+        eps_cli,
+        eps_inlist_set,
+    )?;
     let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
@@ -1249,6 +1306,7 @@ pub fn prepare_binary_star_config_with_decl(
             donor_wind_wired: false,
             start_rotation_wired,
             extend_net_wired: false,
+            applied,
         },
     ))
 }
@@ -1316,8 +1374,60 @@ fn apply_binary_j_accretion(cfg: &mut StarConfig, do_j_accretion: bool) {
     }
 }
 
+fn format_binary_initial_y(
+    label: &str,
+    loaded_initial_y: f64,
+    zams_path: &Path,
+) -> String {
+    format!(
+        "binary_initial_y: {label}={loaded_initial_y} (loaded ZAMS model: {})",
+        zams_path.display()
+    )
+}
+
+fn format_binary_star_switches(
+    cfg: &StarConfig,
+    core_edge_lines: &[(&str, Option<&str>)],
+    initial_y_lines: &[String],
+) -> String {
+    let mut lines = Vec::with_capacity(initial_y_lines.len() + 8);
+    lines.extend(initial_y_lines.iter().cloned());
+    for l in crate::star_run::format_unified_star_run_txt_lines(
+        crate::star_run::StarRunnerKind::Binary,
+        cfg,
+        None,
+        None,
+    ) {
+        if !l.starts_with("core_edge: ") {
+            lines.push(l);
+        }
+    }
+    for &(label, ce) in core_edge_lines {
+        if let Some(reason) = ce {
+            lines.push(format!("{label}: {reason}"));
+        } else {
+            lines.push(format!("{label}: core edge: off"));
+        }
+    }
+    lines.join("\n")
+}
+
+struct LoadedBinaryStar {
+    eng: StarEngine,
+    cfg: StarConfig,
+    sp: Species,
+    max_model_number: Option<u64>,
+    stops: Stops,
+    warnings: Vec<String>,
+    other_wind: Option<spyres_next_star::hooks::OtherWindRule>,
+    j_ledger: Option<spyres_next_star::rotation::JLedger>,
+    initial_y_line: String,
+    core_edge_use: Option<String>,
+}
+
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn load_star_from_inlist(
+    label: &str,
     inlist_path: &Path,
     mesa_dir: &Path,
     zams_override: &Path,
@@ -1329,19 +1439,7 @@ fn load_star_from_inlist(
     initial_sync_period_s: Option<f64>,
     tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
     do_j_accretion: bool,
-) -> Result<
-    (
-        StarEngine,
-        StarConfig,
-        Species,
-        Option<u64>,
-        Stops,
-        Vec<String>,
-        Option<spyres_next_star::hooks::OtherWindRule>,
-        Option<spyres_next_star::rotation::JLedger>,
-    ),
-    Box<dyn std::error::Error>,
-> {
+) -> Result<LoadedBinaryStar, Box<dyn std::error::Error>> {
     let hooks = match hooks_for {
         Some(f) => {
             let probe = CaseConfig::read_with(inlist_path, mesa_dir, true)?;
@@ -1400,6 +1498,7 @@ fn load_star_from_inlist(
         rep_warnings.push(summary);
     }
     let mut cfg = prep.cfg;
+    let core_edge_use = prep.applied.core_edge_use;
     let prev_use_acc_j = cfg.use_accreted_material_j;
     apply_binary_j_accretion(&mut cfg, do_j_accretion);
     let mut receipt_exps = case.receipt_expectations();
@@ -1444,7 +1543,12 @@ fn load_star_from_inlist(
         initial_y: opts.initial_y,
         overrides: crate::intake::start::parse_start_overrides(&case.report)?,
     };
-    let mut loaded = load_zams_file(&zams_path, &sp, &spec)?;
+    let (mut loaded, zams_hdr) =
+        spyres_next_star::init_zams::load_zams_file_with_header(
+            &zams_path, &sp, &spec,
+        )?;
+    let initial_y_line =
+        format_binary_initial_y(label, zams_hdr.initial_y, &zams_path);
     spyres_next_star::init_mod::apply_start_overrides_with_receipts(
         &mut loaded,
         &spec.overrides,
@@ -1686,16 +1790,18 @@ fn load_star_from_inlist(
     eng.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     let mut stops = cfg.stops.clone();
     let _skipped = stops.resolve(|n| sp.index(n));
-    Ok((
+    Ok(LoadedBinaryStar {
         eng,
         cfg,
         sp,
-        case.stops.max_model_number,
+        max_model_number: case.stops.max_model_number,
         stops,
-        rep_warnings,
-        other_wind_rule,
+        warnings: rep_warnings,
+        other_wind: other_wind_rule,
         j_ledger,
-    ))
+        initial_y_line,
+        core_edge_use,
+    })
 }
 
 /// Runs a binary directly from a MESA `inlist` file
@@ -1769,7 +1875,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
     (BinaryRunSummary, Option<f64>, Option<f64>),
     Box<dyn std::error::Error>,
 > {
-    crate::star_run::reject_unread_star_env(BINARY_ALLOWED_STAR_ENV)?;
+    crate::star_run::reject_unread_star_env(crate::star_run::UNIFIED_STAR_ENV)?;
     const PM_HEADER: &str = "model_number\tage\tdt_yr\tperiod_days\tbinary_separation\tstar_1_mass\tstar_2_mass\tlg_mtransfer_rate\tJ_orb\tJdot\tJdot_gr\tJdot_ml\tJdot_ls\tJdot_mb\tredos\tretries\tdt_reason\ts1_logL\ts1_logTeff\trl_relative_overflow_1\ts1_center_h1\n";
 
     let inlist_path = opts
@@ -1873,20 +1979,31 @@ pub fn run_from_inlist_with_hooks_and_extras(
     } else {
         [None, None]
     };
-    let (eng1, cfg1, sp1, stop1, stops1, w1, wind1, j_ledger1) =
-        load_star_from_inlist(
-            &inlist1_path,
-            &mesa_dir,
-            &opts.zams_path,
-            bcfg.m1_msun,
-            opts,
-            policy,
-            hooks_for,
-            torque_rule,
-            sync_period_1,
-            tidal_slots[0].clone(),
-            bcfg.do_j_accretion,
-        )?;
+    let LoadedBinaryStar {
+        eng: eng1,
+        cfg: cfg1,
+        sp: sp1,
+        max_model_number: stop1,
+        stops: stops1,
+        warnings: w1,
+        other_wind: wind1,
+        j_ledger: j_ledger1,
+        initial_y_line: initial_y_line1,
+        core_edge_use: core_edge_use1,
+    } = load_star_from_inlist(
+        "star1",
+        &inlist1_path,
+        &mesa_dir,
+        &opts.zams_path,
+        bcfg.m1_msun,
+        opts,
+        policy,
+        hooks_for,
+        torque_rule,
+        sync_period_1,
+        tidal_slots[0].clone(),
+        bcfg.do_j_accretion,
+    )?;
     all_warnings.extend(w1);
     let sp1_chk = sp1.clone();
 
@@ -1903,20 +2020,31 @@ pub fn run_from_inlist_with_hooks_and_extras(
     let flush_interval = Duration::from_secs(10);
     if bcfg.evolve_both_stars {
         let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
-        let (eng2, cfg2, sp2, stop2, stops2, w2, wind2, j_ledger2) =
-            load_star_from_inlist(
-                &inlist2_path,
-                &mesa_dir,
-                &opts.zams_path,
-                bcfg.m2_msun,
-                opts,
-                policy,
-                hooks_for,
-                torque_rule_2,
-                sync_period_2,
-                tidal_slots[1].clone(),
-                bcfg.do_j_accretion,
-            )?;
+        let LoadedBinaryStar {
+            eng: eng2,
+            cfg: cfg2,
+            sp: sp2,
+            max_model_number: stop2,
+            stops: stops2,
+            warnings: w2,
+            other_wind: wind2,
+            j_ledger: j_ledger2,
+            initial_y_line: initial_y_line2,
+            core_edge_use: core_edge_use2,
+        } = load_star_from_inlist(
+            "star2",
+            &inlist2_path,
+            &mesa_dir,
+            &opts.zams_path,
+            bcfg.m2_msun,
+            opts,
+            policy,
+            hooks_for,
+            torque_rule_2,
+            sync_period_2,
+            tidal_slots[1].clone(),
+            bcfg.do_j_accretion,
+        )?;
         all_warnings.extend(w2);
         let sp2_chk = sp2.clone();
         emit_intake_warnings_stderr(policy, &all_warnings);
@@ -2358,12 +2486,13 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let case_name = binary_case_name(opts);
         let (own_line, _) =
             format_binary_inlist_own_check(&case_name, &summary, None, None);
-        let star_switches = format!(
-            "{}\n{}\n{}\n{}",
-            crate::star_run::format_default_candidate_settings(&cfg1),
-            crate::star_run::format_mesh_planner_settings(&cfg1),
-            crate::star_run::format_mix_carries_heat_settings(&cfg1),
-            crate::star_run::format_species_d_settings(&cfg1),
+        let star_switches = format_binary_star_switches(
+            &cfg1,
+            &[
+                ("star 1", core_edge_use1.as_deref()),
+                ("star 2", core_edge_use2.as_deref()),
+            ],
+            &[initial_y_line1, initial_y_line2],
         );
         write_binary_run_txt(
             &opts.out_dir,
@@ -2696,12 +2825,10 @@ pub fn run_from_inlist_with_hooks_and_extras(
         analytic_err,
         opts.max_sep_err,
     );
-    let star_switches = format!(
-        "{}\n{}\n{}\n{}",
-        crate::star_run::format_default_candidate_settings(&cfg1),
-        crate::star_run::format_mesh_planner_settings(&cfg1),
-        crate::star_run::format_mix_carries_heat_settings(&cfg1),
-        crate::star_run::format_species_d_settings(&cfg1),
+    let star_switches = format_binary_star_switches(
+        &cfg1,
+        &[("star 1", core_edge_use1.as_deref())],
+        &[initial_y_line1],
     );
     write_binary_run_txt(
         &opts.out_dir,
@@ -3270,63 +3397,135 @@ mod tests {
     }
 
     #[test]
+    fn format_binary_star_switches_prints_each_stars_core_edge_reason() {
+        let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let r1 = "core edge where it applies: off for the whole run, because it cannot be used with rotation";
+        let r2 = "core edge where it applies: on, with BDF2 burning, in the steps with a convective hydrogen core; the plain scheme in all others";
+        let both = format_binary_star_switches(
+            &cfg,
+            &[("star 1", Some(r1)), ("star 2", Some(r2))],
+            &[],
+        );
+        assert!(both.contains(&format!("star 1: {r1}")), "{both}");
+        assert!(both.contains(&format!("star 2: {r2}")), "{both}");
+        assert!(!both.contains("\ncore_edge: off"), "{both}");
+
+        let pm =
+            format_binary_star_switches(&cfg, &[("star 1", Some(r1))], &[]);
+        assert!(pm.contains(&format!("star 1: {r1}")), "{pm}");
+        assert!(!pm.contains("star 2:"), "{pm}");
+        assert!(!pm.contains("\ncore_edge: off"), "{pm}");
+    }
+
+    #[test]
     fn binary_allowed_star_env_includes_mesh_smooth_and_mix_heat_keys() {
         for &key in crate::star_run::MESH_SMOOTH_STAR_ENV {
             assert!(
-                BINARY_ALLOWED_STAR_ENV.contains(&key),
-                "missing {key} in BINARY_ALLOWED_STAR_ENV"
+                crate::star_run::UNIFIED_STAR_ENV.contains(&key),
+                "missing {key} in UNIFIED_STAR_ENV"
             );
         }
         for &key in crate::star_run::MIX_HEAT_STAR_ENV {
             assert!(
-                BINARY_ALLOWED_STAR_ENV.contains(&key),
-                "missing {key} in BINARY_ALLOWED_STAR_ENV"
+                crate::star_run::UNIFIED_STAR_ENV.contains(&key),
+                "missing {key} in UNIFIED_STAR_ENV"
             );
         }
     }
 
     #[test]
-    fn binary_refuses_non_identity_accuracy_dial() {
-        use spyres_next_engine::dial::Accuracy;
-        use spyres_next_star::accuracy::AccuracyFactors;
+    fn binary_load_star_refuses_inlist_suite_case() {
+        let mut opts = BinaryRunOptions::default();
+        opts.inlist_mode = true;
+        let err = super::load_star(&opts, 1.0)
+            .err()
+            .expect("suite case must be refused in synthetic load_star")
+            .to_string();
+        assert!(err.contains("synthetic no-inlist path"), "{err}");
+    }
 
-        assert!(super::reject_non_identity_accuracy(
-            Accuracy::One,
-            AccuracyFactors::default()
+    #[test]
+    fn binary_initial_y_line_prints_loaded_value() {
+        let line = super::format_binary_initial_y(
+            "star1",
+            0.264,
+            Path::new("zams_z1m2_y264.data"),
+        );
+        assert_eq!(
+            line,
+            "binary_initial_y: star1=0.264 (loaded ZAMS model: zams_z1m2_y264.data)"
+        );
+    }
+
+    #[test]
+    fn binary_refuses_non_identity_accuracy_dial() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(super::apply_binary_star_config_with_pairs(
+            None,
+            &mut cfg,
+            &[],
+            false,
+            None,
+            false
         )
         .is_ok());
 
-        for (primary, factors) in [
-            (Accuracy::Four, AccuracyFactors::uniform(Accuracy::Four)),
-            (
-                Accuracy::One,
-                AccuracyFactors {
-                    steps: Accuracy::Two,
-                    layers: Accuracy::One,
-                    solver: Accuracy::One,
-                },
-            ),
-            (
-                Accuracy::One,
-                AccuracyFactors {
-                    steps: Accuracy::One,
-                    layers: Accuracy::Half,
-                    solver: Accuracy::One,
-                },
-            ),
-            (
-                Accuracy::One,
-                AccuracyFactors {
-                    steps: Accuracy::One,
-                    layers: Accuracy::One,
-                    solver: Accuracy::Half,
-                },
-            ),
+        for pairs in [
+            vec![("STAR_ACCURACY", "4")],
+            vec![("STAR_ACCURACY_STEPS", "2")],
+            vec![("STAR_ACCURACY_LAYERS", "0.5")],
+            vec![("STAR_ACCURACY_SOLVER", "0.5")],
         ] {
-            let err = super::reject_non_identity_accuracy(primary, factors)
-                .unwrap_err();
+            let mut c = StarConfig::new("basic.net", 0.02, 2.0);
+            let err = super::apply_binary_star_config_with_pairs(
+                None, &mut c, &pairs, false, None, false,
+            )
+            .err()
+            .expect("non-identity accuracy must be refused")
+            .to_string();
             assert!(err.contains("refused in binary_run"), "{err}");
             assert!(err.contains("fr, fj, fm, fe"), "{err}");
         }
+    }
+
+    #[test]
+    fn binary_eps_mdot_inlist_wins_over_default_unless_cli_explicit() {
+        let mut c_inlist = StarConfig::new("basic.net", 0.02, 2.0);
+        c_inlist.eps_mdot_factor = 0.25;
+        super::apply_binary_star_config_with_pairs(
+            None,
+            &mut c_inlist,
+            &[],
+            true,
+            None,
+            true,
+        )
+        .expect("inlist wins");
+        assert_eq!(c_inlist.eps_mdot_factor, 0.25);
+
+        let mut c_cli = StarConfig::new("basic.net", 0.02, 2.0);
+        c_cli.eps_mdot_factor = 0.25;
+        super::apply_binary_star_config_with_pairs(
+            None,
+            &mut c_cli,
+            &[],
+            true,
+            Some(0.5),
+            true,
+        )
+        .expect("explicit CLI wins");
+        assert_eq!(c_cli.eps_mdot_factor, 0.5);
+
+        let mut c_def = StarConfig::new("basic.net", 0.02, 2.0);
+        super::apply_binary_star_config_with_pairs(
+            None,
+            &mut c_def,
+            &[],
+            true,
+            None,
+            false,
+        )
+        .expect("default 1.0 when mass changes");
+        assert_eq!(c_def.eps_mdot_factor, 1.0);
     }
 }

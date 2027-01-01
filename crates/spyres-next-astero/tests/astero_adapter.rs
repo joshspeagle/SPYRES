@@ -1660,7 +1660,7 @@ fn verify_astero_extras_and_set_param_refuse_unknowns() {
             .expect("write intake.txt");
     let intake_txt = std::fs::read_to_string(&intake_path).unwrap();
     assert!(
-        intake_txt.contains("core edge: off, star fits use the plain scheme")
+        intake_txt.contains("core edge: where it applies (unified defaults)")
     );
     assert!(
         intake_txt.contains("save_next_best_at_higher_frequency: not written")

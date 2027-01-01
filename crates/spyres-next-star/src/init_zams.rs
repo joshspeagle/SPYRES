@@ -780,17 +780,18 @@ pub fn load_zams_from_catalog(
 
 /// Streams a `zams_*.data` catalog from disk in two logical passes on one
 /// buffered reader: validates header, `initial_z`/`initial_y`, and mass
-/// bracket first, then parses **only** the two bracketing models.
+/// bracket first, then parses **only** the two bracketing models, returning
+/// both the interpolated [`LoadedModel`] and the catalog [`ZamsHeader`].
 ///
 /// # Errors
 /// Returns [`StarError::Io`] if the file cannot be read, or [`StarError::Model`]
 /// on invalid headers, outdated dates, composition mismatch, out-of-range mass
 /// (`do_relax_mass`), non-finite zone values, or species mismatch.
-pub fn load_zams_file(
+pub fn load_zams_file_with_header(
     path: &Path,
     target: &Species,
     spec: &ZamsSpec,
-) -> Result<LoadedModel, StarError> {
+) -> Result<(LoadedModel, ZamsHeader), StarError> {
     let file = File::open(path).map_err(StarError::Io)?;
     let mut reader = BufReader::new(file);
     let mut buf = String::new();
@@ -835,5 +836,18 @@ pub fn load_zams_file(
             "init_zams: catalog EOF before bracket entries ({idx1}, {idx2})"
         )));
     };
-    build_zams_model(&hdr, &e1, &e2, target, spec)
+    let model = build_zams_model(&hdr, &e1, &e2, target, spec)?;
+    Ok((model, hdr))
+}
+
+/// As [`load_zams_file_with_header`], discarding the catalog header.
+///
+/// # Errors
+/// Propagates errors from [`load_zams_file_with_header`].
+pub fn load_zams_file(
+    path: &Path,
+    target: &Species,
+    spec: &ZamsSpec,
+) -> Result<LoadedModel, StarError> {
+    Ok(load_zams_file_with_header(path, target, spec)?.0)
 }

@@ -334,7 +334,7 @@ fn allow_missing_from_env() -> Vec<String> {
 
 /// Fixed intake and stderr line documenting that star fits do not enable the
 /// core-edge scheme.
-const CORE_EDGE_NOTE: &str = "core edge: off, star fits use the plain scheme";
+const CORE_EDGE_NOTE: &str = "core edge: where it applies (unified defaults)";
 
 /// Exact [`StarConfig`] and driver capability flags handed to one astero
 /// trial star.
@@ -467,26 +467,6 @@ pub fn write_astero_run_txt(
     Ok(path)
 }
 
-const ASTERO_ALLOWED_STAR_ENV: &[&str] = &[
-    "STAR_BURN_ROW",
-    "STAR_BURN_ROW_SLOPES",
-    "STAR_DYNAMICAL_DT",
-    "STAR_MESH_PLANNER",
-    "STAR_MESH_SMOOTH_CAP",
-    "STAR_MESH_SMOOTH_SCALE",
-    "STAR_MIX_CARRIES_HEAT",
-    "STAR_MIX_HEAT_CHECK_HALF_E",
-    "STAR_SPECIES_D",
-    "STAR_ACCURACY",
-    "STAR_ACCURACY_STEPS",
-    "STAR_ACCURACY_LAYERS",
-    "STAR_ACCURACY_SOLVER",
-    "STAR_ALLOW_MISSING",
-    "STAR_LIVE_DANGEROUSLY",
-    "STAR_REPLACEMENTS_FILE",
-    "STAR_REPLACEMENTS_DIR",
-];
-
 fn append_astero_decl_line(run_txt: &Path, header: &Path) {
     if let Ok(Some(decl)) = load_case_replacement_declaration(header) {
         if let Ok(mut txt) = std::fs::read_to_string(run_txt) {
@@ -510,28 +490,25 @@ fn append_astero_star_switches_line(
 
 fn format_astero_star_switches(
     cfg: &StarConfig,
+    core_edge_use: Option<&str>,
     accuracy_report: Option<&spyres_next_star::accuracy::AccuracyReport>,
 ) -> String {
-    let mut line = format!(
-        "{}\n{}\n{}\n{}",
-        spyres_next_lab::star_run::format_default_candidate_settings(cfg),
-        spyres_next_lab::star_run::format_mesh_planner_settings(cfg),
-        spyres_next_lab::star_run::format_mix_carries_heat_settings(cfg),
-        spyres_next_lab::star_run::format_species_d_settings(cfg),
-    );
-    if let Some(rep) = accuracy_report {
-        line.push('\n');
-        line.push_str(rep.format_lines().trim_end());
-    }
-    line
+    spyres_next_lab::star_run::format_unified_star_run_txt_lines(
+        spyres_next_lab::star_run::StarRunnerKind::Astero,
+        cfg,
+        core_edge_use,
+        accuracy_report,
+    )
+    .join("\n")
 }
 
 fn append_astero_star_switches(
     run_txt: &Path,
     cfg: &StarConfig,
+    core_edge_use: Option<&str>,
     accuracy_report: Option<&spyres_next_star::accuracy::AccuracyReport>,
 ) -> Result<(), String> {
-    let line = format_astero_star_switches(cfg, accuracy_report);
+    let line = format_astero_star_switches(cfg, core_edge_use, accuracy_report);
     append_astero_star_switches_line(run_txt, &line)
 }
 
@@ -544,7 +521,35 @@ fn read_and_judge_star_config(
     (
         CaseConfig,
         Vec<String>,
-        Option<spyres_next_star::accuracy::AccuracyReport>,
+        spyres_next_lab::star_run::AppliedStarDefaults,
+    ),
+    String,
+> {
+    let owned = spyres_next_lab::star_run::process_star_env_pairs()?;
+    let pairs: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    read_and_judge_star_config_with_pairs(
+        opts,
+        ctrl,
+        extras_decl,
+        policy,
+        &pairs,
+    )
+}
+
+fn read_and_judge_star_config_with_pairs(
+    opts: &AsteroRunOptions,
+    ctrl: &AsteroSearchControls,
+    extras_decl: &'static AsteroExtrasDeclaration,
+    policy: &Policy,
+    pairs: &[(&str, &str)],
+) -> Result<
+    (
+        CaseConfig,
+        Vec<String>,
+        spyres_next_lab::star_run::AppliedStarDefaults,
     ),
     String,
 > {
@@ -574,22 +579,18 @@ fn read_and_judge_star_config(
     let mut judged = case_cfg
         .judge_with_policy(&allow, policy)
         .map_err(|e| format!("star intake refused controls: {e}"))?;
-    spyres_next_lab::star_run::apply_default_candidate_env(&mut judged.config)?;
-    spyres_next_lab::star_run::apply_mesh_planner_env_from_process(
-        &mut judged.config,
-    )?;
-    spyres_next_lab::star_run::apply_mix_carries_heat_env_from_process(
-        &mut judged.config,
-    )?;
-    spyres_next_lab::star_run::apply_species_d_env_from_process(
-        &mut judged.config,
-    )?;
-    let accuracy_report =
-        spyres_next_lab::star_run::apply_accuracy_env_from_process(
-            &mut judged.config,
-        )?;
+    let mut cfg = judged.config.clone();
+    let applied = spyres_next_lab::star_run::apply_unified_star_defaults_pairs(
+        Some(&mut judged),
+        pairs,
+        &mut cfg,
+        spyres_next_lab::star_run::StarRunnerKind::Astero,
+        true,
+    )
+    .map_err(|e| format!("astero unified star defaults: {e}"))?;
+    judged.config = cfg;
     let warnings = judged.report.warnings.clone();
-    Ok((judged, warnings, accuracy_report))
+    Ok((judged, warnings, applied))
 }
 
 /// Writes `out_dir/intake.txt` documenting the matched extras digest and all
@@ -2434,21 +2435,21 @@ fn run_just_call_my_extras_case(
              &star_job astero_just_call_my_extras_check_model = .true."
             .to_owned());
     }
-    let case_cfg = case_cfg
+    let mut case_cfg = case_cfg
         .judge_with_policy(&eff_allow, policy)
         .map_err(|e| format!("star intake refused controls: {e}"))?;
     intake_warnings.extend(case_cfg.report.warnings.clone());
     emit_intake_warnings_stderr(policy, &intake_warnings);
     let (mut cfg, start_state) =
         load_single_star_start(&case_cfg, &header, &opts.mesa_dir)?;
-    spyres_next_lab::star_run::apply_default_candidate_env(&mut cfg)?;
-    spyres_next_lab::star_run::apply_mesh_planner_env_from_process(&mut cfg)?;
-    spyres_next_lab::star_run::apply_mix_carries_heat_env_from_process(
-        &mut cfg,
-    )?;
-    spyres_next_lab::star_run::apply_species_d_env_from_process(&mut cfg)?;
-    let accuracy_report =
-        spyres_next_lab::star_run::apply_accuracy_env_from_process(&mut cfg)?;
+    let applied =
+        spyres_next_lab::star_run::apply_unified_star_defaults_from_process(
+            Some(&mut case_cfg),
+            &mut cfg,
+            spyres_next_lab::star_run::StarRunnerKind::Astero,
+            true,
+        )
+        .map_err(|e| format!("astero unified star defaults: {e}"))?;
     let max_steps = resolve_max_steps(
         opts.max_steps_per_trial,
         case_cfg.stops.max_model_number,
@@ -2675,7 +2676,12 @@ fn run_just_call_my_extras_case(
         policy,
         &intake_warnings,
     )?;
-    append_astero_star_switches(&run_txt, &cfg, accuracy_report.as_ref())?;
+    append_astero_star_switches(
+        &run_txt,
+        &cfg,
+        applied.core_edge_use.as_deref(),
+        applied.accuracy_report.as_ref(),
+    )?;
     let case_name = opts
         .case_dir
         .file_name()
@@ -2772,7 +2778,9 @@ pub fn run_astero_case_with_policy(
     opts: &AsteroRunOptions,
     policy: &Policy,
 ) -> Result<AsteroRunReport, String> {
-    spyres_next_lab::star_run::reject_unread_star_env(ASTERO_ALLOWED_STAR_ENV)?;
+    spyres_next_lab::star_run::reject_unread_star_env(
+        spyres_next_lab::star_run::UNIFIED_STAR_ENV,
+    )?;
     let ctrl = parse_search_controls(&opts.case_dir)?;
     let header = resolve_header_path(opts);
     let pre_warnings =
@@ -2962,7 +2970,7 @@ fn run_optimizer_case(
              spyres-next-astero (supported: 'gyre', 'adipls')"
         ));
     }
-    let (case_cfg, star_warnings, accuracy_report) =
+    let (case_cfg, star_warnings, applied) =
         read_and_judge_star_config(opts, &ctrl, extras_decl, policy)?;
     intake_warnings.extend(star_warnings);
     emit_intake_warnings_stderr(policy, &intake_warnings);
@@ -2972,8 +2980,11 @@ fn run_optimizer_case(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let star_switches =
-        format_astero_star_switches(&base_cfg, accuracy_report.as_ref());
+    let star_switches = format_astero_star_switches(
+        &base_cfg,
+        applied.core_edge_use.as_deref(),
+        applied.accuracy_report.as_ref(),
+    );
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3267,7 +3278,7 @@ fn run_param_rows(
         ));
     }
 
-    let (case_cfg, star_warnings, accuracy_report) =
+    let (case_cfg, star_warnings, applied) =
         read_and_judge_star_config(opts, &ctrl, extras_decl, policy)?;
     intake_warnings.extend(star_warnings);
     emit_intake_warnings_stderr(policy, &intake_warnings);
@@ -3277,8 +3288,11 @@ fn run_param_rows(
             .to_owned()
     })?;
     let base_cfg: StarConfig = case_cfg.config;
-    let star_switches =
-        format_astero_star_switches(&base_cfg, accuracy_report.as_ref());
+    let star_switches = format_astero_star_switches(
+        &base_cfg,
+        applied.core_edge_use.as_deref(),
+        applied.accuracy_report.as_ref(),
+    );
     let base_req = pre_ms_req;
     let max_steps = if opts.max_steps_per_trial > 0 {
         opts.max_steps_per_trial
@@ -3554,14 +3568,14 @@ mod own_check_tests {
     fn astero_allowed_star_env_includes_mesh_smooth_and_mix_heat_keys() {
         for &key in spyres_next_lab::star_run::MESH_SMOOTH_STAR_ENV {
             assert!(
-                super::ASTERO_ALLOWED_STAR_ENV.contains(&key),
-                "missing {key} in ASTERO_ALLOWED_STAR_ENV"
+                spyres_next_lab::star_run::UNIFIED_STAR_ENV.contains(&key),
+                "missing {key} in UNIFIED_STAR_ENV"
             );
         }
         for &key in spyres_next_lab::star_run::MIX_HEAT_STAR_ENV {
             assert!(
-                super::ASTERO_ALLOWED_STAR_ENV.contains(&key),
-                "missing {key} in ASTERO_ALLOWED_STAR_ENV"
+                spyres_next_lab::star_run::UNIFIED_STAR_ENV.contains(&key),
+                "missing {key} in UNIFIED_STAR_ENV"
             );
         }
     }
@@ -3582,7 +3596,11 @@ mod own_check_tests {
         let rep = apply_accuracy_dial_with_primary(&mut cfg, Accuracy::Four)
             .unwrap()
             .expect("report");
-        let txt = super::format_astero_star_switches(&cfg, Some(&rep));
+        let txt = super::format_astero_star_switches(
+            &cfg,
+            Some("where_it_applies"),
+            Some(&rep),
+        );
         assert!(
             txt.contains("accuracy_dial: A=4 steps=2 layers=4 solver=1"),
             "{txt}"
@@ -3591,5 +3609,193 @@ mod own_check_tests {
             txt.contains("accuracy_scale: star.varcontrol_target"),
             "{txt}"
         );
+        assert!(
+            txt.contains("defaults: unified (runner = astero_run)"),
+            "{txt}"
+        );
+        assert!(txt.contains("core_edge: where_it_applies"), "{txt}");
+    }
+
+    #[test]
+    fn unified_four_runners_match_outside_written_allowlist() {
+        use super::{AsteroRunOptions, AsteroSearchControls};
+        use spyres_next_lab::binary_run::{
+            prepare_binary_star_config_with_decl_and_pairs, BinaryRunOptions,
+        };
+        use spyres_next_lab::intake::levels::Policy;
+        use spyres_next_lab::intake::CaseConfig;
+        use spyres_next_lab::star_run::{
+            prepare_multi_star_config, prepare_run_config,
+        };
+        use spyres_next_star::recipe::{CoreEdgeUse, StarConfig};
+        use std::collections::BTreeMap;
+        use std::path::PathBuf;
+
+        let mesa_dir = spyres_utils::resolve_mesa_test_inputs_dir();
+        let tmp = std::env::temp_dir().join(format!(
+            "spyres_unified_four_runners_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src")).expect("mkdir src");
+        let extras_src = std::env::var_os("MESA_DIR")
+            .map(PathBuf::from)
+            .filter(|p| {
+                p.join(
+                    "astero/test_suite/example_astero/src/run_star_extras.f90",
+                )
+                .is_file()
+            })
+            .unwrap_or_else(|| mesa_dir.clone())
+            .join("astero/test_suite/example_astero/src/run_star_extras.f90");
+        std::fs::copy(&extras_src, tmp.join("src/run_star_extras.f90"))
+            .expect("copy example_astero run_star_extras.f90");
+        let inlist = tmp.join("inlist");
+        std::fs::write(
+            &inlist,
+            "&star_job\n/\n&kap\n  zbase = 0.02\n/\n&controls\n/\n",
+        )
+        .expect("write inlist");
+        let out_dir = tmp.join("out");
+        std::fs::create_dir_all(&out_dir).expect("mkdir out");
+
+        let to_map = |c: &StarConfig| -> BTreeMap<String, String> {
+            c.settings()
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v))
+                .collect()
+        };
+
+        // 1. Real case_run config preparation.
+        let mut c_case =
+            CaseConfig::read(&inlist, &mesa_dir).expect("read case");
+        let prep_case = prepare_run_config(&mut c_case, &[], 0.02)
+            .expect("prepare_run_config");
+
+        // 2. Real multi_stars_run config preparation.
+        let mut c_multi =
+            CaseConfig::read(&inlist, &mesa_dir).expect("read multi");
+        let prep_multi = prepare_multi_star_config(&mut c_multi, &[], 0.02)
+            .expect("prepare_multi_star_config");
+
+        // 3. Real astero_run config preparation.
+        let astero_opts = AsteroRunOptions {
+            case_dir: tmp.clone(),
+            header_inlist: PathBuf::from("inlist"),
+            mesa_dir: mesa_dir.clone(),
+            out_dir,
+            max_steps_per_trial: 0,
+            mesa_ref: None,
+            min_magnitude_brunt_b: 0.0,
+            brunt_n2_coefficient: 1.0,
+            tau: (1.0, 2.0 / 3.0),
+            freq_check: None,
+        };
+        let astero_ctrl = AsteroSearchControls::default();
+        let policy = Policy::default();
+        let (c_astero, _warnings, applied_astero) =
+            super::read_and_judge_star_config_with_pairs(
+                &astero_opts,
+                &astero_ctrl,
+                &super::KNOWN_EXTRAS_DECLARATIONS[0],
+                &policy,
+                &[],
+            )
+            .expect("read_and_judge_star_config_with_pairs");
+        assert!(applied_astero
+            .run_txt_lines
+            .iter()
+            .any(|l| l == "defaults: unified (runner = astero_run)"));
+
+        // 4. Real binary_run config preparation (with do_rlof = false so no
+        // mass change occurs and eps_mdot_factor stays matched at 0.0).
+        let mut bin_opts = BinaryRunOptions::default();
+        bin_opts.do_rlof = false;
+        let bin_decl =
+            super::hook_declaration_for(&super::KNOWN_EXTRAS_DECLARATIONS[0]);
+        let (_c_bin, prep_bin) =
+            prepare_binary_star_config_with_decl_and_pairs(
+                &inlist,
+                &mesa_dir,
+                &bin_opts,
+                Some(&bin_decl),
+                false,
+                &[],
+            )
+            .expect("prepare_binary_star_config_with_decl_and_pairs");
+        assert!(prep_bin
+            .applied
+            .run_txt_lines
+            .iter()
+            .any(|l| l == "defaults: unified (runner = binary_run)"));
+
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        for (label, c) in [
+            ("case", &prep_case.cfg),
+            ("multi", &prep_multi.cfg),
+            ("astero", &c_astero.config),
+            ("binary", &prep_bin.cfg),
+        ] {
+            assert!(c.bdf2_burn, "{label} bdf2_burn must be true");
+            assert_eq!(
+                c.core_edge_use,
+                CoreEdgeUse::WhereItApplies,
+                "{label} core_edge_use must be WhereItApplies"
+            );
+        }
+
+        let m_case = to_map(&prep_case.cfg);
+        assert_eq!(m_case, to_map(&prep_multi.cfg), "multi must equal case");
+
+        // Written allowlist for Astero vs Case (checked both ways):
+        // astero_run does not drive auto_extend_net yet.
+        let astero_allowlist: &[&str] = &["extend_net"];
+        let m_astero = to_map(&c_astero.config);
+        for (k, v) in &m_case {
+            if m_astero.get(k) != Some(v) {
+                assert!(
+                    astero_allowlist.contains(&k.as_str()),
+                    "unexpected astero diff key: {k} (case={v}, astero={:?})",
+                    m_astero.get(k)
+                );
+            }
+        }
+        for &k in astero_allowlist {
+            assert!(
+                m_case.get(k) != m_astero.get(k),
+                "stale astero allowlist entry {k}: case == astero == {:?}",
+                m_case.get(k)
+            );
+        }
+
+        // Written allowlist for Binary vs Case (checked both ways).
+        // `eps_mdot_factor` is NOT on it (one rule sets 1.0 whenever mass
+        // changes for all runners). On a default inlist both runners also use
+        // `energy_form = TotalEnergy` (MESA's default `dedt`), though
+        // `binary_run` overrides an inlist `eps_grav` to `TotalEnergy` as our
+        // choice.
+        let binary_allowlist: &[&str] =
+            &["external_mass_change", "first_model_of_run", "extend_net"];
+        let m_bin = to_map(&prep_bin.cfg);
+        let diffs: Vec<String> = m_case
+            .iter()
+            .filter_map(|(k, v)| (m_bin.get(k) != Some(v)).then(|| k.clone()))
+            .collect();
+        for k in &diffs {
+            assert!(
+                binary_allowlist.contains(&k.as_str()),
+                "unexpected binary diff key: {k} (case={}, bin={})",
+                m_case[k],
+                m_bin[k]
+            );
+        }
+        for &k in binary_allowlist {
+            assert!(
+                m_case.get(k) != m_bin.get(k),
+                "stale allowlist entry {k}: case == bin == {:?}",
+                m_case.get(k)
+            );
+        }
     }
 }

@@ -2949,6 +2949,9 @@ fn run_inner(
     let t_main = std::time::Instant::now();
     // Every `STAR_*` variable is checked before anything else: an unknown
     // name, or later a value that cannot be read, stops the run.
+    if multi.is_some() {
+        reject_unread_star_env(UNIFIED_STAR_ENV)?;
+    }
     let env = Env::new()?;
     let (a, dir_buf, out_buf, mode_buf, arg_max_steps, inlists) = if let Some(
         m,
@@ -3395,8 +3398,13 @@ fn run_inner(
         "control" => false,
         _ => return Err(format!("unknown mode {mode}").into()),
     };
-    // Departure from MESA (#2427): the default of a star's run. Double stars
-    // and star fits set up their stars elsewhere and keep the plain scheme.
+    // Canonical engine defaults shared across all four runners (`case_run`,
+    // `binary_run`, `astero_run`, `multi_stars_run`).
+    let runner_kind = if multi.is_some() {
+        StarRunnerKind::MultiStar
+    } else {
+        StarRunnerKind::Case
+    };
     let (core_edge_use, core_edge_note) =
         apply_run_start_config(case.as_mut(), &env, &mut cfg)?;
     let user_shortcut_warnings =
@@ -4556,6 +4564,11 @@ fn run_inner(
         }
         std::fs::write(out.join("intake.txt"), intake_txt)?;
     }
+    let _ = writeln!(
+        preamble,
+        "defaults: unified (runner = {})",
+        runner_kind.label()
+    );
     if let Some(n) = &core_edge_use {
         let _ = writeln!(preamble, "{n}");
     }
@@ -7298,7 +7311,350 @@ pub struct StarRunConfigPrep {
     pub core_edge_note: Option<String>,
 }
 
-fn apply_run_start_config(
+/// Identifies which of the four runner entry points is preparing a
+/// [`StarConfig`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StarRunnerKind {
+    /// Single-star `case_run`.
+    Case,
+    /// Coupled or point-mass `binary_run`.
+    Binary,
+    /// Asteroseismology search or mode-check `astero_run`.
+    Astero,
+    /// Multi-star sequential driver `multi_stars_run`.
+    MultiStar,
+}
+
+impl StarRunnerKind {
+    /// Canonical runner label emitted in `run.txt`.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Case => "case_run",
+            Self::Binary => "binary_run",
+            Self::Astero => "astero_run",
+            Self::MultiStar => "multi_stars_run",
+        }
+    }
+}
+
+/// Output of [`apply_unified_star_defaults_pairs`] /
+/// [`apply_unified_star_defaults_from_process`].
+#[derive(Debug, Clone)]
+pub struct AppliedStarDefaults {
+    /// Resolved `core_edge` label when enabled.
+    pub core_edge_use: Option<String>,
+    /// Notice when `core_edge` replaces predictive mixing at an H core.
+    pub core_edge_note: Option<String>,
+    /// Non-identity accuracy dial report, or `None` at `(1, 1, 1)`.
+    pub accuracy_report: Option<spyres_next_star::accuracy::AccuracyReport>,
+    /// Formatted `run.txt` lines covering all active default and env switches.
+    pub run_txt_lines: Vec<String>,
+}
+
+/// Shared `STAR_*` environment variable allowlist honored by
+/// [`apply_unified_star_defaults_from_process`] across all four runners
+/// (`case_run`, `binary_run`, `astero_run`, `multi_stars_run`).
+///
+/// Any `STAR_*` variable outside this list is rejected as unknown or ignored
+/// by `binary_run` and `astero_run`. Single-star driver-only knobs live in
+/// [`CASE_ONLY_STAR_ENV`]; together the two cover 100% of `KNOWN_ENV`.
+pub const UNIFIED_STAR_ENV: &[&str] = &[
+    "STAR_A21_BALANCE",
+    "STAR_ACCRETE_EPS_GRAV",
+    "STAR_ACCURACY",
+    "STAR_ACCURACY_LAYERS",
+    "STAR_ACCURACY_SOLVER",
+    "STAR_ACCURACY_STEPS",
+    "STAR_ALLOW_MISSING",
+    "STAR_ATM_KAP_ITERATE",
+    "STAR_BDF2",
+    "STAR_BDF_FLIP",
+    "STAR_BURN_ROW",
+    "STAR_BURN_ROW_CELL_TOL",
+    "STAR_BURN_ROW_L1_TOL",
+    "STAR_BURN_ROW_SLOPES",
+    "STAR_BURN_ROW_SWEEPS",
+    "STAR_CACHE",
+    "STAR_CACHE_COMP",
+    "STAR_CASE_NAME",
+    "STAR_COMPOSE_AUDIT",
+    "STAR_COMPOSE_QUIET",
+    "STAR_COMPOSE_QUIET_RULE",
+    "STAR_COMPOSE_STOP",
+    "STAR_CORE_EDGE",
+    "STAR_CORE_MIXING",
+    "STAR_CORRECTOR",
+    "STAR_CORRECTOR_RESPONSE",
+    "STAR_DYNAMICAL_DT",
+    "STAR_DYNAMICAL_DT_GAMMA",
+    "STAR_EDGE_DQ",
+    "STAR_ENERGY_FORM",
+    "STAR_EPS_MDOT_FACTOR",
+    "STAR_EVAL_BACKOFF",
+    "STAR_E_START",
+    "STAR_GLITCHES",
+    "STAR_KAP",
+    "STAR_KEEP_D",
+    "STAR_LEDOUX",
+    "STAR_LIVE_DANGEROUSLY",
+    "STAR_LOG_L_UPPER",
+    "STAR_MESA_COEFF",
+    "STAR_MESA_GROWTH",
+    "STAR_MESA_LIMITS",
+    "STAR_MESH_DELTA",
+    "STAR_MESH_MESA",
+    "STAR_MESH_MIN_XA",
+    "STAR_MESH_NO_SPLIT_THIN",
+    "STAR_MESH_OPS",
+    "STAR_MESH_PLANNER",
+    "STAR_MESH_RATIO",
+    "STAR_MESH_SMOOTH_CAP",
+    "STAR_MESH_SMOOTH_SCALE",
+    "STAR_MIN_D_MIX",
+    "STAR_MISMATCH_GATE",
+    "STAR_MIX_CARRIES_HEAT",
+    "STAR_MIX_HEAT_CHECK_HALF_E",
+    "STAR_MLT_ZETA_MESA",
+    "STAR_NEWTON",
+    "STAR_NEWTON_BACKTRACK",
+    "STAR_NEWTON_BACKTRACK_TRACE",
+    "STAR_NEWTON_ROWS",
+    "STAR_NEWTON_SECOND_ATTEMPT",
+    "STAR_EARLY_FIRST_PASS",
+    "STAR_ONE",
+    "STAR_OVERSHOOT",
+    "STAR_PASSES",
+    "STAR_PASS_TRIGGER",
+    "STAR_PREDICT",
+    "STAR_PREDICTIVE",
+    "STAR_PREMIX_LAZY",
+    "STAR_PROTECT_OUTER",
+    "STAR_REFINE",
+    "STAR_REIMERS_ETA",
+    "STAR_RELAX_EPS_GRAV",
+    "STAR_REMESH",
+    "STAR_REMESH_DEGENERATE",
+    "STAR_REMESH_PE_CAP",
+    "STAR_REMESH_REFRESH",
+    "STAR_REPLACEMENTS_DIR",
+    "STAR_REPLACEMENTS_FILE",
+    "STAR_RESPONSE_EST_ORDER",
+    "STAR_RESPONSE_PASS_ABOVE",
+    "STAR_RESPONSE_REGROW",
+    "STAR_RESPONSE_REJECT_CLIP",
+    "STAR_RESPONSE_REJECT_EST",
+    "STAR_ROW",
+    "STAR_ROW_LIMIT",
+    "STAR_ROW_STRIDE",
+    "STAR_SEMICONVECTION",
+    "STAR_SHIFT",
+    "STAR_SINGLETONS",
+    "STAR_SKYE_PHASE",
+    "STAR_SMALL_D",
+    "STAR_SPECIES_D",
+    "STAR_SPLIT_CAPPED",
+    "STAR_SPLIT_NEU",
+    "STAR_SPLIT_PARENT",
+    "STAR_SPLIT_STATE",
+    "STAR_SPLIT_X",
+    "STAR_ST_FOLLOW",
+    "STAR_SURFACE",
+    "STAR_TDC",
+    "STAR_TDC_HOLD",
+    "STAR_TDC_HOLD_AFTER",
+    "STAR_THERMOHALINE",
+    "STAR_TIME_SCHEME",
+    "STAR_TOTAL_WORK",
+    "STAR_TOTAL_WORK_THETA",
+    "STAR_VELOCITY",
+    "STAR_VETO",
+    "STAR_WIND_REMAP",
+    "STAR_WIND_RULE",
+];
+
+/// `STAR_*` driver/debug switches read only by `case_run` / `multi_stars_run`.
+pub const CASE_ONLY_STAR_ENV: &[&str] = &[
+    "STAR_BUDGET",
+    "STAR_BURN_ROW_TRACE_MODEL",
+    "STAR_COMPOSE_AUDIT_LOG",
+    "STAR_CORE_END",
+    "STAR_DIFF_CALLS",
+    "STAR_DT_HISTORY",
+    "STAR_EDGE_PROBE",
+    "STAR_ENERGY",
+    "STAR_ENV_END",
+    "STAR_FACE_LOG",
+    "STAR_FAULT_EPS",
+    "STAR_FAULT_KINETIC",
+    "STAR_FAULT_PLAN_E",
+    "STAR_FAULT_REMAP_T",
+    "STAR_INLISTS",
+    "STAR_JITTER",
+    "STAR_NEWTON_DEBUG",
+    "STAR_PRELOAD",
+    "STAR_PROFILE_INTERVAL",
+    "STAR_REMESH_DEBUG",
+    "STAR_SAVE_MOD_EVERY",
+    "STAR_SIG_TERM_LIMIT",
+    "STAR_START",
+    "STAR_START_LATE",
+];
+
+/// Formats the canonical `run.txt` switch lines shared across all runners.
+#[must_use]
+pub fn format_unified_star_run_txt_lines(
+    runner: StarRunnerKind,
+    cfg: &StarConfig,
+    core_edge_use: Option<&str>,
+    accuracy_report: Option<&spyres_next_star::accuracy::AccuracyReport>,
+) -> Vec<String> {
+    let mut lines = vec![
+        format!("defaults: unified (runner = {})", runner.label()),
+        format_default_candidate_settings(cfg),
+        format_mesh_planner_settings(cfg),
+        format_mix_carries_heat_settings(cfg),
+        format_species_d_settings(cfg),
+        format!("bdf2_burn: {}", cfg.bdf2_burn),
+    ];
+    if let Some(ce) = core_edge_use {
+        lines.push(format!("core_edge: {ce}"));
+    } else {
+        lines.push("core_edge: off".to_owned());
+    }
+    if let Some(rep) = accuracy_report {
+        for l in
+            format_accuracy_run_lines(rep, cfg.amr.use_split_merge_amr).lines()
+        {
+            lines.push(l.to_owned());
+        }
+    }
+    lines
+}
+
+/// Applies the single canonical set of engine defaults and `STAR_*` env
+/// overrides used by all four runners (`case_run`, `binary_run`, `astero_run`,
+/// `multi_stars_run`).
+///
+/// Sets `cfg.core_edge_use = WhereItApplies` once at the top (so
+/// `resolve_core_edge` enables `bdf2_burn = true` only where the core edge
+/// applies), lets `STAR_BDF2` / `STAR_CORE_EDGE` override inside `apply_env`,
+/// validates unknown/ignored `STAR_*` keys, and applies accuracy scaling when
+/// `apply_accuracy` is `true` (refusing non-identity accuracy in
+/// [`StarRunnerKind::Binary`]).
+///
+/// # Errors
+/// Returns an error on unknown/ignored `STAR_*` keys, invalid values,
+/// `STAR_BDF2=0` conflicting with `core_edge`, or non-identity accuracy in
+/// `binary_run`.
+pub fn apply_unified_star_defaults_pairs(
+    case: Option<&mut CaseConfig>,
+    pairs: &[(&str, &str)],
+    cfg: &mut StarConfig,
+    runner: StarRunnerKind,
+    apply_accuracy: bool,
+) -> Result<AppliedStarDefaults, Box<dyn std::error::Error>> {
+    if !matches!(runner, StarRunnerKind::Case) {
+        reject_unread_star_env_in(
+            pairs.iter().map(|(k, _)| *k),
+            UNIFIED_STAR_ENV,
+        )?;
+    }
+    let env = Env::from_pairs(pairs)?;
+    let (core_edge_use, core_edge_note) =
+        apply_unified_star_defaults_env(case, &env, cfg)?;
+    let accuracy_report = if apply_accuracy {
+        match runner {
+            StarRunnerKind::Binary => {
+                let acc_pairs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .copied()
+                    .filter(|(k, _)| ACCURACY_STAR_ENV.contains(k))
+                    .collect();
+                let (primary, factors) = parse_accuracy_env_pairs(&acc_pairs)?;
+                if !factors.is_identity() {
+                    return Err(format!(
+                        "accuracy dial (A={} steps={} layers={} solver={}) is \
+                         refused in binary_run until binary limits (fr, fj, \
+                         fm, fe, hard limits, pair growth) are scaled",
+                        primary.factor(),
+                        factors.steps.factor(),
+                        factors.layers.factor(),
+                        factors.solver.factor(),
+                    )
+                    .into());
+                }
+                None
+            }
+            StarRunnerKind::Case
+            | StarRunnerKind::Astero
+            | StarRunnerKind::MultiStar => {
+                let acc_pairs: Vec<(&str, &str)> = pairs
+                    .iter()
+                    .copied()
+                    .filter(|(k, _)| ACCURACY_STAR_ENV.contains(k))
+                    .collect();
+                apply_accuracy_env_pairs(&acc_pairs, cfg)?
+            }
+        }
+    } else {
+        None
+    };
+    let run_txt_lines = format_unified_star_run_txt_lines(
+        runner,
+        cfg,
+        core_edge_use.as_deref(),
+        accuracy_report.as_ref(),
+    );
+    Ok(AppliedStarDefaults {
+        core_edge_use,
+        core_edge_note,
+        accuracy_report,
+        run_txt_lines,
+    })
+}
+
+/// Reads all `STAR_*` variables from the process environment as owned
+/// `(key, value)` pairs.
+///
+/// # Errors
+/// Returns an error if any `STAR_*` variable's value is not valid UTF-8.
+pub fn process_star_env_pairs() -> Result<Vec<(String, String)>, String> {
+    let mut owned: Vec<(String, String)> = Vec::new();
+    for (k, v) in std::env::vars_os() {
+        let Some(k) = k.to_str() else { continue };
+        if !k.starts_with("STAR_") {
+            continue;
+        }
+        let v = v
+            .into_string()
+            .map_err(|_| format!("{k}: value is not UTF-8"))?;
+        owned.push((k.to_owned(), v));
+    }
+    Ok(owned)
+}
+
+/// Reads all `STAR_*` variables from the process environment and applies
+/// [`apply_unified_star_defaults_pairs`].
+///
+/// # Errors
+/// Propagates non-UTF-8 env vars and errors from
+/// [`apply_unified_star_defaults_pairs`].
+pub fn apply_unified_star_defaults_from_process(
+    case: Option<&mut CaseConfig>,
+    cfg: &mut StarConfig,
+    runner: StarRunnerKind,
+    apply_accuracy: bool,
+) -> Result<AppliedStarDefaults, Box<dyn std::error::Error>> {
+    let owned = process_star_env_pairs()?;
+    let pairs: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    apply_unified_star_defaults_pairs(case, &pairs, cfg, runner, apply_accuracy)
+}
+
+fn apply_unified_star_defaults_env(
     case: Option<&mut CaseConfig>,
     env: &Env,
     cfg: &mut StarConfig,
@@ -7307,6 +7663,16 @@ fn apply_run_start_config(
     let explicit_bdf2_off =
         env.vars.contains_key("STAR_BDF2") && !env.flag("STAR_BDF2", true)?;
     apply_env(env, cfg)?;
+    let mix_pairs: Vec<(&str, &str)> = MIX_HEAT_STAR_ENV
+        .iter()
+        .filter_map(|&k| env.vars.get(k).map(|v| (k, v.as_str())))
+        .collect();
+    if !mix_pairs.is_empty() {
+        apply_mix_carries_heat_env_pairs(&mix_pairs, cfg)?;
+    }
+    if let Some(raw) = env.vars.get("STAR_SPECIES_D") {
+        apply_species_d_env_pairs(&[("STAR_SPECIES_D", raw.as_str())], cfg)?;
+    }
     let core_edge_use = cfg.resolve_core_edge();
     if explicit_bdf2_off && (cfg.core_edge || cfg.core_edge_guard.is_some()) {
         return Err(
@@ -7324,6 +7690,14 @@ fn apply_run_start_config(
         ),
     };
     Ok((core_edge_use, core_edge_note))
+}
+
+fn apply_run_start_config(
+    case: Option<&mut CaseConfig>,
+    env: &Env,
+    cfg: &mut StarConfig,
+) -> Result<(Option<String>, Option<String>), Box<dyn std::error::Error>> {
+    apply_unified_star_defaults_env(case, env, cfg)
 }
 
 /// Emits one summary `WARNING [CFG_UNRECEIPTED_SETTING]` line to `stderr`
@@ -7391,6 +7765,34 @@ pub fn format_user_set_shortcut_summary(
     }
 }
 
+/// Applies `multi_stars_run`'s configuration preparation steps (`UNIFIED_STAR_ENV`
+/// check, [`apply_unified_star_defaults_pairs`] with
+/// [`StarRunnerKind::MultiStar`], and `extend_net`) to `case`.
+///
+/// # Errors
+/// Propagates unknown/malformed `STAR_*` overrides, validation errors, or
+/// malformed `auto_extend_net` settings.
+pub fn prepare_multi_star_config(
+    case: &mut CaseConfig,
+    env_vars: &[(&str, &str)],
+    saved_initial_z: f64,
+) -> Result<StarRunConfigPrep, Box<dyn std::error::Error>> {
+    let mut cfg = case.config.clone();
+    let applied = apply_unified_star_defaults_pairs(
+        Some(case),
+        env_vars,
+        &mut cfg,
+        StarRunnerKind::MultiStar,
+        true,
+    )?;
+    cfg.extend_net = case.extend_net(saved_initial_z)?;
+    Ok(StarRunConfigPrep {
+        cfg,
+        core_edge_use: applied.core_edge_use,
+        core_edge_note: applied.core_edge_note,
+    })
+}
+
 /// Applies `star_run`'s config-preparation steps (`core_edge_use`,
 /// `apply_env`, `resolve_core_edge`, and `extend_net`) to `case`, returning
 /// the exact [`StarConfig`] handed to `Engine::new` without loading a start
@@ -7404,15 +7806,19 @@ pub fn prepare_run_config(
     env_vars: &[(&str, &str)],
     saved_initial_z: f64,
 ) -> Result<StarRunConfigPrep, Box<dyn std::error::Error>> {
-    let env = Env::from_pairs(env_vars)?;
     let mut cfg = case.config.clone();
-    let (core_edge_use, core_edge_note) =
-        apply_run_start_config(Some(case), &env, &mut cfg)?;
+    let applied = apply_unified_star_defaults_pairs(
+        Some(case),
+        env_vars,
+        &mut cfg,
+        StarRunnerKind::Case,
+        true,
+    )?;
     cfg.extend_net = case.extend_net(saved_initial_z)?;
     Ok(StarRunConfigPrep {
         cfg,
-        core_edge_use,
-        core_edge_note,
+        core_edge_use: applied.core_edge_use,
+        core_edge_note: applied.core_edge_note,
     })
 }
 
@@ -7761,6 +8167,227 @@ mod tests {
         };
         apply_env(&env_on, &mut cfg).expect("positive enables cap");
         assert_eq!(cfg.dynamical_cap.map(|c| c.factor), Some(3.0));
+    }
+
+    #[test]
+    fn known_env_is_partitioned_into_unified_and_case_only() {
+        use super::{CASE_ONLY_STAR_ENV, KNOWN_ENV, UNIFIED_STAR_ENV};
+        for &(k, _) in KNOWN_ENV {
+            let in_u = UNIFIED_STAR_ENV.contains(&k);
+            let in_c = CASE_ONLY_STAR_ENV.contains(&k);
+            assert!(
+                in_u ^ in_c,
+                "{k} must appear in exactly one of UNIFIED_STAR_ENV ({in_u}) \
+                 or CASE_ONLY_STAR_ENV ({in_c})"
+            );
+        }
+        for &k in UNIFIED_STAR_ENV {
+            assert!(
+                KNOWN_ENV.iter().any(|(n, _)| *n == k),
+                "UNIFIED_STAR_ENV key {k} missing from KNOWN_ENV"
+            );
+        }
+        for &k in CASE_ONLY_STAR_ENV {
+            assert!(
+                KNOWN_ENV.iter().any(|(n, _)| *n == k),
+                "CASE_ONLY_STAR_ENV key {k} missing from KNOWN_ENV"
+            );
+        }
+    }
+
+    #[test]
+    fn unified_defaults_enable_bdf2_and_core_edge_and_reject_unknown_env() {
+        use super::{apply_unified_star_defaults_pairs, StarRunnerKind};
+        use spyres_next_star::recipe::{CoreEdgeUse, StarConfig};
+
+        for kind in [
+            StarRunnerKind::Case,
+            StarRunnerKind::Binary,
+            StarRunnerKind::Astero,
+            StarRunnerKind::MultiStar,
+        ] {
+            let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+            let applied = apply_unified_star_defaults_pairs(
+                None,
+                &[],
+                &mut cfg,
+                kind,
+                true,
+            )
+            .expect("empty env succeeds");
+            assert!(cfg.bdf2_burn, "{kind:?} must default bdf2_burn=true");
+            assert_eq!(
+                cfg.core_edge_use,
+                CoreEdgeUse::WhereItApplies,
+                "{kind:?} must default core_edge_use=WhereItApplies"
+            );
+            assert!(cfg.core_edge, "{kind:?} must resolve core_edge=true");
+            assert!(
+                applied.run_txt_lines.iter().any(|l| l == "bdf2_burn: true"),
+                "{kind:?} missing bdf2_burn line"
+            );
+            let err = apply_unified_star_defaults_pairs(
+                None,
+                &[("STAR_NOT_A_REAL_SWITCH", "1")],
+                &mut cfg,
+                kind,
+                true,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                err.contains("STAR_NOT_A_REAL_SWITCH"),
+                "{kind:?} err={err}"
+            );
+        }
+
+        // Case-only switch must be rejected by Binary, Astero, and MultiStar.
+        for kind in [
+            StarRunnerKind::Binary,
+            StarRunnerKind::Astero,
+            StarRunnerKind::MultiStar,
+        ] {
+            let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+            let err = apply_unified_star_defaults_pairs(
+                None,
+                &[("STAR_PROFILE_INTERVAL", "10")],
+                &mut cfg,
+                kind,
+                true,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(
+                err.contains("STAR_PROFILE_INTERVAL"),
+                "{kind:?} err={err}"
+            );
+        }
+    }
+
+    #[test]
+    fn unified_defaults_leave_bdf2_off_when_core_edge_unsupported() {
+        use super::{apply_unified_star_defaults_pairs, StarRunnerKind};
+        use spyres_next_star::recipe::{CoreEdgeUse, StarConfig};
+        use spyres_next_star::rotation::StructureRotation;
+        use spyres_next_star::rotation_mass::JLostControls;
+
+        for kind in [
+            StarRunnerKind::Case,
+            StarRunnerKind::Binary,
+            StarRunnerKind::Astero,
+            StarRunnerKind::MultiStar,
+        ] {
+            let mut cfg = StarConfig {
+                rotation: Some((
+                    StructureRotation::default(),
+                    JLostControls::default(),
+                )),
+                ..StarConfig::new("basic.net", 0.02, 2.0)
+            };
+            let applied = apply_unified_star_defaults_pairs(
+                None,
+                &[],
+                &mut cfg,
+                kind,
+                true,
+            )
+            .expect("unsupported core edge must still succeed");
+            assert!(
+                !cfg.bdf2_burn,
+                "{kind:?} must leave bdf2_burn=false when core_edge is unsupported"
+            );
+            assert!(
+                !cfg.core_edge,
+                "{kind:?} must leave core_edge=false when unsupported"
+            );
+            assert_eq!(
+                cfg.core_edge_use,
+                CoreEdgeUse::Off,
+                "{kind:?} must resolve core_edge_use=Off when unsupported"
+            );
+            assert!(
+                applied
+                    .core_edge_use
+                    .as_deref()
+                    .is_some_and(|s| s.contains("rotation")),
+                "{kind:?} missing rotation reason: {:?}",
+                applied.core_edge_use
+            );
+
+            // When core edge is supported, both turn on.
+            let mut supported = StarConfig::new("basic.net", 0.02, 2.0);
+            apply_unified_star_defaults_pairs(
+                None,
+                &[],
+                &mut supported,
+                kind,
+                true,
+            )
+            .expect("supported config succeeds");
+            assert!(supported.bdf2_burn, "{kind:?} expected bdf2_burn=true");
+            assert!(supported.core_edge, "{kind:?} expected core_edge=true");
+        }
+    }
+
+    #[test]
+    fn unified_defaults_op_split_burn_builds_components_without_panic() {
+        use super::{apply_unified_star_defaults_pairs, StarRunnerKind};
+        use spyres_next_net::split_burn::{NeuLoss, SplitBurnControls};
+        use spyres_next_star::opsplit::OpSplitSettings;
+        use spyres_next_star::recipe::{CoreEdgeUse, StarConfig};
+
+        let op_split = OpSplitSettings {
+            min_t: 1.0e9,
+            burn: SplitBurnControls {
+                eps: 1.0e-5,
+                odescal: 1.0e-5,
+                max_steps: 250,
+            },
+            neu: NeuLoss::Integrated {
+                norm_fraction: None,
+            },
+            mesa_fallback: true,
+        };
+        for kind in [
+            StarRunnerKind::Case,
+            StarRunnerKind::Binary,
+            StarRunnerKind::Astero,
+            StarRunnerKind::MultiStar,
+        ] {
+            let mut cfg = StarConfig {
+                op_split: Some(op_split),
+                op_split_burn_min_t: Some(1.0e9),
+                ..StarConfig::new("basic.net", 0.02, 2.0)
+            };
+            let applied = apply_unified_star_defaults_pairs(
+                None,
+                &[],
+                &mut cfg,
+                kind,
+                true,
+            )
+            .expect("op_split config succeeds under unified defaults");
+            assert!(
+                !cfg.bdf2_burn,
+                "{kind:?} must leave bdf2_burn=false with op_split_burn"
+            );
+            assert_eq!(
+                cfg.core_edge_use,
+                CoreEdgeUse::Off,
+                "{kind:?} must leave core_edge_use=Off with op_split_burn"
+            );
+            assert!(
+                applied
+                    .core_edge_use
+                    .as_deref()
+                    .is_some_and(|s| s.contains("op_split_burn")),
+                "{kind:?} missing op_split_burn reason: {:?}",
+                applied.core_edge_use
+            );
+            let micro = spyres_next_star::run::Micro::new(&cfg)
+                .expect("micro for op_split_burn components test");
+            let _ = cfg.components(micro.eos, micro.kap, micro.net);
+        }
     }
 
     #[test]
