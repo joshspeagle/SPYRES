@@ -8,7 +8,12 @@
 //! A flux `F` (erg cm^-2 s^-1) falling on the star is spread evenly by mass
 //! through the outer column of `column_depth_for_irradiation` (g cm^-2),
 //! that is through the outer mass `4 pi R^2 column_depth` with `R = r(1)`
-//! the surface radius of the current iterate: every cell in it heats at
+//! the surface radius of the current iterate (end of step). This is kept on
+//! purpose instead of MESA's start-of-step radius lag: on `make_planets` at
+//! `log_R = -0.90`, end-radius evaluation is converged at `1x/0.5x/0.25x`
+//! (`log_L = -4.455021 / -4.455026 / -4.455026`), whereas a start-of-step
+//! lag shifts linearly toward it (`-4.449100 / -4.451932 / -4.453446`;
+//! MESA `-4.449088`). Every cell in the column heats at
 //! `F / (4 column_depth)` (erg g^-1 s^-1), the cell the column ends in by
 //! the fraction of its mass inside. The heat deposited per second is so
 //! `pi R^2 F`, the flux through the star's cross-section, which is what
