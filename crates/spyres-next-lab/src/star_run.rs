@@ -6450,6 +6450,7 @@ fn run_inner(
         "rotation_omega_fallback_tries: {}",
         res.rotation_omega_fallback_tries
     );
+    let _ = writeln!(txt, "{}", res.eos_health.summary_line());
     if let Some(run) = &cfg.rotation_run {
         let _ = writeln!(
             txt,

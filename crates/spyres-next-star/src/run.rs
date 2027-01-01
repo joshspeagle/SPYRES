@@ -2444,6 +2444,99 @@ pub struct RunOutput {
     /// Remesh plans that ran without an attached `mixed_faces` or `mesa_faces`
     /// map (`Ok(None)`), e.g. immediately after a structure/composition edit.
     pub plans_without_face_maps: u64,
+    /// Solved-layer EOS health counter (`micro.f90:512-520` plus `logT` /
+    /// `logRho` bounds): read-only, bit-identical.
+    pub eos_health: EosHealthStats,
+}
+
+/// Counts solved layers whose accepted EOS state falls outside physical
+/// bounds (`micro.f90:512-520`, `logT` in `1..=12`, `logRho` in `-30..=12`).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EosHealthStats {
+    /// Total solved layers across accepted steps with any failing quantity.
+    pub bad_layers: u64,
+    /// First failing layer recorded: `(model_number, layer_0based, quantity, value)`.
+    pub first: Option<(u64, usize, &'static str, f64)>,
+}
+
+impl EosHealthStats {
+    /// Merges `other` into `self`, preserving the earliest recorded failure.
+    pub fn merge(&mut self, other: Self) {
+        self.bad_layers += other.bad_layers;
+        if self.first.is_none() {
+            self.first = other.first;
+        }
+    }
+
+    /// Inspects every layer of an accepted step's EOS outputs (read-only).
+    pub fn record_step(
+        &mut self,
+        model_number: u64,
+        state: &State,
+        eos: &spyres_next_engine::micro::EosOut,
+    ) {
+        let inv_ln10 = 1.0 / spyres_math::log(10.0);
+        let nz = state.n_zones();
+        for k in 0..nz {
+            let ln_t = state.ln_t[k];
+            let ln_rho = state.ln_rho[k];
+            let t = spyres_math::exp(ln_t);
+            let rho = spyres_math::exp(ln_rho);
+            let peos = spyres_math::exp(eos.ln_p.val[k]);
+            let gamma1 = eos.gamma1.val[k];
+            let grada = eos.grad_ad.val[k];
+            let csound = (gamma1 * peos / rho).sqrt();
+            let chi_t = eos.chi_t.val[k];
+            let chi_rho = eos.chi_rho.val[k];
+            let cv = eos.e.d_ln_t[k] / t;
+            let cp = eos.cp.val[k];
+            let log_t = ln_t * inv_ln10;
+            let log_rho = ln_rho * inv_ln10;
+
+            let mut first_bad: Option<(&'static str, f64)> = None;
+            for (name, val) in [
+                ("gamma1", gamma1),
+                ("grada", grada),
+                ("csound", csound),
+                ("chiT", chi_t),
+                ("chiRho", chi_rho),
+                ("Cv", cv),
+                ("Cp", cp),
+            ] {
+                if first_bad.is_none() && (!val.is_finite() || val <= 0.0) {
+                    first_bad = Some((name, val));
+                }
+            }
+            if first_bad.is_none()
+                && (!log_t.is_finite() || !(1.0..=12.0).contains(&log_t))
+            {
+                first_bad = Some(("logT", log_t));
+            }
+            if first_bad.is_none()
+                && (!log_rho.is_finite() || !(-30.0..=12.0).contains(&log_rho))
+            {
+                first_bad = Some(("logRho", log_rho));
+            }
+            if let Some((qty, val)) = first_bad {
+                self.bad_layers += 1;
+                if self.first.is_none() {
+                    self.first = Some((model_number, k, qty, val));
+                }
+            }
+        }
+    }
+
+    /// Formats the single-line `eos_health:` summary for `run.txt`.
+    #[must_use]
+    pub fn summary_line(&self) -> String {
+        match self.first {
+            Some((model, layer, qty, val)) => format!(
+                "eos_health: bad_layers={} first_model={model} layer={layer} quantity={qty} value={val:.6e}",
+                self.bad_layers
+            ),
+            None => format!("eos_health: bad_layers={}", self.bad_layers),
+        }
+    }
 }
 
 /// What a run that goes on after a relax takes from the run before it
@@ -2532,6 +2625,7 @@ impl RunOutput {
             rotation_omega_fallback_tries,
             dynamical_cap_steps,
             plans_without_face_maps,
+            eos_health,
             net_changes,
         } = next;
         self.history.extend(history.into_iter().skip(1));
@@ -2589,6 +2683,7 @@ impl RunOutput {
         self.rotation_omega_fallback_tries += rotation_omega_fallback_tries;
         self.dynamical_cap_steps.merge(dynamical_cap_steps);
         self.plans_without_face_maps += plans_without_face_maps;
+        self.eos_health.merge(eos_health);
         self
     }
 }
@@ -6129,6 +6224,7 @@ pub(crate) fn evolve_core_stoppable(
     let mut hook_retries_model: u64 = u64::MAX;
     let mut energy_limit_caps: u64 = 0;
     let mut energy_limit_retries: u64 = 0;
+    let mut eos_health = EosHealthStats::default();
     let mut amr_stalls = crate::remesh::AmrStalls::default();
     let mut dynamical_cap_steps =
         crate::mesa_limits::DynamicalCapStats::default();
@@ -6864,6 +6960,11 @@ pub(crate) fn evolve_core_stoppable(
                 }
             }
         }
+        eos_health.record_step(
+            engine.state().model_number,
+            engine.state(),
+            &cur_eval.0.eos,
+        );
         if steps.is_empty() {
             if let Some(rc) = &cfg.receipts {
                 if let Err(violations) = rc.verify_after_step1() {
@@ -8138,6 +8239,7 @@ pub(crate) fn evolve_core_stoppable(
         plans_without_face_maps: mesh
             .plans_without_face_maps
             .load(std::sync::atomic::Ordering::Relaxed),
+        eos_health,
     })
 }
 
@@ -9179,5 +9281,79 @@ mod mdot_redo_fix_tests {
             "BDF2 expected flux_dt -6e36, got {:e}",
             l_bdf.flux_dt
         );
+    }
+
+    #[test]
+    fn eos_health_counts_all_nine_conditions_and_keeps_first() {
+        use super::EosHealthStats;
+        use spyres_next_engine::micro::{BatchOutput, EosOut};
+        use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+
+        let mut eos = EosOut::default();
+        eos.resize(1);
+        let reset_good = |e: &mut EosOut, st: &mut State| {
+            st.ln_t[0] = spyres_math::log(1.0e6);
+            st.ln_rho[0] = spyres_math::log(1.0);
+            e.ln_p.val[0] = spyres_math::log(1.0e14);
+            e.gamma1.val[0] = 5.0 / 3.0;
+            e.grad_ad.val[0] = 0.4;
+            e.chi_t.val[0] = 1.0;
+            e.chi_rho.val[0] = 1.0;
+            e.e.d_ln_t[0] = 1.0e14;
+            e.cp.val[0] = 2.0e8;
+        };
+        let mut st = State {
+            dm: vec![1.0e30],
+            ln_rho: vec![0.0],
+            ln_t: vec![spyres_math::log(1.0e6)],
+            ln_r: vec![spyres_math::log(1.0e10)],
+            lum: vec![1.0e33],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, 1),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let mut h = EosHealthStats::default();
+        reset_good(&mut eos, &mut st);
+        h.record_step(1, &st, &eos);
+        assert_eq!(h.bad_layers, 0);
+        assert_eq!(h.summary_line(), "eos_health: bad_layers=0");
+
+        let cases: &[(&str, fn(&mut EosOut, &mut State))] = &[
+            ("gamma1", |e, _| e.gamma1.val[0] = 0.0),
+            ("grada", |e, _| e.grad_ad.val[0] = -0.1),
+            ("csound", |e, _| e.ln_p.val[0] = f64::NAN),
+            ("chiT", |e, _| e.chi_t.val[0] = 0.0),
+            ("chiRho", |e, _| e.chi_rho.val[0] = -1.0),
+            ("Cv", |e, _| e.e.d_ln_t[0] = 0.0),
+            ("Cp", |e, _| e.cp.val[0] = f64::INFINITY),
+            ("logT", |_, s| {
+                s.ln_t[0] = spyres_math::log(10.0_f64.powf(12.5))
+            }),
+            ("logRho", |_, s| {
+                s.ln_rho[0] = spyres_math::log(10.0_f64.powf(-31.0))
+            }),
+        ];
+        for (idx, (qty, mutate)) in cases.iter().enumerate() {
+            reset_good(&mut eos, &mut st);
+            mutate(&mut eos, &mut st);
+            let mut single = EosHealthStats::default();
+            single.record_step((idx + 2) as u64, &st, &eos);
+            assert_eq!(single.bad_layers, 1, "{qty}");
+            assert_eq!(single.first.unwrap().2, *qty);
+            h.merge(single);
+        }
+        assert_eq!(h.bad_layers, 9);
+        assert_eq!(h.first.unwrap().0, 2);
+        assert_eq!(h.first.unwrap().2, "gamma1");
     }
 }
