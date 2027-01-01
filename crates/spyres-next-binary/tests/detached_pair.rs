@@ -1576,15 +1576,15 @@ fn load_zams_star_mesa_limits(
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn evolve_both_stars_mesa_limits_mb_onset_at_17() {
+fn evolve_both_stars_mesa_limits_mb_follows_core_rule() {
     const LOG_L_DEX_TOL: f64 = 2.5e-3;
     const LOG_TEFF_DEX_TOL: f64 = 6.0e-4;
     const P_REL_TOL: f64 = 1.0e-3;
     const MAX_MODEL: u64 = 200;
 
-    let Some(dir) =
-        binary_capture_dir("evolve_both_stars_mesa_limits_mb_onset_at_17")
-    else {
+    let Some(dir) = binary_capture_dir(
+        "evolve_both_stars_mesa_limits_mb_follows_core_rule",
+    ) else {
         return;
     };
     let zams_path = if let Some(d) = std::env::var_os("MESA_DIR") {
@@ -1624,6 +1624,7 @@ fn evolve_both_stars_mesa_limits_mb_onset_at_17() {
     ctrl.timestep.fr_limit = 1.0e-3;
     ctrl.max_tries = 12;
 
+    let limits = ctrl.jdot_mb_limits;
     let mut drv = BinaryDriver::new(
         e1,
         e2,
@@ -1638,9 +1639,29 @@ fn evolve_both_stars_mesa_limits_mb_onset_at_17() {
     let t0 = std::time::Instant::now();
     let mut total_retries = 0_u32;
     let mut first_mb_model: Option<u64> = None;
+    let mut models_without_mb = 0_u64;
     let mut last_p_days = 0.0_f64;
     let mut last_age_yr = 0.0_f64;
+    // Which model turns the braking on is NOT compared with MESA's (17): at
+    // these step lengths no code has settled on it. MESA 26.4.1 itself moves
+    // the fall of `mass_conv_core` through .01 Msun of this star, run alone,
+    // from 10.97 Myr (these steps) to 8.59, 7.45 (half, quarter steps) and
+    // 4.70 Myr (1/16 steps, quarter mesh); this engine goes to 4.7 with the
+    // same settings (#2462). Checked instead: the braking is on exactly when
+    // MESA's rule (`binary/private/binary_jdot.f90`,
+    // `check_jdot_mb_conditions`) says so for the star at the start of the
+    // step, and the run passes through both states.
     for m in 1..=MAX_MODEL {
+        // Start-of-step `(qconv_core, qconv_env)` using the driver's exact rule.
+        let (qc1, qe1) = conv_core_and_env_q(
+            drv.star1.state(),
+            drv.star1.derived(),
+            c1.conv,
+            None,
+            limits.qlim_for_check_rad_core,
+            limits.qlim_for_check_conv_env,
+        );
+        let expect_mb = check_jdot_mb_conditions(qc1, qe1, &limits);
         let BinaryOutcome::Accepted(rec) = drv.step().expect("binary step")
         else {
             panic!("unexpected termination at model {m}");
@@ -1648,15 +1669,22 @@ fn evolve_both_stars_mesa_limits_mb_onset_at_17() {
         total_retries += rec.retries;
         assert_eq!(rec.retries, 0, "unexpected retry at model {m}");
         assert!(!rec.using_jdot_mb[1], "star 2 MB unexpectedly on at m={m}");
-        if m <= 16 {
-            assert_eq!(rec.jdot_mb, 0.0, "jdot_mb must be 0.0 at m={m}");
-            assert!(!rec.using_jdot_mb[0], "star 1 MB on early at m={m}");
-        } else if m == 17 {
+        assert_eq!(
+            rec.using_jdot_mb[0], expect_mb,
+            "star 1 using_jdot_mb mismatch at m={m}: got {} expected {expect_mb} (qc1={qc1:.6e}, qe1={qe1:.6e}, lim={:.3e})",
+            rec.using_jdot_mb[0], limits.max_qconv_core
+        );
+        if expect_mb {
             assert!(
-                rec.using_jdot_mb[0] && rec.jdot_mb < 0.0,
-                "expected star 1 MB onset at m=17, got {:?} jdot_mb={:.3e}",
-                rec.using_jdot_mb,
+                rec.jdot_mb < 0.0,
+                "jdot_mb must be < 0 when MB active at m={m}, got {:.3e}",
                 rec.jdot_mb
+            );
+        } else {
+            models_without_mb += 1;
+            assert_eq!(
+                rec.jdot_mb, 0.0,
+                "jdot_mb must be 0.0 when MB inactive at m={m}"
             );
         }
         if rec.using_jdot_mb[0] && first_mb_model.is_none() {
@@ -1666,7 +1694,10 @@ fn evolve_both_stars_mesa_limits_mb_onset_at_17() {
         last_age_yr = rec.age / SECYER;
     }
     let elapsed_s = t0.elapsed().as_secs_f64();
-    assert_eq!(first_mb_model, Some(17), "star 1 MB onset must be model 17");
+    assert!(
+        models_without_mb > 0 && first_mb_model.is_some(),
+        "the run must pass from no braking to braking: {models_without_mb} models without, first with {first_mb_model:?}"
+    );
     assert_eq!(total_retries, 0, "unexpected retries");
 
     // Compare final model against MESA Base (direct m=MAX_MODEL + HR sanity).

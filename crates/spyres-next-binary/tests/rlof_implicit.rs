@@ -978,7 +978,10 @@ fn point_mass_redo_with_smooth_remesh_restores_pre_remesh_face_caches() {
     let m2_0 = 10.0 * MSUN;
     let q_rl1 = eval_rlobe(m1_0, m2_0, 1.0).expect("rlobe/a");
     let r1_post = exp(probe.state().ln_r[0]);
-    let a_init = (r1_post / q_rl1) * 0.9999;
+    // Set `a_init` slightly wider than pre-step contact so the post-step
+    // radius (~+10% in this 1 Myr toy step) produces a moderate overflow
+    // that the 25-try implicit RLOF bracket resolves with at most 1 halving.
+    let a_init = (r1_post / q_rl1) * 1.095;
 
     let mut ctrl = BinaryControls {
         do_rlof: true,
@@ -1018,7 +1021,16 @@ fn point_mass_redo_with_smooth_remesh_restores_pre_remesh_face_caches() {
             panic!("unexpected termination: {reason}")
         }
     };
+    eprintln!(
+        "smooth_redo: redos={} retries={} dt_s={:.3e}",
+        rec.redos, rec.retries, rec.dt
+    );
     assert!(rec.redos >= 1, "expected at least one RLOF redo");
+    assert!(
+        rec.retries <= 1,
+        "expected at most 1 halving, got {}",
+        rec.retries
+    );
     assert_eq!(drv.star1.state().n_zones(), nz_try1);
     assert_eq!(
         s1_gen.load(std::sync::atomic::Ordering::Relaxed),

@@ -3539,8 +3539,8 @@ impl StarMesh {
     ) -> Result<Vec<f64>, EngineError> {
         let nz = state.n_zones();
         let ns = state.x.n_species();
-        // With `split_slopes` a split also reads its neighbours' energies
-        // for the slope.
+        // `split_slopes` widens splits to their neighbours; `Rezone` always
+        // reads its neighbours' energies for `limited_slope`.
         let wide = usize::from(self.controls.split_slopes);
         let mut cells: Vec<usize> = ops
             .iter()
@@ -3549,10 +3549,13 @@ impl StarMesh {
                 CellOp::Split(k, _) => {
                     k.saturating_sub(wide)..(k + 1 + wide).min(nz)
                 }
-                CellOp::Merge(k, n) | CellOp::Rezone(k, n, _) => k..k + n,
+                CellOp::Merge(k, n) => k..k + n,
+                CellOp::Rezone(k, n, _) => {
+                    k.saturating_sub(1)..(k + n + 1).min(nz)
+                }
             })
             .collect();
-        if wide == 1 {
+        if !cells.is_empty() {
             cells.sort_unstable();
             cells.dedup();
         }
@@ -4806,6 +4809,11 @@ impl StarMesh {
                     for i in 0..m {
                         fo.push(fo[i] + from.dm[k + i]);
                     }
+                    // Pool the potential-energy shift across the non-degenerate
+                    // cells of the stretch, with the same cap and positivity
+                    // guard as sloped splits (`#2225`, `#2383`, `#2462`).
+                    let first = at;
+                    let (mut d_all, mut e_all, mut w_all) = (0.0, 0.0, 0.0);
                     let mut top = 0.0;
                     let mut oi = 0;
                     for (j, &w_dm) in rdm.iter().enumerate() {
@@ -4814,38 +4822,49 @@ impl StarMesh {
                             oi += 1;
                         }
                         if !skip(at) {
-                            let (mut e_sum, mut pe_sum, mut w_sum) =
-                                (0.0, 0.0, 0.0);
+                            let (mut pe_sum, mut w_sum) = (0.0, 0.0);
                             let mut idx = oi;
                             while idx < m && fo[idx] < bot {
                                 let lo = fo[idx].max(top);
                                 let hi = fo[idx + 1].min(bot);
                                 let w = hi - lo;
                                 if w > 0.0 {
-                                    e_sum += w * self.old_e[k + idx];
                                     pe_sum += w * pe_old[k + idx];
                                     w_sum += w;
                                 }
                                 idx += 1;
                             }
-                            let g = &mut groups[at];
+                            let g = &groups[at];
                             let i_new = g.0;
-                            let e_avg = e_sum / w_sum;
                             let pe_avg = pe_sum / w_sum;
-                            let max = e_avg * cap;
-                            let mut delta = pe_avg - pe_new[i_new];
-                            if delta.abs() > max {
-                                delta = max.copysign(delta);
-                                clamped += 1;
-                            }
-                            if e_avg + delta <= 0.0 {
-                                delta = 0.0;
-                            }
-                            g.2 += out.dm[i_new] * delta;
-                            shift += out.dm[i_new] * delta;
+                            d_all += out.dm[i_new] * (pe_avg - pe_new[i_new]);
+                            e_all += g.2;
+                            w_all += out.dm[i_new];
                         }
                         at += 1;
                         top = bot;
+                    }
+                    if w_all > 0.0 {
+                        let max = e_all / w_all * cap;
+                        let mut delta = d_all / w_all;
+                        if delta.abs() > max {
+                            delta = max.copysign(delta);
+                            clamped += 1;
+                        }
+                        if (first..at).any(|q| {
+                            !skip(q)
+                                && groups[q].2 / out.dm[groups[q].0] + delta
+                                    <= 0.0
+                        }) {
+                            delta = 0.0;
+                        }
+                        for q in first..at {
+                            if !skip(q) {
+                                let g = &mut groups[q];
+                                g.2 += out.dm[g.0] * delta;
+                                shift += out.dm[g.0] * delta;
+                            }
+                        }
                     }
                 }
                 CellOp::Split(k, n)
@@ -5179,6 +5198,54 @@ impl StarMesh {
                         };
                         from.lum[k + i] + q * (li - from.lum[k + i])
                     };
+                    // Limited linear slopes of specific volume, internal energy,
+                    // and `ln T` per old cell (`#2462`), matching
+                    // `split_with_slopes`.
+                    let mut th: Vec<(f64, f64, f64)> = Vec::with_capacity(m);
+                    for i in 0..m {
+                        let c = k + i;
+                        if c == 0 || c + 1 >= nz {
+                            th.push((0.0, 0.0, 0.0));
+                            continue;
+                        }
+                        let dm = [from.dm[c - 1], from.dm[c], from.dm[c + 1]];
+                        let v = |q: usize| Exact::exp(-from.ln_rho[q]);
+                        let three = |a: &[f64]| [a[c - 1], a[c], a[c + 1]];
+                        let v0 = v(c);
+                        let mut sv =
+                            limited_slope([v(c - 1), v0, v(c + 1)], dm);
+                        let se = limited_slope(three(&self.old_e), dm);
+                        if !se.is_finite() {
+                            return Err(err(format!(
+                                "rezone of cell {c}: no energy of its neighbours for the slope"
+                            )));
+                        }
+                        let st = limited_slope(three(&from.ln_t), dm);
+                        // Monotonicity guard for `vol_q` on `[0, 1]`: requires
+                        // `v0 +/- sv * dm[1] / 2 > 0`.
+                        if !sv.is_finite()
+                            || (sv * 0.5 * from.dm[c]).abs() >= v0
+                        {
+                            sv = 0.0;
+                        }
+                        th.push((
+                            sv,
+                            se,
+                            if st.is_finite() { st } else { 0.0 },
+                        ));
+                    }
+                    // Volume fraction of old cell `i` above depth fraction `q`.
+                    let vol_q = |i: usize, q: f64| -> f64 {
+                        let d = from.dm[k + i];
+                        let frac = q
+                            * (1.0
+                                + th[i].0
+                                    * 0.5
+                                    * d
+                                    * (1.0 - q)
+                                    * Exact::exp(from.ln_rho[k + i]));
+                        frac.clamp(0.0, 1.0)
+                    };
                     let slopes: Vec<(Vec<f64>, Vec<f64>)> = (0..m)
                         .map(|i| {
                             rezone_species_slopes(
@@ -5206,7 +5273,8 @@ impl StarMesh {
                             out.lum.push(from.lum[k + oi]);
                         } else {
                             let q = (top - fo[oi]) / from.dm[k + oi];
-                            out.ln_r.push(Exact::ln(r_at(oi, q)) / 3.0);
+                            out.ln_r
+                                .push(Exact::ln(r_at(oi, vol_q(oi, q))) / 3.0);
                             out.lum.push(l_at(oi, q));
                         }
                         let (mut vol, mut e, mut lt, mut w_sum) =
@@ -5218,13 +5286,16 @@ impl StarMesh {
                             let hi = fo[idx + 1].min(bot);
                             let w = hi - lo;
                             if w > 0.0 {
-                                vol += w / Exact::exp(from.ln_rho[k + idx]);
-                                e += w * self.old_e[k + idx];
-                                lt += w * from.ln_t[k + idx];
                                 // Offset of sub-interval midpoint from old cell
                                 // centre (positive towards the surface).
                                 let d_mid = fo[idx] + 0.5 * from.dm[k + idx]
                                     - 0.5 * (lo + hi);
+                                let (sv, se, st) = th[idx];
+                                vol += w
+                                    * (Exact::exp(-from.ln_rho[k + idx])
+                                        + sv * d_mid);
+                                e += w * (self.old_e[k + idx] + se * d_mid);
+                                lt += w * (from.ln_t[k + idx] + st * d_mid);
                                 let (c0, c1) = &slopes[idx];
                                 for (s, xv) in xs.iter_mut().enumerate() {
                                     *xv += w * (c0[s] + c1[s] * d_mid);
@@ -5259,20 +5330,22 @@ impl StarMesh {
             same.push(Some(k));
             same.extend(std::iter::repeat_n(None, n - 1));
         }
-        // Specific angular momentum: MESA's `adjust_omega`
-        // ([`crate::rotation_mass::adjust_omega`]) in cell masses.
+        // Specific angular momentum: `adjust_omega` supplies the baseline
+        // (and remains untouched for `adjust_mass`); `carry_spin` then carries
+        // `w = j / r^2` across changed stretches while preserving
+        // `sum j dm_bar` (`#2462`, departure from `mesh_adjust.f90:2097`).
         if let Some(j) = &from.j_rot {
             let totals = (from.dm.iter().sum(), out.dm.iter().sum());
-            out.j_rot = Some(
-                crate::rotation_mass::adjust_omega(
-                    &from.dm,
-                    &out.dm,
-                    totals,
-                    &self.comes_from(),
-                    j,
-                )
-                .map_err(err)?,
-            );
+            let mut j_new = crate::rotation_mass::adjust_omega(
+                &from.dm,
+                &out.dm,
+                totals,
+                &self.comes_from(),
+                j,
+            )
+            .map_err(err)?;
+            carry_spin(from, j, &out.dm, &out.ln_r, &mut j_new);
+            out.j_rot = Some(j_new);
         }
         // Face velocities: MESA's kinetic-energy remap
         // ([`crate::velocity::remap`]).
@@ -6317,6 +6390,135 @@ pub fn limited_slope(v: [f64; 3], dm: [f64; 3]) -> f64 {
         b = if sm1.abs() <= s00.abs() { sm1 } else { s00 };
     }
     b
+}
+
+/// Carry `j_rot` across a remesh by keeping `w = j / r^2` unchanged at faces
+/// that stay at the same mass depth, interpolating `w` linearly in mass at new
+/// faces, reconstructing `j = w * r_new^2`, and applying one multiplicative
+/// factor per changed stretch to keep `sum j dm_bar` unchanged (`#2462`,
+/// departure from `mesh_adjust.f90:1955-2112`, `j` at `:2097`).
+///
+/// `jn` holds the baseline `rotation_mass::adjust_omega` output on entry,
+/// which is retained for any stretch that hits a safety guard (single face,
+/// stretch starting on no old face, interior stretch ending on no old face,
+/// or near-zero / sign-flipped new angular momentum).
+fn carry_spin(
+    from: &State,
+    j: &[f64],
+    dm: &[f64],
+    ln_r: &[f64],
+    jn: &mut [f64],
+) {
+    let no = from.dm.len();
+    let nn = dm.len();
+    if no < 2
+        || nn < 2
+        || j.len() != no
+        || from.ln_r.len() != no
+        || ln_r.len() != nn
+        || jn.len() != nn
+    {
+        return;
+    }
+    let depth = |d: &[f64]| -> Vec<f64> {
+        let mut v = vec![0.0; d.len()];
+        for k in 1..d.len() {
+            v[k] = v[k - 1] + d[k - 1];
+        }
+        v
+    };
+    let bar = |d: &[f64], k: usize| -> f64 {
+        let n = d.len();
+        if k == 0 {
+            0.5 * d[0]
+        } else if k + 1 == n {
+            0.5 * d[n - 2] + d[n - 1]
+        } else {
+            0.5 * (d[k - 1] + d[k])
+        }
+    };
+    let (fo, fnw) = (depth(&from.dm), depth(dm));
+    let w = |k: usize| j[k] / Exact::exp(2.0 * from.ln_r[k]);
+    // Old face at the same mass depth, within a small part of the cell.
+    let same = |k: usize| -> Option<usize> {
+        let i = fo.partition_point(|&x| x < fnw[k]);
+        [i.saturating_sub(1), i.min(no - 1)]
+            .into_iter()
+            .find(|&c| (fo[c] - fnw[k]).abs() <= 1e-5 * dm[k])
+    };
+    let at: Vec<Option<usize>> = (0..nn).map(same).collect();
+    let changed = |k: usize| -> bool {
+        at[k].is_none_or(|c| (bar(&from.dm, c) / bar(dm, k) - 1.0).abs() > 1e-9)
+    };
+    let mut k = 0;
+    while k < nn {
+        if !changed(k) {
+            if let Some(c) = at[k] {
+                jn[k] = j[c];
+            }
+            k += 1;
+            continue;
+        }
+        let a = k;
+        while k < nn && changed(k) {
+            k += 1;
+        }
+        let b = k - 1;
+        let Some(oa) = at[a] else {
+            continue;
+        };
+        let ob = match at[b] {
+            Some(c) => c,
+            None if b + 1 == nn => no - 1,
+            None => continue,
+        };
+        if oa > ob {
+            continue;
+        }
+        let mut j_cand = Vec::with_capacity(b - a + 1);
+        for q in a..=b {
+            let v = at[q].map_or_else(
+                || {
+                    let i =
+                        fo.partition_point(|&x| x < fnw[q]).clamp(1, no - 1);
+                    let span = fo[i] - fo[i - 1];
+                    let f = if span > 0.0 {
+                        (fnw[q] - fo[i - 1]) / span
+                    } else {
+                        0.0
+                    };
+                    w(i - 1) + f * (w(i) - w(i - 1))
+                },
+                w,
+            );
+            j_cand.push(v * Exact::exp(2.0 * ln_r[q]));
+        }
+        let old: f64 = (oa..=ob).map(|c| j[c] * bar(&from.dm, c)).sum();
+        let new: f64 = j_cand
+            .iter()
+            .enumerate()
+            .map(|(off, &jq)| jq * bar(dm, a + off))
+            .sum();
+        let sum_abs: f64 = j_cand
+            .iter()
+            .enumerate()
+            .map(|(off, &jq)| (jq * bar(dm, a + off)).abs())
+            .sum();
+        if old == 0.0 && new == 0.0 {
+            jn[a..=b].copy_from_slice(&j_cand);
+        } else if old.is_finite()
+            && new.is_finite()
+            && old * new > 0.0
+            && new.abs() > 1e-12 * sum_abs.max(old.abs())
+        {
+            let factor = old / new;
+            if factor.is_finite() && factor > 0.0 {
+                for (dst, &src) in jn[a..=b].iter_mut().zip(&j_cand) {
+                    *dst = src * factor;
+                }
+            }
+        }
+    }
 }
 
 /// MESA's linear reconstruction of cell `k`'s mass fractions for the
@@ -8701,5 +8903,336 @@ mod tests {
                 .any(|op| matches!(op, CellOp::Split(k, _) if *k == nz - 1)),
             "plan_ops refused to split thick end cell: {ops_thick:?}"
         );
+    }
+
+    fn linear_rezone_fixture(
+        scale: usize,
+        linear_t_mode: bool,
+    ) -> (StarMesh, State, Vec<f64>, usize, usize, usize, f64, f64) {
+        let mut mesh = test_mesh();
+        mesh.controls.max_rel_delta_ie = 0.05;
+        let k = 2 * scale;
+        let m = 4 * scale;
+        let n = 3 * scale;
+        let nz = k + m + 2 * scale;
+        let ns = 2usize;
+        let mut st = minimal_state(nz);
+        let dm_cell = 1.0e30 / scale as f64;
+        st.dm = vec![dm_cell; nz];
+        st.inner.m = 1.0e32;
+        st.inner.r = 1.0e10;
+        let m_tot: f64 = st.dm.iter().sum();
+        let m_mid_ref = 0.5 * m_tot;
+        let x_centre = |idx: usize| -> f64 {
+            let depth: f64 = st.dm[..idx].iter().sum();
+            (m_tot - (depth + 0.5 * st.dm[idx])) - m_mid_ref
+        };
+        let v0 = 0.2_f64;
+        let sv = -0.15 * v0 / m_tot;
+        let e0 = 1.0e15_f64;
+        let se = 0.4 * e0 / m_tot;
+        let t0 = 1.0e7_f64;
+        let st_slope = 0.35 * t0 / m_tot;
+        let lt0 = t0.ln();
+        let slt = 0.35 / m_tot;
+        let mut old_e = vec![0.0; nz];
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for i in 0..nz {
+            let dx = x_centre(i);
+            let vi = v0 + sv * dx;
+            st.ln_rho[i] = -vi.ln();
+            // Linear T gives curved ln T = ln(T(m)) so 2nd-order convergence shows up cleanly.
+            st.ln_t[i] = if linear_t_mode {
+                (t0 + st_slope * dx).ln()
+            } else {
+                lt0 + slt * dx
+            };
+            old_e[i] = e0 + se * dx;
+            let x0 = (0.70 + 0.08 * dx / m_tot).clamp(0.05, 0.95);
+            st.x.set(0, i, x0);
+            st.x.set(1, i, 1.0 - x0);
+        }
+        // Build face radii consistent with v(m) from the inside out.
+        let mut r3 = vec![0.0; nz];
+        let mut acc = st.inner.r * st.inner.r * st.inner.r;
+        for i in (0..nz).rev() {
+            let vi = (-st.ln_rho[i]).exp();
+            acc += (3.0 / (4.0 * std::f64::consts::PI)) * vi * st.dm[i];
+            r3[i] = acc;
+        }
+        st.ln_r = r3.iter().map(|v| v.ln() / 3.0).collect();
+        let omega0 = 1.0e-4_f64;
+        st.j_rot = Some(
+            st.ln_r
+                .iter()
+                .map(|&lr| (2.0 / 3.0) * (2.0 * lr).exp() * omega0)
+                .collect(),
+        );
+        // Slightly asymmetric new cell masses inside k..k+m so faces genuinely shift.
+        let seg_mass: f64 = st.dm[k..k + m].iter().sum();
+        let mut new_seg = Vec::with_capacity(n);
+        let mut used = 0.0;
+        for j in 0..n {
+            let w = if j + 1 == n {
+                seg_mass - used
+            } else {
+                let frac = (1.0 + 0.12 * ((j as f64 + 0.5) / n as f64 - 0.5))
+                    / n as f64;
+                seg_mass * frac
+            };
+            new_seg.push(w);
+            used += w;
+        }
+        let mut ops = Vec::new();
+        for i in 0..k {
+            ops.push(CellOp::Keep(i));
+        }
+        ops.push(CellOp::Rezone(k, m, n));
+        for i in (k + m)..nz {
+            ops.push(CellOp::Keep(i));
+        }
+        mesh.ops = ops;
+        mesh.rezone_dm = vec![new_seg.clone()];
+        mesh.old_dm = st.dm.clone();
+        mesh.old_e = old_e;
+        let nn = k + n + (nz - k - m);
+        (mesh, st, new_seg, k, m, n, omega0, nn as f64)
+    }
+
+    #[test]
+    fn rezone_linear_t_e_v_stay_linear_and_second_order_under_halving() {
+        let mut lnt_errs = [0.0_f64; 2];
+        let mut max_e_err = 0.0_f64;
+        let mut max_v_err = 0.0_f64;
+        for (idx, &scale) in [1usize, 2usize].iter().enumerate() {
+            let (mesh, st, new_seg, k, m, n, _omega0, nn_f) =
+                linear_rezone_fixture(scale, true);
+            let nn = nn_f as usize;
+            let (out, mut groups) =
+                mesh.reconstruct(&st, nn, None).expect("reconstruct");
+            let (_shift, clamped) = mesh.balance_potential_energy(
+                &st,
+                &out,
+                &mut groups,
+                None,
+                None,
+                (&[], &[]),
+            );
+            assert_eq!(clamped, 0, "unexpected PE clamp in linear fixture");
+            let m_tot: f64 = st.dm.iter().sum();
+            let m_mid_ref = 0.5 * m_tot;
+            let v0 = 0.2_f64;
+            let sv = -0.15 * v0 / m_tot;
+            let e0 = 1.0e15_f64;
+            let se = 0.4 * e0 / m_tot;
+            let t0 = 1.0e7_f64;
+            let st_slope = 0.35 * t0 / m_tot;
+            // Compute pooled constant d across the rezoned stretch.
+            let pe_old = super::cell_specific_pe_cgrav(
+                &st.dm,
+                &st.ln_r,
+                (st.inner.m, st.inner.r),
+                &[],
+            );
+            let pe_new = super::cell_specific_pe_cgrav(
+                &out.dm,
+                &out.ln_r,
+                (out.inner.m, out.inner.r),
+                &[],
+            );
+            let seg_pe_old: f64 =
+                (k..k + m).map(|i| st.dm[i] * pe_old[i]).sum();
+            let seg_pe_new: f64 =
+                (k..k + n).map(|j| out.dm[j] * pe_new[j]).sum();
+            let seg_dm: f64 = new_seg.iter().sum();
+            let d_const = (seg_pe_old - seg_pe_new) / seg_dm;
+            let mut e_err = 0.0_f64;
+            let mut v_err = 0.0_f64;
+            let mut lt_err = 0.0_f64;
+            let mut depth: f64 = out.dm[..k].iter().sum();
+            for j in 0..n {
+                let dm_j = out.dm[k + j];
+                let x_mid = (m_tot - (depth + 0.5 * dm_j)) - m_mid_ref;
+                let e_exact = e0 + se * x_mid + d_const;
+                let v_exact = v0 + sv * x_mid;
+                // Exact cell average of ln(T(m)) over [x_mid - dm_j/2, x_mid + dm_j/2].
+                let a = t0 + st_slope * (x_mid - 0.5 * dm_j);
+                let b = t0 + st_slope * (x_mid + 0.5 * dm_j);
+                let lt_exact = ((b * b.ln() - b) - (a * a.ln() - a)) / (b - a);
+                let e_got = groups[j].2 / dm_j;
+                let v_got = (-out.ln_rho[k + j]).exp();
+                let lt_got = out.ln_t[k + j];
+                assert!(
+                    e_got.is_finite()
+                        && v_got.is_finite()
+                        && lt_got.is_finite()
+                );
+                e_err = e_err.max(((e_got - e_exact) / e_exact).abs());
+                v_err = v_err.max(((v_got - v_exact) / v_exact).abs());
+                lt_err = lt_err.max((lt_got - lt_exact).abs());
+                depth += dm_j;
+            }
+            lnt_errs[idx] = lt_err;
+            max_e_err = max_e_err.max(e_err);
+            max_v_err = max_v_err.max(v_err);
+        }
+        let ratio = lnt_errs[0] / lnt_errs[1];
+        eprintln!(
+            "RULE_I max_e_err={max_e_err:.3e} max_v_err={max_v_err:.3e} lnt_err=[{:.3e}, {:.3e}] ratio={ratio:.2}",
+            lnt_errs[0], lnt_errs[1]
+        );
+        assert!(
+            max_e_err <= 1e-12,
+            "e deviated from line + constant d: {max_e_err:.3e}"
+        );
+        assert!(max_v_err <= 1e-12, "v deviated from line: {max_v_err:.3e}");
+        assert!(
+            ratio >= 3.5 && lnt_errs[1] < 1e-4,
+            "ln_t error not 2nd-order under halving: {:?} (ratio {ratio:.2})",
+            lnt_errs
+        );
+    }
+
+    #[test]
+    fn rezone_solid_body_rotation_stays_solid() {
+        let (mesh, st, _new_seg, k, m, n, omega0, nn_f) =
+            linear_rezone_fixture(1, false);
+        let nn = nn_f as usize;
+        let (out, _groups) =
+            mesh.reconstruct(&st, nn, None).expect("reconstruct");
+        let jn = out.j_rot.as_deref().expect("j_rot");
+        let jo = st.j_rot.as_deref().expect("old j_rot");
+        let bar = |d: &[f64], i: usize| -> f64 {
+            let len = d.len();
+            if i == 0 {
+                0.5 * d[0]
+            } else if i + 1 == len {
+                0.5 * d[len - 2] + d[len - 1]
+            } else {
+                0.5 * (d[i - 1] + d[i])
+            }
+        };
+        let a = k;
+        let b = k + n;
+        let oa = k;
+        let ob = k + m;
+        let omegas: Vec<f64> = (a..=b)
+            .map(|q| jn[q] / ((2.0 / 3.0) * (2.0 * out.ln_r[q]).exp()))
+            .collect();
+        let old_j: f64 = (oa..=ob).map(|c| jo[c] * bar(&st.dm, c)).sum();
+        let new_j: f64 = (a..=b).map(|q| jn[q] * bar(&out.dm, q)).sum();
+        let w_ref = omegas[0];
+        let max_spread = omegas
+            .iter()
+            .map(|&w| (w / w_ref - 1.0).abs())
+            .fold(0.0_f64, f64::max);
+        let factor_shift = (w_ref / omega0 - 1.0).abs();
+        let j_err = (new_j / old_j - 1.0).abs();
+        eprintln!(
+            "RULE_II max_omega_spread={max_spread:.3e} factor_shift={factor_shift:.3e} j_err={j_err:.3e}"
+        );
+        assert!(
+            max_spread <= 1e-13,
+            "solid-body omega spread across rezoned stretch: {max_spread:.3e}"
+        );
+        assert!(j_err <= 1e-12, "stretch J not conserved: {j_err:.3e}");
+    }
+
+    #[test]
+    fn rezone_totals_conserved_over_stretch() {
+        let (mesh, st, _new_seg, k, m, n, _omega0, nn_f) =
+            linear_rezone_fixture(1, true);
+        let nn = nn_f as usize;
+        let (out, mut groups) =
+            mesh.reconstruct(&st, nn, None).expect("reconstruct");
+        let (_shift, clamped) = mesh.balance_potential_energy(
+            &st,
+            &out,
+            &mut groups,
+            None,
+            None,
+            (&[], &[]),
+        );
+        assert_eq!(clamped, 0, "unexpected PE clamp");
+        let pe_old = super::cell_specific_pe_cgrav(
+            &st.dm,
+            &st.ln_r,
+            (st.inner.m, st.inner.r),
+            &[],
+        );
+        let pe_new = super::cell_specific_pe_cgrav(
+            &out.dm,
+            &out.ln_r,
+            (out.inner.m, out.inner.r),
+            &[],
+        );
+        let bar = |d: &[f64], i: usize| -> f64 {
+            let len = d.len();
+            if i == 0 {
+                0.5 * d[0]
+            } else if i + 1 == len {
+                0.5 * d[len - 2] + d[len - 1]
+            } else {
+                0.5 * (d[i - 1] + d[i])
+            }
+        };
+        let m_old: f64 = st.dm[k..k + m].iter().sum();
+        let m_new: f64 = out.dm[k..k + n].iter().sum();
+        let m_err = ((m_new - m_old) / m_old).abs();
+        let mut max_sp_err = 0.0_f64;
+        for s in 0..st.x.n_species() {
+            let sp_old: f64 =
+                (k..k + m).map(|i| st.dm[i] * st.x.get(s, i)).sum();
+            let sp_new: f64 =
+                (k..k + n).map(|j| out.dm[j] * out.x.get(s, j)).sum();
+            max_sp_err = max_sp_err.max(((sp_new - sp_old) / sp_old).abs());
+        }
+        let tot_old: f64 = (k..k + m)
+            .map(|i| st.dm[i] * (mesh.old_e[i] + pe_old[i]))
+            .sum();
+        let tot_new: f64 = (0..n)
+            .map(|j| groups[j].2 + out.dm[k + j] * pe_new[k + j])
+            .sum();
+        let epe_err = ((tot_new - tot_old) / tot_old.abs()).abs();
+        let jo = st.j_rot.as_deref().expect("old j_rot");
+        let jn = out.j_rot.as_deref().expect("new j_rot");
+        let j_old: f64 = (k..=k + m).map(|c| jo[c] * bar(&st.dm, c)).sum();
+        let j_new: f64 = (k..=k + n).map(|q| jn[q] * bar(&out.dm, q)).sum();
+        let j_err = ((j_new - j_old) / j_old).abs();
+        eprintln!(
+            "RULE_III m_err={m_err:.3e} sp_err={max_sp_err:.3e} epe_err={epe_err:.3e} j_err={j_err:.3e}"
+        );
+        assert!(m_err <= 1e-12, "mass error {m_err:.3e}");
+        assert!(max_sp_err <= 1e-12, "species error {max_sp_err:.3e}");
+        assert!(epe_err <= 1e-12, "energy+PE error {epe_err:.3e}");
+        assert!(j_err <= 1e-12, "J error {j_err:.3e}");
+    }
+
+    #[test]
+    fn carry_spin_guards_single_face_missing_anchor_and_near_zero_or_flip() {
+        // 1. Single-face guard (no panics, baseline preserved).
+        let mut st1 = minimal_state(1);
+        st1.dm = vec![1.0e30];
+        st1.ln_r = vec![24.0];
+        let mut jn1 = vec![42.0];
+        super::carry_spin(&st1, &[99.0], &st1.dm, &st1.ln_r, &mut jn1);
+        assert_eq!(jn1, vec![42.0]);
+
+        // 2. Near-zero / sign-flipped new J guard: keep baseline instead of blowing up or flipping sign.
+        let mut st = minimal_state(5);
+        st.dm = vec![1.0e30; 5];
+        st.ln_r = (0..5).map(|i| 25.0 - 0.1 * i as f64).collect();
+        // Old faces span positive-to-negative so old J > 0 while interpolated new J flips negative.
+        let j_old = vec![1.0e15, 2.0e15, -5.0e15, 1.0e15, 1.0e15];
+        let new_dm = vec![1.0e30, 1.3e30, 0.7e30, 1.0e30, 1.0e30];
+        let new_ln_r = vec![25.0, 24.9, 24.75, 24.7, 24.6];
+        let baseline = vec![7.0; 5];
+        let mut jn = baseline.clone();
+        super::carry_spin(&st, &j_old, &new_dm, &new_ln_r, &mut jn);
+        assert!(jn.iter().all(|v| v.is_finite()));
+        // Stretched faces (1..=3) kept baseline on sign flip/cancellation; untouched faces copied.
+        assert_eq!(jn[0], j_old[0]);
+        assert_eq!(jn[4], j_old[4]);
+        assert_eq!(&jn[1..=3], &baseline[1..=3]);
     }
 }
