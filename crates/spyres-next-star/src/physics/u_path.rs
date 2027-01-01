@@ -22,10 +22,11 @@
 //!   `k >= 1` ([`crate::riemann::dudt_row`]).
 //!
 //! The `dPrad/dm` row takes the radiative part of `L` at faces whose held
-//! mixing type is convective. MESA holds `s% mixing_type` from
-//! `set_mixing_info` on the start model (`mix_info.f90:110-113`); here it
-//! is the convection's class at each face of the start state, evaluated
-//! with the try's step and start speeds ([`StarStructure::row_faces`]).
+//! mixing type is convective. That class comes from the same
+//! [`crate::mixinfo::MixTable`] (and singleton edit) that
+//! [`crate::mixing::ConvectiveMixing`] builds for element mixing, published
+//! through [`StarStructure::u_mix_classes`], with `cut_convection` applied
+//! on top.
 //! Departure from MESA (`#2205`, proposed): there `L_rad = K grad_T`, with
 //! `K = L / grad_rad` formed from the face values
 //! ([`crate::mlt::radiative_l_per_gradient`]). MESA takes `L gradT /
@@ -36,8 +37,6 @@
 //! coasts through a short step needs `L < 0`, MESA's row changes form with
 //! the sign of `L`: the Newton iterates jump between the two forms and the
 //! solve does not converge.
-//! MESA's later edits of the class (glitch removal, overshoot) are not
-//! applied: a removed glitch stays convective here.
 //!
 //! The HLLC face of face `k` reads cells `k - 1` and `k`, so every row
 //! stays on the three-zone stencil. The Jacobian is formed with dual
@@ -608,24 +607,35 @@ impl StarStructure {
         self.u_conv.clear();
         if self.riemann.is_some() {
             self.check_u_try(start.n_zones())?;
-            // MESA's `mixing_type`, read by the `dPrad/dm` row
-            // (`hydro_temperature.f90:84`), is set from the convection of
-            // the start model by `set_mixing_info` at the start of the step
-            // and held through the solve (`mix_info.f90:110-113`).
-            let derived = self.u_derived_start.take().ok_or_else(|| {
+            // Read the mixing class published by `ConvectiveMixing::form`
+            // after all mixing-table and singleton edits, with velocity cuts
+            // applied on top. No fallback to raw `row_faces`.
+            let nz = start.n_zones();
+            let slot = self.u_mix_classes.as_ref().ok_or_else(|| {
                 EngineError::Component {
                     component: "star-structure",
-                    message: "u_flag: the start microphysics was not kept"
+                    message: "u_flag: mixing table classes slot was not wired"
                         .into(),
                 }
             })?;
-            let faces = self.row_faces::<P>(start, &derived);
-            self.u_derived_start = Some(derived);
-            let faces = faces.map_err(|e| EngineError::Component {
-                component: "star-structure",
-                message: format!("u_flag: the start model's convection: {e:?}"),
-            })?;
-            let nz = start.n_zones();
+            let classes = slot
+                .lock()
+                .map_err(|_| EngineError::Component {
+                    component: "star-structure",
+                    message: "u_flag: mixing table classes lock poisoned"
+                        .into(),
+                })?
+                .clone();
+            if classes.len() != nz {
+                return Err(EngineError::Component {
+                    component: "star-structure",
+                    message: format!(
+                        "u_flag: mixing table classes missing or wrong length \
+                         (got {}, expected {nz})",
+                        classes.len()
+                    ),
+                });
+            }
             if self.m_face.len() < nz
                 || self.cs_start.len() < nz
                 || self.u_start.len() < nz
@@ -647,19 +657,20 @@ impl StarStructure {
                 .map_or_else(ConvectionCuts::default, |r| r.conv_cuts);
             self.u_conv.push(false);
             let mut n_cut = 0_usize;
-            self.u_conv.extend(faces.iter().enumerate().map(|(idx, f)| {
-                let k = idx + 1;
-                let q_k = self.m_face[k] / xmstar;
-                let cs_k = self.cs_start[k];
-                if f.2 != MixClass::Convective {
-                    return false;
-                }
-                if cut_convection(k, q_k, &self.u_start, cs_k, true, cuts) {
-                    n_cut += 1;
-                    return false;
-                }
-                true
-            }));
+            self.u_conv.extend(classes.iter().enumerate().skip(1).map(
+                |(k, &cls)| {
+                    let q_k = self.m_face[k] / xmstar;
+                    let cs_k = self.cs_start[k];
+                    if cls != MixClass::Convective {
+                        return false;
+                    }
+                    if cut_convection(k, q_k, &self.u_start, cs_k, true, cuts) {
+                        n_cut += 1;
+                        return false;
+                    }
+                    true
+                },
+            ));
             if n_cut > self.max_conv_cut_faces {
                 self.max_conv_cut_faces = n_cut;
                 eprintln!(
@@ -1209,5 +1220,291 @@ mod tests {
             &spyres_next_engine::extras::NoExtras,
         );
         assert!(matches!(res, Err(RowError::WDivWc)));
+    }
+
+    fn make_test_u_structure(nz: usize) -> (StarStructure, State) {
+        use std::sync::Arc;
+
+        let net = Arc::new(
+            crate::species::StarNetwork::from_name("basic.net")
+                .expect("basic.net"),
+        );
+        let eos = spyres_next_micro::OracleEos::new(
+            spyres_next_micro::species_of_net("basic.net")
+                .expect("species")
+                .into_iter()
+                .map(|s| s.chem_id)
+                .collect(),
+        );
+        let conv = crate::mlt::Convection {
+            alpha: 2.0,
+            criterion: crate::mlt::Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: crate::mlt::MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut s = StarStructure::new(conv, net, eos);
+        s.riemann = Some(super::super::Riemann {
+            compression_bc: true,
+            dprad_form: true,
+            ..super::super::RIEMANN_DEFAULT
+        });
+        s.energy_form = super::super::EnergyForm::TotalEnergy;
+        s.time_scheme = super::super::TimeScheme::BackwardEuler;
+        s.total_work = super::super::TotalWork::EndPressure;
+        s.m_face = (0..nz).map(|k| ((nz - k) as f64) * 2.0e32).collect();
+        s.cs_start = vec![1.0e7; nz];
+        s.u_start = vec![0.0; nz];
+        s.e_start = vec![1.0e15; nz];
+        s.rho_start = vec![1.0; nz];
+        s.dt_try = 1.0;
+        let start = State {
+            dm: vec![2.0e32; nz],
+            u: Some(vec![0.0; nz]),
+            ..State::default()
+        };
+        (s, start)
+    }
+
+    #[test]
+    fn u_conv_uses_mix_table_and_clears_singleton_convective_glitch() {
+        use std::sync::{Arc, Mutex};
+
+        let nz = 5;
+        // Single convective face k = 2 sandwiched between radiative faces.
+        let mut table = crate::mixinfo::MixTable {
+            d: vec![0.0, 0.0, 1.0e12, 0.0, 0.0],
+            cdc: vec![0.0, 0.0, 1.0e34, 0.0, 0.0],
+            conv_vel: vec![0.0, 0.0, 1.0e5, 0.0, 0.0],
+            class: vec![
+                MixClass::None,
+                MixClass::None,
+                MixClass::Convective,
+                MixClass::None,
+                MixClass::None,
+            ],
+            floor_only: vec![false; nz],
+            cz_bdy_dq: vec![0.0; nz],
+            gradr: vec![0.5; nz],
+            grad_t: vec![0.5, 0.5, 0.25, 0.5, 0.5],
+            grad_l: vec![0.4; nz],
+            grada: vec![0.4; nz],
+            scale_height: vec![1.0e10; nz],
+            mixing_length: vec![1.0e10; nz],
+            alpha_mlt: vec![2.0; nz],
+            r: vec![5.0e10, 4.0e10, 3.0e10, 2.0e10, 1.0e10],
+            rho: vec![1.0; nz],
+            ln_t: vec![16.0; nz],
+            peos: vec![1.0e14; nz],
+            ln_peos: vec![14.0 * LN10; nz],
+            ln_d: vec![0.0; nz],
+            grav: vec![1.0e4; nz],
+            q: vec![1.0, 0.8, 0.6, 0.4, 0.2],
+            dq: vec![0.2; nz],
+            m: vec![1.0e33, 8.0e32, 6.0e32, 4.0e32, 2.0e32],
+            x: vec![0.7; nz],
+            y: vec![0.28; nz],
+            cgrav: Vec::new(),
+            m_center: 0.0,
+            xmstar: 1.0e33,
+            r_center: 0.0,
+            mixing_length_alpha: 2.0,
+        };
+        table
+            .remove_glitches(&crate::glitches::Glitches::default())
+            .expect("remove_glitches");
+        assert_eq!(table.class[2], MixClass::None);
+
+        let slot = Arc::new(Mutex::new(table.class.clone()));
+        let (mut s, start) = make_test_u_structure(nz);
+        s.u_mix_classes = Some(Arc::clone(&slot));
+        s.prepare_u::<spyres_next_num::Exact>(&start)
+            .expect("prepare_u reads MixTable classes");
+        assert!(!s.u_conv[2], "singleton glitch must be radiative in u_conv");
+
+        // With u_conv[2] == false, the dPrad/dm temperature row takes L_rad = L.
+        let z = ZoneConst {
+            dm: 2.0e32,
+            dm_out: 2.0e32,
+            m_face: 6.0e32,
+            mass: 6.0e32,
+            r3_center: 0.0,
+            l_center: 0.0,
+            ln_r_center_hi: 0.0,
+            ln_r_lo_own: 0.0,
+            ln_r_lo_in: 0.0,
+            inner_work: 0.0,
+            e_start: 1.0e15,
+            rho_start: 1.0,
+            p_start: None,
+            total: None,
+            eps_grav_start: None,
+            vel: None,
+            dt: 1.0,
+            l_scale: 1.0e38,
+            eps_mdot: 0.0,
+            mix_heat: 0.0,
+            conv: crate::mlt::Convection {
+                alpha: 2.0,
+                criterion: crate::mlt::Criterion::Schwarzschild,
+                schwarzschild_small_d_limit: None,
+                henyey_y: crate::mlt::HENYEY_Y,
+                henyey_nu: crate::mlt::HENYEY_NU,
+                option: crate::mlt::MltOption::Henyey,
+                zeta_form: crate::mlt::ZetaForm::Identity,
+            },
+            glc: 0.0,
+            eps_diffusion: 0.0,
+            cgrav: G,
+            irradiation_heat: 0.0,
+            entropy_heat: 0.0,
+            extra_heat_held: 0.0,
+            relax_extra_heat: 0.0,
+            kap_start_surface: 1.0,
+            surface_half_cell: false,
+            momentum_outer_bc: false,
+            surface: Surface::ConstantPt {
+                ln_p: 0.0,
+                ln_t: 0.0,
+            },
+            atm: super::super::ZoneAtm {
+                point: None,
+                table: None,
+            },
+            tdc: None,
+            sticky: false,
+            masked: None,
+            fp: None,
+            fp_dlnr: 0.0,
+            gradr_factor: 1.0,
+            gradr_dlnr: 0.0,
+            ln_r_ref: 0.0,
+            w_div_wc_bad: false,
+            starspots: None,
+            starspot_face: None,
+            phot: 1.0,
+            excess: None,
+            gradt_fraction: None,
+            mlt_pturb_factor: 0.0,
+            mlt_vc_old: 0.0,
+            mlt_vc_old_in: 0.0,
+            include_mlt_pturb_in_thermo: false,
+            gamma1_face: 1.0,
+        };
+        let p = |v: f64| Plain::<spyres_next_num::Exact>::new(v);
+        let mk_cell = |lt: f64, lum: f64| UCell {
+            c: Cell {
+                ln_rho: p(0.0),
+                ln_t: p(lt),
+                ln_p: p(14.0 * LN10),
+                e: p(1.0e15),
+                grad_ad: p(0.4),
+                cp: p(1.0e8),
+                chi_rho: p(1.0),
+                chi_t: p(1.0),
+                kap: p(1.0),
+                eps: p(0.0),
+                ln_r: p((3.0e10_f64).ln()),
+                lum: p(lum),
+            },
+            u: p(0.0),
+            gamma1: p(1.4),
+        };
+        let mut uz = UZone {
+            dm_in: 2.0e32,
+            g_m: G * 6.0e32,
+            g_m_in: G * 4.0e32,
+            m_in: 4.0e32,
+            u_start: 0.0,
+            cs_start: 1.0e7,
+            r_start: 3.0e10,
+            r_start_in: 2.0e10,
+            dln: None,
+            force_zero: false,
+            scal: 1.0,
+            ln_rho_start: (0.0, 0.0),
+            fixed_vsurf: None,
+            momentum_outer_bc: false,
+            rot_fp_in: None,
+            rot_fp_dlnr_in: 0.0,
+            rot_ln_r_ref_in: 0.0,
+            w_div_wc_in_bad: false,
+            convective: s.u_conv[2],
+            log_t: 7.0,
+            rti_sig_out: 0.0,
+            rti_sig_in: 0.0,
+            rti_e_sig_out: 0.0,
+            rti_e_sig_in: 0.0,
+            rti_kick_out: 0.0,
+            rti_kick_in: 0.0,
+            other_kap_override: None,
+        };
+        let got = u_zone_rows(
+            &z,
+            &uz,
+            &super::super::RIEMANN_DEFAULT,
+            Some(mk_cell(15.9, 1.0e38)),
+            mk_cell(16.0, 1.0e38),
+            Some(mk_cell(16.1, 1.0e38)),
+            &spyres_next_engine::extras::NoExtras,
+        )
+        .expect("u_zone_rows radiative");
+        let want_rad = dprad_dm_row(
+            DpradFace {
+                l_rad: p(1.0e38),
+                r: p((3.0e10_f64).ln().exp()),
+                kap: p(1.0),
+                kap_out: p(1.0),
+                t: p((16.0_f64).exp()),
+                t_out: p((15.9_f64).exp()),
+            },
+            (z.dm_out, z.dm),
+            0.5,
+            z.e_start * z.rho_start,
+            super::super::RIEMANN_DEFAULT.min_kap_for_dprad,
+        );
+        assert!(
+            (got[1].val() - want_rad.val()).abs() <= 1e-14,
+            "expected L_rad == L: got={} want={}",
+            got[1].val(),
+            want_rad.val()
+        );
+        // Contrast: keeping the singleton convective changes the temperature row.
+        uz.convective = true;
+        let conv_row = u_zone_rows(
+            &z,
+            &uz,
+            &super::super::RIEMANN_DEFAULT,
+            Some(mk_cell(15.9, 1.0e38)),
+            mk_cell(16.0, 1.0e38),
+            Some(mk_cell(16.1, 1.0e38)),
+            &spyres_next_engine::extras::NoExtras,
+        )
+        .expect("u_zone_rows convective");
+        assert!(
+            (conv_row[1].val() - want_rad.val()).abs() > 1e-6,
+            "expected convective face to differ from radiative L_rad == L"
+        );
+    }
+
+    #[test]
+    fn prepare_u_refuses_missing_or_wrong_length_mix_classes() {
+        use std::sync::{Arc, Mutex};
+
+        let (mut s, start) = make_test_u_structure(4);
+        // None slot -> loud error (no fallback).
+        let err_none = s
+            .prepare_u::<spyres_next_num::Exact>(&start)
+            .expect_err("missing slot must fail");
+        assert!(err_none.to_string().contains("not wired"));
+
+        // Wrong length -> loud error (no fallback).
+        s.u_mix_classes = Some(Arc::new(Mutex::new(vec![MixClass::None; 2])));
+        let err_len = s
+            .prepare_u::<spyres_next_num::Exact>(&start)
+            .expect_err("wrong length must fail");
+        assert!(err_len.to_string().contains("wrong length"));
     }
 }

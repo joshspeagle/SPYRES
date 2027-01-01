@@ -2876,6 +2876,10 @@ pub struct StarStructure {
     /// and, per face, whether its held mixing type is convective.
     u_start: Vec<f64>,
     u_conv: Vec<bool>,
+    /// Shared per-face mixing classes published by
+    /// [`crate::mixing::ConvectiveMixing::form`] after all mixing-table and
+    /// singleton edits, read by [`Self::prepare_u`].
+    pub u_mix_classes: Option<Arc<std::sync::Mutex<Vec<MixClass>>>>,
     /// With velocities, where each try's sound speeds go for MESA's
     /// `dt_div_min_dr_div_cs_limit` ([`crate::mesa_limits::Sound`]).
     pub sound: Option<crate::mesa_limits::SoundSlot>,
@@ -3456,6 +3460,7 @@ impl StarStructure {
             riemann: None,
             u_start: Vec::new(),
             u_conv: Vec::new(),
+            u_mix_classes: None,
             sound: None,
             other_kap: None,
             h1_idx: None,

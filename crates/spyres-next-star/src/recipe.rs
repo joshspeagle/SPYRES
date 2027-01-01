@@ -2587,6 +2587,8 @@ impl StarConfig {
         let burn_powers = crate::mesa_limits::power_slot(self.mesa_limits);
         // The sound speeds of each try, for `dt_div_min_dr_div_cs_limit`
         // with cell or face velocities (the start may carry them).
+        let u_mix_classes = (self.u_flag == Some(true))
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         let sound = (self.mesa_limits
             && (self.mesa_controls.dt_div_min_dr_div_cs_limit > 0.0
                 || self.dynamical_cap.is_some()))
@@ -2842,6 +2844,7 @@ impl StarConfig {
                 s.total_work = self.total_work;
                 s.time_scheme = self.time_scheme;
                 s.riemann = (self.u_flag == Some(true)).then_some(self.riemann);
+                s.u_mix_classes.clone_from(&u_mix_classes);
                 s.sound.clone_from(&sound);
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.bdf_flip_share = self.bdf_flip_share;
@@ -3325,6 +3328,7 @@ impl StarConfig {
                 t.sig_limit = self.sig_limit;
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
+                t.u_mix_classes.clone_from(&u_mix_classes);
                 t.mesa_faces = mesa_faces;
                 t.conv_bdys = conv_bdys;
                 t.face_sig = face_sig;

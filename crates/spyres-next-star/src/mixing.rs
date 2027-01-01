@@ -392,6 +392,10 @@ pub struct ConvectiveMixing {
     /// Shared per-face `eta_RTI` (`cm^2 s^-1`) published by
     /// [`crate::physics::StarStructure`].
     pub rti_eta_slot: Option<Arc<Mutex<Vec<f64>>>>,
+    /// Shared per-face mixing classes after all mixing-table and singleton
+    /// edits, read by [`crate::physics::StarStructure::prepare_u`] for
+    /// `u_flag`.
+    pub u_mix_classes: Option<Arc<Mutex<Vec<MixClass>>>>,
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
     pub(crate) alpha_face: Vec<f64>,
@@ -1252,9 +1256,17 @@ impl ConvectiveMixing {
                 *v = c;
             }
         }
-        if let (Some(f), false) = (&self.end_classes, held) {
-            if let Ok(mut v) = f.lock() {
-                v.clone_from(&classes);
+        if (self.end_classes.is_some() || self.u_mix_classes.is_some()) && !held
+        {
+            if let Some(f) = &self.end_classes {
+                if let Ok(mut v) = f.lock() {
+                    v.clone_from(&classes);
+                }
+            }
+            if let Some(f) = &self.u_mix_classes {
+                if let Ok(mut v) = f.lock() {
+                    v.clone_from(&classes);
+                }
             }
         }
         if let (Some(f), false) = (&self.end_mix_diag, held) {
@@ -1567,6 +1579,7 @@ impl ConvectiveMixing {
             gradt_fraction_slot: None,
             rti_ctl: None,
             rti_eta_slot: None,
+            u_mix_classes: None,
             alpha_face: Vec::new(),
             cgrav_rule: None,
             cgrav_face: Vec::new(),
@@ -1633,6 +1646,7 @@ impl ConvectiveMixing {
             gradt_fraction_slot: None,
             rti_ctl: None,
             rti_eta_slot: None,
+            u_mix_classes: None,
             alpha_face: Vec::new(),
             cgrav_rule: None,
             cgrav_face: Vec::new(),
@@ -1713,6 +1727,16 @@ fn hp_limit(o: &crate::overshoot::Overshoot, alpha: f64) -> f64 {
 }
 
 impl ConvectiveMixing {
+    /// Clears any cached `u_flag` mixing classes so stale classes from a
+    /// previous step, retry, or mesh can never reach `prepare_u`.
+    fn clear_u_mix_classes(&self) {
+        if let Some(slot) = &self.u_mix_classes {
+            if let Ok(mut v) = slot.lock() {
+                v.clear();
+            }
+        }
+    }
+
     /// Index of hydrogen where [`crate::edge`] sets the core of `state`:
     /// the edge on and hydrogen left at the centre.
     pub(crate) fn edge_hydrogen(&self, state: &State) -> Option<usize> {
@@ -1772,6 +1796,7 @@ impl Component for ConvectiveMixing {
         if let Some(h) = &self.rotation_hook {
             h.clear_try();
         }
+        self.clear_u_mix_classes();
     }
 
     /// The composer's pass record and trigger state
@@ -1790,6 +1815,7 @@ impl Component for ConvectiveMixing {
         }
         self.edge_acts = None;
         self.first_pass = None;
+        self.clear_u_mix_classes();
     }
 
     /// The composer's pass record ([`crate::compose::Composer::on_reject`]),
@@ -1807,9 +1833,11 @@ impl Component for ConvectiveMixing {
         }
         self.edge_acts = None;
         self.first_pass = None;
+        self.clear_u_mix_classes();
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        self.clear_u_mix_classes();
         if let Some(h) = &self.rotation_hook {
             h.clear_try();
         }
