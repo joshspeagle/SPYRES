@@ -752,16 +752,16 @@ impl Micro {
         };
         let (mut sources, mut sources_c, mut lsrc, mut mdot_src) =
             (0.0, 0.0, 0.0, 0.0);
-        // The irradiation heat the step's rows took, at `prev`'s surface
-        // radius (`hydro_vars.f90:258-266`, `total_irradiation_heating`,
-        // `evolve.f90:1243-1244`).
+        // The irradiation heat the step's rows took, at `cur`'s surface
+        // radius (`irradiation` module docs: not MESA's start radius;
+        // `total_irradiation_heating`, `evolve.f90:1243-1244`).
         let irradiation = self
             .live
             .as_ref()
             .map_or(self.irradiation, |l| l.get().irradiation);
         let irr_heat = irradiation
             .is_on()
-            .then(|| irradiation.heats(prev.ln_r[0], &cur.dm));
+            .then(|| irradiation.heats(cur.ln_r[0], &cur.dm));
         let eps_diff = read_heat_slot(
             self.eps_diffusion.as_ref(),
             "eps_diffusion",
@@ -8694,6 +8694,66 @@ mod accreted_x_tests {
             .expect_err("wrong length must error")
             .to_string();
         assert!(msg.contains("length 2") && msg.contains("nz 1"), "{msg}");
+    }
+
+    #[test]
+    fn energy_balance_takes_irradiation_heat_at_the_radius_the_rows_take() {
+        // The rows heat the column under the radius at the step's end
+        // (`StarStructure::irradiation_heat`), so the books must too.
+        let irradiation = crate::irradiation::Irradiation {
+            flux: 1.0e15,
+            column_depth: 1.0e7,
+        };
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.energy_form = crate::physics::EnergyForm::TotalEnergy;
+        cfg.neu_mean = false;
+        let mut micro = Micro::new(&cfg).expect("micro");
+        let dm = 1.0e30;
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(
+            micro.net.species.n(),
+            1,
+        );
+        x.set(micro.net.species.h1, 0, 1.0);
+        let prev = State {
+            dm: vec![dm],
+            ln_rho: vec![0.0],
+            ln_t: vec![16.0],
+            ln_r: vec![24.0],
+            lum: vec![0.0],
+            x,
+            ..State::default()
+        };
+        // A planet that shrinks over the step.
+        let cur = State {
+            ln_r: vec![23.0],
+            ..prev.clone()
+        };
+        let mut d = Derived::default();
+        d.eos.e.val = vec![1.0e14];
+        d.eos.ln_p.val = vec![20.0];
+        d.eos.s.val = vec![1.0e8];
+        d.neu.eps_neu.val = vec![0.0];
+        let mut net = NetOut::default();
+        net.eps_nuc.val = vec![0.0];
+        let cur_eval = (d.clone(), net);
+        let mut error = |irradiation| {
+            micro.irradiation = irradiation;
+            let (_, err, _) = micro
+                .energy_balance_with_eps(
+                    &prev, &d, &cur, &cur_eval, None, 1.0, false, None, None,
+                    None, None, &mut None,
+                )
+                .expect("balance");
+            err
+        };
+        let booked = (error(irradiation) - error(Default::default())).abs();
+        // A quarter of the flux on the whole sphere of the end radius.
+        let r = spyres_math::exp(23.0);
+        let want = 0.25 * irradiation.flux * FOUR_PI * r * r;
+        assert!(
+            (booked / want - 1.0).abs() < 1.0e-6,
+            "booked {booked:e} erg/s, rows take {want:e}"
+        );
     }
 
     #[test]
