@@ -112,8 +112,10 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     assert_eq!(fnv(&text), SNAPSHOT);
 }
 
-/// Updated after `#2461` replaced cell-spreading mixing enthalpy with
-/// face-placed mixing enthalpy fluxes (`0x55d6_81c7_0430_b444` before `#2461`,
-/// `0xdc31_4b77_0ab7_711b` after `dlnR` and cancellation-free `volume_row`,
-/// and `0x59d2_7be7_622f_0146` before those).
-const SNAPSHOT: u64 = 0x2bc1_87aa_945f_e308;
+/// Updated after the composition step of the mixing enthalpy at a face went
+/// from `1e-5` to `1e-4` (`#2461`); with `1e-5` the run still gives the value
+/// before it, `0x2bc1_87aa_945f_e308`. Earlier values:
+/// `0x55d6_81c7_0430_b444` (enthalpy spread over cells),
+/// `0xdc31_4b77_0ab7_711b` (`dlnR`, cancellation-free `volume_row`) and
+/// `0x59d2_7be7_622f_0146`.
+const SNAPSHOT: u64 = 0x4c3d_cebe_49dc_a925;

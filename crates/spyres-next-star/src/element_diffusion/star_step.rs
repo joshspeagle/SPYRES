@@ -613,6 +613,8 @@ pub fn diffuse_with_op_mono<M: MathPolicy>(
             x[(n - 1) * nc + i] = v / sumx;
         }
     }
+    let x_init = x.clone();
+    let _ = &x_init;
     // Typical charges.
     let mut charge = vec![0.0; n * nc];
     for k in lo..=hi {

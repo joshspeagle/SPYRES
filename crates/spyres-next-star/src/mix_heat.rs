@@ -14,7 +14,8 @@
 //! - zero net mass on every interior face: `J[k][i] -= X_f[i] * sum_j J[k][j]`,
 //! - face enthalpy flux (positive outward, `erg s^-1`):
 //!   `E_k = (m / e) * [h(T_f, P_f, (1-e) X_f + e c_+) - h(T_f, P_f, (1-e) X_f + e c_-)]`,
-//!   with `e = 1e-5` (below Skye's `1e-4` cutoff sensitivity),
+//!   with `e = 1e-4` (noise `~ 1e-16 * h / e` vs truncation `~ 7e-7`, staying
+//!   at Skye's `1e-4` cutoff for a trace species),
 //! - cell heating: `mix_heat[k] = E_{k+1} - E_k` (positive = heat brought in),
 //!   so the block sum cancels identically in pairs with no weights or
 //!   correction cell,
@@ -134,10 +135,16 @@ const PT_TOTAL_ITERS: usize = PT_MAX_ITERS + PT_RAD_TAIL_ITERS;
 /// Maximum `|d ln rho|` step per Newton iteration.
 const PT_MAX_STEP: f64 = 0.5;
 
-/// Fixed perturbation fraction for the face partial-enthalpy difference
-/// (`heat_at_faces.txt` §2: kept small because Skye drops species below
-/// `X = 1e-4`).
-pub const FACE_HEAT_STEP_E: f64 = 1.0e-5;
+/// Fixed perturbation fraction for the face partial-enthalpy difference.
+///
+/// Chosen at `1.0e-4` to balance `f64` cancellation noise
+/// (`~ 1e-16 * h / e`, which stalled `ns_c` `m271` at `e = 1e-5` where
+/// `h ~ 4e17 erg/g` and `e * dH ~ 1.3e6 erg/g`) against truncation error
+/// (`~ 7e-7` between `5e-5` and `1e-4`, `0` at six digits between `1e-4` and
+/// `2e-4`), while staying at Skye's `mass_fraction_limit_for_skye = 1e-4`
+/// cutoff for a trace species (`X_f = 0`, `c_+ = 1` -> `x_+ = 1e-4`, which
+/// `select()` excludes since it tests `x > limit`).
+pub const FACE_HEAT_STEP_E: f64 = 1.0e-4;
 
 /// Minimum face mass flow `m = sum_{J > 0} J_i` (`g s^-1`) kept as an active
 /// face. Tiny physical flows (such as `1e-20 * dm / dt`) are intentionally
@@ -798,8 +805,24 @@ pub(crate) fn eval_zone_pt_raw(
     xa: &[f64],
     zone: usize,
 ) -> Result<(f64, f64, f64, f64, f64), MicroError> {
+    eval_zone_pt_raw_with_select(eos, ln_rho, ln_t, xa, None, zone)
+}
+
+fn eval_zone_pt_raw_with_select(
+    eos: &OracleEos,
+    ln_rho: f64,
+    ln_t: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    zone: usize,
+) -> Result<(f64, f64, f64, f64, f64), MicroError> {
     if let Some(fast) = eos.fast() {
-        let z = fast.eval_zone(ln_rho, ln_t, xa, zone)?;
+        let z = match xa_select {
+            Some(sel) => {
+                fast.eval_zone_with_skye_select(ln_rho, ln_t, xa, sel, zone)?
+            }
+            None => fast.eval_zone(ln_rho, ln_t, xa, zone)?,
+        };
         let (fields, _) = finish_zone(&z, ln_rho, ln_t, xa);
         return Ok((
             fields[0][0],
@@ -864,17 +887,20 @@ pub fn eval_h_at_pt(
         ln_p_f,
         ln_t_f,
         xa,
+        None,
         ln_rho_guess,
         zone,
         &mut eos_calls,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn eval_h_at_pt_counted(
     eos: &OracleEos,
     ln_p_f: f64,
     ln_t_f: f64,
     xa: &[f64],
+    xa_select: Option<&[f64]>,
     ln_rho_guess: f64,
     zone: usize,
     eos_calls: &mut u64,
@@ -892,7 +918,9 @@ fn eval_h_at_pt_counted(
     for iter in 0..PT_TOTAL_ITERS {
         *eos_calls += 1;
         let (ln_p, d_lnp_dlnrho, d_lnp_dlnt, e, cp) =
-            eval_zone_pt_raw(eos, ln_rho, ln_t_f, xa, zone)?;
+            eval_zone_pt_raw_with_select(
+                eos, ln_rho, ln_t_f, xa, xa_select, zone,
+            )?;
         if !(ln_p.is_finite()
             && e.is_finite()
             && d_lnp_dlnrho.is_finite()
@@ -1362,6 +1390,7 @@ pub fn compute_face_mix_heat(
             ln_p_f,
             ln_t_f,
             &x_p,
+            Some(&f.x_f),
             ln_rho_seed,
             k,
             &mut stats.eos_calls,
@@ -1371,6 +1400,7 @@ pub fn compute_face_mix_heat(
             ln_p_f,
             ln_t_f,
             &x_m,
+            Some(&f.x_f),
             ln_rho_seed,
             k,
             &mut stats.eos_calls,
@@ -1432,6 +1462,205 @@ mod tests {
             .map(|&n| cat.get_by_name(n).expect(n).chem_id)
             .collect();
         OracleEos::new(ids)
+    }
+
+    #[test]
+    fn face_step_e_matches_half_and_double_and_measures_skye_cutoff_jump() {
+        // Pure-Skye face matching ns_c m271 k=1065 (h ~ 4e17 erg/g, small dH/e).
+        let eos = make_eos(&["c12", "o16", "fe56"]);
+        let ln_t_f = 8.77756 * std::f64::consts::LN_10;
+        let ln_p_f = 26.31779 * std::f64::consts::LN_10;
+        let x_f = [0.40_f64, 0.0, 0.60];
+        let s0 = eval_h_at_pt(
+            &eos,
+            ln_p_f,
+            ln_t_f,
+            &x_f,
+            8.727 * std::f64::consts::LN_10,
+            1065,
+        )
+        .expect("base eos");
+        let eval_dh_per_m =
+            |x_base: &[f64], cp_i: &[f64], cn_i: &[f64], step_e: f64| -> f64 {
+                let xp: Vec<f64> = x_base
+                    .iter()
+                    .zip(cp_i)
+                    .map(|(x, c)| (1.0 - step_e) * x + step_e * c)
+                    .collect();
+                let xm: Vec<f64> = x_base
+                    .iter()
+                    .zip(cn_i)
+                    .map(|(x, c)| (1.0 - step_e) * x + step_e * c)
+                    .collect();
+                let sp =
+                    eval_h_at_pt(&eos, ln_p_f, ln_t_f, &xp, s0.ln_rho, 1065)
+                        .expect("sp");
+                let sm =
+                    eval_h_at_pt(&eos, ln_p_f, ln_t_f, &xm, s0.ln_rho, 1065)
+                        .expect("sm");
+                (sp.h - sm.h) / step_e
+            };
+        let cp_cf = [1.0_f64, 0.0, 0.0];
+        let cn_cf = [0.0_f64, 0.0, 1.0];
+        let d_1e4 = eval_dh_per_m(&x_f, &cp_cf, &cn_cf, FACE_HEAT_STEP_E);
+        let d_5e5 = eval_dh_per_m(&x_f, &cp_cf, &cn_cf, 0.5 * FACE_HEAT_STEP_E);
+        let d_2e4 = eval_dh_per_m(&x_f, &cp_cf, &cn_cf, 2.0 * FACE_HEAT_STEP_E);
+        let d_1e5 = eval_dh_per_m(&x_f, &cp_cf, &cn_cf, 1.0e-5);
+        // Check jitter across tiny P/T perturbations (like Newton iterates).
+        let mut max_jit_1e4 = 0.0_f64;
+        let mut max_jit_1e5 = 0.0_f64;
+        let mut prev_1e4 = d_1e4;
+        let mut prev_1e5 = d_1e5;
+        for step in 1..=10 {
+            let lpt = ln_p_f + (step as f64) * 1.0e-9;
+            let ltt = ln_t_f + (step as f64) * 1.0e-9;
+            let sp4 = eval_h_at_pt(
+                &eos,
+                lpt,
+                ltt,
+                &[0.4 * (1.0 - 1e-4) + 1e-4, 0.0, 0.6 * (1.0 - 1e-4)],
+                s0.ln_rho,
+                1065,
+            )
+            .unwrap();
+            let sm4 = eval_h_at_pt(
+                &eos,
+                lpt,
+                ltt,
+                &[0.4 * (1.0 - 1e-4), 0.0, 0.6 * (1.0 - 1e-4) + 1e-4],
+                s0.ln_rho,
+                1065,
+            )
+            .unwrap();
+            let v4 = (sp4.h - sm4.h) / 1e-4;
+            let sp5 = eval_h_at_pt(
+                &eos,
+                lpt,
+                ltt,
+                &[0.4 * (1.0 - 1e-5) + 1e-5, 0.0, 0.6 * (1.0 - 1e-5)],
+                s0.ln_rho,
+                1065,
+            )
+            .unwrap();
+            let sm5 = eval_h_at_pt(
+                &eos,
+                lpt,
+                ltt,
+                &[0.4 * (1.0 - 1e-5), 0.0, 0.6 * (1.0 - 1e-5) + 1e-5],
+                s0.ln_rho,
+                1065,
+            )
+            .unwrap();
+            let v5 = (sp5.h - sm5.h) / 1e-5;
+            max_jit_1e4 = max_jit_1e4.max((v4 - prev_1e4).abs() / d_1e4.abs());
+            max_jit_1e5 = max_jit_1e5.max((v5 - prev_1e5).abs() / d_1e5.abs());
+            prev_1e4 = v4;
+            prev_1e5 = v5;
+        }
+        eprintln!(
+            "E_SWEEP h0={:.6e} d_1e4={:.10e} d_5e5={:.10e} (rel={:+.3e}) d_2e4={:.10e} (rel={:+.3e}) d_1e5={:.10e} (rel={:+.3e}) max_jit_1e4={:.3e} max_jit_1e5={:.3e}",
+            s0.h, d_1e4, d_5e5, (d_5e5 - d_1e4) / d_1e4.abs(), d_2e4, (d_2e4 - d_1e4) / d_1e4.abs(), d_1e5, (d_1e5 - d_1e4) / d_1e4.abs(), max_jit_1e4, max_jit_1e5
+        );
+        // Cutoff-crossing check with `xa_select = Some(x_base)`:
+        // BOTH upward (9.9e-5 -> +e crosses 1e-4) and downward
+        // (1.0001e-4 -> -e crosses 1e-4) crossings must have zero cutoff spike.
+        let eval_dh_pinned =
+            |x_base: &[f64], cp_i: &[f64], cn_i: &[f64], step_e: f64| -> f64 {
+                let xp: Vec<f64> = x_base
+                    .iter()
+                    .zip(cp_i)
+                    .map(|(x, c)| (1.0 - step_e) * x + step_e * c)
+                    .collect();
+                let xm: Vec<f64> = x_base
+                    .iter()
+                    .zip(cn_i)
+                    .map(|(x, c)| (1.0 - step_e) * x + step_e * c)
+                    .collect();
+                let mut calls = 0_u64;
+                let sp = eval_h_at_pt_counted(
+                    &eos,
+                    ln_p_f,
+                    ln_t_f,
+                    &xp,
+                    Some(x_base),
+                    s0.ln_rho,
+                    1065,
+                    &mut calls,
+                )
+                .expect("sp pinned");
+                let sm = eval_h_at_pt_counted(
+                    &eos,
+                    ln_p_f,
+                    ln_t_f,
+                    &xm,
+                    Some(x_base),
+                    s0.ln_rho,
+                    1065,
+                    &mut calls,
+                )
+                .expect("sm pinned");
+                (sp.h - sm.h) / step_e
+            };
+        let x_below = [0.40_f64, 9.9e-5, 0.60 - 9.9e-5];
+        let x_just_above = [0.40_f64, 1.0001e-4, 0.60 - 1.0001e-4];
+        let x_above = [0.40_f64, 2.5e-4, 0.60 - 2.5e-4];
+        let cp_tr = [0.0_f64, 1.0, 0.0];
+        let cn_tr = [0.0_f64, 0.0, 1.0];
+        // Upward crossing (9.9e-5): unpinned jumps +22%, pinned matches 5e-5/2e-4.
+        let d_up_unpin = eval_dh_per_m(&x_below, &cp_tr, &cn_tr, 1.0e-4);
+        let d_up_1e4 = eval_dh_pinned(&x_below, &cp_tr, &cn_tr, 1.0e-4);
+        let d_up_5e5 = eval_dh_pinned(&x_below, &cp_tr, &cn_tr, 5.0e-5);
+        let d_up_2e4 = eval_dh_pinned(&x_below, &cp_tr, &cn_tr, 2.0e-4);
+        // Downward crossing (1.0001e-4): unpinned spikes, pinned matches d_nocross.
+        let d_dn_unpin = eval_dh_per_m(&x_just_above, &cp_tr, &cn_tr, 1.0e-4);
+        let d_dn_1e4 = eval_dh_pinned(&x_just_above, &cp_tr, &cn_tr, 1.0e-4);
+        let d_dn_5e5 = eval_dh_pinned(&x_just_above, &cp_tr, &cn_tr, 5.0e-5);
+        let d_dn_2e4 = eval_dh_pinned(&x_just_above, &cp_tr, &cn_tr, 2.0e-4);
+        let d_nocross_1e4 = eval_dh_pinned(&x_above, &cp_tr, &cn_tr, 1.0e-4);
+        eprintln!(
+            "SKYE_PINNED up_unpin={:+.6e} up_1e4={:+.6e} (5e5={:+.3e} 2e4={:+.3e}) dn_unpin={:+.6e} dn_1e4={:+.6e} (5e5={:+.3e} 2e4={:+.3e}) nocross={:+.6e} (dn_vs_nc={:+.3e})",
+            d_up_unpin,
+            d_up_1e4,
+            (d_up_5e5 - d_up_1e4) / d_up_1e4.abs(),
+            (d_up_2e4 - d_up_1e4) / d_up_1e4.abs(),
+            d_dn_unpin,
+            d_dn_1e4,
+            (d_dn_5e5 - d_dn_1e4) / d_dn_1e4.abs(),
+            (d_dn_2e4 - d_dn_1e4) / d_dn_1e4.abs(),
+            d_nocross_1e4,
+            (d_dn_1e4 - d_nocross_1e4) / d_nocross_1e4.abs()
+        );
+        // Both upward and downward pinned crossings agree with e/2 and 2e to < 1e-6.
+        assert!(
+            (d_up_5e5 - d_up_1e4).abs() / d_up_1e4.abs() < 1.0e-6,
+            "pinned upward e/2 mismatch"
+        );
+        assert!(
+            (d_up_2e4 - d_up_1e4).abs() / d_up_1e4.abs() < 1.0e-6,
+            "pinned upward 2e mismatch"
+        );
+        assert!(
+            (d_dn_5e5 - d_dn_1e4).abs() / d_dn_1e4.abs() < 1.0e-6,
+            "pinned downward e/2 mismatch"
+        );
+        assert!(
+            (d_dn_2e4 - d_dn_1e4).abs() / d_dn_1e4.abs() < 1.0e-6,
+            "pinned downward 2e mismatch"
+        );
+        // Downward crossing (X_o16 = 1.0001e-4) keeps o16 in both states -> matches d_nocross.
+        assert!(
+            (d_dn_1e4 - d_nocross_1e4).abs() / d_nocross_1e4.abs() < 1.0e-4,
+            "pinned downward mismatch vs nocross: dn={d_dn_1e4:e} nc={d_nocross_1e4:e}"
+        );
+        // e, e/2, 2e agree within stated error.
+        let rel_half = (d_5e5 - d_1e4).abs() / d_1e4.abs();
+        let rel_dbl = (d_2e4 - d_1e4).abs() / d_1e4.abs();
+        assert!(rel_half <= 5.0e-6, "e/2 mismatch: {rel_half:e}");
+        assert!(rel_dbl <= 5.0e-6, "2e mismatch: {rel_dbl:e}");
+        assert!(
+            max_jit_1e4 < max_jit_1e5,
+            "expected 1e-4 jitter < 1e-5 jitter"
+        );
     }
 
     #[test]

@@ -676,3 +676,77 @@ fn ogata_refuses_non_default_eos_config_and_eval_zone_with_dxa() {
         "expected eval_zone_with_dxa in error: {err_dxa}"
     );
 }
+
+#[test]
+fn pc_standard_solid_pins_species_set_across_skye_cutoff() {
+    let ids = ids(&["c12", "o16", "fe56"]);
+    let eos = fast(SkyeSolidMixingRule::Pc, &ids)
+        .with_phase_mode(SkyePhaseMode::Standard);
+    let ln_rho = 7.5 * std::f64::consts::LN_10;
+    let ln_t = 6.0 * std::f64::consts::LN_10;
+    let rho = ln_rho.exp();
+    let h_of = |z: &spyres_next_eos::ZoneEos| {
+        z.res[I_LN_E].exp() + z.res[spyres_eos::I_LN_PGAS].exp() / rho
+    };
+    let c_pos = [0.0, 1.0, 0.0];
+    let c_neg = [0.0, 0.0, 1.0];
+    let blend = |xf: &[f64; 3], c: &[f64; 3], e: f64| -> [f64; 3] {
+        [
+            (1.0 - e) * xf[0] + e * c[0],
+            (1.0 - e) * xf[1] + e * c[1],
+            (1.0 - e) * xf[2] + e * c[2],
+        ]
+    };
+
+    for (label, x_o) in [("upward", 9.9e-5_f64), ("downward", 1.0001e-4_f64)] {
+        let xf = [0.5 - x_o, x_o, 0.5];
+        let mut d_pin = [0.0_f64; 3];
+        for (idx, e) in [5.0e-5_f64, 1.0e-4, 2.0e-4].into_iter().enumerate() {
+            let xp = blend(&xf, &c_pos, e);
+            let xm = blend(&xf, &c_neg, e);
+            let zp = eos
+                .eval_zone_with_skye_select(ln_rho, ln_t, &xp, &xf, 0)
+                .expect("pinned +");
+            let zm = eos
+                .eval_zone_with_skye_select(ln_rho, ln_t, &xm, &xf, 0)
+                .expect("pinned -");
+            assert_eq!(zp.res[I_PHASE], 1.0, "{label} solid +");
+            assert_eq!(zm.res[I_PHASE], 1.0, "{label} solid -");
+            d_pin[idx] = (h_of(&zp) - h_of(&zm)) / e;
+        }
+        let rel_half = (d_pin[0] - d_pin[1]).abs() / d_pin[1].abs();
+        let rel_double = (d_pin[2] - d_pin[1]).abs() / d_pin[1].abs();
+
+        let xp_u = blend(&xf, &c_pos, 1.0e-4);
+        let xm_u = blend(&xf, &c_neg, 1.0e-4);
+        let zp_u = eos.eval_zone(ln_rho, ln_t, &xp_u, 0).expect("unpinned +");
+        let zm_u = eos.eval_zone(ln_rho, ln_t, &xm_u, 0).expect("unpinned -");
+        assert_eq!(zp_u.res[I_PHASE], 1.0, "{label} unpinned solid +");
+        assert_eq!(zm_u.res[I_PHASE], 1.0, "{label} unpinned solid -");
+        let d_unpin = (h_of(&zp_u) - h_of(&zm_u)) / 1.0e-4;
+        let rel_jump = (d_unpin - d_pin[1]).abs() / d_pin[1].abs();
+        eprintln!(
+            "PC_STD_SOLID {label}: d_pin={:.6e} rel_half={rel_half:.3e} rel_double={rel_double:.3e} d_unpin={d_unpin:.6e} rel_jump={rel_jump:.3e}",
+            d_pin[1]
+        );
+        // Smooth O(e) truncation (rel_double / rel_half ~ 2, ~10^4x smaller
+        // than the unpinned cutoff jump of 41.9% upward / 17.4% downward).
+        assert!(
+            rel_half < 1.0e-5,
+            "{label}: pinned half-step drift {rel_half:e}"
+        );
+        assert!(
+            rel_double < 2.5e-5,
+            "{label}: pinned double-step drift {rel_double:e}"
+        );
+        let ratio = rel_double / rel_half;
+        assert!(
+            (1.5..=2.5).contains(&ratio),
+            "{label}: expected smooth O(e) scaling (ratio ~ 2), got {ratio:.3}"
+        );
+        assert!(
+            rel_jump > 0.05,
+            "{label}: expected unpinned cutoff jump (>5%), got {rel_jump:e}"
+        );
+    }
+}

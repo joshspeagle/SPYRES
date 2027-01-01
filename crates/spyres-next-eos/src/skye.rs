@@ -427,6 +427,43 @@ fn coupling(ay: &[f64], azion: &[f64], xnefer: D3, temp: D3) -> Coupling {
 /// Mean ion coupling `Gamma_e <Z^(5/3)>` of the `Skye` species at
 /// `(temp_in, den_in)` (K, g cm^-3), the argument of [`blur_gate`]; `None`
 /// when `Skye` would refuse the composition (too many species).
+/// As [`skye_mean_coupling`], optionally pinning the species selection to
+/// `xa_select` (selecting `j` iff `xa_select[j] > limit && xa[j] > 0.0`).
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub fn skye_mean_coupling_with_select(
+    config: &SkyeConfig,
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+) -> Option<f64> {
+    let sel = select_with_ref(
+        config.mass_fraction_limit_for_skye,
+        xa,
+        xa_select,
+        z,
+        acmi_in,
+        a_in,
+    );
+    let xnefer = compute_xne(D3::var2(den_in), 1.0 / abar, zbar);
+    let c = coupling(
+        &sel.ya.as_slice()[..sel.n],
+        &sel.azion.as_slice()[..sel.n],
+        xnefer,
+        D3::var1(temp_in),
+    );
+    Some(c.game.val * c.z53)
+}
+
+/// Mean ion coupling `Gamma_e <Z^(5/3)>` of the `Skye` species at
+/// `(temp_in, den_in)` (K, g cm^-3), the argument of [`blur_gate`]; `None`
+/// when `Skye` would refuse the composition (too many species).
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn skye_mean_coupling(
@@ -440,15 +477,9 @@ pub fn skye_mean_coupling(
     acmi_in: &[f64],
     a_in: &[f64],
 ) -> Option<f64> {
-    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
-    let xnefer = compute_xne(D3::var2(den_in), 1.0 / abar, zbar);
-    let c = coupling(
-        &sel.ya.as_slice()[..sel.n],
-        &sel.azion.as_slice()[..sel.n],
-        xnefer,
-        D3::var1(temp_in),
-    );
-    Some(c.game.val * c.z53)
+    skye_mean_coupling_with_select(
+        config, temp_in, den_in, abar, zbar, xa, None, z, acmi_in, a_in,
+    )
 }
 
 /// The non-ideal free energies of the liquid and the solid branch, per ion
@@ -572,6 +603,37 @@ pub fn skye_phase_eval(
     mode: SkyePhaseMode,
     out: &mut EosEvalOutput,
 ) -> Result<(), EosError> {
+    skye_phase_eval_with_select(
+        config, ht, temp_in, den_in, abar, zbar, xa, None, z, acmi_in, a_in,
+        mode, out,
+    )
+}
+
+/// As [`skye_phase_eval`], optionally pinning species selection to
+/// `xa_select` so finite-difference states share the same active species set.
+///
+/// # Errors
+/// As [`skye_phase_eval`].
+#[allow(
+    clippy::too_many_arguments,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
+pub fn skye_phase_eval_with_select(
+    config: &SkyeConfig,
+    ht: &(impl IdealEle + ?Sized),
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    mode: SkyePhaseMode,
+    out: &mut EosEvalOutput,
+) -> Result<(), EosError> {
     let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
     let temp = D3::var1(temp_in);
     let logtemp = temp.log10();
@@ -580,7 +642,14 @@ pub fn skye_phase_eval(
     let ye = ytot1 * zbar;
     let din = ye * den.val;
     let f_rad = compute_f_rad(temp, den);
-    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
+    let sel = select_with_ref(
+        config.mass_fraction_limit_for_skye,
+        xa,
+        xa_select,
+        z,
+        acmi_in,
+        a_in,
+    );
     let (azion, acmi, ay) = (
         &sel.azion.as_slice()[..sel.n],
         &sel.acmi.as_slice()[..sel.n],
@@ -744,12 +813,27 @@ fn select(
     acmi_in: &[f64],
     a_in: &[f64],
 ) -> Selected {
+    select_with_ref(limit, xa, None, z, acmi_in, a_in)
+}
+
+fn select_with_ref(
+    limit: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+) -> Selected {
     let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
+    let gate = xa_select.filter(|g| g.len() >= species).unwrap_or(xa);
     let mut count = 0_usize;
-    for &x in &xa[..species] {
-        if x > limit {
+    for j in 0..species {
+        if gate[j] > limit && xa[j] > 0.0 {
             count += 1;
         }
+    }
+    if count == 0 && xa_select.is_some() {
+        return select(limit, xa, z, acmi_in, a_in);
     }
     let mut idx = Buf::zeros(count, 0_usize);
     let mut azion = Buf::zeros(count, 0.0_f64);
@@ -766,7 +850,7 @@ fn select(
         let a_s = a_sel.as_mut_slice();
         let x_s = sel_x.as_mut_slice();
         for j in 0..species {
-            if xa[j] > limit {
+            if gate[j] > limit && xa[j] > 0.0 {
                 #[allow(clippy::cast_precision_loss)]
                 {
                     az_s[n] = z[j] as f64;
@@ -846,6 +930,48 @@ pub fn skye_liquid(
     )
 }
 
+/// As [`skye_liquid`], pinning species selection to `xa_select` so
+/// finite-difference states share the same active species set.
+///
+/// # Errors
+///
+/// As [`skye_liquid`].
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn skye_liquid_with_select(
+    config: &SkyeConfig,
+    ht: &(impl IdealEle + ?Sized),
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    consts: &[SolidConst],
+    compiled: bool,
+    out: &mut EosEvalOutput,
+) -> Result<SkyeResult, EosError> {
+    skye_liquid_with_blur_and_select(
+        config,
+        ht,
+        temp_in,
+        den_in,
+        abar,
+        zbar,
+        xa,
+        xa_select,
+        z,
+        acmi_in,
+        a_in,
+        consts,
+        compiled,
+        DEFAULT_BLUR_DIVISOR,
+        out,
+    )
+}
+
 /// As [`skye_liquid`], using `blur_divisor` (`blur = kT / blur_divisor`) in
 /// the liquid-decided safety margin so [`SkyePhaseMode::SmoothBlur`] skips
 /// solid-phase order-3 derivatives outside `20 * blur`.
@@ -870,7 +996,7 @@ pub fn skye_liquid_with_blur(
     blur_divisor: f64,
     out: &mut EosEvalOutput,
 ) -> Result<SkyeResult, EosError> {
-    skye_liquid_cut(
+    skye_liquid_with_blur_and_select(
         config,
         ht,
         temp_in,
@@ -878,6 +1004,49 @@ pub fn skye_liquid_with_blur(
         abar,
         zbar,
         xa,
+        None,
+        z,
+        acmi_in,
+        a_in,
+        consts,
+        compiled,
+        blur_divisor,
+        out,
+    )
+}
+
+/// As [`skye_liquid_with_blur`], pinning species selection to `xa_select`.
+///
+/// # Errors
+///
+/// As [`skye_liquid`].
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn skye_liquid_with_blur_and_select(
+    config: &SkyeConfig,
+    ht: &(impl IdealEle + ?Sized),
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    consts: &[SolidConst],
+    compiled: bool,
+    blur_divisor: f64,
+    out: &mut EosEvalOutput,
+) -> Result<SkyeResult, EosError> {
+    skye_liquid_cut_with_select(
+        config,
+        ht,
+        temp_in,
+        den_in,
+        abar,
+        zbar,
+        xa,
+        xa_select,
         z,
         acmi_in,
         a_in,
@@ -928,6 +1097,51 @@ pub fn skye_liquid_cut(
     cut: WeakCut,
     out: &mut EosEvalOutput,
 ) -> Result<SkyeResult, EosError> {
+    skye_liquid_cut_with_select(
+        config,
+        ht,
+        temp_in,
+        den_in,
+        abar,
+        zbar,
+        xa,
+        None,
+        z,
+        acmi_in,
+        a_in,
+        consts,
+        compiled,
+        blur_divisor,
+        cut,
+        out,
+    )
+}
+
+/// As [`skye_liquid_cut`], pinning species selection to `xa_select`.
+///
+/// # Errors
+///
+/// As [`skye_liquid`].
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn skye_liquid_cut_with_select(
+    config: &SkyeConfig,
+    ht: &(impl IdealEle + ?Sized),
+    temp_in: f64,
+    den_in: f64,
+    abar: f64,
+    zbar: f64,
+    xa: &[f64],
+    xa_select: Option<&[f64]>,
+    z: &[usize],
+    acmi_in: &[f64],
+    a_in: &[f64],
+    consts: &[SolidConst],
+    compiled: bool,
+    blur_divisor: f64,
+    cut: WeakCut,
+    out: &mut EosEvalOutput,
+) -> Result<SkyeResult, EosError> {
     let species = xa.len().min(z.len()).min(acmi_in.len()).min(a_in.len());
     let temp = D3::var1(temp_in);
     let logtemp = temp.log10();
@@ -937,7 +1151,14 @@ pub fn skye_liquid_cut(
     let din = ye * den.val;
     let f_rad = compute_f_rad(temp, den);
 
-    let sel = select(config.mass_fraction_limit_for_skye, xa, z, acmi_in, a_in);
+    let sel = select_with_ref(
+        config.mass_fraction_limit_for_skye,
+        xa,
+        xa_select,
+        z,
+        acmi_in,
+        a_in,
+    );
     let (azion, acmi, ya) = (
         &sel.azion.as_slice()[..sel.n],
         &sel.acmi.as_slice()[..sel.n],

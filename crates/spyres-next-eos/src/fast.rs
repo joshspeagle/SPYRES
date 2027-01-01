@@ -41,8 +41,9 @@ use rayon::prelude::*;
 use std::sync::LazyLock;
 
 use crate::skye::{
-    linear_ion_offset_from_za, skye_liquid, skye_liquid_with_blur,
-    skye_mean_coupling, skye_phase_eval, SkyePhaseMode, SkyeResult, SolidConst,
+    linear_ion_offset_from_za, skye_liquid_with_blur_and_select,
+    skye_liquid_with_select, skye_mean_coupling_with_select,
+    skye_phase_eval_with_select, SkyePhaseMode, SkyeResult, SolidConst,
     BLUR_GAMMA_HI,
 };
 use crate::store::StoreOptions;
@@ -564,6 +565,35 @@ impl FastEos {
         xa: &[f64],
         zone: usize,
     ) -> Result<ZoneEos, MicroError> {
+        self.eval_zone_inner(ln_rho, ln_t, xa, None, zone)
+    }
+
+    /// As [`FastEos::eval_zone`], pinning `Skye`'s active species selection
+    /// to `xa_select` (`gate[j] > mass_fraction_limit_for_skye && xa[j] > 0.0`)
+    /// so paired finite-difference states evaluate the exact same species set.
+    ///
+    /// # Errors
+    ///
+    /// As [`FastEos::eval_zone`].
+    pub fn eval_zone_with_skye_select(
+        &self,
+        ln_rho: f64,
+        ln_t: f64,
+        xa: &[f64],
+        xa_select: &[f64],
+        zone: usize,
+    ) -> Result<ZoneEos, MicroError> {
+        self.eval_zone_inner(ln_rho, ln_t, xa, Some(xa_select), zone)
+    }
+
+    fn eval_zone_inner(
+        &self,
+        ln_rho: f64,
+        ln_t: f64,
+        xa: &[f64],
+        xa_select: Option<&[f64]>,
+        zone: usize,
+    ) -> Result<ZoneEos, MicroError> {
         if !(ln_rho.is_finite() && ln_t.is_finite()) {
             return Err(MicroError::OutOfDomain {
                 provider: NAME,
@@ -577,19 +607,21 @@ impl FastEos {
             let (x_heavy, g) = heavy_helm_weight(xa, &self.a_baryon);
             if g > 0.0 {
                 if let Some((z, _)) = self.eval_zone_heavy_helm(
-                    ln_rho, log_rho, ln_t, log_t, xa, &comp, x_heavy, g, zone,
-                    false,
+                    ln_rho, log_rho, ln_t, log_t, xa, xa_select, &comp,
+                    x_heavy, g, zone, false,
                 )? {
                     return Ok(z);
                 }
             }
         }
         let mut z = if self.shortcuts {
-            self.fast_cascade(ln_rho, log_rho, ln_t, log_t, xa, &comp)
-                .map_err(|message| MicroError::Oracle {
-                    provider: NAME,
-                    message,
-                })?
+            self.fast_cascade(
+                ln_rho, log_rho, ln_t, log_t, xa, xa_select, &comp,
+            )
+            .map_err(|message| MicroError::Oracle {
+                provider: NAME,
+                message,
+            })?
         } else {
             None
         };
@@ -693,8 +725,8 @@ impl FastEos {
             let (x_heavy, g) = heavy_helm_weight(xa, &self.a_baryon);
             if g > 0.0 {
                 if let Some((z, dxa)) = self.eval_zone_heavy_helm(
-                    ln_rho, log_rho, ln_t, log_t, xa, &comp, x_heavy, g, zone,
-                    true,
+                    ln_rho, log_rho, ln_t, log_t, xa, None, &comp, x_heavy, g,
+                    zone, true,
                 )? {
                     return Ok((z, dxa));
                 }
@@ -849,6 +881,7 @@ impl FastEos {
         ln_t: f64,
         log_t: f64,
         xa: &[f64],
+        xa_select: Option<&[f64]>,
         comp: &CompositionResult,
         x_heavy: f64,
         g: f64,
@@ -990,7 +1023,7 @@ impl FastEos {
             let mut sk = EosEvalOutput::zeros(xa.len());
             let mut skye_no_off = self.cfg.skye;
             skye_no_off.skye_use_ion_offsets = false;
-            skye_phase_eval(
+            skye_phase_eval_with_select(
                 &skye_no_off,
                 ht,
                 t,
@@ -998,6 +1031,7 @@ impl FastEos {
                 comp.abar,
                 comp.zbar,
                 xa,
+                xa_select,
                 &self.props.z_int,
                 &self.props.w,
                 &self.a_baryon,
@@ -1150,6 +1184,7 @@ impl FastEos {
         ln_t: f64,
         log_t: f64,
         xa: &[f64],
+        xa_select: Option<&[f64]>,
         comp: &CompositionResult,
     ) -> Result<Option<ZoneEos>, String> {
         if self.cfg.use_pc && log_rho >= self.pc_handover_log_rho() {
@@ -1192,7 +1227,7 @@ impl FastEos {
         skye_no_off.skye_use_ion_offsets = false;
         match self.phase_mode {
             SkyePhaseMode::Standard => {
-                let r = skye_liquid(
+                let r = skye_liquid_with_select(
                     &skye_no_off,
                     ht,
                     Exact::exp(ln_t),
@@ -1200,6 +1235,7 @@ impl FastEos {
                     comp.abar,
                     comp.zbar,
                     xa,
+                    xa_select,
                     &self.props.z_int,
                     &self.props.w,
                     &self.a_baryon,
@@ -1210,10 +1246,13 @@ impl FastEos {
                 if !matches!(r, Ok(SkyeResult::Liquid)) {
                     if skye_no_off.skye_solid_mixing_rule
                         == SkyeSolidMixingRule::Ogata
+                        || xa_select.is_some()
                     {
                         // Keep Ogata solid/melting zones in local `skye.rs`
-                        // so R_Z > 4 always uses the PC fallback (#2465).
-                        skye_phase_eval(
+                        // so R_Z > 4 always uses the PC fallback (#2465), and
+                        // zones with a pinned species set, which the frozen
+                        // `Skye` cannot honour (#2461).
+                        skye_phase_eval_with_select(
                             &skye_no_off,
                             ht,
                             Exact::exp(ln_t),
@@ -1221,6 +1260,7 @@ impl FastEos {
                             comp.abar,
                             comp.zbar,
                             xa,
+                            xa_select,
                             &self.props.z_int,
                             &self.props.w,
                             &self.a_baryon,
@@ -1239,20 +1279,21 @@ impl FastEos {
                 // `blur_divisor == 100.0`. Not from the upper edge of the
                 // melting band, where the solid is taken (#2341).
                 let (t, rho) = (Exact::exp(ln_t), Exact::exp(ln_rho));
-                let liquid_side = skye_mean_coupling(
+                let liquid_side = skye_mean_coupling_with_select(
                     &skye_no_off,
                     t,
                     rho,
                     comp.abar,
                     comp.zbar,
                     xa,
+                    xa_select,
                     &self.props.z_int,
                     &self.props.w,
                     &self.a_baryon,
                 )
                 .is_some_and(|g| g < BLUR_GAMMA_HI.0);
                 let r = if liquid_side {
-                    skye_liquid_with_blur(
+                    skye_liquid_with_blur_and_select(
                         &skye_no_off,
                         ht,
                         t,
@@ -1260,6 +1301,7 @@ impl FastEos {
                         comp.abar,
                         comp.zbar,
                         xa,
+                        xa_select,
                         &self.props.z_int,
                         &self.props.w,
                         &self.a_baryon,
@@ -1272,7 +1314,7 @@ impl FastEos {
                     Ok(SkyeResult::Undecided)
                 };
                 if !matches!(r, Ok(SkyeResult::Liquid)) {
-                    skye_phase_eval(
+                    skye_phase_eval_with_select(
                         &skye_no_off,
                         ht,
                         t,
@@ -1280,6 +1322,7 @@ impl FastEos {
                         comp.abar,
                         comp.zbar,
                         xa,
+                        xa_select,
                         &self.props.z_int,
                         &self.props.w,
                         &self.a_baryon,
