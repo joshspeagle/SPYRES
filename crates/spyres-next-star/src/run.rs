@@ -4780,19 +4780,6 @@ fn star_engine(
     comps.physics.neu_start_shared = Some(Arc::clone(&micro.neu_start_shared));
     comps.physics.v_center = cfg.set_v_center.unwrap_or(0.0);
     cfg.rti.validate()?;
-    if cfg.rti_flag == Some(true) {
-        let eta_slot = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let alpha_slot = Arc::new(std::sync::Mutex::new(Vec::new()));
-        comps.physics.rti = Some(cfg.rti);
-        comps.physics.rti_eta_slot = Some(Arc::clone(&eta_slot));
-        comps.physics.rti_alpha_slot = Some(alpha_slot);
-        comps.physics.rti_h1_idx = micro.net.species.index("h1");
-        comps.physics.rti_mix_factor =
-            if cfg.mix_composition { 1.0 } else { 0.0 };
-        comps.physics.rti_sig_term_limit = cfg.sig_term_limit;
-        comps.transport.rti_ctl = Some(cfg.rti);
-        comps.transport.rti_eta_slot = Some(eta_slot);
-    }
     if let Some(rule) = hook_rules.other_kap.clone() {
         comps.physics.other_kap = Some(crate::hooks::OtherKapSlot(rule));
         comps.physics.h1_idx = micro.net.species.index("h1");

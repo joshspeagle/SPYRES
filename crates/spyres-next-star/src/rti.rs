@@ -154,6 +154,15 @@ impl RtiControls {
                 )));
             }
         }
+        #[allow(clippy::float_cmp)]
+        if self.composition_diffusion_factor != 1.0 {
+            return Err(StarError::Model(format!(
+                "composition_RTI_diffusion_factor must be 1.0 (got {}); \
+                 mass ramp (max_M_RTI_factors_full_on / \
+                 min_M_RTI_factors_full_off) is not implemented",
+                self.composition_diffusion_factor
+            )));
+        }
         Ok(())
     }
 }
@@ -892,6 +901,21 @@ mod tests {
         let k_v =
             fallback_cut_zone(&st, &energy, &cs, &[], false, 0.1).expect("cut");
         assert_eq!(k_v, 2);
+    }
+
+    #[test]
+    fn rti_validate_refuses_composition_diffusion_factor_not_one() {
+        let ok = RtiControls::default();
+        assert!(ok.validate().is_ok());
+        let bad = RtiControls {
+            composition_diffusion_factor: 2.0,
+            ..RtiControls::default()
+        };
+        let err = bad
+            .validate()
+            .expect_err("non-unit composition_RTI_diffusion_factor must fail")
+            .to_string();
+        assert!(err.contains("composition_RTI_diffusion_factor"), "{err}");
     }
 
     #[test]

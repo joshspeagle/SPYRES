@@ -2591,6 +2591,10 @@ impl StarConfig {
             .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         let u_start_shared = (self.u_flag == Some(true))
             .then(|| Arc::new(std::sync::Mutex::new(None)));
+        let rti_eta_slot = (self.rti_flag == Some(true))
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        let rti_alpha_slot = (self.rti_flag == Some(true))
+            .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
         let sound = (self.mesa_limits
             && (self.mesa_controls.dt_div_min_dr_div_cs_limit > 0.0
                 || self.dynamical_cap.is_some()))
@@ -2848,6 +2852,15 @@ impl StarConfig {
                 s.riemann = (self.u_flag == Some(true)).then_some(self.riemann);
                 s.u_mix_classes.clone_from(&u_mix_classes);
                 s.u_start_shared.clone_from(&u_start_shared);
+                if self.rti_flag == Some(true) {
+                    s.rti = Some(self.rti);
+                    s.rti_eta_slot.clone_from(&rti_eta_slot);
+                    s.rti_alpha_slot.clone_from(&rti_alpha_slot);
+                    s.rti_h1_idx = net.species.index("h1");
+                    s.rti_mix_factor =
+                        if self.mix_composition { 1.0 } else { 0.0 };
+                    s.rti_sig_term_limit = self.sig_term_limit;
+                }
                 s.sound.clone_from(&sound);
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.bdf_flip_share = self.bdf_flip_share;
@@ -3333,6 +3346,10 @@ impl StarConfig {
                 t.mixed_faces = faces;
                 t.u_mix_classes.clone_from(&u_mix_classes);
                 t.u_start_shared.clone_from(&u_start_shared);
+                if self.rti_flag == Some(true) {
+                    t.rti_ctl = Some(self.rti);
+                    t.rti_eta_slot.clone_from(&rti_eta_slot);
+                }
                 t.u_conv_cuts = (self.u_flag == Some(true))
                     .then_some(self.riemann.conv_cuts);
                 if let Some(rc) = &self.receipts {

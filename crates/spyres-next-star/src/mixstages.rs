@@ -169,21 +169,33 @@ impl ConvectiveMixing {
             h.apply::<P>(&mut t, state, derived, rot, glc, dt)
                 .map_err(mix_error)?;
         }
-        // RTI composition mixing (`mix_info.f90:2398-2413`).
-        if let (Some(ctl), Some(slot)) = (&self.rti_ctl, &self.rti_eta_slot) {
+        // RTI composition mixing (`mix_info.f90:2398-2413`). `eta_RTI` must
+        // be formed at the start of the step/try before mixing (`mix_info.f90:82-87`).
+        if let Some(ctl) = &self.rti_ctl {
+            let slot = self.rti_eta_slot.as_ref().ok_or_else(|| {
+                mix_error(
+                    "RTI mixing enabled without rti_eta_slot wired".into(),
+                )
+            })?;
             let eta = slot
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            if eta.len() == state.n_zones() {
-                for k in 1..state.n_zones() {
-                    let m_k = t.m[k] + t.m_center;
-                    let d_rti = crate::rti::d_rti_for_mix(m_k, eta[k], ctl);
-                    if d_rti > 0.0 {
-                        t.d[k] += d_rti;
-                        let f = FOUR_PI * t.r[k] * t.r[k] * t.rho[k];
-                        t.cdc[k] = f * f * t.d[k];
-                    }
+            if eta.len() != state.n_zones() {
+                return Err(mix_error(format!(
+                    "RTI eta_RTI length {} does not match state n_zones {} \
+                     (must be formed at step start before mixing)",
+                    eta.len(),
+                    state.n_zones()
+                )));
+            }
+            for k in 1..state.n_zones() {
+                let m_k = t.m[k] + t.m_center;
+                let d_rti = crate::rti::d_rti_for_mix(m_k, eta[k], ctl);
+                if d_rti > 0.0 {
+                    t.d[k] += d_rti;
+                    let f = FOUR_PI * t.r[k] * t.r[k] * t.rho[k];
+                    t.cdc[k] = f * f * t.d[k];
                 }
             }
         }

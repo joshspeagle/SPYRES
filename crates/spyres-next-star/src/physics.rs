@@ -6933,6 +6933,56 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             *h.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                 payload;
         }
+        // MESA calls `set_RTI_mixing_info` at the top of `set_mixing_info`,
+        // before composition mixing (`mix_info.f90:82-87`). `eta_RTI` does
+        // not depend on `dt`, so populate the shared slot here on every
+        // `prepare` (including after remesh or retry rollback).
+        if let Some(ctl) = self.rti {
+            let slot = self.rti_eta_slot.as_ref().ok_or_else(|| {
+                EngineError::Component {
+                    component: "star-rti",
+                    message: "RTI_flag enabled without rti_eta_slot wired"
+                        .into(),
+                }
+            })?;
+            let v_arr = state
+                .u
+                .as_deref()
+                .or(state.vel.as_deref())
+                .ok_or_else(|| EngineError::Component {
+                    component: "star-rti",
+                    message:
+                        "RTI_flag requires cell (u) or face (vel) velocities"
+                            .into(),
+                })?;
+            if self.cs_start.len() != nz {
+                return Err(EngineError::Component {
+                    component: "star-rti",
+                    message: format!(
+                        "RTI_flag requires cs_start length {nz}, got {}",
+                        self.cs_start.len()
+                    ),
+                });
+            }
+            let alpha0 = crate::rti::load_alpha(state);
+            let mix = crate::rti::set_rti_mixing_info(
+                state,
+                &self.cs_start,
+                v_arr,
+                &alpha0,
+                self.rti_h1_idx,
+                0.0,
+                (self.rti_mix_factor, self.rti_sig_term_limit),
+                &ctl,
+            )
+            .map_err(|e| EngineError::Component {
+                component: "star-rti",
+                message: e.to_string(),
+            })?;
+            *slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = mix.eta;
+        }
         // `eps_mdot` takes the start state's energy before the adjustment
         // whichever start energy the rows use (`#2398`).
         #[allow(clippy::float_cmp)]
@@ -9939,5 +9989,189 @@ mod eps_mdot_corrector_tests {
         let rw = zone_rows(&z_with, None, own, None, &extras).expect("rows w");
         let rz = zone_rows(&z_zero, None, own, None, &extras).expect("rows z");
         assert_eq!(rw[o.l].d[NV + o.t], rz[o.l].d[NV + o.t]);
+    }
+}
+
+#[cfg(test)]
+mod rti_order_tests {
+    use std::sync::Arc;
+
+    use spyres_next_num::{CostCounters, Exact};
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    use super::{Physics, StarStructure};
+    use crate::rti::{self, RtiControls};
+    use crate::run::Micro;
+    use crate::StarConfig;
+
+    fn make_rti_cfg(d_mix_floor: f64) -> StarConfig {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.rti_flag = Some(true);
+        cfg.rti = RtiControls {
+            c: 0.2,
+            d_mix_floor,
+            min_m_for_d_mix_floor: 0.0,
+            ..RtiControls::default()
+        };
+        cfg
+    }
+
+    fn make_shock_state(nz_trim: usize) -> spyres_next_engine::state::State {
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut st = zams_model::<Exact>(&toy).expect("toy model").state;
+        if nz_trim > 0 {
+            let keep = st.n_zones() - nz_trim;
+            st.dm.truncate(keep);
+            st.ln_rho.truncate(keep);
+            st.ln_t.truncate(keep);
+            st.ln_r.truncate(keep);
+            st.lum.truncate(keep);
+            let ns = st.x.n_species();
+            let mut x =
+                spyres_next_engine::state::SpeciesMajor::zeros(ns, keep);
+            for sp in 0..ns {
+                for k in 0..keep {
+                    x.set(sp, k, st.x.get(sp, k));
+                }
+            }
+            st.x = x;
+        }
+        let nz = st.n_zones();
+        st.vel = Some(vec![2.0e8; nz]);
+        rti::store_alpha(&mut st, vec![0.5; nz]);
+        st
+    }
+
+    #[test]
+    fn mixstages_refuses_empty_missing_or_mismatched_rti_eta() {
+        let cfg = make_rti_cfg(1.0e12);
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let st = make_shock_state(0);
+        let (derived, _) = micro.evaluate(&st).expect("eval");
+        let mut comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut work = CostCounters::default();
+
+        // Empty slot before `StarStructure::prepare`.
+        let err = comps
+            .transport
+            .form::<Exact>(&st, &derived, 1.0, &mut work)
+            .expect_err("empty rti_eta_slot must error");
+        assert!(err.to_string().contains("eta_RTI"), "{err}");
+
+        // Wrong length (simulating remesh change before `prepare`).
+        let slot = comps.transport.rti_eta_slot.clone().expect("slot wired");
+        *slot.lock().expect("lock") = vec![1.0e10; st.n_zones() - 1];
+        let err = comps
+            .transport
+            .form::<Exact>(&st, &derived, 1.0, &mut work)
+            .expect_err("mismatched rti_eta_slot must error");
+        assert!(err.to_string().contains("eta_RTI"), "{err}");
+
+        // Missing slot entirely.
+        comps.transport.rti_eta_slot = None;
+        let err = comps
+            .transport
+            .form::<Exact>(&st, &derived, 1.0, &mut work)
+            .expect_err("unwired rti_eta_slot must error");
+        assert!(err.to_string().contains("rti_eta_slot"), "{err}");
+    }
+
+    #[test]
+    fn star_structure_prepare_populates_rti_eta_and_refreshes_on_rollback() {
+        let cfg = make_rti_cfg(1.0e12);
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let st = make_shock_state(0);
+        let nz = st.n_zones();
+        let (derived, _) = micro.evaluate(&st).expect("eval");
+
+        let mut cfg_plain = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg_plain.rti_flag = None;
+        let mut comps_plain = cfg_plain.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut work = CostCounters::default();
+        let plain = comps_plain
+            .transport
+            .form::<Exact>(&st, &derived, 1.0, &mut work)
+            .expect("plain form");
+
+        let mut comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let slot = comps.transport.rti_eta_slot.clone().expect("slot wired");
+        assert!(slot.lock().expect("lock").is_empty());
+
+        // `prepare` alone (no `prepare_structure` / `prepare_u`) fills `eta_RTI`.
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut comps.physics,
+            &st,
+            &derived,
+            &mut work,
+        )
+        .expect("prepare");
+        let eta_step = slot.lock().expect("lock").clone();
+        assert_eq!(eta_step.len(), nz);
+        let cs_start = comps.physics.cs_start.clone();
+        let want = rti::set_rti_mixing_info(
+            &st,
+            &cs_start,
+            st.vel.as_deref().unwrap(),
+            &rti::load_alpha(&st),
+            comps.physics.rti_h1_idx,
+            0.0,
+            (
+                comps.physics.rti_mix_factor,
+                comps.physics.rti_sig_term_limit,
+            ),
+            &cfg.rti,
+        )
+        .expect("want eta");
+        for (k, (&got, &exp)) in eta_step.iter().zip(&want.eta).enumerate() {
+            assert_eq!(got.to_bits(), exp.to_bits(), "eta[{k}] mismatch");
+        }
+        let formed = comps
+            .transport
+            .form::<Exact>(&st, &derived, 1.0, &mut work)
+            .expect("rti form");
+        assert!(
+            formed.d_face[nz / 2] > plain.d_face[nz / 2],
+            "RTI mixing must increase D_mix over plain MLT"
+        );
+
+        // Simulate remesh changing `nz -> nz - 2`, then retry rollback calling
+        // `physics.prepare` again on the restored `nz` state.
+        let st_remesh = make_shock_state(2);
+        let (derived_r, _) = micro.evaluate(&st_remesh).expect("eval remesh");
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut comps.physics,
+            &st_remesh,
+            &derived_r,
+            &mut work,
+        )
+        .expect("prepare remeshed");
+        assert_eq!(slot.lock().expect("lock").len(), nz - 2);
+
+        // Rollback restores `st` (`nz`) and `Engine::roll_back` calls `prepare`.
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut comps.physics,
+            &st,
+            &derived,
+            &mut work,
+        )
+        .expect("prepare after rollback");
+        let eta_after = slot.lock().expect("lock").clone();
+        assert_eq!(eta_after.len(), nz);
+        for (k, (&got, &exp)) in eta_after.iter().zip(&eta_step).enumerate() {
+            assert_eq!(got.to_bits(), exp.to_bits(), "rollback eta[{k}]");
+        }
     }
 }
