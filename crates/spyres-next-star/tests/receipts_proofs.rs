@@ -1978,3 +1978,47 @@ fn receipts_batch8_choices_and_negative_mismatch() {
         assert!(err.contains(name), "{name}: {err}");
     }
 }
+
+#[test]
+fn ogata_solid_mixing_rule_adds_r_gt_4_pc_note_to_run_report() {
+    use spyres_next_num::Exact;
+    use spyres_next_star::consts::YEAR;
+    use spyres_next_star::recipe::SkyeSolidMixingRule;
+    use spyres_next_star::run::evolve;
+    use spyres_next_star::StarConfig;
+    use spyres_next_toy::model::zams_model;
+    use spyres_next_toy::recipe::ToyConfig;
+
+    let start = || {
+        let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
+        let mut s = zams_model::<Exact>(&toy).expect("toy model").state;
+        s.dt = 1.0e3 * YEAR;
+        s
+    };
+
+    let mut cfg_pc = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_pc.skye_solid_mixing_rule = SkyeSolidMixingRule::Pc;
+    let out_pc = evolve::<Exact>(&cfg_pc, start(), 0.0, 1, |_, _, _| {})
+        .expect("pc evolve");
+    assert!(
+        !out_pc
+            .relax_notes
+            .iter()
+            .any(|l| l.contains("ogata uses PC for Z_j / Z_i > 4")),
+        "{:?}",
+        out_pc.relax_notes
+    );
+
+    let mut cfg_og = StarConfig::new("basic.net", 0.02, 1.89);
+    cfg_og.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+    let out_og = evolve::<Exact>(&cfg_og, start(), 0.0, 1, |_, _, _| {})
+        .expect("ogata evolve");
+    assert!(
+        out_og
+            .relax_notes
+            .iter()
+            .any(|l| l.contains("ogata uses PC for Z_j / Z_i > 4")),
+        "{:?}",
+        out_og.relax_notes
+    );
+}

@@ -253,6 +253,7 @@ impl Micro {
             let eos_at = "crates/spyres-next-star/src/run.rs:164";
             let rule_name = match eos_cfg.skye.skye_solid_mixing_rule {
                 spyres_eos::SkyeSolidMixingRule::Pc => "pc",
+                // Ogata uses PC for ion charge ratios Z_j / Z_i > 4 (#2465).
                 spyres_eos::SkyeSolidMixingRule::Ogata => "ogata",
             };
             rc.take(
@@ -2465,7 +2466,11 @@ impl RunOutput {
         self.energy_limit_caps += energy_limit_caps;
         self.energy_limit_retries += energy_limit_retries;
         self.amr_stalls.merge(amr_stalls);
-        self.relax_notes.extend(relax_notes);
+        for note in relax_notes {
+            if !self.relax_notes.contains(&note) {
+                self.relax_notes.push(note);
+            }
+        }
         self.rotation_omega_fallback_tries += rotation_omega_fallback_tries;
         self.dynamical_cap_steps.merge(dynamical_cap_steps);
         self.plans_without_face_maps += plans_without_face_maps;
@@ -6017,6 +6022,18 @@ pub(crate) fn evolve_core_stoppable(
     let mut dynamical_cap_steps =
         crate::mesa_limits::DynamicalCapStats::default();
     let mut relax_notes: Vec<String> = Vec::new();
+    {
+        let eos_cfg = cfg.eos_config();
+        if eos_cfg.use_skye
+            && eos_cfg.skye.skye_solid_mixing_rule
+                == spyres_eos::SkyeSolidMixingRule::Ogata
+        {
+            relax_notes.push(
+                "skye_solid_mixing_rule: ogata uses PC for Z_j / Z_i > 4 (#2465)"
+                    .to_owned(),
+            );
+        }
+    }
     let mut energy_receipt_recorded = false;
     // `prev_Ledd` of the last accepted state, for the next step's
     // super-Eddington wind.

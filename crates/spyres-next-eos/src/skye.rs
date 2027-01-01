@@ -33,8 +33,7 @@ use spyres_eos::skye::coulomb_liquid::{
     ocp_liquid_screening_free_energy_correction, ME_IN_AMU,
 };
 use spyres_eos::skye::coulomb_solid::{
-    delta_g_ogata93, ocp_solid_screening_free_energy_correction,
-    solid_mixing_rule_correction,
+    delta_g_ogata93, delta_g_pc13, ocp_solid_screening_free_energy_correction,
 };
 use spyres_eos::{
     blend_eos_results, compute_f_ideal_ion, compute_f_rad, compute_xne,
@@ -502,12 +501,7 @@ fn branch_free_energies(
             rs, game, zmean, z2mean, z52, z53, z321,
         );
     df_sol_0 = df_sol_0
-        + solid_mixing_rule_correction(
-            config.skye_solid_mixing_rule,
-            ay,
-            azion,
-            game,
-        );
+        + solid_mixing_d3(config.skye_solid_mixing_rule, ay, azion, game);
     Ok((df_liq_0, df_sol_0))
 }
 
@@ -1869,7 +1863,65 @@ fn solid_screening(
     switch * f_liq + (1.0 - switch) * f_sol
 }
 
-/// `solid_mixing_rule_correction` as a value (`skye_coulomb_solid.f90:270-345`).
+/// Order-3 Coulomb solid linear-mixing-rule correction adapted from
+/// `spyres_eos::skye::coulomb_solid::solid_mixing_rule_correction`
+/// (`skye_coulomb_solid.f90:270-345`), with PC fallback for `Ogata` when the
+/// pair charge ratio exceeds 4 (`rz = zj / zi > 4.0`, `#2465`).
+#[allow(clippy::float_cmp)] // exact charge matches, as upstream
+fn solid_mixing_d3(
+    rule: SkyeSolidMixingRule,
+    ay: &[f64],
+    azion: &[f64],
+    game: D3,
+) -> D3 {
+    const EPS: f64 = 1.0e-40;
+    let n = ay.len().min(azion.len());
+    let mut uc_buf = Buf::zeros(n, 0.0_f64);
+    let mut ca_buf = Buf::zeros(n, 0.0_f64);
+    let uc = uc_buf.as_mut_slice();
+    let ca = ca_buf.as_mut_slice();
+    let mut nu = 0_usize;
+    for i in 0..n {
+        if let Some(idx) = uc[..nu].iter().position(|&z| z == azion[i]) {
+            ca[idx] += ay[i];
+        } else {
+            uc[nu] = azion[i];
+            ca[nu] = ay[i];
+            nu += 1;
+        }
+    }
+    let mut f = D3::constant(0.0);
+    for i in 0..nu {
+        let zi = uc[i];
+        if zi == 0.0 || ca[i] == 0.0 {
+            continue;
+        }
+        for j in 0..nu {
+            let zj = uc[j];
+            if zj == 0.0 || zj < zi || ca[j] == 0.0 {
+                continue;
+            }
+            let rz = zj / zi;
+            let aj = ca[j] / spyres_autodiff::f_max_mesa(ca[i] + ca[j], EPS);
+            // Ogata (1993) fit is only valid for R_Z <= 4; fall back to PC
+            // for larger charge ratios (#2465; rz is constant per pair).
+            let dg = match rule {
+                SkyeSolidMixingRule::Ogata if rz <= 4.0 => {
+                    delta_g_ogata93(aj, rz)
+                }
+                SkyeSolidMixingRule::Ogata | SkyeSolidMixingRule::Pc => {
+                    delta_g_pc13(aj, rz)
+                }
+            };
+            let gami = game * spyres_math::pow(zi, 5.0 / 3.0);
+            f = f + gami * (ca[i] * ca[j] * dg);
+        }
+    }
+    f
+}
+
+/// `solid_mixing_rule_correction` as a value (`skye_coulomb_solid.f90:270-345`),
+/// with PC fallback for `Ogata` when `rz = zj / zi > 4.0` (`#2465`).
 #[allow(clippy::float_cmp)] // exact charge matches, as upstream
 fn solid_mixing(
     rule: SkyeSolidMixingRule,
@@ -1900,19 +1952,21 @@ fn solid_mixing(
     let mut f = 0.0;
     for i in 0..nu {
         let zi = uc[i];
-        if zi == 0.0 {
+        if zi == 0.0 || ca[i] == 0.0 {
             continue;
         }
         for j in 0..nu {
             let zj = uc[j];
-            if zj == 0.0 || zj < zi {
+            if zj == 0.0 || zj < zi || ca[j] == 0.0 {
                 continue;
             }
             let rz = zj / zi;
             let aj = ca[j] / (ca[i] + ca[j]).max(EPS);
             let dg = match rule {
-                SkyeSolidMixingRule::Ogata => delta_g_ogata93(aj, rz),
-                SkyeSolidMixingRule::Pc => {
+                SkyeSolidMixingRule::Ogata if rz <= 4.0 => {
+                    delta_g_ogata93(aj, rz)
+                }
+                SkyeSolidMixingRule::Ogata | SkyeSolidMixingRule::Pc => {
                     // `delta_g_pc13` with the fast power.
                     let x = aj / rz + (1.0 - 1.0 / rz) * Fast::pow(aj, rz);
                     0.012
@@ -2072,5 +2126,95 @@ mod tests {
             std::mem::size_of::<Buf<f64>>(),
             std::mem::size_of::<[f64; 32]>(),
         );
+    }
+
+    #[test]
+    fn ogata_falls_back_to_pc_above_rz_four_on_value_and_d3_paths() {
+        let sc_of = |zs: &[f64]| -> Vec<SolidConst> {
+            zs.iter()
+                .map(|&z| SolidConst {
+                    z5_3: spyres_math::pow(z, 5.0 / 3.0),
+                    ..SolidConst::default()
+                })
+                .collect()
+        };
+        let game = D3::var1(12.3);
+
+        // R = 7 (He-Si, Z=2,14), aj = 0.776: exact PC bits on value and D3.
+        let z7 = [2.0, 14.0];
+        let ay7 = [1.0 - 0.776, 0.776];
+        let sc7 = sc_of(&z7);
+        let vo =
+            solid_mixing(SkyeSolidMixingRule::Ogata, &ay7, &z7, &sc7, game.val);
+        let vp =
+            solid_mixing(SkyeSolidMixingRule::Pc, &ay7, &z7, &sc7, game.val);
+        assert!(vo.is_finite());
+        assert_eq!(vo.to_bits(), vp.to_bits());
+        let assert_d3_bits = |a: D3, b: D3, tag: &str| {
+            assert_eq!(a.val.to_bits(), b.val.to_bits(), "{tag} val");
+            assert_eq!(a.d1val1.to_bits(), b.d1val1.to_bits(), "{tag} d1val1");
+            assert_eq!(a.d1val2.to_bits(), b.d1val2.to_bits(), "{tag} d1val2");
+            assert_eq!(a.d2val1.to_bits(), b.d2val1.to_bits(), "{tag} d2val1");
+            assert_eq!(
+                a.d1val1_d1val2.to_bits(),
+                b.d1val1_d1val2.to_bits(),
+                "{tag} d1val1_d1val2"
+            );
+        };
+        let d3o = solid_mixing_d3(SkyeSolidMixingRule::Ogata, &ay7, &z7, game);
+        let d3p = solid_mixing_d3(SkyeSolidMixingRule::Pc, &ay7, &z7, game);
+        assert!(d3o.val.is_finite());
+        assert_d3_bits(d3o, d3p, "R=7");
+
+        let sc_zero = sc_of(&[2.0, 14.0, 16.0]);
+        for ay_zero in [[0.224, 0.776, 0.0], [0.0, 0.5, 0.5], [0.5, 0.0, 0.5]] {
+            let zs_zero = [2.0, 14.0, 16.0];
+            let vz = solid_mixing(
+                SkyeSolidMixingRule::Ogata,
+                &ay_zero,
+                &zs_zero,
+                &sc_zero,
+                game.val,
+            );
+            assert!(vz.is_finite(), "value zero-abundance {ay_zero:?}: {vz}");
+            let d3z = solid_mixing_d3(
+                SkyeSolidMixingRule::Ogata,
+                &ay_zero,
+                &zs_zero,
+                game,
+            );
+            assert!(
+                d3z.val.is_finite()
+                    && d3z.d1val1.is_finite()
+                    && d3z.d1val2.is_finite(),
+                "D3 zero-abundance {ay_zero:?}: {d3z:?}"
+            );
+        }
+
+        // R = 4/3 (C-O, Z=6,8) and R = 4 (He-O, Z=2,8): exact frozen bits.
+        for zs in [[6.0, 8.0], [2.0, 8.0]] {
+            let ay = [0.4, 0.6];
+            let fz =
+                spyres_eos::skye::coulomb_solid::solid_mixing_rule_correction(
+                    SkyeSolidMixingRule::Ogata,
+                    &ay,
+                    &zs,
+                    game,
+                );
+            let lo =
+                solid_mixing_d3(SkyeSolidMixingRule::Ogata, &ay, &zs, game);
+            assert_d3_bits(lo, fz, &format!("{zs:?}"));
+            let sc = sc_of(&zs);
+            let lv = solid_mixing(
+                SkyeSolidMixingRule::Ogata,
+                &ay,
+                &zs,
+                &sc,
+                game.val,
+            );
+            let pv =
+                solid_mixing(SkyeSolidMixingRule::Pc, &ay, &zs, &sc, game.val);
+            assert_ne!(lv.to_bits(), pv.to_bits(), "{zs:?}");
+        }
     }
 }

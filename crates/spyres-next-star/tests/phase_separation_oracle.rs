@@ -10,7 +10,7 @@
 //! back inside the solid, so that both engines move every cell between it
 //! and the liquid again, each followed by its outward mixing. Both read
 //! the frozen `Skye` phase (the operator is given the run's EOS in
-//! [`SkyePhaseMode::Standard`] with the case's `'Ogata'` rule), so the
+//! [`SkyePhaseMode::Standard`] with PC's rule for solid mixtures), so the
 //! operator is the only difference apart from the density search: MESA
 //! stops at `1e-8` in `log rho` (`micro.f90:310-311`), this crate at
 //! round-off. Cell masses `m` differ in their last bits (this crate sums
@@ -78,7 +78,10 @@ fn the_blouin_fits_are_the_frozen_engines_bit_for_bit() {
     }
 }
 
-/// Registered mark PS0.
+/// Registered mark PS0. Both engines take the PC rule for solid mixtures:
+/// for a charge ratio above 4 this crate no longer uses MESA's Ogata fit,
+/// which divides by zero there (`#2465`), and this model holds such pairs.
+/// With `'Ogata'` in both the energies are 1.14e-3 apart, with PC 3.1e-5.
 #[test]
 #[allow(clippy::too_many_lines)]
 fn moving_the_solid_cells_of_mesas_last_wd_cool_model_again_matches_the_frozen_operator(
@@ -97,7 +100,7 @@ fn moving_the_solid_cells_of_mesas_last_wd_cool_model_again_matches_the_frozen_o
     let mut fm =
         do_read_saved_model(&text, sc, job, path.parent()).expect("frozen");
     fm.override_eos_config_with("test:phase_separation_oracle", "case", |e| {
-        e.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+        e.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Pc;
     })
     .expect("eos");
     fm.override_kap_config_with("test:phase_separation_oracle", "case", |k| {
@@ -118,7 +121,7 @@ fn moving_the_solid_cells_of_mesas_last_wd_cool_model_again_matches_the_frozen_o
     let mut state = loaded.state;
     let mut cfg = StarConfig::new(NET, ZBASE, 1.8);
     cfg.kap.use_type2_opacities = true;
-    cfg.skye_solid_mixing_rule = Rule::Ogata;
+    cfg.skye_solid_mixing_rule = Rule::Pc;
     cfg.skye_phase_mode = SkyePhaseMode::Standard;
     let micro = Micro::new(&cfg).expect("microphysics");
     let (derived, _) = micro.evaluate(&state).expect("microphysics");

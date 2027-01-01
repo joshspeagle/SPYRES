@@ -26,9 +26,10 @@ use spyres_eos::{
     eos_dt_get_from_weights_with_tables, get_free_eos_alfa,
     get_helm_for_eosdt_into, get_opal_scvh_alfa_and_partials, get_pc_alfa,
     get_skye_alfa, try_get_skye_alfa_simple, CmsTableSet, EosComponent,
-    EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, I_CHI_RHO, I_CHI_T,
-    I_CP, I_ETA, I_FRAC_FREE_EOS, I_FRAC_OPAL_SCVH, I_FRAC_SKYE, I_GAMMA1,
-    I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S, NUM_EOS_D_DXA_RESULTS,
+    EosConfig, EosDtTableSet, EosEvalOutput, HelmTable, SkyeSolidMixingRule,
+    I_CHI_RHO, I_CHI_T, I_CP, I_ETA, I_FRAC_FREE_EOS, I_FRAC_OPAL_SCVH,
+    I_FRAC_SKYE, I_GAMMA1, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    NUM_EOS_D_DXA_RESULTS,
 };
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
@@ -409,6 +410,15 @@ impl FastEos {
         let azion = props.z.clone();
         let a_baryon = props.a.clone();
         let shortcuts = shortcuts_hold(&cfg);
+        if !shortcuts
+            && cfg.skye.skye_solid_mixing_rule == SkyeSolidMixingRule::Ogata
+        {
+            let why = fast_eos_off_reason(&cfg)
+                .unwrap_or_else(|| "non-default EosConfig".to_owned());
+            return Err(err(format!(
+                "Skye_solid_mixing_rule='Ogata' cannot fall back to the frozen cascade so R_Z > 4 always uses PC (#2465); {why}"
+            )));
+        }
         let table = CombinedTable::free_eos(
             cfg.free_eos.use_linear_interp_for_x,
             cfg.free_eos.tiny_fuzz,
@@ -659,6 +669,17 @@ impl FastEos {
         xa: &[f64],
         zone: usize,
     ) -> Result<(ZoneEos, Vec<[f64; NUM_EOS_D_DXA_RESULTS]>), MicroError> {
+        if self.cfg.skye.skye_solid_mixing_rule == SkyeSolidMixingRule::Ogata {
+            let why = fast_eos_off_reason(&self.cfg).unwrap_or_else(|| {
+                "eval_zone_with_dxa delegates to the frozen cascade".to_owned()
+            });
+            return Err(MicroError::Oracle {
+                provider: NAME,
+                message: format!(
+                    "Skye_solid_mixing_rule='Ogata' is refused in eval_zone_with_dxa so R_Z > 4 cannot silently use frozen Ogata (#2465); {why}"
+                ),
+            });
+        }
         if !(ln_rho.is_finite() && ln_t.is_finite()) {
             return Err(MicroError::OutOfDomain {
                 provider: NAME,
@@ -1187,7 +1208,29 @@ impl FastEos {
                     &mut sk,
                 );
                 if !matches!(r, Ok(SkyeResult::Liquid)) {
-                    return Ok(None);
+                    if skye_no_off.skye_solid_mixing_rule
+                        == SkyeSolidMixingRule::Ogata
+                    {
+                        // Keep Ogata solid/melting zones in local `skye.rs`
+                        // so R_Z > 4 always uses the PC fallback (#2465).
+                        skye_phase_eval(
+                            &skye_no_off,
+                            ht,
+                            Exact::exp(ln_t),
+                            Exact::exp(ln_rho),
+                            comp.abar,
+                            comp.zbar,
+                            xa,
+                            &self.props.z_int,
+                            &self.props.w,
+                            &self.a_baryon,
+                            self.phase_mode,
+                            &mut sk,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    } else {
+                        return Ok(None);
+                    }
                 }
             }
             SkyePhaseMode::SmoothBlur { blur_divisor } => {
@@ -1265,7 +1308,9 @@ impl FastEos {
                     d_dxa: Vec::new(),
                 }
             }
-            None if self.phase_mode.is_standard()
+            None if (self.phase_mode.is_standard()
+                && skye_no_off.skye_solid_mixing_rule
+                    != SkyeSolidMixingRule::Ogata)
                 || (!self.cfg.skye.use_simple_skye_blends
                     && (sk.res[spyres_eos::I_PHASE] == 0.0
                         || sk.res[spyres_eos::I_PHASE] == 1.0)) =>

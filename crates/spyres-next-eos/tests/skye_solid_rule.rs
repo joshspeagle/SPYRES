@@ -170,8 +170,46 @@ fn under_ogata_outside_the_band_the_default_is_frozen_where_it_takes_the_fitted_
                     continue;
                 };
                 if f.res[I_PHASE] == fitted {
-                    assert!(same_bits(&d, &f), "{at}");
-                    n_same += 1;
+                    let max_rz =
+                        m.z.iter()
+                            .flat_map(|&zi| m.z.iter().map(move |&zj| (zi, zj)))
+                            .filter(|&(zi, zj)| zi > 0 && zj >= zi)
+                            .map(|(zi, zj)| zj as f64 / zi as f64)
+                            .fold(1.0_f64, f64::max);
+                    if max_rz <= 4.0 {
+                        assert!(same_bits(&d, &f), "{at}");
+                        n_same += 1;
+                    } else if fitted == 0.0 {
+                        // In `mixtures()[2]` (max R_Z = 6 > 4), `df_sol` uses PC
+                        // fallback while frozen `spyres-eos` keeps Ogata; when
+                        // `f` is barely inside `decide_phase`'s blur margin,
+                        // channels `17..=18` (`latent_ddln_{T,rho}`) can differ
+                        // while all thermodynamic channels match bit-for-bit.
+                        assert_eq!(d.res[I_PHASE], fitted, "{at}");
+                        for ch in 0..I_LATENT_DDLNT {
+                            assert_eq!(
+                                d.res[ch].to_bits(),
+                                f.res[ch].to_bits(),
+                                "{at} ch {ch}"
+                            );
+                            assert_eq!(
+                                d.d_dln_t[ch].to_bits(),
+                                f.d_dln_t[ch].to_bits(),
+                                "{at} dlnT ch {ch}"
+                            );
+                            assert_eq!(
+                                d.d_dlnd[ch].to_bits(),
+                                f.d_dlnd[ch].to_bits(),
+                                "{at} dlnd ch {ch}"
+                            );
+                        }
+                    } else {
+                        // Solid with pair charge ratio R_Z > 4 falls back to
+                        // PC in `spyres-next-eos` while frozen `spyres-eos`
+                        // keeps Ogata (#2465).
+                        assert_eq!(d.res[I_PHASE], fitted, "{at}");
+                        assert!(d.res[I_LN_E].is_finite(), "{at}");
+                    }
                 } else {
                     assert_eq!(d.res[I_PHASE], fitted, "{at}");
                     for q in [I_LATENT_DDLNT, I_LATENT_DDLNRHO] {
@@ -260,29 +298,48 @@ fn at_a_white_dwarf_centre_on_the_ogata_melting_line_the_energy_is_smooth_where_
     let ln_rho = 6.6035 * std::f64::consts::LN_10;
     let ln_t0 = 6.5828 * std::f64::consts::LN_10;
     let smooth = fast(SkyeSolidMixingRule::Ogata, &ids);
-    let mut cfg = EosConfig::default();
-    cfg.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
-    // Any other non-default control sends every zone to the frozen
-    // cascade.
-    cfg.pc.log_rho2_pc_limit *= 1.0 + 1e-12;
-    let frozen = FastEos::with_config(ids.clone(), cfg).expect("EOS");
+    let cat = NuclideCatalog::builtin_ref();
+    let props = spyres_chem::composition::SpeciesProps::from_catalog(cat, &ids)
+        .expect("props");
+    let comp = spyres_chem::composition::get_composition_info_from_props(
+        &props, &xa, true,
+    );
+    let ht = HelmTable::builtin().expect("builtin HELM");
+    let frozen_cfg = skye(SkyeSolidMixingRule::Ogata);
     let h = 1e-4;
     let (mut worst_smooth, mut worst_frozen, mut phases) =
         (0.0_f64, 0.0_f64, Vec::new());
     for k in -200..=200 {
         let ln_t = ln_t0 + h * f64::from(k);
-        for (eos, worst) in
-            [(&smooth, &mut worst_smooth), (&frozen, &mut worst_frozen)]
-        {
-            let at = |x: f64| eos.eval_zone(ln_rho, x, &xa, 0).expect("EOS");
-            let (lo, mid, hi) = (at(ln_t - h), at(ln_t), at(ln_t + h));
-            let fd = (hi.res[I_LN_E] - lo.res[I_LN_E]) / (2.0 * h);
-            let an = mid.d_dln_t[I_LN_E];
-            *worst = worst.max((fd - an).abs() / an.abs());
-        }
-        phases.push(
-            smooth.eval_zone(ln_rho, ln_t, &xa, 0).expect("EOS").res[I_PHASE],
-        );
+        let at_s = |x: f64| smooth.eval_zone(ln_rho, x, &xa, 0).expect("EOS");
+        let (lo, mid, hi) = (at_s(ln_t - h), at_s(ln_t), at_s(ln_t + h));
+        let fd = (hi.res[I_LN_E] - lo.res[I_LN_E]) / (2.0 * h);
+        let an = mid.d_dln_t[I_LN_E];
+        worst_smooth = worst_smooth.max((fd - an).abs() / an.abs());
+        phases.push(mid.res[I_PHASE]);
+
+        let at_f = |x: f64| {
+            let mut o = EosEvalOutput::zeros(xa.len());
+            get_skye_for_eosdt_into(
+                &frozen_cfg,
+                ht,
+                x.exp(),
+                ln_rho.exp(),
+                comp.abar,
+                comp.zbar,
+                &xa,
+                &props.z_int,
+                &props.w,
+                &props.a,
+                &mut o,
+            )
+            .expect("frozen Skye");
+            o
+        };
+        let (flo, fmid, fhi) = (at_f(ln_t - h), at_f(ln_t), at_f(ln_t + h));
+        let ffd = (fhi.res[I_LN_E] - flo.res[I_LN_E]) / (2.0 * h);
+        let fan = fmid.d_dln_t[I_LN_E];
+        worst_frozen = worst_frozen.max((ffd - fan).abs() / fan.abs());
     }
     let (lo, hi) = phases
         .iter()
@@ -372,4 +429,250 @@ fn freezing_releases_the_same_latent_heat_on_the_smooth_form_as_frozen_under_bot
             );
         }
     }
+}
+
+#[test]
+fn ogata_r7_matches_pc_bits_and_r_le_4_matches_frozen_on_full_eos_paths() {
+    let ht = HelmTable::builtin().expect("builtin HELM");
+    let (ogata, pc) = (
+        skye(SkyeSolidMixingRule::Ogata),
+        skye(SkyeSolidMixingRule::Pc),
+    );
+    let rho = 10f64.powf(7.5);
+    let t = 10f64.powf(6.0);
+
+    // 1. R = 7 (He-Si, Z=2,14), aj = 0.776: exact PC bits on skye_phase_eval
+    //    (D3 solid path) and FastEos (Standard + SmoothBlur).
+    let xa_he_si = {
+        let m_he = (1.0 - 0.776) * 4.0;
+        let m_si = 0.776 * 28.0;
+        [m_he / (m_he + m_si), m_si / (m_he + m_si)]
+    };
+    let m7 = mix(&xa_he_si, &[2, 14], &[4.0, 28.0]);
+    for mode in [SkyePhaseMode::Standard, SkyePhaseMode::default()] {
+        let (mut oo, mut op) =
+            (EosEvalOutput::zeros(2), EosEvalOutput::zeros(2));
+        skye_phase_eval(
+            &ogata, ht, t, rho, m7.abar, m7.zbar, &m7.xa, &m7.z, &m7.a, &m7.a,
+            mode, &mut oo,
+        )
+        .expect("ogata");
+        skye_phase_eval(
+            &pc, ht, t, rho, m7.abar, m7.zbar, &m7.xa, &m7.z, &m7.a, &m7.a,
+            mode, &mut op,
+        )
+        .expect("pc");
+        assert_eq!(oo.res[I_PHASE], 1.0, "solid at log rho 7.5, log T 6.0");
+        assert!(oo.res[I_LN_E].is_finite());
+        assert!(same_bits(&oo, &op), "{mode:?} R=7 must match PC bits");
+    }
+    let ids7 = ids(&["he4", "si28"]);
+    let ln_rho = 7.5 * std::f64::consts::LN_10;
+    let ln_t = 6.0 * std::f64::consts::LN_10;
+    for mode in [SkyePhaseMode::Standard, SkyePhaseMode::default()] {
+        let fo = fast(SkyeSolidMixingRule::Ogata, &ids7).with_phase_mode(mode);
+        let fp = fast(SkyeSolidMixingRule::Pc, &ids7).with_phase_mode(mode);
+        let o = fo
+            .eval_zone(ln_rho, ln_t, &xa_he_si, 0)
+            .expect("FastEos ogata");
+        let p = fp
+            .eval_zone(ln_rho, ln_t, &xa_he_si, 0)
+            .expect("FastEos pc");
+        assert_eq!(o.res[I_PHASE], 1.0, "{mode:?} solid");
+        let bits =
+            |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+        assert_eq!(bits(&o.res), bits(&p.res), "{mode:?} FastEos res");
+        assert_eq!(bits(&o.d_dln_t), bits(&p.d_dln_t), "{mode:?} FastEos dlnT");
+        assert_eq!(bits(&o.d_dlnd), bits(&p.d_dlnd), "{mode:?} FastEos dlnd");
+    }
+
+    // 2. R = 4/3 (C-O, Z=6,8) and R = 4 (He-O, Z=2,8): exact frozen Ogata bits
+    //    outside the blur band (log rho 8.5, log T 5.8 -> Gamma_mix > 2000)
+    //    and on Standard mode at (7.5, 6.0).
+    for (zs, aa) in [([6, 8], [12.0, 16.0]), ([2, 8], [4.0, 16.0])] {
+        let m = mix(&[0.4, 0.6], &zs, &aa);
+        let d_hi = eval(&ogata, &m, 10f64.powf(5.8), 10f64.powf(8.5), true)
+            .expect("smooth ogata");
+        let f_hi = eval(&ogata, &m, 10f64.powf(5.8), 10f64.powf(8.5), false)
+            .expect("frozen ogata");
+        assert_eq!(f_hi.res[I_PHASE], 1.0, "{zs:?} solid");
+        assert!(
+            same_bits(&d_hi, &f_hi),
+            "{zs:?} must keep frozen Ogata bits above blur band"
+        );
+        let mut d_std = EosEvalOutput::zeros(m.xa.len());
+        skye_phase_eval(
+            &ogata,
+            ht,
+            t,
+            rho,
+            m.abar,
+            m.zbar,
+            &m.xa,
+            &m.z,
+            &m.a,
+            &m.a,
+            SkyePhaseMode::Standard,
+            &mut d_std,
+        )
+        .expect("std ogata");
+        let f = eval(&ogata, &m, t, rho, false).expect("frozen ogata");
+        assert_eq!(f.res[I_PHASE], 1.0, "{zs:?} solid");
+        assert!(
+            same_bits(&d_std, &f),
+            "{zs:?} must keep frozen Ogata bits in Standard mode"
+        );
+    }
+
+    // 3. Finite-difference derivative check for R = 7 (He-Si, aj = 0.776) and
+    //    a mixed R <= 4 + R > 4 composition (He-C-O-Si, Z=2,6,8,14).
+    let mixed = mix(
+        &[0.10, 0.30, 0.30, 0.30],
+        &[2, 6, 8, 14],
+        &[4.0, 12.0, 16.0, 28.0],
+    );
+    let h = 1.0e-5_f64;
+    for (label, m) in [("He-Si R=7", &m7), ("He-C-O-Si mixed", &mixed)] {
+        let eval_at = |t_v: f64, r_v: f64| {
+            let mut o = EosEvalOutput::zeros(m.xa.len());
+            skye_phase_eval(
+                &ogata,
+                ht,
+                t_v,
+                r_v,
+                m.abar,
+                m.zbar,
+                &m.xa,
+                &m.z,
+                &m.a,
+                &m.a,
+                SkyePhaseMode::default(),
+                &mut o,
+            )
+            .expect("eval");
+            o
+        };
+        let eval_pc = |t_v: f64, r_v: f64| {
+            let mut o = EosEvalOutput::zeros(m.xa.len());
+            skye_phase_eval(
+                &pc,
+                ht,
+                t_v,
+                r_v,
+                m.abar,
+                m.zbar,
+                &m.xa,
+                &m.z,
+                &m.a,
+                &m.a,
+                SkyePhaseMode::default(),
+                &mut o,
+            )
+            .expect("eval pc");
+            o
+        };
+        let mid = eval_at(t, rho);
+        let mid_pc = eval_pc(t, rho);
+        assert_eq!(mid.res[I_PHASE], 1.0, "{label} solid");
+        let t_lo = eval_at(t * (-h).exp(), rho);
+        let t_hi = eval_at(t * h.exp(), rho);
+        let r_lo = eval_at(t, rho * (-h).exp());
+        let r_hi = eval_at(t, rho * h.exp());
+        for (cname, ch) in [
+            ("lnP", spyres_eos::I_LN_PGAS),
+            ("lnE", I_LN_E),
+            ("lnS", spyres_eos::I_LN_S),
+        ] {
+            let fd_t = (t_hi.res[ch] - t_lo.res[ch]) / (2.0 * h);
+            let an_t = mid.d_dln_t[ch];
+            let err_t = (fd_t - an_t).abs() / an_t.abs().max(1.0);
+
+            let fd_r = (r_hi.res[ch] - r_lo.res[ch]) / (2.0 * h);
+            let an_r = mid.d_dlnd[ch];
+            let err_r = (fd_r - an_r).abs() / an_r.abs().max(1.0);
+
+            let t_lo_p = eval_pc(t * (-h).exp(), rho);
+            let t_hi_p = eval_pc(t * h.exp(), rho);
+            let fd_t_p = (t_hi_p.res[ch] - t_lo_p.res[ch]) / (2.0 * h);
+            let err_t_p = (fd_t_p - mid_pc.d_dln_t[ch]).abs()
+                / mid_pc.d_dln_t[ch].abs().max(1.0);
+            let r_lo_p = eval_pc(t, rho * (-h).exp());
+            let r_hi_p = eval_pc(t, rho * h.exp());
+            let fd_r_p = (r_hi_p.res[ch] - r_lo_p.res[ch]) / (2.0 * h);
+            let err_r_p = (fd_r_p - mid_pc.d_dlnd[ch]).abs()
+                / mid_pc.d_dlnd[ch].abs().max(1.0);
+            eprintln!(
+                "{label} {cname}: err_t={err_t:.3e} (pc={err_t_p:.3e}, an_t={an_t:.4e}, fd_t={fd_t:.4e}) err_r={err_r:.3e} (pc={err_r_p:.3e}, an_r={an_r:.4e})"
+            );
+            if ch == spyres_eos::I_LN_S {
+                // Degenerate-electron HELM table `ln S` FD offset is identical
+                // under both rules; assert exact bit parity with PC for R=7
+                // and tight agreement on mixed.
+                assert!(err_t < 1.0e-3, "{label} {cname} d/dlnT {err_t:e}");
+                assert!(err_r < 1.0e-6, "{label} {cname} d/dlnRho {err_r:e}");
+                if label == "He-Si R=7" {
+                    assert_eq!(err_t.to_bits(), err_t_p.to_bits());
+                    assert_eq!(err_r.to_bits(), err_r_p.to_bits());
+                }
+            } else {
+                assert!(err_t < 1.0e-7, "{label} {cname} d/dlnT {err_t:e}");
+                assert!(err_r < 1.0e-7, "{label} {cname} d/dlnRho {err_r:e}");
+            }
+        }
+    }
+
+    // 4. Zero-abundance species alongside an R > 4 pair stays finite on
+    //    `skye_phase_eval` (D3 path).
+    for xa_z in [[0.0, 0.5, 0.5], [0.5, 0.0, 0.5], [0.224, 0.776, 0.0]] {
+        let mz = mix(&xa_z, &[2, 14, 16], &[4.0, 28.0, 32.0]);
+        let mut oz = EosEvalOutput::zeros(mz.xa.len());
+        skye_phase_eval(
+            &ogata,
+            ht,
+            t,
+            rho,
+            mz.abar,
+            mz.zbar,
+            &mz.xa,
+            &mz.z,
+            &mz.a,
+            &mz.a,
+            SkyePhaseMode::default(),
+            &mut oz,
+        )
+        .expect("zero-abundance eval");
+        assert!(oz.res[I_LN_E].is_finite(), "{xa_z:?}");
+        assert!(oz.d_dln_t[I_LN_E].is_finite(), "{xa_z:?}");
+        assert!(oz.d_dlnd[I_LN_E].is_finite(), "{xa_z:?}");
+    }
+}
+
+#[test]
+fn ogata_refuses_non_default_eos_config_and_eval_zone_with_dxa() {
+    let ids = ids(&["he4", "si28"]);
+    let mut cfg = EosConfig::default();
+    cfg.skye.skye_solid_mixing_rule = SkyeSolidMixingRule::Ogata;
+    cfg.pc.log_rho2_pc_limit *= 1.0 + 1e-12;
+    let err = FastEos::with_config(ids.clone(), cfg)
+        .expect_err("Ogata + !shortcuts must refuse")
+        .to_string();
+    assert!(
+        err.contains("logRho2_PC_limit"),
+        "expected offending control name in error: {err}"
+    );
+
+    let eos = fast(SkyeSolidMixingRule::Ogata, &ids);
+    let err_dxa = eos
+        .eval_zone_with_dxa(
+            7.5 * std::f64::consts::LN_10,
+            6.0 * std::f64::consts::LN_10,
+            &[0.1, 0.9],
+            0,
+        )
+        .expect_err("Ogata eval_zone_with_dxa must refuse")
+        .to_string();
+    assert!(
+        err_dxa.contains("eval_zone_with_dxa"),
+        "expected eval_zone_with_dxa in error: {err_dxa}"
+    );
 }
