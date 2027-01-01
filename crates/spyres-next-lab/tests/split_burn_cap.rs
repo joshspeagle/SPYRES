@@ -180,6 +180,20 @@ fn bits(v: &[f64]) -> Vec<u64> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
+/// The burned composition and heat as the star keeps them: burning keeps
+/// the sum of the mass fractions, so the split burn scales the burned cell
+/// once to the sum it came in with and takes the heat from the scaled
+/// mixture (`#2467`).
+fn kept(net: &StarNetwork, c: &Cell, b: &BurnedCell) -> (Vec<f64>, f64) {
+    let x = mass_fractions(net, c);
+    let scale = x.iter().sum::<f64>() / b.cell.x_end.iter().sum::<f64>();
+    assert!((scale - 1.0).abs() < 1.0e-6, "scale - 1 = {}", scale - 1.0);
+    let end: Vec<f64> = b.cell.x_end.iter().map(|v| v * scale).collect();
+    let burner = SplitBurner::new(Arc::clone(net.network())).expect("burner");
+    let heat = burner.q_dy(&x, &end) / DT - b.cell.eps_neu_total;
+    (end, heat)
+}
+
 #[test]
 fn cell_1593_restarts_from_mesas_first_substep_at_the_star_factor_and_is_kept()
 {
@@ -222,11 +236,13 @@ fn cell_1593_restarts_from_mesas_first_substep_at_the_star_factor_and_is_kept()
     assert_eq!(work.burn_substeps, u64::try_from(star.steps).unwrap());
     assert_eq!(r.evals, star.evals);
     let x_end: Vec<f64> = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
-    assert_eq!(bits(&x_end), bits(&star.cell.x_end));
+    let (end, heat) = kept(&net, &CELL_1593, &star);
+    assert_eq!(bits(&x_end), bits(&end));
+    assert_eq!(r.avg_eps[0].to_bits(), heat.to_bits());
 }
 
 #[test]
-fn a_cell_below_the_cap_keeps_its_first_burn_bit_for_bit() {
+fn a_cell_below_the_cap_keeps_its_first_burn_scaled_to_its_sum() {
     let (ops, net) = case();
     let star = burn(&ops, &net, &CELL_1594, TOLERANCE_FACTOR);
     assert!(!star.capped);
@@ -239,8 +255,9 @@ fn a_cell_below_the_cap_keeps_its_first_burn_bit_for_bit() {
     assert_eq!(r.num_iters, vec![star.cell.accepted]);
     assert_eq!(work.burn_substeps, u64::try_from(star.steps).unwrap());
     let x_end: Vec<f64> = (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
-    assert_eq!(bits(&x_end), bits(&star.cell.x_end));
-    assert_eq!(r.avg_eps[0].to_bits(), star.cell.avg_eps_nuc.to_bits());
+    let (end, heat) = kept(&net, &CELL_1594, &star);
+    assert_eq!(bits(&x_end), bits(&end));
+    assert_eq!(r.avg_eps[0].to_bits(), heat.to_bits());
 }
 
 #[test]

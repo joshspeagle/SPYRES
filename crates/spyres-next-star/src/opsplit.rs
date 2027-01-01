@@ -54,7 +54,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
 
-use spyres_next_engine::error::EngineError;
+use spyres_next_engine::error::{EngineError, SolveError};
 use spyres_next_engine::state::{SpeciesMajor, State};
 use spyres_next_net::provider::CompiledNetwork;
 use spyres_next_net::split_burn::{
@@ -151,7 +151,80 @@ impl SplitTry {
     }
 }
 
-/// The run's split burn: settings, the network as a star sets it up, and
+/// Maximum allowed relative mass-fraction sum drift `|sum_out / sum_in - 1|`
+/// from a single-zone `op_split_burn` integration before repeating with a
+/// tighter tolerance (and refusing the try if still exceeded).
+pub const OPSPLIT_SUM_DRIFT_LIMIT: f64 = 1.0e-6;
+
+/// Factor applied to `eps` and `odescal` when repeating a split-burn cell
+/// whose `|sum_out / sum_in - 1|` exceeded [`OPSPLIT_SUM_DRIFT_LIMIT`].
+const OPSPLIT_DRIFT_RETRY_FACTOR: f64 = 0.1;
+
+/// Updates an `AtomicU64`-stored non-negative `f64` maximum.
+fn fetch_max_f64(slot: &AtomicU64, value: f64) {
+    if !value.is_finite() {
+        return;
+    }
+    let mut cur = slot.load(Ordering::Relaxed);
+    while value > f64::from_bits(cur) {
+        match slot.compare_exchange_weak(
+            cur,
+            value.to_bits(),
+            Ordering::Relaxed,
+            Ordering::Relaxed,
+        ) {
+            Ok(_) => break,
+            Err(next) => cur = next,
+        }
+    }
+}
+
+/// Checks `|sum_out / sum_in - 1| <= OPSPLIT_SUM_DRIFT_LIMIT`, scales
+/// `x_end` once by `sum_in / sum_out`, and returns `(sum_in, sum_out, rel_drift)`.
+fn check_and_scale_sum(
+    sum_in: f64,
+    x_end: &mut [f64],
+) -> Result<(f64, f64), f64> {
+    let sum_out: f64 = x_end.iter().sum();
+    let rel_drift = if sum_in > 0.0 {
+        (sum_out / sum_in - 1.0).abs()
+    } else {
+        f64::NAN
+    };
+    if !rel_drift.is_finite()
+        || sum_out <= 0.0
+        || rel_drift > OPSPLIT_SUM_DRIFT_LIMIT
+    {
+        return Err(rel_drift);
+    }
+    let scale = sum_in / sum_out;
+    for v in x_end.iter_mut() {
+        *v *= scale;
+    }
+    Ok((sum_out, rel_drift))
+}
+
+/// Scales `cell.x_end` to exact `sum_in` and recomputes `cell.avg_eps_nuc`
+/// from the scaled composition's binding-energy change minus `eps_neu_total`.
+///
+/// Returns `Err(rel_drift)` when `!rel_drift.is_finite() || sum_out <= 0.0 ||
+/// rel_drift > OPSPLIT_SUM_DRIFT_LIMIT`.
+fn finalize_burned_sum(
+    x_in: &[f64],
+    dt: f64,
+    cell: &mut spyres_next_net::split_burn::SplitBurnCell,
+    q_dy_fn: impl FnOnce(&[f64], &[f64]) -> f64,
+) -> Result<f64, f64> {
+    let sum_in: f64 = x_in.iter().sum();
+    let (_, rel_drift) = check_and_scale_sum(sum_in, &mut cell.x_end)?;
+    if dt > 0.0 && dt.is_finite() {
+        cell.avg_eps_nuc = q_dy_fn(x_in, &cell.x_end) / dt - cell.eps_neu_total;
+    }
+    Ok(rel_drift)
+}
+
+/// The run's operator-split burn (`op_split_burn`, `#2205`): owns the
+/// settings, the lazily built [`SplitBurner`], the retry state cache, and
 /// the record of the current try, shared by the composition solve (which
 /// burns) and the structure (which reads the record).
 #[derive(Debug)]
@@ -169,6 +242,9 @@ pub struct OpSplit {
     fallback_cells: AtomicU64,
     /// Integrator steps of those burns, over every try of the run.
     fallback_steps: AtomicU64,
+    /// Maximum `|sum_out / sum_in - 1.0|` observed across accepted split-burn
+    /// cells (stored as `f64::to_bits`).
+    max_sum_drift: AtomicU64,
     /// The run's `eosDT` controls, for the burn's degeneracy.
     eos_cfg: spyres_eos::EosConfig,
     /// Optional receipt handle for `op_split_burn` / `op_split_burn_min_t`.
@@ -251,6 +327,7 @@ impl OpSplit {
             retry: Mutex::new(None),
             fallback_cells: AtomicU64::new(0),
             fallback_steps: AtomicU64::new(0),
+            max_sum_drift: AtomicU64::new(0.0_f64.to_bits()),
             eos_cfg: spyres_eos::EosConfig::default(),
             receipts: None,
             receipt_state: AtomicU8::new(0),
@@ -288,6 +365,13 @@ impl OpSplit {
         )
     }
 
+    /// Maximum `|sum_out / sum_in - 1.0|` observed before scaling across all
+    /// split-burn cells of this engine so far.
+    #[must_use]
+    pub fn max_sum_drift(&self) -> f64 {
+        f64::from_bits(self.max_sum_drift.load(Ordering::Relaxed))
+    }
+
     /// The settings.
     #[must_use]
     pub fn settings(&self) -> OpSplitSettings {
@@ -321,7 +405,7 @@ impl OpSplit {
             odescal: self.settings.burn.odescal * TOLERANCE_FACTOR,
             ..self.settings.burn
         };
-        let (b, snaps) = burner
+        let (mut b, mut snaps) = burner
             .burn_reusing(
                 x,
                 ln_t,
@@ -333,27 +417,80 @@ impl OpSplit {
                 keep,
             )
             .map_err(fail)?;
-        if !(b.capped && self.settings.mesa_fallback) {
-            return Ok((b, snaps, None));
+        let mut own_fallback = None;
+        if b.capped && self.settings.mesa_fallback {
+            let mut m = burner
+                .burn(
+                    x,
+                    ln_t,
+                    ln_rho,
+                    dt,
+                    &self.settings.burn,
+                    Some(STPTRY),
+                    self.settings.neu,
+                )
+                .map_err(fail)?;
+            let own = m.steps;
+            m.steps += b.steps;
+            m.evals = (m.evals.0 + b.evals.0, m.evals.1 + b.evals.1);
+            m.eos_calls += b.eos_calls;
+            m.max_dln_ye = m.max_dln_ye.max(b.max_dln_ye);
+            m.restarted = true;
+            b = m;
+            snaps = Vec::new();
+            own_fallback = Some(own);
         }
-        let mut m = burner
-            .burn(
-                x,
-                ln_t,
-                ln_rho,
-                dt,
-                &self.settings.burn,
-                Some(STPTRY),
-                self.settings.neu,
-            )
-            .map_err(fail)?;
-        let own = m.steps;
-        m.steps += b.steps;
-        m.evals = (m.evals.0 + b.evals.0, m.evals.1 + b.evals.1);
-        m.eos_calls += b.eos_calls;
-        m.max_dln_ye = m.max_dln_ye.max(b.max_dln_ye);
-        m.restarted = true;
-        Ok((m, Vec::new(), Some(own)))
+        match finalize_burned_sum(x, dt, &mut b.cell, |xi, xo| {
+            burner.q_dy(xi, xo)
+        }) {
+            Ok(drift) => {
+                fetch_max_f64(&self.max_sum_drift, drift);
+                Ok((b, snaps, own_fallback))
+            }
+            Err(first_drift) => {
+                // Repeat once with a tighter tolerance (no reused cache).
+                let tight = SplitBurnControls {
+                    eps: c.eps * OPSPLIT_DRIFT_RETRY_FACTOR,
+                    odescal: c.odescal * OPSPLIT_DRIFT_RETRY_FACTOR,
+                    ..self.settings.burn
+                };
+                let mut r = burner
+                    .burn(
+                        x,
+                        ln_t,
+                        ln_rho,
+                        dt,
+                        &tight,
+                        Some(STPTRY),
+                        self.settings.neu,
+                    )
+                    .map_err(fail)?;
+                r.steps += b.steps;
+                r.evals = (r.evals.0 + b.evals.0, r.evals.1 + b.evals.1);
+                r.eos_calls += b.eos_calls;
+                r.max_dln_ye = r.max_dln_ye.max(b.max_dln_ye);
+                r.restarted = true;
+                match finalize_burned_sum(x, dt, &mut r.cell, |xi, xo| {
+                    burner.q_dy(xi, xo)
+                }) {
+                    Ok(drift) => {
+                        fetch_max_f64(&self.max_sum_drift, drift);
+                        Ok((r, Vec::new(), own_fallback))
+                    }
+                    Err(second_drift) => {
+                        Err(EngineError::Solve(SolveError::NotConverged {
+                            iterations: 0,
+                            detail: Some(format!(
+                                "op_split_burn_sum_drift: zone {k} \
+                                 first_drift={first_drift:.3e} \
+                                 retry_drift={second_drift:.3e} > \
+                                 {OPSPLIT_SUM_DRIFT_LIMIT:.1e}"
+                            )),
+                        }))
+                    }
+                }
+            }
+        }
     }
 
     /// The burns of the cells `hot` of `state` over `dt`, each from the
@@ -684,5 +821,46 @@ mod tests {
             ..SplitTry::default()
         };
         assert_eq!(rec.energies(&[1.0, 2.0], 10.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn finalize_burned_sum_scales_to_1e15_recomputes_heat_and_refuses_1e6() {
+        use spyres_next_net::split_burn::SplitBurnCell;
+        // 1. Small drift (7.5e-8, matching 12M m=2610 k=2077): scales sum back
+        //    to sum_in within 1e-15 and sets avg_eps_nuc = q_dy(scaled) / dt - neu.
+        let x_in = [0.40_f64, 0.60];
+        let mut cell = SplitBurnCell {
+            x_end: vec![0.40 + 3.0e-8, 0.60 + 4.5e-8],
+            avg_eps_nuc: 0.0,
+            eps_neu_total: 1.0e9,
+            accepted: 22,
+        };
+        let q_coeffs = [1.0e17_f64, 2.0e17];
+        let q_fn = |xi: &[f64], xo: &[f64]| -> f64 {
+            (xo[0] - xi[0]) * q_coeffs[0] + (xo[1] - xi[1]) * q_coeffs[1]
+        };
+        let drift = super::finalize_burned_sum(&x_in, 10.0, &mut cell, q_fn)
+            .expect("7.5e-8 drift must scale cleanly");
+        assert!((drift - 7.5e-8).abs() <= 1.0e-15, "drift={drift:e}");
+        let sum_after: f64 = cell.x_end.iter().sum();
+        assert!(
+            (sum_after - 1.0).abs() <= 1.0e-15,
+            "sum_after={sum_after:.16}"
+        );
+        let expected_eps = q_fn(&x_in, &cell.x_end) / 10.0 - 1.0e9;
+        let rel_eps = (cell.avg_eps_nuc - expected_eps).abs()
+            / expected_eps.abs().max(1.0);
+        assert!(rel_eps <= 1.0e-12, "rel_eps={rel_eps:e}");
+
+        // 2. Drift > 1e-6 (e.g. 2e-6) must return Err to refuse the try.
+        let mut bad = SplitBurnCell {
+            x_end: vec![0.40 + 1.0e-6, 0.60 + 1.0e-6],
+            avg_eps_nuc: 0.0,
+            eps_neu_total: 0.0,
+            accepted: 10,
+        };
+        let err = super::finalize_burned_sum(&x_in, 10.0, &mut bad, q_fn)
+            .expect_err("drift > 1e-6 must refuse");
+        assert!(err > super::OPSPLIT_SUM_DRIFT_LIMIT, "err={err:e}");
     }
 }

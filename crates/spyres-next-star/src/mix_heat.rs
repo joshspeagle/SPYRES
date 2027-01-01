@@ -58,6 +58,18 @@ pub enum MixHeatError {
         /// descending.
         top_dx_mix: Vec<(usize, f64)>,
     },
+    /// Face net mass flow exceeded `net_tol` (retryable refused try; stops
+    /// only if the shortest step fails too).
+    RoundingRetry {
+        /// Interior face index where `net_rel > net_tol`.
+        face: usize,
+        /// Connected mixed block `[l..=r]`.
+        block: (usize, usize),
+        /// Observed `|sum_i J[face][i]| * dt / block_mass`.
+        net_rel: f64,
+        /// Active tolerance (`BLOCK_CONS_REL_TOL` or `FORM2_SUM_DX_HARD_CAP`).
+        net_tol: f64,
+    },
     /// Any non-retryable mixing-enthalpy defect.
     Fatal(MicroError),
 }
@@ -91,6 +103,15 @@ impl MixHeatError {
                      top_dx_mix=[{top}]"
                 )
             }
+            Self::RoundingRetry {
+                face,
+                block: (l, r),
+                net_rel,
+                net_tol,
+            } => format!(
+                "face net mass flow violation at face {face} in [{l}..={r}]: \
+                 net_rel={net_rel:.3e} > {net_tol:.1e}"
+            ),
             Self::Fatal(e) => e.to_string(),
         }
     }
@@ -99,7 +120,7 @@ impl MixHeatError {
 impl fmt::Display for MixHeatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::RoundingLimit { .. } => {
+            Self::RoundingLimit { .. } | Self::RoundingRetry { .. } => {
                 write!(f, "{}", self.format_with_species(&[]))
             }
             Self::Fatal(e) => write!(f, "{e}"),
@@ -325,8 +346,18 @@ pub struct MixHeatSummary {
     pub cons_mblk_mass: f64,
     /// Number of block-species checks with `over_m > 1.0e-9`.
     pub block_cons_over_1e9: u64,
-    /// Number of tries retried due to [`MixHeatError::RoundingLimit`].
+    /// Number of tries retried due to [`MixHeatError::RoundingLimit`] or
+    /// [`MixHeatError::RoundingRetry`].
     pub rounding_retries: u64,
+    /// Largest `|sum_i J[face][i]| * dt / block_mass` observed across active
+    /// interior faces.
+    pub max_net_rel: f64,
+    /// Model number at `max_net_rel`.
+    pub net_rel_model: u64,
+    /// Block `[l..=r]` at `max_net_rel`.
+    pub net_rel_block: (usize, usize),
+    /// Interior face index at `max_net_rel`.
+    pub net_rel_face: usize,
 }
 
 static MIX_HEAT_SUMMARY: Mutex<MixHeatSummary> = Mutex::new(MixHeatSummary {
@@ -369,6 +400,10 @@ static MIX_HEAT_SUMMARY: Mutex<MixHeatSummary> = Mutex::new(MixHeatSummary {
     cons_mblk_mass: 0.0,
     block_cons_over_1e9: 0,
     rounding_retries: 0,
+    max_net_rel: 0.0,
+    net_rel_model: 0,
+    net_rel_block: (0, 0),
+    net_rel_face: 0,
 });
 
 /// Records one `FaceMixFlows` cache hit in the run-level summary.
@@ -425,6 +460,12 @@ pub fn record_mix_heat_summary(
             g.cons_mblk_sp = stats.cons_mblk_sp;
             g.cons_mblk_sum_dm_dx = stats.cons_mblk_sum_dm_dx;
             g.cons_mblk_mass = stats.cons_mblk_mass;
+        }
+        if stats.max_net_rel > g.max_net_rel {
+            g.max_net_rel = stats.max_net_rel;
+            g.net_rel_model = model;
+            g.net_rel_block = stats.net_rel_block;
+            g.net_rel_face = stats.net_rel_face;
         }
         if stats.max_sum_dx_diff > g.max_sum_dx_diff {
             g.max_sum_dx_diff = stats.max_sum_dx_diff;
@@ -519,6 +560,13 @@ pub struct MixHeatStats {
     pub cons_mblk_mass: f64,
     /// Number of block-species checks with `over_m > 1.0e-9`.
     pub block_cons_over_1e9: u64,
+    /// Largest `|sum_i J[face][i]| * dt / block_mass` observed across active
+    /// interior faces.
+    pub max_net_rel: f64,
+    /// Block `[l..=r]` at `max_net_rel`.
+    pub net_rel_block: (usize, usize),
+    /// Interior face index at `max_net_rel`.
+    pub net_rel_face: usize,
 }
 
 /// One active interior face carrying nonzero net-zero species mass flow
@@ -798,6 +846,7 @@ pub struct PtState {
 
 /// Evaluates `(ln_p, chi_rho, chi_t, e, cp)` for one zone via `eos.fast()`, or
 /// via `Provider::<Exact>::eval_batch` when `eos.fast()` is unavailable.
+#[cfg(test)]
 pub(crate) fn eval_zone_pt_raw(
     eos: &OracleEos,
     ln_rho: f64,
@@ -1281,15 +1330,18 @@ pub fn build_face_mix_flows(
             // Check net mass flow before projecting onto zero net mass.
             let net_j: f64 = j_next.iter().sum();
             let net_rel = net_j.abs() * dt / block_mass;
+            if net_rel.is_finite() && net_rel > stats.max_net_rel {
+                stats.max_net_rel = net_rel;
+                stats.net_rel_block = (b.l, b.r);
+                stats.net_rel_face = face_k;
+            }
             if !net_rel.is_finite() || net_rel > net_tol {
-                return Err(MixHeatError::Fatal(MicroError::Oracle {
-                    provider: "mix-heat",
-                    message: format!(
-                        "face net mass flow violation at face {face_k} in [{l}..={r}]: net_rel={net_rel:.3e} > {net_tol:.1e}",
-                        l = b.l,
-                        r = b.r,
-                    ),
-                }));
+                return Err(MixHeatError::RoundingRetry {
+                    face: face_k,
+                    block: (b.l, b.r),
+                    net_rel,
+                    net_tol,
+                });
             }
 
             let mut m_pos = 0.0_f64;
@@ -2343,5 +2395,64 @@ mod tests {
             }
             prev_e = Some(err);
         }
+    }
+
+    #[test]
+    fn net_mass_flow_over_1e9_returns_rounding_retry_and_tracks_max_net_rel() {
+        // Two-cell block where cell 0 has abundance summing to 1 + 3e-9 and
+        // cell 1 balances per-species mass conservation to zero.
+        let dm = [1.0e30_f64, 1.0e30];
+        let dt = 1.0_f64;
+        let blocks = MixBlocks {
+            nz: 2,
+            blocks: vec![MixBlock {
+                l: 0,
+                r: 1,
+                x_before: vec![vec![0.5, 0.5], vec![0.5, 0.5]],
+                x_after: vec![vec![0.5, 0.5], vec![0.5, 0.5]],
+                dx_mix: Vec::new(),
+                dx_raw: vec![Some(vec![3.0e-9, 0.0]), Some(vec![-3.0e-9, 0.0])],
+                m_coupled: Vec::new(),
+                gross_flow: Vec::new(),
+            }],
+        };
+        let err = build_face_mix_flows(&dm, dt, &blocks)
+            .expect_err("net_rel = 1.5e-9 > 1.0e-9 must return RoundingRetry");
+        assert!(
+            matches!(
+                err,
+                MixHeatError::RoundingRetry {
+                    face: 1,
+                    block: (0, 1),
+                    ..
+                }
+            ),
+            "expected RoundingRetry, got {err:?}"
+        );
+        // After scaling cell 0's sum to 1 (zero net excess), passes with
+        // max_net_rel at rounding.
+        let clean = MixBlocks {
+            nz: 2,
+            blocks: vec![MixBlock {
+                l: 0,
+                r: 1,
+                x_before: vec![vec![0.5, 0.5], vec![0.5, 0.5]],
+                x_after: vec![vec![0.5, 0.5], vec![0.5, 0.5]],
+                dx_mix: Vec::new(),
+                dx_raw: vec![
+                    Some(vec![1.5e-9, -1.5e-9]),
+                    Some(vec![-1.5e-9, 1.5e-9]),
+                ],
+                m_coupled: Vec::new(),
+                gross_flow: Vec::new(),
+            }],
+        };
+        let flows = build_face_mix_flows(&dm, dt, &clean)
+            .expect("balanced block passes old 1e-9 limit");
+        assert!(
+            flows.block_stats.max_net_rel <= 1.0e-15,
+            "max_net_rel={:e}",
+            flows.block_stats.max_net_rel
+        );
     }
 }

@@ -159,7 +159,7 @@ fn the_cycling_cell_reaches_the_cap_whatever_the_step_and_not_at_mesas_tolerance
 }
 
 /// With the fallback the split burn keeps MESA's-tolerance burn of the
-/// capped cell and counts every burn; without it the cell stays capped.
+/// capped cell, scaled to the sum it came in with, and counts every burn; without it the cell stays capped.
 #[test]
 fn the_fallback_keeps_the_capped_cell_burned_at_mesas_tolerance() {
     let (mut ops, net) = case();
@@ -194,7 +194,18 @@ fn the_fallback_keeps_the_capped_cell_burned_at_mesas_tolerance() {
         );
         let x_end: Vec<f64> =
             (0..s.x.n_species()).map(|i| s.x.get(i, 0)).collect();
-        assert_eq!(bits(&x_end), bits(&mesa.cell.x_end));
-        assert_eq!(r.avg_eps[0].to_bits(), mesa.cell.avg_eps_nuc.to_bits());
+        // Burning keeps the sum of the mass fractions: the star's split
+        // burn scales the burned cell once to the sum it came in with and
+        // takes the heat from the scaled mixture (`#2467`).
+        let sum_in: f64 = x().iter().sum();
+        let scale = sum_in / mesa.cell.x_end.iter().sum::<f64>();
+        assert!((scale - 1.0).abs() < 1.0e-6, "scale - 1 = {}", scale - 1.0);
+        let kept: Vec<f64> =
+            mesa.cell.x_end.iter().map(|v| v * scale).collect();
+        assert_eq!(bits(&x_end), bits(&kept));
+        let burner =
+            SplitBurner::new(Arc::clone(net.network())).expect("burner");
+        let heat = burner.q_dy(&x(), &kept) / dt - mesa.cell.eps_neu_total;
+        assert_eq!(r.avg_eps[0].to_bits(), heat.to_bits());
     }
 }

@@ -3115,7 +3115,8 @@ fn mix_heat_err_to_engine(
     compose_converged: bool,
 ) -> EngineError {
     match err {
-        crate::mix_heat::MixHeatError::RoundingLimit { .. } => {
+        crate::mix_heat::MixHeatError::RoundingLimit { .. }
+        | crate::mix_heat::MixHeatError::RoundingRetry { .. } => {
             crate::mix_heat::record_mix_heat_rounding_retry();
             let detail = format!(
                 "mix_heat_rounding_limit: {} (compose_converged={compose_converged})",
@@ -9301,6 +9302,23 @@ mod eps_mdot_corrector_tests {
                 assert!(s.contains("compose_converged=true"), "{s}");
             }
             other => panic!("expected recoverable Solve, got {other:?}"),
+        }
+        let rr = crate::mix_heat::MixHeatError::RoundingRetry {
+            face: 2078,
+            block: (2056, 2093),
+            net_rel: 2.065e-9,
+            net_tol: 1.0e-9,
+        };
+        match super::mix_heat_err_to_engine(rr, &names, true) {
+            EngineError::Solve(se) => {
+                assert!(se.is_recoverable());
+                let s = se.to_string();
+                assert!(s.contains("face net mass flow violation"), "{s}");
+                assert!(s.contains("2078"), "{s}");
+            }
+            other => panic!(
+                "expected recoverable Solve for RoundingRetry, got {other:?}"
+            ),
         }
         let fatal = crate::mix_heat::MixHeatError::Fatal(
             spyres_next_engine::error::MicroError::Oracle {

@@ -5913,8 +5913,8 @@ fn run_inner(
         w.steps, w.tries, w.iterations, w.residuals, w.jacobians, w.factorizations, w.provider_zones, w.burn_substeps);
     let _ = writeln!(
         txt,
-        "split_fallback cells {} steps {}",
-        res.split_fallback.0, res.split_fallback.1
+        "split_fallback cells {} steps {} max_sum_drift {:.3e}",
+        res.split_fallback.0, res.split_fallback.1, res.split_max_sum_drift
     );
     let _ = writeln!(
         txt,
@@ -6360,7 +6360,7 @@ fn run_inner(
         };
         let _ = writeln!(
             txt,
-            "mix_carries_heat: true (D2) active_steps={} max_abs_S_over_Ldt={:.3e} model={} block=[{}..={}] sum_abs_S={:.6e} sum_abs_S_over_rad_plus_neu={:.3e} eos_calls={} start_h_hits={} cache_hits={} eos_per_step={:.2} form2_steps={} form2_cells={} max_m={:.3e} max_sum_dx_diff={:.3e} (m={:.3e} model={} zone={}) max_sum_dx_over_ug={:.3e} (model={} zone={}) form2_sum_dx_over_1e9={} block_cons_over_1e9={} max_cons_rel={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} dm_abs={:.3e}) max_cons_over_mblk={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} mblk={:.3e}){}{}",
+            "mix_carries_heat: true (D2) active_steps={} max_abs_S_over_Ldt={:.3e} model={} block=[{}..={}] sum_abs_S={:.6e} sum_abs_S_over_rad_plus_neu={:.3e} eos_calls={} start_h_hits={} cache_hits={} eos_per_step={:.2} form2_steps={} form2_cells={} max_m={:.3e} max_sum_dx_diff={:.3e} (m={:.3e} model={} zone={}) max_sum_dx_over_ug={:.3e} (model={} zone={}) form2_sum_dx_over_1e9={} block_cons_over_1e9={} max_cons_rel={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} dm_abs={:.3e}) max_cons_over_mblk={:.3e} (m={} blk=[{}..={}] sp={} dm_dx={:+.3e} mblk={:.3e}) max_net_rel={:.3e} (m={} blk=[{}..={}] face={}){}{}",
             s.active_steps,
             s.max_abs_s_over_l_dt,
             s.max_model,
@@ -6398,6 +6398,11 @@ fn run_inner(
             s.cons_mblk_sp,
             s.cons_mblk_sum_dm_dx,
             s.cons_mblk_mass,
+            s.max_net_rel,
+            s.net_rel_model,
+            s.net_rel_block.0,
+            s.net_rel_block.1,
+            s.net_rel_face,
             half_e_suffix,
             retry_part,
         );

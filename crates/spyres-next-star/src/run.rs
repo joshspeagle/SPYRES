@@ -2257,6 +2257,9 @@ pub struct RunOutput {
     /// every try ([`crate::opsplit::OpSplit::fallback_totals`]); zero
     /// without `op_split_burn`.
     pub split_fallback: (u64, u64),
+    /// Maximum `|sum_out / sum_in - 1.0|` observed before scaling across all
+    /// `op_split_burn` cells of the run.
+    pub split_max_sum_drift: f64,
     /// How the run stopped.
     pub stop_kind: StopKind,
     /// Why the run stopped.
@@ -2394,6 +2397,7 @@ impl RunOutput {
             wasted,
             retries,
             split_fallback,
+            split_max_sum_drift,
             stop_kind,
             stop,
             hook_termination_code,
@@ -2443,6 +2447,8 @@ impl RunOutput {
         r.limit += limit;
         self.split_fallback.0 += split_fallback.0;
         self.split_fallback.1 += split_fallback.1;
+        self.split_max_sum_drift =
+            self.split_max_sum_drift.max(split_max_sum_drift);
         self.stop_kind = stop_kind;
         self.stop = stop;
         self.hook_termination_code = hook_termination_code;
@@ -5081,6 +5087,7 @@ struct Retired {
     wasted: CostCounters,
     retries: spyres_next_engine::engine::RetryCounts,
     split_fallback: (u64, u64),
+    split_max_sum_drift: f64,
     moved_cells: u64,
     eval_backoffs: u64,
     second_attempts: (u64, u64),
@@ -5122,6 +5129,8 @@ impl Retired {
         let f = split.map_or((0, 0), |o| o.fallback_totals());
         self.split_fallback.0 += f.0;
         self.split_fallback.1 += f.1;
+        let d = split.map_or(0.0, |o| o.max_sum_drift());
+        self.split_max_sum_drift = self.split_max_sum_drift.max(d);
         self.moved_cells += engine.moved_cells();
         self.eval_backoffs += engine.eval_backoffs();
         let a = engine.second_attempts();
@@ -7957,6 +7966,10 @@ pub(crate) fn evolve_core_stoppable(
                 retired.split_fallback.0 + f.0,
                 retired.split_fallback.1 + f.1,
             )
+        },
+        split_max_sum_drift: {
+            let d = mesh.op_split.as_ref().map_or(0.0, |o| o.max_sum_drift());
+            retired.split_max_sum_drift.max(d)
         },
         stop_kind,
         stop,
