@@ -613,7 +613,6 @@ pub fn diffuse_with_op_mono<M: MathPolicy>(
             x[(n - 1) * nc + i] = v / sumx;
         }
     }
-    let x_init = x.clone();
     // Typical charges.
     let mut charge = vec![0.0; n * nc];
     for k in lo..=hi {
@@ -765,31 +764,10 @@ pub fn diffuse_with_op_mono<M: MathPolicy>(
     let stepped =
         step::<M, Paquette<M>>(&col, &mut x, dt, &ctl, &Paquette::new(), &sc)
             .map_err(DiffuseError::Operator)?;
-    // set_new_xa, then the merged cells take the first cell's result.
-    for k in lo..=hi {
-        let row = k - lo;
-        let mut sum = 0.0;
-        for j in 0..ns {
-            let i = class[j];
-            let x0 = x_init[row * nc + i];
-            if x0 <= 0.0 || !x0.is_finite() {
-                return Err(DiffuseError::Other(format!(
-                    "class {i} at cell {k} starts at {x0}"
-                )));
-            }
-            let v = xa[k * ns + j] * x[row * nc + i] / x0;
-            xa[k * ns + j] = v;
-            sum += v;
-        }
-        if sum <= 0.0 || !sum.is_finite() {
-            return Err(DiffuseError::Other(format!(
-                "species at cell {k} sum to {sum}"
-            )));
-        }
-        for j in 0..ns {
-            xa[k * ns + j] /= sum;
-        }
-    }
+    // set_new_xa (conserving per-class mass even when a cell starts empty;
+    // departure from diffusion_procs.f90:1733), then the merged cells take
+    // the first cell's result.
+    set_new_xa_conserving(lo, hi, ns, nc, &class, &col.dm, &x, &mut xa)?;
     let core_e_over_amu_g = (0..m_face.len())
         .find(|&k| m_face[k] < 0.5 * M_SUN)
         .filter(|&k| k > lo && k <= hi)
@@ -844,6 +822,96 @@ pub fn diffuse_with_op_mono<M: MathPolicy>(
         eps_wd_sedimentation,
         core_e_over_amu_g,
     })
+}
+
+/// Mass-conserving write-back from solved class fractions `x` (`(n, nc)`) to
+/// species fractions `xa` (`(nz, ns)` over rows `lo..=hi`).
+///
+/// Departs from MESA `diffusion_procs.f90:1733` (`xa_old * x / x_init`), which
+/// drops mass diffused into any cell that started empty of a class. For each
+/// cell and class:
+/// - If the cell holds positive mass of the class (`class_raw > 0`), the new
+///   class mass fraction `x[row, i]` is split by the cell's old species shares
+///   `xa_old[j] / class_raw`.
+/// - If the cell holds none (`class_raw == 0`), `x[row, i]` is split by the
+///   column's mass-weighted donor shares across cells that held the class
+///   before the step (zero if no cell held any physical mass of the class, so
+///   the `TINY_X` floor is never handed out as mass).
+#[allow(clippy::too_many_arguments)]
+fn set_new_xa_conserving(
+    lo: usize,
+    hi: usize,
+    ns: usize,
+    nc: usize,
+    class: &[usize],
+    dm: &[f64],
+    x: &[f64],
+    xa: &mut [f64],
+) -> Result<(), DiffuseError> {
+    let n = hi - lo + 1;
+    // Column-wide mass-weighted donor shares per class (before write-back).
+    let mut class_donor_total = vec![0.0_f64; nc];
+    let mut species_donor_mass = vec![0.0_f64; ns];
+    for row in 0..n {
+        let k = lo + row;
+        let dmk = dm[row];
+        for j in 0..ns {
+            let xkj = xa[k * ns + j];
+            if xkj > 0.0 {
+                let m = dmk * xkj;
+                species_donor_mass[j] += m;
+                class_donor_total[class[j]] += m;
+            }
+        }
+    }
+    let mut class_raw = vec![0.0_f64; nc];
+    let mut new_row = vec![0.0_f64; ns];
+    for row in 0..n {
+        let k = lo + row;
+        let row_xa = &mut xa[k * ns..(k + 1) * ns];
+        class_raw.fill(0.0);
+        for j in 0..ns {
+            let xkj = row_xa[j];
+            if !xkj.is_finite() {
+                return Err(DiffuseError::Other(format!(
+                    "species {j} at cell {k} starts at {xkj}"
+                )));
+            }
+            if xkj > 0.0 {
+                class_raw[class[j]] += xkj;
+            }
+        }
+        let mut sum = 0.0_f64;
+        for j in 0..ns {
+            let i = class[j];
+            let x_new = x[row * nc + i];
+            if !x_new.is_finite() || x_new < 0.0 {
+                return Err(DiffuseError::Other(format!(
+                    "class {i} at cell {k} solved to {x_new}"
+                )));
+            }
+            let v = if class_raw[i] > 0.0 {
+                x_new * (row_xa[j].max(0.0) / class_raw[i])
+            } else if class_donor_total[i] > 0.0 {
+                x_new * (species_donor_mass[j] / class_donor_total[i])
+            } else {
+                // Pure TINY_X floor with zero physical mass in the column:
+                // never hand the 1e-50 floor out as mass.
+                0.0
+            };
+            new_row[j] = v;
+            sum += v;
+        }
+        if sum <= 0.0 || !sum.is_finite() {
+            return Err(DiffuseError::Other(format!(
+                "species at cell {k} sum to {sum}"
+            )));
+        }
+        for j in 0..ns {
+            row_xa[j] = new_row[j] / sum;
+        }
+    }
+    Ok(())
 }
 
 /// `e E / (amu g)` after the call at the first face inside each whole
@@ -1494,5 +1562,179 @@ mod tests {
             errs[3],
             err_v1.abs()
         );
+    }
+
+    /// Reproduces MESA `diffusion_procs.f90:1733` (`xa_old * x / x_init`) for
+    /// side-by-side before/after regression evidence in the unit tests.
+    fn old_set_new_xa(
+        lo: usize,
+        hi: usize,
+        ns: usize,
+        nc: usize,
+        class: &[usize],
+        x_init: &[f64],
+        x: &[f64],
+        xa: &mut [f64],
+    ) {
+        for k in lo..=hi {
+            let row = k - lo;
+            let mut sum = 0.0;
+            for j in 0..ns {
+                let i = class[j];
+                let v = xa[k * ns + j] * x[row * nc + i] / x_init[row * nc + i];
+                xa[k * ns + j] = v;
+                sum += v;
+            }
+            for j in 0..ns {
+                xa[k * ns + j] /= sum;
+            }
+        }
+    }
+
+    fn floored_x_init(
+        xa: &[f64],
+        ns: usize,
+        nc: usize,
+        class: &[usize],
+    ) -> Vec<f64> {
+        use super::TINY_X;
+        let n = xa.len() / ns;
+        let mut out = vec![0.0; n * nc];
+        for k in 0..n {
+            for j in 0..ns {
+                out[k * nc + class[j]] += xa[k * ns + j].max(TINY_X);
+            }
+            let s: f64 = out[k * nc..(k + 1) * nc].iter().sum();
+            for v in &mut out[k * nc..(k + 1) * nc] {
+                *v /= s;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn writeback_conserves_class_mass_with_empty_cell_and_floor() {
+        use super::{set_new_xa_conserving, TINY_X};
+        // 2 cells, 2 classes, 1 species per class; cell 1 starts empty of class 0.
+        // Solver moves 0.15 of class 0 from cell 0 into cell 1 (conserving total).
+        let (ns, nc) = (2, 2);
+        let class = [0, 1];
+        let dm = [1.0, 2.0];
+        let xa0 = vec![0.6, 0.4, 0.0, 1.0];
+        let x_init = floored_x_init(&xa0, ns, nc, &class);
+        let x_new = vec![0.3, 0.7, 0.15, 0.85];
+        let m0 = class_masses(&dm, &xa0, ns);
+
+        // Old 1568ed54d formula loses all 0.30 of class 0 that entered cell 1!
+        let mut xa_old = xa0.clone();
+        old_set_new_xa(0, 1, ns, nc, &class, &x_init, &x_new, &mut xa_old);
+        let m_old = class_masses(&dm, &xa_old, ns);
+        let lost_old = (m_old[0] - m0[0]).abs();
+        assert!(
+            lost_old > 0.29,
+            "expected old formula to lose ~0.30 of class 0, got {lost_old:e}"
+        );
+        eprintln!(
+            "TEST1 old_1568ed54d lost_class0={lost_old:.6e} (m0={m0:?}, m_old={m_old:?})"
+        );
+
+        // New conserving formula preserves every class to machine rounding.
+        let mut xa_new = xa0;
+        set_new_xa_conserving(0, 1, ns, nc, &class, &dm, &x_new, &mut xa_new)
+            .expect("conserving writeback");
+        let m_new = class_masses(&dm, &xa_new, ns);
+        for i in 0..nc {
+            let rel = (m_new[i] - m0[i]).abs() / m0[i];
+            assert!(rel <= 1.0e-15, "class {i} mass rel err {rel:e}");
+        }
+        eprintln!(
+            "TEST1 new max_rel={:.3e}",
+            (0..nc)
+                .map(|i| (m_new[i] - m0[i]).abs() / m0[i])
+                .fold(0.0_f64, f64::max)
+        );
+
+        // Zero physical mass of class 2 in entire column: TINY_X floor is NOT handed out.
+        let (ns3, nc3) = (3, 3);
+        let class3 = [0, 1, 2];
+        let xa_floor = vec![0.6, 0.4, 0.0, 0.5, 0.5, 0.0];
+        let x_floor = vec![0.6, 0.4, TINY_X, 0.5, 0.5, TINY_X];
+        let mut xa_f = xa_floor;
+        set_new_xa_conserving(
+            0, 1, ns3, nc3, &class3, &dm, &x_floor, &mut xa_f,
+        )
+        .expect("floor-only writeback");
+        assert_eq!(xa_f[2], 0.0);
+        assert_eq!(xa_f[5], 0.0);
+    }
+
+    #[test]
+    fn writeback_conserves_two_species_sharing_one_class() {
+        use super::set_new_xa_conserving;
+        // 3 cells, 2 classes, 3 species: species (0, 1) share class 0, species 2 in class 1.
+        // Cell 2 starts empty of class 0; cells 0 and 1 carry different (s0, s1) ratios.
+        let (ns, nc) = (3, 2);
+        let class = [0, 0, 1];
+        let dm = [1.0, 3.0, 2.0];
+        let xa0 = vec![
+            0.4, 0.2, 0.4, // cell 0: class0=0.6 (2/3 s0, 1/3 s1)
+            0.1, 0.3, 0.6, // cell 1: class0=0.4 (1/4 s0, 3/4 s1)
+            0.0, 0.0, 1.0, // cell 2: class0=0.0 (empty!)
+        ];
+        // Mass-conserving class shift into cell 2:
+        // total class0 mass = 1*0.6 + 3*0.4 = 1.8 = 1*0.4 + 3*0.3 + 2*0.25.
+        let x_new = vec![0.4, 0.6, 0.3, 0.7, 0.25, 0.75];
+        let x_init = floored_x_init(&xa0, ns, nc, &class);
+
+        let mut xa_old = xa0.clone();
+        old_set_new_xa(0, 2, ns, nc, &class, &x_init, &x_new, &mut xa_old);
+        let m0 = class_masses(&dm, &xa0, ns);
+        let m_old_c0 = (0..3)
+            .map(|k| dm[k] * (xa_old[k * ns] + xa_old[k * ns + 1]))
+            .sum::<f64>();
+        let m0_c0 = m0[0] + m0[1];
+        eprintln!(
+            "TEST2 old_1568ed54d lost_class0={:.6e}",
+            (m_old_c0 - m0_c0).abs()
+        );
+        assert!((m_old_c0 - m0_c0).abs() > 0.49);
+
+        let mut xa_new = xa0;
+        set_new_xa_conserving(0, 2, ns, nc, &class, &dm, &x_new, &mut xa_new)
+            .expect("2-species class writeback");
+        let m1 = class_masses(&dm, &xa_new, ns);
+        let c0_err = ((m1[0] + m1[1]) - m0_c0).abs() / m0_c0;
+        let c1_err = (m1[2] - m0[2]).abs() / m0[2];
+        assert!(c0_err <= 1.0e-15, "class 0 err {c0_err:e}");
+        assert!(c1_err <= 1.0e-15, "class 1 err {c1_err:e}");
+        // Cell 2 splits 0.25 by column donor shares (s0: 0.7/1.8, s1: 1.1/1.8).
+        let s0_share = (1.0 * 0.4 + 3.0 * 0.1) / 1.8;
+        let s1_share = (1.0 * 0.2 + 3.0 * 0.3) / 1.8;
+        assert!((xa_new[2 * ns] - 0.25 * s0_share).abs() <= 1.0e-15);
+        assert!((xa_new[2 * ns + 1] - 0.25 * s1_share).abs() <= 1.0e-15);
+        eprintln!("TEST2 new c0_err={c0_err:.3e} c1_err={c1_err:.3e}");
+    }
+
+    #[test]
+    fn writeback_positive_cell_matches_old_to_rounding() {
+        use super::set_new_xa_conserving;
+        let (ns, nc) = (3, 2);
+        let class = [0, 0, 1];
+        let dm = [1.5, 2.5];
+        let xa0 = vec![0.2, 0.3, 0.5, 0.15, 0.25, 0.6];
+        let x_init = floored_x_init(&xa0, ns, nc, &class);
+        let x_new = vec![0.45, 0.55, 0.43, 0.57];
+        let mut xa_old = xa0.clone();
+        old_set_new_xa(0, 1, ns, nc, &class, &x_init, &x_new, &mut xa_old);
+        let mut xa_new = xa0;
+        set_new_xa_conserving(0, 1, ns, nc, &class, &dm, &x_new, &mut xa_new)
+            .expect("positive-cell writeback");
+        let max_diff = xa_old
+            .iter()
+            .zip(&xa_new)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(max_diff <= 1.0e-15, "max_diff={max_diff:e}");
+        eprintln!("TEST3 positive_cell max_abs_diff={max_diff:.3e}");
     }
 }
