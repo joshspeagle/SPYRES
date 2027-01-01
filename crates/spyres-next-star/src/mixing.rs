@@ -170,6 +170,7 @@ pub fn face_profile_cgrav<P: MathPolicy>(
         trial: state,
         derived,
         net: None,
+        eps_neu_start: None,
     };
     let inputs = FaceInputs {
         cells: (0..nz).map(|k| cells.plain::<P>(k)).collect(),

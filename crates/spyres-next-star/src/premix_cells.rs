@@ -349,6 +349,7 @@ impl<P: MathPolicy> LabPremix<P> {
             trial: state,
             derived,
             net: None,
+            eps_neu_start: None,
         };
         let xa: Vec<f64> = (0..nz)
             .flat_map(|k| (0..sp).map(move |s| (s, k)))

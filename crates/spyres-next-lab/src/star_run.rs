@@ -1311,6 +1311,9 @@ fn apply_env(
     // each connected mixed block (exact zero sum, does not alter L or MLT).
     cfg.mix_carries_heat =
         env.flag("STAR_MIX_CARRIES_HEAT", cfg.mix_carries_heat)?;
+    // `STAR_NEU_MEAN=0|1` (lab, `#2459`): time-centre non-nuclear thermal
+    // neutrino losses on backward Euler (and BDF2 first-order fallback) steps.
+    cfg.neu_mean = env.flag("STAR_NEU_MEAN", cfg.neu_mean)?;
     // `STAR_TDC_HOLD_AFTER=<n>` (`#2378`): switches count towards the hold
     // only after solver iteration n (`tdc_hold_after_iter`, default 10).
     if let Some(n) = env.num::<u32>("STAR_TDC_HOLD_AFTER")? {
@@ -2578,6 +2581,19 @@ pub fn apply_accuracy_env_from_process(
     cfg.accuracy = factors;
     spyres_next_star::accuracy::apply_accuracy_dial_with_primary(cfg, primary)
         .map_err(|e| e.to_string())
+}
+
+/// Formats the active `neu_mean` rule for inclusion in `run.txt`.
+#[must_use]
+pub fn format_neu_mean_settings(cfg: &StarConfig) -> String {
+    match (cfg.neu_mean, cfg.time_scheme) {
+        (true, spyres_next_star::physics::TimeScheme::Bdf2) => {
+            "neu_mean: true (end on BDF2 steps, mean on first-order fallbacks)"
+                .to_owned()
+        }
+        (true, _) => "neu_mean: true (mean on backward Euler steps)".to_owned(),
+        (false, _) => "neu_mean: false (end value)".to_owned(),
+    }
 }
 
 /// Formats the active mix-heat setting for inclusion in `run.txt`.
@@ -7090,6 +7106,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_MLT_ZETA_MESA", Form::Flag),
     ("STAR_MIX_CARRIES_HEAT", Form::Flag),
     ("STAR_MIX_HEAT_CHECK_HALF_E", Form::Flag),
+    ("STAR_NEU_MEAN", Form::Flag),
     ("STAR_TDC_HOLD_AFTER", Form::Count),
     ("STAR_MESH_MIN_XA", Form::Real),
     ("STAR_MESH_RATIO", Form::Flag),
@@ -7425,6 +7442,7 @@ pub const UNIFIED_STAR_ENV: &[&str] = &[
     "STAR_MISMATCH_GATE",
     "STAR_MIX_CARRIES_HEAT",
     "STAR_MIX_HEAT_CHECK_HALF_E",
+    "STAR_NEU_MEAN",
     "STAR_MLT_ZETA_MESA",
     "STAR_NEWTON",
     "STAR_NEWTON_BACKTRACK",
@@ -7524,6 +7542,7 @@ pub fn format_unified_star_run_txt_lines(
         format_default_candidate_settings(cfg),
         format_mesh_planner_settings(cfg),
         format_mix_carries_heat_settings(cfg),
+        format_neu_mean_settings(cfg),
         format_species_d_settings(cfg),
         format!("bdf2_burn: {}", cfg.bdf2_burn),
     ];
@@ -8566,6 +8585,49 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("STAR_MIX_CARRIES_HEAT=yes"), "{err}");
+    }
+
+    #[test]
+    fn neu_mean_env_validates_and_formats() {
+        use super::{apply_env, format_neu_mean_settings, Env};
+        use spyres_next_star::physics::TimeScheme;
+        use spyres_next_star::recipe::StarConfig;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert!(cfg.neu_mean);
+        assert_eq!(
+            format_neu_mean_settings(&cfg),
+            "neu_mean: true (mean on backward Euler steps)"
+        );
+        let env0 = Env::from_owned_pairs(vec![(
+            "STAR_NEU_MEAN".to_owned(),
+            "0".to_owned(),
+        )])
+        .unwrap();
+        apply_env(&env0, &mut cfg).unwrap();
+        assert!(!cfg.neu_mean);
+        assert_eq!(
+            format_neu_mean_settings(&cfg),
+            "neu_mean: false (end value)"
+        );
+        let env1 = Env::from_owned_pairs(vec![(
+            "STAR_NEU_MEAN".to_owned(),
+            "1".to_owned(),
+        )])
+        .unwrap();
+        apply_env(&env1, &mut cfg).unwrap();
+        assert!(cfg.neu_mean);
+        cfg.time_scheme = TimeScheme::Bdf2;
+        assert_eq!(
+            format_neu_mean_settings(&cfg),
+            "neu_mean: true (end on BDF2 steps, mean on first-order fallbacks)"
+        );
+        let err = Env::from_owned_pairs(vec![(
+            "STAR_NEU_MEAN".to_owned(),
+            "yes".to_owned(),
+        )])
+        .err()
+        .expect("STAR_NEU_MEAN=yes must fail");
+        assert!(err.contains("STAR_NEU_MEAN"), "{err}");
     }
 
     #[test]

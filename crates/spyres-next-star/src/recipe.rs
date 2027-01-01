@@ -629,6 +629,10 @@ pub struct StarConfig {
     /// composition mixing on the heat row (`STAR_MIX_CARRIES_HEAT=0` disables);
     /// `true` by default.
     pub mix_carries_heat: bool,
+    /// Time-centre thermal neutrino losses as `0.5 * (start + end)` in the
+    /// heat row and energy ledger (`hydro_energy.f90:241-245`,
+    /// `evolve.f90:1241-1242`); `true` by default.
+    pub neu_mean: bool,
     /// The remap of split and merged cells whose old cell is degenerate
     /// ([`crate::remesh::DegenerateRemap`]); `Pe` by default (`#2383`).
     pub mesh_degenerate: crate::remesh::DegenerateRemap,
@@ -1378,6 +1382,7 @@ impl StarConfig {
             mesh_smooth_delta_scale: 0.72,
             mesh_smooth_target_ratio_cap: Some(1.25),
             mix_carries_heat: true,
+            neu_mean: true,
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
             mesh_mesa_min_dq_for_xa: 1e-14,
@@ -2631,6 +2636,8 @@ impl StarConfig {
                 );
                 s.surface_half_cell = self.surface_half_cell;
                 s.mix_carries_heat = self.mix_carries_heat;
+                s.neu_mean = self.neu_mean;
+                s.non_nuc_neu_factor = self.non_nuc_neu_factor;
                 s.mix_flux.clone_from(&mix_flux);
                 s.momentum_outer_bc = self.momentum_outer_bc;
                 if let Some(rc) = &self.receipts {
@@ -3615,6 +3622,7 @@ impl StarConfig {
             mesh_smooth_delta_scale,
             mesh_smooth_target_ratio_cap,
             mix_carries_heat,
+            neu_mean,
             mesh_degenerate,
             relax_eps_grav_form,
             mesh_mesa_min_dq_for_xa,
@@ -3897,6 +3905,7 @@ impl StarConfig {
                 d(mesh_smooth_target_ratio_cap),
             ),
             ("mix_carries_heat", d(mix_carries_heat)),
+            ("neu_mean", d(neu_mean)),
             ("mesh_degenerate", d(mesh_degenerate)),
             ("relax_eps_grav_form", d(relax_eps_grav_form)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),

@@ -161,6 +161,7 @@ fn compare_models(models: &[(u64, usize)], dir: &Path, micro: &Micro) -> Worst {
             trial: &state,
             derived: &d,
             net: None,
+            eps_neu_start: None,
         };
         let mf = face_masses(&state.dm);
         let nz = state.n_zones();

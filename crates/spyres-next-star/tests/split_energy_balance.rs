@@ -66,6 +66,7 @@ fn step() -> (State, Derived, Derived, NetOut, f64) {
 fn split_burn_balance_closes_with_true_start_energy_and_exposes_mesa_drop() {
     let micro = Micro::new(&StarConfig::new("basic.net", 0.02, 1.89))
         .expect("microphysics");
+    *micro.neu_start_shared.lock().expect("lock") = vec![NU; 3];
     let (s, d_prev, d_cur_drop, net, l0) = step();
     let mut d_cur_conserved = d_cur_drop.clone();
     d_cur_conserved.eos.e.val[1] = E0 + 0.5 * (AVG - NU) * DT;
@@ -120,6 +121,7 @@ fn split_burn_balance_closes_with_true_start_energy_and_exposes_mesa_drop() {
 fn split_burn_keeps_remapped_start_energy_after_mass_change() {
     let micro = Micro::new(&StarConfig::new("basic.net", 0.02, 1.89))
         .expect("microphysics");
+    *micro.neu_start_shared.lock().expect("lock") = vec![NU; 3];
     let sp = &micro.net.species;
     let mut x = SpeciesMajor::zeros(sp.n(), 3);
     for k in 0..3 {

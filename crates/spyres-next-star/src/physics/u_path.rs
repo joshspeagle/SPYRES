@@ -502,6 +502,7 @@ impl StarStructure {
             trial,
             derived: ctx.derived,
             net: Some(net),
+            eps_neu_start: self.neu_start_slice(nz)?,
         };
         let mut f = f;
         let mut jac = jac;

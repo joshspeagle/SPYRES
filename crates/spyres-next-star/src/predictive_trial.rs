@@ -335,6 +335,7 @@ impl<P: MathPolicy> LabTrial<P> {
             trial: state,
             derived,
             net: None,
+            eps_neu_start: None,
         };
         Self {
             cells: (0..nz).map(|k| data.plain::<P>(k)).collect(),

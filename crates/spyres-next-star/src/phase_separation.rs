@@ -485,6 +485,7 @@ impl<'a, P: MathPolicy> Work<'a, P> {
             trial: state,
             derived,
             net: None,
+            eps_neu_start: None,
         };
         let base: Vec<Cell<Plain<P>>> =
             (0..nz).map(|k| data.plain::<P>(k)).collect();

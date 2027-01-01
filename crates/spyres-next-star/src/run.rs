@@ -43,6 +43,12 @@ pub struct Micro {
     pub kap: OracleKap,
     /// Thermal neutrinos ([`StarConfig::non_nuc_neu_factor`]).
     pub neu: OracleNeu,
+    /// Whether thermal neutrino losses are time-centred as `0.5 * (start +
+    /// end)` (`hydro_energy.f90:241-245`, `evolve.f90:1241-1242`).
+    pub neu_mean: bool,
+    /// Shared post-split-burn start thermal neutrino losses written by
+    /// `StarStructure::prepare_structure` for the ledger.
+    pub neu_start_shared: Arc<std::sync::Mutex<Vec<f64>>>,
     /// Compiled network with its species table.
     pub net: Arc<StarNetwork>,
     /// Under the Ledoux criterion: the EOS of the composition term and
@@ -370,6 +376,8 @@ impl Micro {
             neu: OracleNeu {
                 factor: cfg.non_nuc_neu_factor,
             },
+            neu_mean: cfg.neu_mean,
+            neu_start_shared: Arc::new(std::sync::Mutex::new(Vec::new())),
             net: Arc::new(net),
             ledoux,
             energy_form: cfg.energy_form,
@@ -495,11 +503,12 @@ impl Micro {
     /// `non_epsnuc_energy_change_from_split_burn`
     /// (`struct_burn_mix.f90:100-117, 302`, `#2437`).
     ///
-    /// The non-nuclear neutrino losses are those of the end state, as the
-    /// luminosity row takes them; MESA's books take the mean of the start
-    /// and end losses (`total_non_nuc_neu_cooling`, `evolve.f90:1240-1241`),
-    /// so the two differ by `dt/2 sum dm (eps_nu - eps_nu^start)`, a
-    /// difference of the books and not of the equations.
+    /// With [`StarConfig::neu_mean`] (default `true`), the non-nuclear
+    /// neutrino losses are the mean of the post-split-burn start loss and
+    /// the end loss, matching MESA's luminosity row
+    /// (`hydro_energy.f90:241-245`) and books (`total_non_nuc_neu_cooling`,
+    /// `evolve.f90:1241-1242`). With `neu_mean = false`, both take the end
+    /// state.
     ///
     /// # Errors
     /// On a provider failure.
@@ -698,15 +707,16 @@ impl Micro {
         };
         let (mut sources, mut sources_c, mut lsrc, mut mdot_src) =
             (0.0, 0.0, 0.0, 0.0);
-        // The irradiation heat the step's rows took, at `cur`'s surface
-        // radius (`total_irradiation_heating`, `evolve.f90:1243-1244`).
+        // The irradiation heat the step's rows took, at `prev`'s surface
+        // radius (`hydro_vars.f90:258-266`, `total_irradiation_heating`,
+        // `evolve.f90:1243-1244`).
         let irradiation = self
             .live
             .as_ref()
             .map_or(self.irradiation, |l| l.get().irradiation);
         let irr_heat = irradiation
             .is_on()
-            .then(|| irradiation.heats(cur.ln_r[0], &cur.dm));
+            .then(|| irradiation.heats(prev.ln_r[0], &cur.dm));
         let inj_heat = self
             .injected_extra_heat
             .as_ref()
@@ -718,6 +728,26 @@ impl Micro {
             .is_some()
             .then(|| cur.dm.iter().sum::<f64>());
         let mut relax_m_above = 0.0;
+        let use_neu_mean = self.neu_mean && bdf.is_none();
+        let neu_start_vec = if use_neu_mean {
+            let shared = self
+                .neu_start_shared
+                .lock()
+                .map_err(|_| {
+                    StarError::Model("poisoned neu_start_shared mutex".into())
+                })?
+                .clone();
+            if shared.len() != cur.n_zones() {
+                return Err(StarError::Model(format!(
+                    "neu_mean: start neutrino buffer length {} != nz {}",
+                    shared.len(),
+                    cur.n_zones()
+                )));
+            }
+            Some(shared)
+        } else {
+            None
+        };
         for k in 0..cur.n_zones() {
             let rho = Exact::exp(cur.ln_rho[k]);
             let p = Exact::exp(d.eos.ln_p.val[k]);
@@ -742,7 +772,12 @@ impl Micro {
                 _ => 0.0,
             };
             relax_m_above += cur.dm[k];
-            let eps = eps_nuc - d.neu.eps_neu.val[k]
+            let eps_neu_k = mean_eps_neu(
+                use_neu_mean,
+                neu_start_vec.as_deref().map_or(0.0, |v| v[k]),
+                d.neu.eps_neu.val[k],
+            );
+            let eps = eps_nuc - eps_neu_k
                 + irr_heat.as_ref().map_or(0.0, |h| h[k])
                 + inj_heat.as_ref().map_or(0.0, |h| h[k])
                 + relax_h;
@@ -1265,6 +1300,19 @@ pub fn mesa_log_lnuc(dm: &[f64], eps: &[f64], eps_cats: &[f64]) -> f64 {
         .map_or(f64::NAN, |p| Exact::log10((p.nuc - p.photo).max(1e-99)))
 }
 
+/// Thermal neutrino loss taken by both the luminosity row and the energy
+/// ledger: `0.5 * (start + end)` when `mean` is true (MESA's
+/// `hydro_energy.f90:241-245`, `evolve.f90:1241-1242`), else `end`.
+#[inline]
+#[must_use]
+pub fn mean_eps_neu(mean: bool, start: f64, end: f64) -> f64 {
+    if mean {
+        0.5 * (start + end)
+    } else {
+        end
+    }
+}
+
 /// MESA's history `log_Lneu`: `safe_log10(power_neutrinos)` with
 /// `power_neutrinos = sum dm (eps_nuc_neu_total + non_nuc_neu) / Lsun`
 /// (`report.f90:98,108-111`, `history.f90:1668-1669`), from the thermal
@@ -1642,6 +1690,7 @@ impl HistoryRow {
             trial: state,
             derived: d,
             net: None,
+            eps_neu_start: None,
         };
         // MESA's `m`, `M_center` included (`#2225` G18).
         let m = crate::rotation::enclosed_masses(state);
@@ -4667,6 +4716,7 @@ fn star_engine(
     // `timestep.f90`.
     comps.limits.doing_relax = relax;
     comps.physics.doing_relax = relax;
+    comps.physics.neu_start_shared = Some(Arc::clone(&micro.neu_start_shared));
     comps.physics.v_center = cfg.set_v_center.unwrap_or(0.0);
     cfg.rti.validate()?;
     if cfg.rti_flag == Some(true) {
@@ -8775,5 +8825,138 @@ mod mdot_redo_fix_tests {
         assert!(super::apply_hydro_mode_edit(&mut loose, &edit));
         assert_eq!(loose.mesa_controls.max_timestep, 1.0e6);
         assert_eq!(loose.mesa_controls.max_years_for_timestep, 2.0e3);
+    }
+
+    #[test]
+    fn energy_balance_neu_mean_errors_on_wrong_len_and_uses_end_under_bdf2() {
+        use super::Micro;
+        use crate::physics::{Bdf2Terms, EnergyForm};
+        use spyres_next_engine::micro::NetOut;
+        use spyres_next_engine::state::{Derived, SpeciesMajor};
+
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.neu_mean = true;
+        cfg.energy_form = EnergyForm::TotalEnergy;
+        let micro = Micro::new(&cfg).expect("micro");
+        let make_state = |ln_rho: f64, ln_t: f64| {
+            let mut x = SpeciesMajor::zeros(micro.net.species.n(), 2);
+            for k in 0..2 {
+                x.set(micro.net.species.h1, k, 1.0);
+            }
+            State {
+                dm: vec![1.0e30, 1.0e30],
+                ln_rho: vec![ln_rho, ln_rho],
+                ln_t: vec![ln_t, ln_t],
+                ln_r: vec![20.0, 19.0],
+                lum: vec![0.0, 0.0],
+                x,
+                ..State::default()
+            }
+        };
+        let make_eval = |neu: f64| {
+            let mut d = Derived::default();
+            d.eos.ln_p.val = vec![30.0, 30.0];
+            d.eos.e.val = vec![1.0e15, 1.0e15];
+            d.eos.s.val = vec![1.0e8, 1.0e8];
+            d.neu.eps_neu.val = vec![neu, neu];
+            let mut n = NetOut::default();
+            n.eps_nuc.val = vec![0.0, 0.0];
+            (d, n)
+        };
+        let prev = make_state(1.0, 16.0);
+        let cur = make_state(1.0, 16.0);
+        let (d_prev, _) = make_eval(1.0e5);
+        let cur_eval = make_eval(3.0e5);
+
+        // 1. Wrong length (1 != 2) returns explicit Err naming both lengths.
+        *micro.neu_start_shared.lock().expect("lock") = vec![1.0e5];
+        let err = micro
+            .energy_balance_with(
+                &prev, &d_prev, &cur, &cur_eval, None, 10.0, true, None, None,
+                None, &mut None,
+            )
+            .expect_err("wrong length must error");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("1") && msg.contains("2"),
+            "error must name both lengths: {msg}"
+        );
+
+        // 2. Empty (0 != 2) also errors on BE / BDF2 first-order fallback.
+        micro.neu_start_shared.lock().expect("lock").clear();
+        let err0 = micro
+            .energy_balance_with(
+                &prev, &d_prev, &cur, &cur_eval, None, 10.0, true, None, None,
+                None, &mut None,
+            )
+            .expect_err("empty neu_start_shared must error");
+        assert!(
+            err0.to_string().contains("0") && err0.to_string().contains("2")
+        );
+
+        // 3. Backward Euler / BDF2 fallback (bdf = None) uses mean = 0.5*(5+3).
+        *micro.neu_start_shared.lock().expect("lock") = vec![5.0e5, 5.0e5];
+        let mut ledger_be = None;
+        let (_, cons_be, _) = micro
+            .energy_balance_with(
+                &prev,
+                &d_prev,
+                &cur,
+                &cur_eval,
+                None,
+                10.0,
+                false,
+                None,
+                None,
+                None,
+                &mut ledger_be,
+            )
+            .expect("BE balance");
+        // lsrc = -sum dm * eps_neu_k = -2e30 * 4e5 = -8e35; flux_dt = dt * lsrc = -8e36
+        let l_be = ledger_be.expect("ledger");
+        assert!(
+            (cons_be - 8.0e35).abs() <= 1.0e23,
+            "BE expected cons 8e35, got {cons_be:e}"
+        );
+        assert!(
+            (l_be.flux_dt - (-8.0e36)).abs() <= 1.0e24,
+            "BE expected flux_dt -8e36, got {:e}",
+            l_be.flux_dt
+        );
+
+        // 4. BDF2 step (bdf = Some) uses end value (3e5) even with neu_mean=true.
+        let bdf_terms = Bdf2Terms {
+            a: 1.0,
+            b: 0.0,
+            de: vec![0.0, 0.0],
+            r_prev: vec![20.0_f64.exp(), 19.0_f64.exp()],
+        };
+        let mut ledger_bdf = None;
+        let (_, cons_bdf, _) = micro
+            .energy_balance_with(
+                &prev,
+                &d_prev,
+                &cur,
+                &cur_eval,
+                None,
+                10.0,
+                false,
+                Some(&bdf_terms),
+                None,
+                None,
+                &mut ledger_bdf,
+            )
+            .expect("BDF2 balance");
+        // Under BDF2, eps_neu_k = end = 3e5 -> -2e30 * 3e5 = -6e35 (flux_dt -6e36).
+        let l_bdf = ledger_bdf.expect("ledger");
+        assert!(
+            (cons_bdf - 6.0e35).abs() <= 1.0e23,
+            "BDF2 expected cons 6e35, got {cons_bdf:e}"
+        );
+        assert!(
+            (l_bdf.flux_dt - (-6.0e36)).abs() <= 1.0e24,
+            "BDF2 expected flux_dt -6e36, got {:e}",
+            l_bdf.flux_dt
+        );
     }
 }

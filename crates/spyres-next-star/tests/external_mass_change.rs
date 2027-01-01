@@ -741,11 +741,13 @@ fn local_work_eps_mdot_matches_dedt_on_one_mass_loss_step() {
         let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
         start.dt = dt;
         let prev = start.clone();
-        let comps = cfg.components(
+        let mut comps = cfg.components(
             micro.eos.clone(),
             micro.kap.clone(),
             Arc::clone(&micro.net),
         );
+        comps.physics.neu_start_shared =
+            Some(Arc::clone(&micro.neu_start_shared));
         let eps_out = comps.physics.eps_mdot_out.clone();
         let nucls = nuclides(&species_of_net(&cfg.net_name).expect("nuclides"));
         let ns = start.x.n_species();

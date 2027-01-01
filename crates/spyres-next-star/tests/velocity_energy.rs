@@ -101,9 +101,17 @@ fn balances(
         .enumerate()
         .map(|(i, r)| {
             let (a, b) = (&st[i], &st[i + 1]);
+            let (d_a, _) = micro.evaluate(a).expect("evaluate start");
             let (d, net) = micro.evaluate(b).expect("evaluate");
             let sources: f64 = (0..b.n_zones())
-                .map(|k| b.dm[k] * (net.eps_nuc.val[k] - d.neu.eps_neu.val[k]))
+                .map(|k| {
+                    let neu = spyres_next_star::run::mean_eps_neu(
+                        cfg.neu_mean,
+                        d_a.neu.eps_neu.val[k],
+                        d.neu.eps_neu.val[k],
+                    );
+                    b.dm[k] * (net.eps_nuc.val[k] - neu)
+                })
                 .sum();
             let r0 =
                 start_radii(&face_masses(&b.dm), &face_masses(&a.dm), &a.ln_r);

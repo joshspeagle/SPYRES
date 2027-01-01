@@ -79,6 +79,7 @@ use spyres_next_engine::state::{
 use spyres_next_engine::Component;
 use spyres_next_micro::OracleEos;
 use spyres_next_micro::OracleKap;
+use spyres_next_micro::OracleNeu;
 use spyres_next_net::provider::{EpsOnly, NetHints};
 use spyres_next_num::{
     BlockTridiagonal, CostCounters, Exact, MathPolicy, Plain, Real,
@@ -466,6 +467,9 @@ pub struct CellData<'a> {
     pub derived: &'a Derived,
     /// Network output of `trial` (only `eps_nuc` is read), if any.
     pub net: Option<&'a NetOut>,
+    /// Start-of-step thermal neutrino loss (erg g^-1 s^-1) per cell when
+    /// time-centred (`hydro_energy.f90:241-245`); `None` uses the end value.
+    pub eps_neu_start: Option<&'a [f64]>,
 }
 
 impl CellData<'_> {
@@ -475,7 +479,14 @@ impl CellData<'_> {
             let f = &n.eps_nuc;
             (f.val[k], f.d_ln_rho[k], f.d_ln_t[k])
         });
-        (e - nu.val[k], dr - nu.d_ln_rho[k], dt - nu.d_ln_t[k])
+        match self.eps_neu_start {
+            Some(s) => (
+                e - 0.5 * (s[k] + nu.val[k]),
+                dr - 0.5 * nu.d_ln_rho[k],
+                dt - 0.5 * nu.d_ln_t[k],
+            ),
+            None => (e - nu.val[k], dr - nu.d_ln_rho[k], dt - nu.d_ln_t[k]),
+        }
     }
 
     /// Cell `k` as plain values.
@@ -2618,6 +2629,18 @@ pub struct StarStructure {
     /// Lab fault injection: factor on the network's nuclear heating and its
     /// partials in these equations only (`1`, none, by default).
     pub eps_nuc_factor: f64,
+    /// Scale on thermal neutrino loss (`non_nuc_neu_factor`).
+    pub non_nuc_neu_factor: f64,
+    /// Time-centre thermal neutrino losses as `0.5 * (start + end)` in the
+    /// luminosity row and ledger (`hydro_energy.f90:241-245`,
+    /// `evolve.f90:1241-1242`).
+    pub neu_mean: bool,
+    /// Start-of-step thermal neutrino loss (erg g^-1 s^-1) per cell,
+    /// evaluated at `(ln_rho_start, ln_t_start)` with the post-split-burn
+    /// composition (`struct_burn_mix.f90:312`).
+    eps_neu_start: Vec<f64>,
+    /// Shared copy of `eps_neu_start` read by the energy ledger in `run.rs`.
+    pub neu_start_shared: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     /// `L_nuc / L_surf` of the last network evaluation (bits of an `f64`),
     /// for the MESA limits' near-ZAMS gate (`#2226`): written after every
     /// evaluation, so after a try it holds the try's last iterate.
@@ -3333,6 +3356,10 @@ impl StarStructure {
             time_centered_local_work: false,
             total_work: TotalWork::EndPressure,
             eps_nuc_factor: 1.0,
+            non_nuc_neu_factor: 1.0,
+            neu_mean: true,
+            eps_neu_start: Vec::new(),
+            neu_start_shared: None,
             lnuc_div_l: None,
             ln_p_cntr: None,
             burn_powers: None,
@@ -4579,6 +4606,94 @@ impl StarStructure {
         Ok(())
     }
 
+    /// Returns the active start-of-step thermal neutrino slice when
+    /// [`Self::neu_mean`] is on; fails loudly if its length does not match `nz`.
+    fn neu_start_slice(&self, nz: usize) -> Result<Option<&[f64]>, SolveError> {
+        // BDF2 steps use the end-of-step thermal neutrino loss; backward
+        // Euler steps and BDF2 first-order fallbacks (`bdf_try == None`)
+        // time-centre as `0.5 * (start + end)`.
+        if !self.neu_mean || self.bdf_try.is_some() {
+            return Ok(None);
+        }
+        if self.eps_neu_start.len() != nz {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: self.eps_neu_start.len(),
+            });
+        }
+        Ok(Some(&self.eps_neu_start))
+    }
+
+    /// Evaluates start-of-step thermal neutrino losses at
+    /// `(self.ln_rho_start, self.ln_t_start)` with `trial`'s post-split-burn
+    /// composition (`struct_burn_mix.f90:312`, `hydro_energy.f90:241-245`).
+    fn eval_eps_neu_start(
+        &mut self,
+        trial: &State,
+        work: &mut CostCounters,
+    ) -> Result<(), EngineError> {
+        if !self.neu_mean {
+            self.eps_neu_start.clear();
+            if let Some(slot) = &self.neu_start_shared {
+                slot.lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clear();
+            }
+            return Ok(());
+        }
+        let nz = trial.n_zones();
+        if self.non_nuc_neu_factor <= 0.0 || nz == 0 {
+            self.eps_neu_start.clear();
+            self.eps_neu_start.resize(nz, 0.0);
+        } else {
+            let mut abar = Vec::with_capacity(nz);
+            let mut zbar = Vec::with_capacity(nz);
+            for k in 0..nz {
+                let (a, z) = abar_zbar(&self.network.species, &trial.x, k);
+                abar.push(a);
+                zbar.push(z);
+            }
+            let b = ThermoBatch {
+                first_zone: 0,
+                ln_rho: self.ln_rho_start.clone(),
+                ln_t: self.ln_t_start.clone(),
+                abar,
+                zbar,
+                x: trial.x.clone(),
+                eta: Vec::new(),
+            };
+            let mut out = spyres_next_engine::micro::NeuOut::default();
+            Provider::<Exact>::eval_batch(
+                &OracleNeu {
+                    factor: self.non_nuc_neu_factor,
+                },
+                BatchKey::new(trial.model_number, 3),
+                &b,
+                &mut out,
+                &mut (),
+                work,
+            )
+            .map_err(|e| EngineError::Component {
+                component: "star-structure",
+                message: format!("start-of-step thermal neutrinos: {e}"),
+            })?;
+            self.eps_neu_start = out.eps_neu.val;
+        }
+        if let Some(slot) = &self.neu_start_shared {
+            slot.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone_from(&self.eps_neu_start);
+        }
+        Ok(())
+    }
+
+    /// Reads the start-of-step thermal neutrino loss cached by
+    /// [`Self::prepare_structure`].
+    #[must_use]
+    pub fn eps_neu_start(&self) -> &[f64] {
+        &self.eps_neu_start
+    }
+
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
         let r_start = if self.energy_form == EnergyForm::TotalEnergy {
             &self.r_start
@@ -4629,6 +4744,7 @@ impl StarStructure {
             trial,
             derived,
             net: Some(net),
+            eps_neu_start: self.neu_start_slice(nz)?,
         };
         (0..nz)
             .map(|k| {
@@ -4673,6 +4789,7 @@ impl StarStructure {
             trial,
             derived,
             net: None,
+            eps_neu_start: None,
         };
         (1..nz)
             .map(|k| {
@@ -4742,6 +4859,7 @@ impl StarStructure {
             trial,
             derived,
             net: None,
+            eps_neu_start: None,
         };
         let own = cells.plain::<P>(0);
         let z = self.zone_const_phot::<P>(self.dt_try, trial, derived, 0);
@@ -4777,6 +4895,7 @@ impl StarStructure {
             trial,
             derived: ctx.derived,
             net: None,
+            eps_neu_start: None,
         };
         for k in ctx.zones.clone() {
             if self.sticky.is_latched(k) {
@@ -4840,6 +4959,7 @@ impl StarStructure {
             trial: ctx.trial,
             derived: ctx.derived,
             net: None,
+            eps_neu_start: None,
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
             let z = self.zone_const_at::<P, E>(ctx, &[], k);
@@ -4941,6 +5061,7 @@ impl StarStructure {
             trial: ctx.trial,
             derived: ctx.derived,
             net: None,
+            eps_neu_start: None,
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
             let mut z = self.zone_const_at::<P, E>(ctx, &[], k);
@@ -5229,6 +5350,7 @@ impl StarStructure {
             trial,
             derived: d_post,
             net: None,
+            eps_neu_start: None,
         };
         let mut gradt = vec![0.0_f64; nz];
         for (k, g_out) in gradt.iter_mut().enumerate().skip(1) {
@@ -5714,6 +5836,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
         self.dt_try = dt;
         self.r_center_start = start.inner.r;
+        self.eval_eps_neu_start(trial, work)?;
         self.sticky.start_solve(&self.ln_t_start, nz);
         self.tdc_hold.start_solve(trial.model_number, dt, nz);
         self.eps_diffusion.clear();
@@ -6119,6 +6242,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             trial,
             derived: ctx.derived,
             net: Some(&scratch.net),
+            eps_neu_start: self.neu_start_slice(nz)?,
         };
         if let Some((consts, packed)) =
             self.pool_inputs::<P, E>(ctx, &cells, &scratch.mix_heat)
@@ -6192,6 +6316,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             trial,
             derived: ctx.derived,
             net: Some(&scratch.net),
+            eps_neu_start: self.neu_start_slice(nz)?,
         };
         if let Some((consts, packed)) =
             self.pool_inputs::<P, E>(ctx, &cells, &scratch.mix_heat)
@@ -6290,6 +6415,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             trial: ctx.trial,
             derived: ctx.derived,
             net: Some(&scratch.net),
+            eps_neu_start: self.neu_start_slice(ctx.trial.n_zones())?,
         };
         let rows = self.dual_rows::<P, E>(ctx, &cells, &scratch.mix_heat, o)?;
         for (k, rows) in ctx.zones.clone().zip(&rows) {
@@ -8751,6 +8877,7 @@ mod eps_mdot_corrector_tests {
         for eps_fac in [1.0, 0.25] {
             let mut phys =
                 StarStructure::new(conv, Arc::clone(&net), eos.clone());
+            phys.neu_mean = false;
             assert!(
                 !<StarStructure as RowContributor<Exact>>::has_jacobian_rest(
                     &phys
@@ -9333,5 +9460,136 @@ mod eps_mdot_corrector_tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn cell_data_eps_and_ledger_time_centre_thermal_neutrinos() {
+        use super::{CellData, Offsets, NV};
+        use spyres_next_engine::state::{
+            Derived, InnerBoundary, SpeciesMajor, State,
+        };
+        use spyres_next_num::{Exact, Real};
+        let state = State {
+            dm: vec![1.0],
+            ln_rho: vec![0.0],
+            ln_t: vec![10.0],
+            ln_r: vec![10.0],
+            lum: vec![0.0],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(0, 1),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 0,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let mut derived = Derived::default();
+        derived.eos.ln_p.val = vec![0.0];
+        derived.eos.e.val = vec![0.0];
+        derived.eos.grad_ad.val = vec![0.0];
+        derived.eos.cp.val = vec![0.0];
+        derived.eos.chi_rho.val = vec![0.0];
+        derived.eos.chi_t.val = vec![0.0];
+        derived.eos.ln_p.d_ln_rho = vec![0.0];
+        derived.eos.ln_p.d_ln_t = vec![0.0];
+        derived.eos.e.d_ln_rho = vec![0.0];
+        derived.eos.e.d_ln_t = vec![0.0];
+        derived.eos.grad_ad.d_ln_rho = vec![0.0];
+        derived.eos.grad_ad.d_ln_t = vec![0.0];
+        derived.eos.cp.d_ln_rho = vec![0.0];
+        derived.eos.cp.d_ln_t = vec![0.0];
+        derived.eos.chi_rho.d_ln_rho = vec![0.0];
+        derived.eos.chi_rho.d_ln_t = vec![0.0];
+        derived.eos.chi_t.d_ln_rho = vec![0.0];
+        derived.eos.chi_t.d_ln_t = vec![0.0];
+        derived.kap.kap.val = vec![1.0];
+        derived.kap.kap.d_ln_rho = vec![0.0];
+        derived.kap.kap.d_ln_t = vec![0.0];
+        derived.neu.eps_neu.val = vec![3.0e10];
+        derived.neu.eps_neu.d_ln_rho = vec![4.0e10];
+        derived.neu.eps_neu.d_ln_t = vec![6.0e10];
+        let start = [1.0e10_f64];
+        let cells_mean = CellData {
+            trial: &state,
+            derived: &derived,
+            net: None,
+            eps_neu_start: Some(&start),
+        };
+        let cells_end = CellData {
+            trial: &state,
+            derived: &derived,
+            net: None,
+            eps_neu_start: None,
+        };
+        let o = Offsets {
+            rho: 0,
+            t: 1,
+            r: 2,
+            l: 3,
+        };
+        assert_eq!(cells_mean.eps(0), (-2.0e10, -2.0e10, -3.0e10));
+        assert_eq!(cells_mean.plain::<Exact>(0).eps.val(), -2.0e10);
+        let d = cells_mean.dual::<Exact>(0, 1, o).eps;
+        assert_eq!(d.val(), -2.0e10);
+        assert_eq!(d.d[NV + o.rho], -2.0e10);
+        assert_eq!(d.d[NV + o.t], -3.0e10);
+        let p = cells_mean.packed(0);
+        assert_eq!(p.f[7], [-2.0e10, -2.0e10, -3.0e10]);
+        assert_eq!(
+            -crate::run::mean_eps_neu(
+                true,
+                start[0],
+                derived.neu.eps_neu.val[0]
+            ),
+            -2.0e10
+        );
+        // End-value formula differs on both value and slopes.
+        assert_eq!(cells_end.eps(0), (-3.0e10, -4.0e10, -6.0e10));
+    }
+
+    #[test]
+    fn neu_start_slice_uses_end_for_bdf2_and_mean_for_fallback() {
+        use crate::species::StarNetwork;
+        use spyres_next_micro::OracleEos;
+
+        let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
+        let eos = OracleEos::new(
+            spyres_next_micro::species_of_net("basic.net")
+                .expect("species")
+                .into_iter()
+                .map(|s| s.chem_id)
+                .collect(),
+        );
+        let conv = crate::mlt::Convection {
+            alpha: 2.0,
+            criterion: crate::mlt::Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: crate::mlt::MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut phys = StarStructure::new(conv, net, eos);
+        phys.neu_mean = true;
+        phys.eps_neu_start = vec![1.0e10, 2.0e10];
+        // Backward Euler / BDF2 first-order fallback (`bdf_try == None`): mean.
+        assert_eq!(
+            phys.neu_start_slice(2).expect("fallback slice"),
+            Some(&[1.0e10, 2.0e10][..])
+        );
+        // Active BDF2 step (`bdf_try == Some`): end value (`None`).
+        phys.bdf_try = Some(crate::physics::Bdf2Terms {
+            a: 1.0,
+            b: 0.0,
+            de: vec![0.0, 0.0],
+            r_prev: vec![1.0, 1.0],
+        });
+        assert_eq!(phys.neu_start_slice(2).expect("bdf2 slice"), None);
     }
 }

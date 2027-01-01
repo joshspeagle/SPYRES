@@ -763,6 +763,7 @@ fn premix_applies_gradr_factor_and_preserves_j_rot_bit_identically() {
         trial: &state,
         derived: &derived,
         net: None,
+        eps_neu_start: None,
     };
     let m = enclosed_masses(&state);
     let mut flipped = 0_usize;
