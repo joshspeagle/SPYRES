@@ -1014,135 +1014,56 @@ impl Composer {
         Ok((xc, yc))
     }
 
-    #[cfg(test)]
-    #[allow(clippy::type_complexity)]
-    fn clean<const N: usize>(
-        &self,
-        y: &[[f64; N]],
-        a: &[f64; N],
-        min_limit: f64,
-        sum_limit: f64,
-        iteration: u32,
-    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>), EngineError> {
-        let flat: Vec<f64> = y.iter().flatten().copied().collect();
-        let (xc, yc) = self.clean_flat(
-            DynDim(N),
-            &flat,
-            a,
-            min_limit,
-            sum_limit,
-            iteration,
-        )?;
-        Ok((
-            xc.as_chunks::<N>().0.to_vec(),
-            yc.as_chunks::<N>().0.to_vec(),
-        ))
+    /// Clamps negative molar abundances to zero between Newton rounds so
+    /// the residual, network rates, memo reuse check, and next step all
+    /// start from the same non-negative iterate `y`.
+    fn clamp_non_negative(y: &mut [f64]) {
+        for v in y.iter_mut() {
+            if *v < 0.0 {
+                *v = 0.0;
+            }
+        }
     }
 
-    /// Intermediate Newton iterate cleaning: clamps transient negative mass
-    /// fractions to `0.0` so the network sees physical `xc >= 0` without
-    /// rejecting the try on a transient intermediate overshoot (`#2228`).
-    /// `sum_xa_hard_limit` stays enforced on the sum before the clamp, and the returned bool reports
-    /// whether any raw `X < min_limit` was seen (allowing up to 80 iterations
-    /// to reach a positive converged state). The converged solution at the end
-    /// of the solve is still strictly checked by [`Self::clean_flat`].
-    #[allow(clippy::type_complexity)]
-    fn clean_iterate_flat<D: ComposeDim>(
+    /// Builds the network mass fractions `xc` from the current non-negative
+    /// Newton iterate `y` without rejecting on transient `min_xa_hard_limit`
+    /// or `sum_xa_hard_limit` violations. Values are clamped to `[0, 1]`,
+    /// rescaled to sum to `1` when a positive sum differs from `1` by more
+    /// than `1e-12`, and zeroed below `xa_clip_limit` (matching
+    /// [`XaLimits::clean`]).
+    fn iterate_xc_flat<D: ComposeDim>(
         &self,
         dim: D,
         y: &[f64],
         a: &[f64],
-        min_limit: f64,
-        sum_limit: f64,
-        iteration: u32,
-    ) -> Result<(Vec<f64>, Vec<f64>, bool), EngineError> {
+    ) -> Vec<f64> {
+        const SUM_RESCALE: f64 = 1.0e-12;
         let n = dim.n();
         let nz = y.len() / n;
         let mut xc = vec![0.0_f64; nz * n];
-        let mut yc = y.to_vec();
-        let mut had_below_min = false;
-        let mut x = vec![0.0_f64; n];
-        let mut x_phys = vec![0.0_f64; n];
         for k in 0..nz {
             let off = k * n;
-            let mut had_negative = false;
-            for i in 0..n {
-                let xi = a[i] * y[off + i];
-                x[i] = xi;
-                if xi < min_limit {
-                    had_below_min = true;
-                }
-                if xi < 0.0 {
-                    x_phys[i] = 0.0;
-                    had_negative = true;
-                } else {
-                    x_phys[i] = xi;
-                }
-            }
-            // `sum_xa_hard_limit` is for the sum the solve produced, not for
-            // the amount the clamp adds: scale back to that sum.
-            let raw: f64 = x.iter().sum();
-            let kept: f64 = x_phys.iter().sum();
-            if had_negative && raw > 0.0 {
-                for xi in &mut x_phys {
-                    *xi *= raw / kept;
-                }
-            }
             let xck = &mut xc[off..off + n];
-            self.xa_limits
-                .clean(k, &x_phys, min_limit, sum_limit, xck)
-                .map_err(|r| {
-                    let cause = usize::from(matches!(r, Rejection::Sum { .. }));
-                    self.safeguards.record(|t| t.compose_rejected[cause] += 1);
-                    let detail = match r {
-                        Rejection::Negative { cell, species, x } => format!(
-                            "some xa < min_xa_hard_limit: cell {cell}, species {species}, X {x:e} < {min_limit:e}"
-                        ),
-                        Rejection::Sum { cell, sum } => format!(
-                            "mass fractions > sum_xa_hard_limit: cell {cell}, sum {sum:e}"
-                        ),
-                    };
-                    recoverable(
-                        SolveError::Diverged {
-                            iteration,
-                            detail: None,
-                        },
-                        detail,
-                    )
-                })?;
-            if xck.iter().zip(&x).any(|(u, v)| u.to_bits() != v.to_bits()) {
-                for i in 0..n {
-                    yc[off + i] = xck[i] / a[i];
+            let mut sum = 0.0_f64;
+            for i in 0..n {
+                let v = (a[i] * y[off + i]).clamp(0.0, 1.0);
+                xck[i] = v;
+                sum += v;
+            }
+            if sum > 0.0 && (sum - 1.0).abs() > SUM_RESCALE {
+                for v in xck.iter_mut() {
+                    *v /= sum;
+                }
+            }
+            if self.xa_limits.xa_clip_limit > 0.0 {
+                for v in xck.iter_mut() {
+                    if *v < self.xa_limits.xa_clip_limit {
+                        *v = 0.0;
+                    }
                 }
             }
         }
-        Ok((xc, yc, had_below_min))
-    }
-
-    #[cfg(test)]
-    #[allow(clippy::type_complexity)]
-    fn clean_iterate<const N: usize>(
-        &self,
-        y: &[[f64; N]],
-        a: &[f64; N],
-        min_limit: f64,
-        sum_limit: f64,
-        iteration: u32,
-    ) -> Result<(Vec<[f64; N]>, Vec<[f64; N]>, bool), EngineError> {
-        let flat: Vec<f64> = y.iter().flatten().copied().collect();
-        let (xc, yc, neg) = self.clean_iterate_flat(
-            DynDim(N),
-            &flat,
-            a,
-            min_limit,
-            sum_limit,
-            iteration,
-        )?;
-        Ok((
-            xc.as_chunks::<N>().0.to_vec(),
-            yc.as_chunks::<N>().0.to_vec(),
-            neg,
-        ))
+        xc
     }
 
     /// During a remesh (`#2225`): the latest start state, which the next
@@ -2035,25 +1956,16 @@ impl Composer {
         let mut it: u32 = 0;
         let (mut c_last, mut c_stop) = (f64::NAN, (f64::NAN, f64::NAN));
         let mut last_at = (0_usize, 0_usize);
-        let mut had_transient_neg = false;
         let mut step = vec![0.0_f64; nz * n];
         let mut x_damp = vec![0.0_f64; nz * n];
         let mut dx_damp = vec![0.0_f64; nz * n];
         loop {
             it += 1;
-            let max_it = if had_transient_neg { 80 } else { 40 };
-            if it > max_it && audit.is_none() {
+            if it > 40 && audit.is_none() {
                 break;
             }
-            let (xc, yc, below_min) = self.clean_iterate_flat(
-                dim,
-                &y,
-                &mass_number,
-                min_limit,
-                sum_limit,
-                it,
-            )?;
-            had_transient_neg = below_min;
+            Self::clamp_non_negative(&mut y);
+            let xc = self.iterate_xc_flat(dim, &y, &mass_number);
             let loop_timer = spyres_next_micro::timers::guard(
                 spyres_next_micro::timers::Slot::ComposeNetLoop,
             );
@@ -2062,8 +1974,7 @@ impl Composer {
                 nz as u64,
             );
             let (y_used, blk, jac_all, eps_all, pp_all, eg_all, dn_all) = {
-                let yraw = Arc::new(y.clone());
-                let yy = Arc::new(yc);
+                let yy = Arc::new(y.clone());
                 let xca = Arc::new(xc);
                 let y_used = Arc::clone(&yy);
                 let memo_prev = memo.take();
@@ -2082,7 +1993,7 @@ impl Composer {
                     n_chunks,
                     move |c| {
                         let (y, y0, lo, up) = (&*yy, &*y0a, &*lo2, &*up2);
-                        let (yr, xc) = (&*yraw, &*xca);
+                        let xc = &*xca;
                         let memo = memo_prev.as_deref();
                         let mut g = wss2[c]
                             .lock()
@@ -2248,17 +2159,17 @@ impl Composer {
                                     dydt_src[i]
                                 };
                                 let mix_lo = if k > 0 {
-                                    lo[k] * (yr[off - n + i] - yr[off + i])
+                                    lo[k] * (y[off - n + i] - y[off + i])
                                 } else {
                                     0.0
                                 };
                                 let mix_up = if k + 1 < nz {
-                                    up[k] * (yr[off + n + i] - yr[off + i])
+                                    up[k] * (y[off + n + i] - y[off + i])
                                 } else {
                                     0.0
                                 };
                                 fb[loff + i] = dyi;
-                                rr[loff + i] = -(yr[off + i]
+                                rr[loff + i] = -(y[off + i]
                                     - y0[off + i]
                                     - dtc[k] * dyi
                                     - mix_lo
@@ -2347,20 +2258,33 @@ impl Composer {
                 ));
             }
             let mut change: f64 = 0.0;
+            let mut change_moving: f64 = 0.0;
+            let mut saw_clamped_neg = false;
             let mut change_at = (0_usize, 0_usize);
+            let y_start = memo.as_ref().map(|m| m.y.as_slice());
             for k in 0..nz {
                 let off = k * n;
                 for i in 0..n {
                     let s = lambda * d[off + i];
                     step[off + i] = s;
+                    let ys = y_start.map_or(y[off + i], |m| m[off + i]);
                     y[off + i] += s;
                     let c = (mass_number[i] * s).abs();
                     if c > change {
                         change = c;
                         change_at = (k, i);
                     }
+                    if ys == 0.0 && y[off + i] < 0.0 {
+                        if c > self.stop {
+                            saw_clamped_neg = true;
+                        }
+                    } else if c > change_moving {
+                        change_moving = c;
+                    }
                 }
             }
+            let clamped_fixed_point =
+                saw_clamped_neg && change_moving <= self.stop;
             if !change.is_finite() {
                 let zone = (0..nz)
                     .find(|&k| {
@@ -2387,7 +2311,7 @@ impl Composer {
                 _ => 0.0,
             };
             #[allow(clippy::float_cmp)]
-            let mut stopped = change <= self.stop
+            let mut stopped = (change <= self.stop || clamped_fixed_point)
                 && lambda == 1.0
                 && (!self.quiet_rule || quiet_err <= self.stop * self.stop);
             if let Some(a) = audit.as_mut() {
@@ -2445,7 +2369,7 @@ impl Composer {
                     }
                     t.audit_over_stop += u64::from(real > self.stop);
                 });
-            } else if stopped && self.audit {
+            } else if stopped && self.audit && !clamped_fixed_point {
                 c_stop = (c_prev, c_last);
                 audit = Some((
                     y.clone(),
@@ -2471,6 +2395,10 @@ impl Composer {
                     })
                     .collect();
                 if neg.contains(&true) {
+                    if clamped_fixed_point {
+                        self.safeguards
+                            .record(|t| t.clamped_fp_bdf2_fallbacks += 1);
+                    }
                     self.record_worst_dim(dim, "solution", &y, &mass_number);
                     return Ok(Pass::Negative(neg));
                 }
@@ -2495,14 +2423,18 @@ impl Composer {
                 }
                 // The solved mass fractions cleaned as in MESA's
                 // `check1_chem` (`#2228`), and the mass that moves.
-                let (xc, _) = self.clean_flat(
-                    dim,
-                    &y,
-                    &mass_number,
-                    min_limit,
-                    sum_limit,
-                    it,
-                )?;
+                let neg_before = self.safeguards.tally().compose_rejected[0];
+                let (xc, _) = self
+                    .clean_flat(dim, &y, &mass_number, min_limit, sum_limit, it)
+                    .inspect_err(|_| {
+                        if clamped_fixed_point
+                            && self.safeguards.tally().compose_rejected[0]
+                                > neg_before
+                        {
+                            self.safeguards
+                                .record(|t| t.clamped_fp_raw_refusals += 1);
+                        }
+                    })?;
                 let alone: Vec<bool> = (0..nz)
                     .map(|k| {
                         !self.burn_composition
@@ -2829,7 +2761,7 @@ impl Composer {
         let iterations = it.saturating_sub(1);
         let detail = format!(
             "last change {c_last:.3e} > stop {:.3e} at zone {} species {} \
-             (lo {:.3e}, up {:.3e}, transient_neg={had_transient_neg})",
+             (lo {:.3e}, up {:.3e})",
             self.stop, last_at.0, last_at.1, lo[last_at.0], up[last_at.0],
         );
         Err(recoverable(
@@ -5287,7 +5219,8 @@ mod tests {
         step(&c, &mut s, &a, 5e14);
         let after_first = s.clone();
         step(&c, &mut s, &a, 1.5e15);
-        assert_eq!(word(&c), Some("failed solve"));
+        assert_eq!(word(&c), Some("bdf2 partial"));
+        assert_eq!(c.safeguards.tally().clamped_fp_bdf2_fallbacks, 1);
         let mut be = after_first;
         let mut c_be = bdf2();
         c_be.bdf2 = false;
@@ -5512,17 +5445,17 @@ mod tests {
     fn compose_intermediate_negative_iterate_clamps_without_premature_reject() {
         let c = composer();
         let a = [1.0, 4.0];
-        let y = [[0.7, (0.3 + 5.38e-5) / 4.0], [-5.38e-5, 1.0000538 / 4.0]];
-        let (xc, yc, below_min) = c
-            .clean_iterate(&y, &a, -1.0e-5, 1.0e-4, 3)
-            .expect("intermediate negative iterate must clamp cleanly");
-        assert!(below_min);
-        assert_eq!(xc[1][0], 0.0);
-        assert_eq!(yc[1][0], 0.0);
-        assert!((xc[1][0] + xc[1][1] - 1.0).abs() <= 1.0e-12);
-        // Converged strict check still rejects persistent negative mass fraction.
+        let y_raw = [0.7, (0.3 + 5.38e-5) / 4.0, -5.38e-5, 1.0000538 / 4.0];
+        let mut y = y_raw;
+        Composer::clamp_non_negative(&mut y);
+        assert_eq!(y[2], 0.0);
+        let xc = c.iterate_xc_flat(DynDim(2), &y, &a);
+        assert_eq!(xc[2], 0.0);
+        assert!((xc[2] + xc[3] - 1.0).abs() <= 1.0e-12);
+        // Converged strict check on raw `y_raw` still rejects persistent
+        // negative mass fraction (including large overshoots like -0.15).
         let err = c
-            .clean(&y, &a, -1.0e-5, 1.0e-4, 3)
+            .clean_flat(DynDim(2), &y_raw, &a, -1.0e-5, 1.0e-4, 3)
             .expect_err("strict clean must still reject X < min_xa_hard_limit");
         assert!(
             err.to_string().contains("diverged at iteration 3"),
@@ -5535,23 +5468,73 @@ mod tests {
     fn compose_intermediate_sum_check_ignores_what_the_clamp_adds() {
         let c = composer();
         let a = [1.0, 4.0];
-        // X = (-0.0025, 1.0025) sums to 1; clamped alone it would be off by
-        // more than the limit 1e-3.
-        let y = [[-2.5e-3, 1.0025 / 4.0]];
-        let (xc, _, below_min) = c
-            .clean_iterate(&y, &a, -3.0e-5, 1.0e-3, 4)
-            .expect("a transient overshoot must not reject the try");
-        assert!(below_min);
-        assert_eq!(xc[0][0], 0.0);
-        assert!((xc[0][1] - 1.0).abs() <= 1.0e-12);
-        // A sum the solve itself gets wrong still rejects.
-        let y = [[-2.5e-3, 0.9995 / 4.0]];
-        c.clean_iterate(&y, &a, -3.0e-5, 1.0e-3, 4)
-            .expect_err("a raw sum of 0.997 is outside the limit");
-        // As does the same negative value in a converged state.
-        let y = [[-2.5e-3, 1.0025 / 4.0]];
-        c.clean(&y, &a, -3.0e-5, 1.0e-3, 4)
-            .expect_err("a converged state must not hold X = -0.0025");
+        // X = (-0.15, 1.15) sums to 1; clamped for the next round, sum(y*A)
+        // is 1.15. Intermediate xc construction must not reject on sum, and
+        // must normalize xc for the network while keeping y = y_raw.max(0).
+        let y_raw = [-0.15, 1.15 / 4.0];
+        let mut y = y_raw;
+        Composer::clamp_non_negative(&mut y);
+        assert_eq!(y[0], 0.0);
+        assert_eq!(y[1], 1.15 / 4.0);
+        let xc = c.iterate_xc_flat(DynDim(2), &y, &a);
+        assert_eq!(xc[0], 0.0);
+        assert!((xc[1] - 1.0).abs() <= 1.0e-12);
+        // In the converged raw state, -0.15 must still be rejected.
+        c.clean_flat(DynDim(2), &y_raw, &a, -3.0e-5, 1.0e-3, 4)
+            .expect_err("a converged state must not hold X = -0.15");
+    }
+
+    #[test]
+    fn clamped_negative_species_with_stiff_loss_settles_in_at_most_three_rounds(
+    ) {
+        // Test (a): 1 cell, 1 species, production P, stiff loss 1e6 / dt,
+        // starting below zero by -1e-4. The unified clamped iterate starts at
+        // y = 0 and jumps straight to the root in <= 3 rounds; the old split
+        // (rates at yc = 0, residual and update on raw y) walks by
+        // ~(1e-4 + P*dt) / (1 + 1e6) per round and exceeds 40 rounds.
+        let dt = 1.0_f64;
+        let p = 1.0_f64;
+        let loss = 1.0e6_f64 / dt;
+        let y0 = 0.0_f64;
+        let stop = 1.0e-7_f64;
+        let root = (y0 + dt * p) / (1.0 + dt * loss);
+        let run = |clamp_unified: bool| -> (u32, f64) {
+            let mut y = -1.0e-4_f64;
+            for it in 1..=40_u32 {
+                let y_rate = if clamp_unified {
+                    let mut buf = [y];
+                    Composer::clamp_non_negative(&mut buf);
+                    y = buf[0];
+                    y
+                } else {
+                    y.max(0.0)
+                };
+                let f = p - loss * y_rate;
+                let r = -(y - y0 - dt * f);
+                let b = 1.0 + dt * loss;
+                let d = r / b;
+                y += d;
+                if d.abs() <= stop {
+                    return (it, y);
+                }
+            }
+            (41, y)
+        };
+        let (new_it, new_y) = run(true);
+        assert!(new_it <= 3, "expected <= 3 rounds, got {new_it}");
+        assert!(
+            (new_y - root).abs() <= 1.0e-18,
+            "new_y={new_y:e} root={root:e}"
+        );
+        let (old_it, old_y) = run(false);
+        assert!(
+            old_it > 40,
+            "expected old split to exceed 40 rounds, got {old_it}"
+        );
+        assert!(
+            old_y < 0.0,
+            "expected old split to remain negative, got {old_y:e}"
+        );
     }
 
     #[test]

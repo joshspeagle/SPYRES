@@ -31,6 +31,9 @@ type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 
 /// MESA's default `sum_xa_hard_limit`.
 const SUM_LIMIT: f64 = 5e-4;
+/// Tight converged `sum_xa_hard_limit` used on step 2 (`9.7e6` yr) after
+/// `#2457` stopped rejecting on transient intermediate Newton iterates.
+const CONVERGED_SUM_LIMIT: f64 = 1e-12;
 
 fn start(dt_yr: f64) -> State {
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
@@ -114,26 +117,26 @@ fn bits(s: &State) -> Vec<u64> {
 
 #[test]
 fn a_retry_searches_again_with_its_cut_step() {
-    // As in `xa_retry.rs`: after one 5e5 yr step, a 1e7 yr step breaks
-    // MESA's default sum limit and is retried at 5e6 yr.
+    // As in `xa_retry.rs`: after one 5e5 yr step, a 9.7e6 yr step converges
+    // past CONVERGED_SUM_LIMIT and is retried at 4.85e6 yr.
     let cfg = config();
     let (mut first, _) = engine(&cfg, start(5e5), SUM_LIMIT);
     let _ = accepted_dt(&mut first);
     let mut snap = first.snapshot();
-    snap.state.dt = 1e7 * YEAR;
-    let (mut e, last) = engine(&cfg, start(5e5), SUM_LIMIT);
+    snap.state.dt = 9.7e6 * YEAR;
+    let (mut e, last) = engine(&cfg, start(5e5), CONVERGED_SUM_LIMIT);
     e.restore(&snap).expect("restore");
     let age = e.state().age;
     let dt = accepted_dt(&mut e);
     assert_eq!(e.retries().solve, 1, "{:?}", e.retries());
-    assert_eq!(dt, 5e6 * YEAR);
+    assert_eq!(dt, 4.85e6 * YEAR);
     let l = last.lock().expect("record").clone();
     assert_eq!(l.age_dt, (age, dt), "the last search ran with the cut step");
     assert!(l.trials > 0 && !l.outcomes.is_empty(), "{l:?}");
     // The search of the retry is that of a first try of the cut step.
     let mut cut = first.snapshot();
-    cut.state.dt = 5e6 * YEAR;
-    let (mut f, last_f) = engine(&cfg, start(5e5), SUM_LIMIT);
+    cut.state.dt = 4.85e6 * YEAR;
+    let (mut f, last_f) = engine(&cfg, start(5e5), CONVERGED_SUM_LIMIT);
     f.restore(&cut).expect("restore");
     assert_eq!(accepted_dt(&mut f), dt);
     assert_eq!(f.retries().solve, 0);

@@ -40,6 +40,9 @@ type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 
 /// MESA's default `sum_xa_hard_limit`.
 const SUM_LIMIT: f64 = 5e-4;
+/// Tight converged `sum_xa_hard_limit` used on step 2 (`9.7e6` yr) after
+/// `#2457` stopped rejecting on transient intermediate Newton iterates.
+const CONVERGED_SUM_LIMIT: f64 = 1e-12;
 
 fn engine(sum_limit: f64, dt_yr: f64) -> StarEngine {
     engine_and_tally(sum_limit, dt_yr).0
@@ -126,8 +129,9 @@ fn second_step(sum_limit: f64, dt_yr: f64, drop_past: bool) -> StarEngine {
 #[test]
 fn a_composition_rejection_cuts_the_step_and_the_retry_matches_a_first_try_of_the_cut_step(
 ) {
-    // A second step of 9.7e6 yr is rejected once and accepted at 4.85e6 yr.
-    let mut rejected = second_step(SUM_LIMIT, 9.7e6, false);
+    // A second step of 9.7e6 yr converges past CONVERGED_SUM_LIMIT once and
+    // is accepted at 4.85e6 yr.
+    let mut rejected = second_step(CONVERGED_SUM_LIMIT, 9.7e6, false);
     let dt = accepted_dt(&mut rejected);
     assert_eq!(rejected.retries().solve, 1, "{:?}", rejected.retries());
     assert_eq!(dt, 4.85e6 * YEAR);
@@ -141,7 +145,7 @@ fn a_composition_rejection_cuts_the_step_and_the_retry_matches_a_first_try_of_th
     // first try of the cut step bit for bit, with or without past steps to
     // predict from (`#2225`).
     let first = |drop_past| {
-        let mut e = second_step(SUM_LIMIT, 4.85e6, drop_past);
+        let mut e = second_step(CONVERGED_SUM_LIMIT, 4.85e6, drop_past);
         assert_eq!(accepted_dt(&mut e), dt);
         assert_eq!(e.retries().solve, 0);
         bits(e.state())

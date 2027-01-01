@@ -55,8 +55,21 @@ fn engine(dt_yr: f64, seen: &Seen) -> StarEngine {
     engine_with(dt_yr, recording(seen))
 }
 
+/// Tight converged `sum_xa_hard_limit` used on step 2 (`9.7e6` yr) after
+/// `#2457` stopped rejecting on transient intermediate Newton iterates.
+const CONVERGED_SUM_LIMIT: f64 = 1e-12;
+
 /// [`engine`] with the alpha rule `rule`.
 fn engine_with(dt_yr: f64, rule: AlphaRule) -> StarEngine {
+    engine_with_sum_limit(dt_yr, rule, CONVERGED_SUM_LIMIT)
+}
+
+/// [`engine_with`] with an explicit `sum_xa_hard_limit`.
+fn engine_with_sum_limit(
+    dt_yr: f64,
+    rule: AlphaRule,
+    sum_limit: f64,
+) -> StarEngine {
     let cfg = config();
     let micro = Micro::new(&cfg).expect("microphysics");
     let toy = ToyConfig::baseline(1.5).with_resolution(2.0, 1.0);
@@ -67,6 +80,13 @@ fn engine_with(dt_yr: f64, rule: AlphaRule) -> StarEngine {
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
+    comps
+        .transport
+        .composer
+        .as_mut()
+        .expect("burning and mixing in one solve")
+        .xa_limits
+        .sum_xa_hard_limit = sum_limit;
     spyres_next_star::alpha_mlt::install(
         &mut comps,
         rule,

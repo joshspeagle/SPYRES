@@ -6098,6 +6098,11 @@ fn run_inner(
         "composition tries rejected: min_xa_hard_limit {}, sum_xa_hard_limit {}, network failure at an iterate or predicted state {}",
         sg.compose_rejected[0], sg.compose_rejected[1], sg.compose_rejected[2]
     );
+    let _ = writeln!(
+        txt,
+        "composition clamped fixed points: BDF2 first-order fallbacks {}, raw hard-limit refusals {}",
+        sg.clamped_fp_bdf2_fallbacks, sg.clamped_fp_raw_refusals
+    );
     if let CorrectorPass::Response(_) = cfg.corrector {
         let _ = writeln!(
             txt,

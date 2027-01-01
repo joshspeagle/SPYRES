@@ -69,6 +69,14 @@ pub struct SafeguardTally {
     /// (`check1_chem`), a network failure at an iterate or a predicted
     /// state (MESA's `ierr`, `#2225`).
     pub compose_rejected: [u64; 3],
+    /// Composition solves that hit a clamped fixed point (`y_start == 0`
+    /// and `y_raw < 0` on every coordinate with `|A * step| > stop`) in a
+    /// second-order BDF2 cell and fell back to first order (`be[k] = true`).
+    pub clamped_fp_bdf2_fallbacks: u64,
+    /// Composition solves that hit a clamped fixed point on first order
+    /// (or after BDF2 fallback) and were refused raw by
+    /// `min_xa_hard_limit`.
+    pub clamped_fp_raw_refusals: u64,
     /// Second passes the response corrector ran
     /// ([`crate::compose::Composer::advance`]).
     pub response_passes: u64,
