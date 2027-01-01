@@ -243,6 +243,15 @@ pub struct BinaryControls {
     pub rlof: RlofControls,
     /// Retry cut factor when implicit RLOF exceeds `max_tries_to_achieve`.
     pub dt_reduction_factor_for_implicit_rlo: f64,
+    /// Keep star 1 as donor outside `"contact"` (`keep_donor_fixed`,
+    /// MESA default `.true.`).
+    pub keep_donor_fixed: bool,
+    /// Maximum `|mtransfer_rate|` (`Msun yr^-1`) allowing a donor switch
+    /// (`mdot_limit_donor_switch`, MESA default `1e-20`).
+    pub mdot_limit_donor_switch: f64,
+    /// Print implicit RLOF solver / donor-switch progress
+    /// (`report_rlo_solver_progress`).
+    pub report_rlo_solver_progress: bool,
     /// Donor star index (`0` = star 1, `1` = star 2).
     pub donor_index: usize,
 }
@@ -315,6 +324,9 @@ impl Default for BinaryControls {
                 crate::roche_deformation::DEFAULT_F_SYNC_SWITCH_LIM,
             rlof: RlofControls::default(),
             dt_reduction_factor_for_implicit_rlo: 0.5,
+            keep_donor_fixed: true,
+            mdot_limit_donor_switch: 1.0e-20,
+            report_rlo_solver_progress: false,
             donor_index: 0,
         }
     }
@@ -676,6 +688,8 @@ pub struct BinaryStepRecord {
     /// Wind-fed accretion and Eddington-cap diagnostics when
     /// `do_wind_mass_transfer_1` is active on a point-mass step.
     pub wind_edd: Option<WindEddingtonDiag>,
+    /// Active donor index (`0` = star 1, `1` = star 2) after the step.
+    pub donor_index: usize,
     /// Spin angular momentum removed by winds during this step
     /// (`g cm^2 s^-1`, `0.0` on step 1 or when `do_jdot_ls` is off), matching
     /// the wind terms in `default_jdot_ls` (`binary_jdot.f90:155-166`).
@@ -1655,6 +1669,16 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         }
 
         let do_rlof = self.controls.do_rlof && !self.controls.ignore_rlof_flag;
+        if do_rlof && self.point_mass_i == 0 {
+            let mut mtr = self.state.mtransfer_rate;
+            let _ = set_donor_star_with(
+                &mut self.controls,
+                None,
+                &mut mtr,
+                self.state.rl_relative_gap,
+            );
+            self.state.mtransfer_rate = mtr;
+        }
         // Take full engine snapshots before `prepare_step_at_most` (which can
         // remesh!) so repeating a step with a different trial `mdot` restores
         // the exact pre-remesh mesh, `accepted_*` face caches, and held state
@@ -1707,6 +1731,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         let mut retries = 0_u32;
         let mut redos = 0_u32;
         let mut star2_untried = true;
+        let start_donor_index = self.controls.donor_index;
         let mut mdot_try = if do_rlof {
             self.state.mtransfer_rate
         } else {
@@ -1781,6 +1806,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 )?;
                 self.reset_j_ledgers();
                 if do_rlof {
+                    self.controls.donor_index = start_donor_index;
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
                         self.controls.rlof.clone(),
@@ -1841,6 +1867,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 )?;
                 self.reset_j_ledgers();
                 if do_rlof {
+                    self.controls.donor_index = start_donor_index;
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
                         self.controls.rlof.clone(),
@@ -2035,6 +2062,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                         |source| BinaryDriverError::Engine { star: 2, source },
                     )?;
                     if do_rlof {
+                        self.controls.donor_index = start_donor_index;
                         mdot_try = self.state.mtransfer_rate;
                         rlo_solver = ImplicitRitterSolver::new(
                             self.controls.rlof.clone(),
@@ -2185,6 +2213,14 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                         }
                         star2_untried = true;
                         mdot_try = next_mdot;
+                        if self.point_mass_i == 0 {
+                            let _ = set_donor_star_with(
+                                &mut self.controls,
+                                Some(&mut rlo_solver),
+                                &mut mdot_try,
+                                self.state.rl_relative_gap,
+                            );
+                        }
                         continue;
                     }
                     ImplicitAction::Retry => {
@@ -2219,6 +2255,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                                 source,
                             })?;
                         self.reset_j_ledgers();
+                        self.controls.donor_index = start_donor_index;
                         mdot_try = self.state.mtransfer_rate;
                         rlo_solver = ImplicitRitterSolver::new(
                             self.controls.rlof.clone(),
@@ -2259,6 +2296,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 )?;
                 self.reset_j_ledgers();
                 if do_rlof {
+                    self.controls.donor_index = start_donor_index;
                     mdot_try = self.state.mtransfer_rate;
                     rlo_solver = ImplicitRitterSolver::new(
                         self.controls.rlof.clone(),
@@ -2311,6 +2349,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 mtransfer_rate: adv.next.mtransfer_rate,
                 step_mtransfer_rate: mdot_try,
                 wind_edd: None,
+                donor_index: self.controls.donor_index,
                 wind_am_loss,
             };
             self.state = adv.next;
@@ -2728,6 +2767,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 mtransfer_rate: 0.0,
                 step_mtransfer_rate: 0.0,
                 wind_edd: None,
+                donor_index: live,
                 wind_am_loss,
             };
             self.state = adv.next;
@@ -2748,6 +2788,64 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
             return Ok(BinaryOutcome::Accepted(record));
         }
     }
+}
+
+/// Evaluates MESA `26.4.1` `set_donor_star`
+/// (`binary/private/binary_evolve.f90:208-255`), switching
+/// `controls.donor_index` (`0 <-> 1`) and flipping `mtransfer_rate` / solver
+/// bracket when triggered.
+///
+/// Honors `keep_donor_fixed` before any positive-rate flip outside
+/// `"contact"`, matching upstream precedence (`roche_lobe` ->
+/// `mtransfer_rate > 0` -> `contact`).
+pub fn set_donor_star_with(
+    controls: &mut BinaryControls,
+    solver: Option<&mut ImplicitRitterSolver>,
+    mtransfer_rate: &mut f64,
+    rl_gap_old: [f64; 2],
+) -> bool {
+    let is_contact = controls.rlof.mdot_scheme == MdotScheme::Contact;
+    if controls.keep_donor_fixed && !is_contact {
+        return false;
+    }
+    let d_i = controls.donor_index;
+    let a_i = 1 - d_i;
+    let small_mdot = (*mtransfer_rate / (MSUN / SECYER)).abs()
+        < controls.mdot_limit_donor_switch;
+    let tol = controls.rlof.implicit_scheme_tolerance;
+    let mut switch_donor = false;
+    if controls.rlof.mdot_scheme == MdotScheme::RocheLobe
+        && small_mdot
+        && rl_gap_old[a_i] > rl_gap_old[d_i]
+    {
+        switch_donor = true;
+    } else if *mtransfer_rate > 0.0 {
+        switch_donor = true;
+        *mtransfer_rate = -*mtransfer_rate;
+        if let Some(s) = solver {
+            s.flip_for_contact_donor_switch(
+                controls.report_rlo_solver_progress,
+            );
+        }
+    } else if is_contact
+        && rl_gap_old[a_i] > rl_gap_old[d_i]
+        && rl_gap_old[a_i] < -tol
+        && rl_gap_old[d_i] < -tol
+        && small_mdot
+    {
+        switch_donor = true;
+    }
+    if switch_donor {
+        controls.donor_index = a_i;
+        if controls.report_rlo_solver_progress {
+            eprintln!(
+                "set_donor_star: donor switched {} -> {}",
+                d_i + 1,
+                a_i + 1
+            );
+        }
+    }
+    switch_donor
 }
 
 /// Shared orbital and envelope snapshot read by a binary tidal `other_torque`
@@ -3758,6 +3856,7 @@ impl<E: Extras> PointMassDriver<E> {
                 mtransfer_rate: adv.next.mtransfer_rate,
                 step_mtransfer_rate: mdot_try,
                 wind_edd,
+                donor_index: 0,
                 wind_am_loss,
             };
             self.state = adv.next;
@@ -4820,5 +4919,94 @@ mod do_j_accretion_tests {
         };
         assert_eq!(adv.next.jdot_ls, 0.0);
         assert_eq!(adv.next.angular_momentum_j, state.angular_momentum_j);
+    }
+
+    #[test]
+    fn set_donor_star_covers_all_three_branches_and_keep_donor_fixed() {
+        use super::{
+            set_donor_star_with, ImplicitRitterSolver, MdotScheme, SECYER,
+        };
+        // 1. keep_donor_fixed = true blocks roche_lobe AND positive-rate flip.
+        let mut c = BinaryControls {
+            keep_donor_fixed: true,
+            mdot_limit_donor_switch: 1.0e-10,
+            ..BinaryControls::default()
+        };
+        c.rlof.mdot_scheme = MdotScheme::RocheLobe;
+        let mut mtr = 1.0e-6 * MSUN / SECYER;
+        assert!(!set_donor_star_with(&mut c, None, &mut mtr, [-0.05, -0.01]));
+        assert_eq!(c.donor_index, 0);
+        assert!(mtr > 0.0);
+
+        // 2. roche_lobe branch switches when keep_donor_fixed = false.
+        c.keep_donor_fixed = false;
+        let mut mtr_rl = -1.0e-15 * MSUN / SECYER;
+        assert!(set_donor_star_with(
+            &mut c,
+            None,
+            &mut mtr_rl,
+            [-0.05, -0.01]
+        ));
+        assert_eq!(c.donor_index, 1);
+
+        // 3. contact bypasses keep_donor_fixed; positive rate flips donor, rate,
+        //    bracket, and halves fixed_delta_mdot.
+        let mut cc = BinaryControls {
+            keep_donor_fixed: true,
+            mdot_limit_donor_switch: 1.0e-20,
+            ..BinaryControls::default()
+        };
+        cc.rlof.mdot_scheme = MdotScheme::Contact;
+        cc.rlof.implicit_scheme_tolerance = 2.0e-4;
+        let mut solver = ImplicitRitterSolver::new(cc.rlof.clone(), 1.2);
+        let m0 = -1.0e-6 * MSUN / SECYER;
+        let _ = solver.evaluate_contact_try(m0, 0.01, 0.03, 69.0, 65.0);
+        let d0 = solver.fixed_delta_mdot;
+        let mut mtr_pos = 2.0e-7 * MSUN / SECYER;
+        assert!(set_donor_star_with(
+            &mut cc,
+            Some(&mut solver),
+            &mut mtr_pos,
+            [0.01, 0.03]
+        ));
+        assert_eq!(cc.donor_index, 1);
+        assert_eq!(mtr_pos, -2.0e-7 * MSUN / SECYER);
+        let (h_lo, h_hi, m_lo, m_hi) = solver.bracket();
+        assert!(h_lo && !h_hi && m_lo == -m0 && m_hi == 0.0);
+        assert!((solver.fixed_delta_mdot - 0.5 * d0).abs() <= 1.0e-30);
+
+        // 4. contact detached branch requires both gaps < -tol and small_mdot.
+        let mut cd = BinaryControls {
+            keep_donor_fixed: true,
+            mdot_limit_donor_switch: 1.0e-20,
+            ..BinaryControls::default()
+        };
+        cd.rlof.mdot_scheme = MdotScheme::Contact;
+        cd.rlof.implicit_scheme_tolerance = 2.0e-4;
+        let mut mtr_zero = 0.0;
+        assert!(!set_donor_star_with(
+            &mut cd,
+            None,
+            &mut mtr_zero,
+            [-0.05, -0.0001]
+        ));
+        assert!(set_donor_star_with(
+            &mut cd,
+            None,
+            &mut mtr_zero,
+            [-0.05, -0.01]
+        ));
+        assert_eq!(cd.donor_index, 1);
+
+        // 5. Ritter non-contact path with default keep_donor_fixed stays fixed.
+        let mut cr = BinaryControls::default();
+        let mut mtr_r = 0.0;
+        assert!(!set_donor_star_with(
+            &mut cr,
+            None,
+            &mut mtr_r,
+            [-0.05, -0.01]
+        ));
+        assert_eq!(cr.donor_index, 0);
     }
 }

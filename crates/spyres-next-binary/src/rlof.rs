@@ -266,6 +266,9 @@ pub struct ImplicitRitterSolver {
     pub change_factor: f64,
     /// Number of tries evaluated so far on the current step.
     pub num_tries: u32,
+    /// Fixed additive step used in `"contact"` mode when `use_sum` is active
+    /// (`binary/private/binary_mdot.f90:219,399-421`).
+    pub fixed_delta_mdot: f64,
     have_lo: bool,
     have_hi: bool,
     mdot_lo: f64,
@@ -283,6 +286,7 @@ impl ImplicitRitterSolver {
             controls,
             change_factor,
             num_tries: 0,
+            fixed_delta_mdot: 0.0,
             have_lo: false,
             have_hi: false,
             mdot_lo: 0.0,
@@ -290,6 +294,33 @@ impl ImplicitRitterSolver {
             f_lo: 0.0,
             f_hi: 0.0,
         }
+    }
+
+    /// Swaps and negates bracket endpoints after a mid-step `"contact"` donor
+    /// switch (`binary/private/binary_evolve.f90:222-233`).
+    ///
+    /// Matches upstream MESA `26.4.1` verbatim: only `mdot_lo`/`mdot_hi` are
+    /// swapped and negated while `f_lo`/`f_hi` remain unswapped (upstream
+    /// `#274`).
+    pub fn flip_for_contact_donor_switch(&mut self, report_progress: bool) {
+        if report_progress {
+            eprintln!("switching donor");
+        }
+        let mdot_hi_temp = self.mdot_hi;
+        self.mdot_hi = -self.mdot_lo;
+        self.mdot_lo = -mdot_hi_temp;
+        if !self.have_lo {
+            self.have_hi = false;
+        }
+        self.have_lo = true;
+        self.fixed_delta_mdot /= 2.0;
+    }
+
+    /// Returns bracket state `(have_lo, have_hi, mdot_lo, mdot_hi)` for
+    /// diagnostics and unit tests.
+    #[must_use]
+    pub const fn bracket(&self) -> (bool, bool, f64, f64) {
+        (self.have_lo, self.have_hi, self.mdot_lo, self.mdot_hi)
     }
 
     /// Evaluates one completed try with trial rate `current_mdot` (`g s^-1`,
@@ -331,7 +362,7 @@ impl ImplicitRitterSolver {
             return ImplicitAction::Retry;
         }
 
-        new_mdot = self.pick_next_mdot(f, current_mdot);
+        new_mdot = self.pick_next_mdot(f, current_mdot, false);
         let max_abs =
             self.controls.max_implicit_abs_mdot_msun_yr * MSUN / SECYER;
         if current_mdot == -max_abs && current_mdot > new_mdot {
@@ -377,7 +408,7 @@ impl ImplicitRitterSolver {
     ) -> ImplicitAction {
         let tol = self.controls.implicit_scheme_tolerance;
         let f = (rl_relative_gap_donor + 0.5 * tol) * 2.0;
-        self.evaluate_gap_residual_try(current_mdot, f)
+        self.evaluate_gap_residual_try(current_mdot, f, false, false)
     }
 
     /// Evaluates the dimensionless residual for `mdot_scheme = "contact"`
@@ -428,14 +459,20 @@ impl ImplicitRitterSolver {
             return ImplicitAction::Retry;
         }
         let tol = self.controls.implicit_scheme_tolerance;
-        let (f, _) = Self::contact_residual(
+        let (f, in_contact) = Self::contact_residual(
             gap_donor,
             gap_accretor,
             m_donor,
             m_accretor,
             tol,
         );
-        self.evaluate_gap_residual_try(current_mdot, f)
+        let both_overflow = gap_donor >= -tol && gap_accretor >= -tol;
+        self.evaluate_gap_residual_try(
+            current_mdot,
+            f,
+            in_contact,
+            both_overflow,
+        )
     }
 
     #[allow(clippy::float_cmp)]
@@ -443,6 +480,8 @@ impl ImplicitRitterSolver {
         &mut self,
         current_mdot: f64,
         f: f64,
+        use_sum: bool,
+        both_overflow: bool,
     ) -> ImplicitAction {
         let mut new_mdot = current_mdot;
         self.num_tries += 1;
@@ -451,7 +490,17 @@ impl ImplicitRitterSolver {
         }
         let tol = self.controls.implicit_scheme_tolerance;
         if f < 0.0 && current_mdot.abs() == 0.0 {
-            return ImplicitAction::Accept(0.0);
+            // MESA `binary_mdot.f90:133`: detached early-accept applies only
+            // outside the `use_sum` contact branch. When both stars overflow
+            // with `|f| > tol`, never accept silent zero transfer.
+            if use_sum && both_overflow && f.abs() > tol {
+                eprintln!(
+                    "contact RLOF: refusing silent Accept(0.0) with both \
+                     stars overflowing (f={f:.3e}, tol={tol:.3e})"
+                );
+            } else {
+                return ImplicitAction::Accept(0.0);
+            }
         }
         if f.abs() <= tol {
             return ImplicitAction::Accept(new_mdot);
@@ -459,10 +508,21 @@ impl ImplicitRitterSolver {
         if self.num_tries > self.controls.max_tries_to_achieve {
             return ImplicitAction::Retry;
         }
+        if self.num_tries == 1 {
+            // `binary_mdot.f90:214-220`: initialize bracket and contact step.
+            self.have_lo = false;
+            self.have_hi = false;
+            self.mdot_lo = 0.0;
+            self.mdot_hi = 0.0;
+            self.fixed_delta_mdot = current_mdot * (1.0 - self.change_factor);
+        }
 
-        new_mdot = self.pick_next_mdot(f, current_mdot);
+        new_mdot = self.pick_next_mdot(f, current_mdot, use_sum);
         let roche_min = self.controls.roche_min_mdot_msun_yr * MSUN / SECYER;
-        if -new_mdot < roche_min && f < 0.0 {
+        // `binary_mdot.f90:252-254`: detachment floor applies only to
+        // `roche_lobe` or non-`use_sum` contact; never clamp `new_mdot` to
+        // zero when `use_sum` is driving it across zero to switch donor.
+        if -new_mdot < roche_min && f < 0.0 && !use_sum {
             return ImplicitAction::Accept(0.0);
         }
         let max_abs =
@@ -496,7 +556,12 @@ impl ImplicitRitterSolver {
     }
 
     #[allow(clippy::manual_midpoint)]
-    fn pick_next_mdot(&mut self, f: f64, mdot_current: f64) -> f64 {
+    fn pick_next_mdot(
+        &mut self,
+        f: f64,
+        mdot_current: f64,
+        use_sum: bool,
+    ) -> f64 {
         let starting_mdot =
             -self.controls.starting_mdot_msun_yr * MSUN / SECYER;
         if self.have_lo && self.have_hi {
@@ -549,7 +614,11 @@ impl ImplicitRitterSolver {
             } else {
                 self.mdot_hi = mdot_current;
                 self.f_hi = f;
-                self.mdot_hi / self.change_factor
+                if use_sum && self.num_tries.is_multiple_of(2) {
+                    self.mdot_hi + self.fixed_delta_mdot
+                } else {
+                    self.mdot_hi / self.change_factor
+                }
             }
         } else if mdot_current > starting_mdot && mdot_current.abs() == 0.0 {
             starting_mdot
@@ -562,7 +631,11 @@ impl ImplicitRitterSolver {
             self.mdot_hi = mdot_current;
             self.f_hi = f;
             self.have_hi = true;
-            self.mdot_hi / self.change_factor
+            if use_sum && self.num_tries.is_multiple_of(2) {
+                self.mdot_hi + self.fixed_delta_mdot
+            } else {
+                self.mdot_hi / self.change_factor
+            }
         }
     }
 }
@@ -731,5 +804,64 @@ mod contact_tests {
             s2.evaluate_contact_try(-1.0e-6, 0.02, gap_a, 70.0, 65.0),
             ImplicitAction::Accept(-1.0e-6)
         );
+    }
+
+    #[test]
+    fn contact_overflow_never_accepts_silent_zero_and_uses_sum_step() {
+        let ctrl = RlofControls {
+            implicit_scheme_tolerance: 2.0e-4,
+            mdot_scheme: MdotScheme::Contact,
+            roche_min_mdot_msun_yr: 1.0e-12,
+            ..RlofControls::default()
+        };
+        // Both stars overflowing with |f| > tol at mdot = 0: must NOT Accept(0).
+        let mut s0 = ImplicitRitterSolver::new(ctrl.clone(), 1.2);
+        match s0.evaluate_contact_try(0.0, 0.0195, 0.0215, 69.1, 65.4) {
+            ImplicitAction::Redo(next) => {
+                assert!(next < 0.0, "expected nonzero redo, got {next}");
+            }
+            other => panic!("expected Redo, got {other:?}"),
+        }
+        // Negative f with tiny negative mdot in contact use_sum must Redo via
+        // fixed_delta_mdot (crossing zero to trigger donor switch), NOT Accept(0).
+        let mut s1 = ImplicitRitterSolver::new(ctrl, 1.2);
+        let m0 = -1.0e-6 * MSUN / SECYER;
+        let first = s1.evaluate_contact_try(m0, 0.0195, 0.0205, 69.1, 65.4);
+        assert!(matches!(first, ImplicitAction::Redo(_)), "got {first:?}");
+        let m_tiny = -1.0e-13 * MSUN / SECYER;
+        let second =
+            s1.evaluate_contact_try(m_tiny, 0.0195, 0.0205, 69.1, 65.4);
+        match second {
+            ImplicitAction::Redo(next) => {
+                assert!(
+                    next > 0.0,
+                    "expected contact use_sum step to cross zero, got {next}"
+                );
+            }
+            other => panic!("expected Redo crossing zero, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn flip_for_contact_donor_switch_swaps_negates_and_halves_delta() {
+        let ctrl = RlofControls {
+            implicit_scheme_tolerance: 2.0e-4,
+            mdot_scheme: MdotScheme::Contact,
+            ..RlofControls::default()
+        };
+        let mut s = ImplicitRitterSolver::new(ctrl, 1.5);
+        // Prime bracket on try 1 (f < 0 -> have_hi = true, have_lo = false).
+        let m0 = -2.0e-6 * MSUN / SECYER;
+        let _ = s.evaluate_contact_try(m0, 0.01, 0.03, 70.0, 65.0);
+        let d0 = s.fixed_delta_mdot;
+        assert!(d0 > 0.0);
+        let (h_lo, h_hi, _, m_hi) = s.bracket();
+        assert!(!h_lo && h_hi && m_hi == m0);
+        s.flip_for_contact_donor_switch(false);
+        let (h_lo2, h_hi2, m_lo2, m_hi2) = s.bracket();
+        assert!(h_lo2 && !h_hi2);
+        assert_eq!(m_lo2, -m0);
+        assert_eq!(m_hi2, 0.0);
+        assert!((s.fixed_delta_mdot - 0.5 * d0).abs() <= 1.0e-30);
     }
 }

@@ -67,7 +67,7 @@ use spyres_next_star::wind_mesh::WindMassRule;
 use spyres_next_star::StarConfig;
 
 const DAY_S: f64 = 86_400.0;
-const TRACE_HEADER: &str = "model\tage_yr\tdt_yr\tP_days\ta_rsun\tJ_orb\tm1\tm2\tm_tot_rel\trl1\trl2\tlg_mdot\tredos\tretries\tjdot_gr\tjdot_mb\tdt_reason\ts1_logL\ts1_logTeff\ts2_logL\ts2_logTeff\ts1_center_h1\n";
+const TRACE_HEADER: &str = "model\tage_yr\tdt_yr\tP_days\ta_rsun\tJ_orb\tm1\tm2\tm_tot_rel\trl1\trl2\tlg_mdot\tredos\tretries\tjdot_gr\tjdot_mb\tdt_reason\ts1_logL\ts1_logTeff\ts2_logL\ts2_logTeff\ts1_center_h1\tdonor_index\n";
 
 type StarEngine = Engine<Exact, spyres_next_star::StarRecipe, NoExtras>;
 
@@ -938,7 +938,7 @@ pub fn run_with_options(
         let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
         let _ = writeln!(
             tsv,
-            "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}",
+            "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}\t{}",
             rec.model_number,
             rec.age / SECYER,
             rec.dt / SECYER,
@@ -961,6 +961,7 @@ pub fn run_with_options(
             s2_hr.0,
             s2_hr.1,
             s1_xc,
+            rec.donor_index + 1,
         );
         if let Some(why) = term {
             outcome = "terminated";
@@ -2512,7 +2513,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
             row_buf.clear();
             let _ = writeln!(
                 row_buf,
-                "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}",
+                "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}\t{}",
                 rec.model_number,
                 rec.age / SECYER,
                 rec.dt / SECYER,
@@ -2535,6 +2536,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
                 s2_hr.0,
                 s2_hr.1,
                 s1_xc,
+                rec.donor_index + 1,
             );
             hist_file.write_all(row_buf.as_bytes())?;
             streamed_rows += 1;
@@ -2551,7 +2553,8 @@ pub fn run_from_inlist_with_hooks_and_extras(
                 break;
             }
             if opts.stop_on_rlo
-                && (rec.mtransfer_rate != 0.0 || rec.rl_relative_gap[0] >= 0.0)
+                && (rec.mtransfer_rate != 0.0
+                    || rec.rl_relative_gap[rec.donor_index] >= 0.0)
             {
                 outcome = "terminated";
                 reason = Some("terminate due to beginning of RLO".to_owned());
@@ -2983,7 +2986,8 @@ pub fn run_from_inlist_with_hooks_and_extras(
             break;
         }
         if opts.stop_on_rlo
-            && (rec.mtransfer_rate != 0.0 || rec.rl_relative_gap[0] >= 0.0)
+            && (rec.mtransfer_rate != 0.0
+                || rec.rl_relative_gap[rec.donor_index] >= 0.0)
         {
             outcome = "terminated";
             reason = Some("terminate due to beginning of RLO".to_owned());

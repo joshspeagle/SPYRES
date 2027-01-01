@@ -81,7 +81,13 @@ pub struct BinaryInlistConfig {
     /// Maximum wind transfer fraction (`max_wind_transfer_fraction_1`, default
     /// `0.5`).
     pub max_wind_transfer_fraction_1: f64,
-    /// Logging flag accepted and ignored headless
+    /// Keep star 1 as donor outside `"contact"` (`keep_donor_fixed`,
+    /// MESA default `.true.`).
+    pub keep_donor_fixed: bool,
+    /// Maximum `|mtransfer_rate|` (`Msun yr^-1`) allowing a donor switch
+    /// (`mdot_limit_donor_switch`, MESA default `1e-20`).
+    pub mdot_limit_donor_switch: f64,
+    /// Logging flag for implicit RLOF solver progress
     /// (`report_rlo_solver_progress`).
     pub report_rlo_solver_progress: bool,
     /// Radiation-corrected transfer rate flag
@@ -175,6 +181,8 @@ impl Default for BinaryInlistConfig {
             wind_bh_alpha_1: 1.5,
             wind_bh_beta_1: 0.125,
             max_wind_transfer_fraction_1: 0.5,
+            keep_donor_fixed: true,
+            mdot_limit_donor_switch: 1.0e-20,
             report_rlo_solver_progress: false,
             use_radiation_corrected_transfer_rate: false,
             do_jdot_gr: true,
@@ -281,6 +289,9 @@ impl BinaryInlistConfig {
             wind_bh_alpha_1: self.wind_bh_alpha_1,
             wind_bh_beta_1: self.wind_bh_beta_1,
             max_wind_transfer_fraction_1: self.max_wind_transfer_fraction_1,
+            keep_donor_fixed: self.keep_donor_fixed,
+            mdot_limit_donor_switch: self.mdot_limit_donor_switch,
+            report_rlo_solver_progress: self.report_rlo_solver_progress,
             do_tidal_sync: self.do_tidal_sync,
             do_initial_orbit_sync_1: self.do_initial_orbit_sync_1,
             sync_type_1: self.sync_type_1,
@@ -592,6 +603,14 @@ fn parse_binary_inlist_recursive(
                 }
                 ("binary_controls", "max_wind_transfer_fraction_1") => {
                     cfg.max_wind_transfer_fraction_1 =
+                        expect_f64(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "keep_donor_fixed") => {
+                    cfg.keep_donor_fixed =
+                        expect_bool(&group, &name, line, &a.value)?;
+                }
+                ("binary_controls", "mdot_limit_donor_switch") => {
+                    cfg.mdot_limit_donor_switch =
                         expect_f64(&group, &name, line, &a.value)?;
                 }
                 ("binary_controls", "report_rlo_solver_progress") => {
