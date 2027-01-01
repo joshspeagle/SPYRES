@@ -1665,3 +1665,292 @@ fn the_rate_cap_reaches_the_approx21_network_past_log_t_ten() {
         "the cap changes nothing at log T 10.1"
     );
 }
+
+#[test]
+fn every_approx21_form_conserves_mass_number_in_compiled_program() {
+    // Check all 28 approx21*.net forms in the compiled flux program:
+    // under Conserving every collected balance term is <= 1e-14 of its
+    // largest term; under AsMesa only he3(a,g) (+4.0) remains.
+    let forms = [
+        "approx21.net",
+        "approx21_plus_co56.net",
+        "approx21_cr56.net",
+        "approx21_cr56_plus_co56.net",
+        "approx21_cr57.net",
+        "approx21_cr57_plus_co56.net",
+        "approx21_cr58.net",
+        "approx21_cr58_plus_co56.net",
+        "approx21_cr59.net",
+        "approx21_cr59_plus_co56.net",
+        "approx21_cr60.net",
+        "approx21_cr60_plus_co56.net",
+        "approx21_cr61.net",
+        "approx21_cr61_plus_co56.net",
+        "approx21_cr62.net",
+        "approx21_cr62_plus_co56.net",
+        "approx21_cr63.net",
+        "approx21_cr63_plus_co56.net",
+        "approx21_cr64.net",
+        "approx21_cr64_plus_co56.net",
+        "approx21_cr65.net",
+        "approx21_cr65_plus_co56.net",
+        "approx21_cr66.net",
+        "approx21_cr66_plus_co56.net",
+        "approx21_mn56.net",
+        "approx21_mn56_plus_co56.net",
+        "approx21_mn57.net",
+        "approx21_mn57_plus_co56.net",
+    ];
+    for name in forms {
+        let g = NetGeneralInfo::from_name(name).expect(name);
+        let a = mass_numbers(&g);
+        let idx = Approx21Indices::try_from_net(&g).expect(name);
+        let left = |b: A21Balance| -> Vec<(f64, String)> {
+            A21Program::compile(&g, b)
+                .unwrap()
+                .balance_terms(&a, &[(idx.ifg, idx.ifa)])
+                .into_iter()
+                .filter(|(c, ab, _)| c.abs() > 1.0e-14 * ab)
+                .map(|(c, _, l)| (c, l))
+                .collect()
+        };
+        let he3ag =
+            format!("y[{}]*y[{}]*r[{}]", idx.ihe3, idx.ihe4, idx.irhe3ag);
+        assert_eq!(
+            left(A21Balance::AsMesa),
+            vec![(4.0, he3ag)],
+            "{name} as MESA"
+        );
+        assert_eq!(left(A21Balance::Conserving), vec![], "{name} conserving");
+    }
+}
+
+#[test]
+fn a21_two_sum_matches_eval_quad_and_all_eval_variants_on_hot_si_nse_state() {
+    let g = NetGeneralInfo::from_name("approx21_cr60_plus_co56.net").unwrap();
+    let cat = NuclideCatalog::builtin_ref();
+    let names: Vec<String> = g
+        .chem_id
+        .iter()
+        .map(|&c| cat.get_by_id(c).unwrap().name.clone())
+        .collect();
+    let a = mass_numbers(&g);
+    let mix = [
+        ("neut", 1.125_178_824_323_383_2e-15_f64),
+        ("h1", 0.0),
+        ("prot", 3.117_546_008_094_439_5e-8),
+        ("he3", 6.354_115_994_222_966e-40),
+        ("he4", 4.827_703_581_763_471e-8),
+        ("c12", 1.864_820_821_115_448_4e-8),
+        ("n14", 0.0),
+        ("o16", 2.732_359_158_090_718_2e-6),
+        ("ne20", 3.928_166_052_210_159_6e-10),
+        ("mg24", 7.560_925_491_794_547_5e-6),
+        ("si28", 1.550_964_276_283_861_3e-1),
+        ("s32", 8.662_001_200_161_62e-2),
+        ("ar36", 1.670_619_435_261_628_4e-2),
+        ("ca40", 1.254_800_787_238_933_8e-2),
+        ("ti44", 1.309_418_879_166_326_4e-5),
+        ("cr48", 1.372_184_323_338_379_3e-4),
+        ("cr60", 1.618_272_066_717_979_6e-6),
+        ("fe52", 1.307_384_404_026_759_7e-3),
+        ("fe54", 5.933_828_130_773_406e-1),
+        ("fe56", 2.553_548_795_526_307_7e-3),
+        ("co56", 1.143_691_066_280_396_9e-1),
+        ("ni56", 1.725_418_256_869_474e-2),
+    ];
+    let mut x = vec![0.0_f64; names.len()];
+    for (nm, val) in mix {
+        let i = names.iter().position(|n| n == nm).expect(nm);
+        x[i] = val;
+    }
+    // Use the failing try's extrapolated temperature T = 4.582403e9 K
+    // (NOT the start-of-step 2.978e9 K from profile_4124.tsv), where
+    // opposing Si/NSE fluxes exceed 1e6 over dt.
+    let t = 4.582_403e9_f64;
+    let ln_t = t.ln();
+    let ln_r = 1.694_536_977_433_407e1_f64;
+    let rho = Exact::exp(ln_r);
+    let log_t = ln_t / core::f64::consts::LN_10;
+    let dt = 34.542_819_30_f64;
+    // Settle y for one backward-Euler step (dt = 34.5428193 s) at the
+    // failing try's extrapolated T = 4.582403e9 K so opposing Si/NSE fluxes
+    // (> 1e6 * dt^-1) cancel to the small net dydt seen inside compose,
+    // exercising catastrophic cancellation across the flux sum.
+    let rf = vec![1.0_f64; g.num_reactions];
+    let net = A21Net::compile_with::<PolyFast>(
+        &g,
+        Semantics::Consistent,
+        A21Balance::Conserving,
+    )
+    .unwrap();
+    let mut ws_comp = net.workspace();
+    let ns = g.num_isos;
+    let y0: Vec<f64> = x.iter().zip(&a).map(|(&xi, &ai)| xi / ai).collect();
+    let mut y = y0.clone();
+    let mut x_cur = x.clone();
+    let mut comp = get_composition_info(cat, &g.chem_id, &x_cur, true).unwrap();
+    for _ in 0..12 {
+        net.eval_compose::<PolyFast>(
+            &mut ws_comp,
+            &x_cur,
+            t,
+            log_t,
+            rho,
+            comp.abar,
+            comp.zbar,
+            comp.ye,
+            [0.0; 3],
+            &rf,
+        )
+        .unwrap();
+        let (dy, _, _, jac) = ws_comp.molar();
+        // Solve (I - dt * J) * delta = -(y - y0 - dt * dy) by Gauss w/ pivot.
+        let mut mat = vec![0.0_f64; ns * (ns + 1)];
+        for i in 0..ns {
+            for j in 0..ns {
+                mat[i * (ns + 1) + j] =
+                    if i == j { 1.0 } else { 0.0 } - dt * jac[i * ns + j];
+            }
+            mat[i * (ns + 1) + ns] = -(y[i] - y0[i] - dt * dy[i]);
+        }
+        for col in 0..ns {
+            let mut piv = col;
+            for r in (col + 1)..ns {
+                if mat[r * (ns + 1) + col].abs()
+                    > mat[piv * (ns + 1) + col].abs()
+                {
+                    piv = r;
+                }
+            }
+            if piv != col {
+                for c in col..=ns {
+                    mat.swap(col * (ns + 1) + c, piv * (ns + 1) + c);
+                }
+            }
+            let d = mat[col * (ns + 1) + col];
+            for r in (col + 1)..ns {
+                let fac = mat[r * (ns + 1) + col] / d;
+                for c in col..=ns {
+                    mat[r * (ns + 1) + c] -= fac * mat[col * (ns + 1) + c];
+                }
+            }
+        }
+        let mut delta = vec![0.0_f64; ns];
+        for i in (0..ns).rev() {
+            let mut s = mat[i * (ns + 1) + ns];
+            for j in (i + 1)..ns {
+                s -= mat[i * (ns + 1) + j] * delta[j];
+            }
+            delta[i] = s / mat[i * (ns + 1) + i];
+        }
+        let mut mx = 0.0_f64;
+        for i in 0..ns {
+            y[i] = (y[i] + delta[i]).max(0.0);
+            x_cur[i] = y[i] * a[i];
+            mx = mx.max((delta[i] * a[i]).abs());
+        }
+        comp = get_composition_info(cat, &g.chem_id, &x_cur, true).unwrap();
+        if mx < 1.0e-12 {
+            break;
+        }
+    }
+    let x = x_cur;
+    let mut ws_eval = net.workspace();
+    let mut ws_comp = net.workspace();
+    let mut ws_vals = net.workspace();
+    net.eval::<PolyFast>(
+        &mut ws_eval,
+        &x,
+        t,
+        log_t,
+        rho,
+        comp.abar,
+        comp.zbar,
+        comp.ye,
+        [0.0; 3],
+        &rf,
+    )
+    .unwrap();
+    net.eval_compose::<PolyFast>(
+        &mut ws_comp,
+        &x,
+        t,
+        log_t,
+        rho,
+        comp.abar,
+        comp.zbar,
+        comp.ye,
+        [0.0; 3],
+        &rf,
+    )
+    .unwrap();
+    net.eval_rates::<PolyFast>(
+        &mut ws_vals,
+        &x,
+        t,
+        log_t,
+        rho,
+        comp.abar,
+        comp.zbar,
+        comp.ye,
+        [0.0; 3],
+        &rf,
+    )
+    .unwrap();
+    let (dy_eval, _, _, _) = ws_eval.molar();
+    let (dy_comp, _, _, _) = ws_comp.molar();
+    let (dy_vals, _, _, _) = ws_vals.molar();
+    // Exact bit-for-bit parity of dydt across all three entry points.
+    for i in 0..g.num_isos {
+        assert_eq!(
+            dy_comp[i].to_bits(),
+            dy_eval[i].to_bits(),
+            "eval_compose vs eval species {i}"
+        );
+        assert_eq!(
+            dy_vals[i].to_bits(),
+            dy_eval[i].to_bits(),
+            "eval_rates (eval_values) vs eval species {i}"
+        );
+    }
+    let y: Vec<f64> = x.iter().zip(&a).map(|(&xi, &ai)| xi / ai).collect();
+    let (rs, rs_t, rs_r) = ws_eval.rates();
+    let (dy_q, _, _, _, _, _) =
+        net.prog.eval_quad(&y, rs, rs_t, rs_r, t, &g.mion);
+    let sum_a_dt = |dy: &[f64]| -> f64 {
+        dy.iter()
+            .zip(&a)
+            .fold(Quad::ZERO, |acc, (&d, &ai)| {
+                acc + Quad::from_f64(ai) * Quad::from_f64(d)
+            })
+            .to_f64()
+            * dt
+    };
+    let (gsp, _) = net.gross(&ws_eval, t);
+    let gross_sum: f64 =
+        gsp.iter().zip(&a).map(|(&gi, &ai)| ai * gi).sum::<f64>() * dt;
+    let s_comp = sum_a_dt(dy_comp);
+    let s_quad = sum_a_dt(&dy_q);
+    println!(
+        "HOT_SI_NSE_SUM_CHECK: gross_dt={gross_sum:.6e} sum_comp={s_comp:+.6e} sum_quad={s_quad:+.6e} rel_comp={:.3e} rel_quad={:.3e}",
+        s_comp.abs() / gross_sum.max(1.0),
+        s_quad.abs() / gross_sum.max(1.0),
+    );
+    assert!(
+        gross_sum > 1.0e6,
+        "test state must have gross * dt > 1e6, got {gross_sum:e}"
+    );
+    assert!(
+        s_comp.abs() <= 1.0e-12,
+        "two-sum balance residual too large: {s_comp:e} (gross_dt={gross_sum:e})"
+    );
+    assert!(
+        (s_comp - s_quad).abs() <= 1.0e-15 * gross_sum,
+        "two-sum vs eval_quad mismatch: {s_comp:e} vs {s_quad:e} (gross_dt={gross_sum:e})"
+    );
+    assert!(
+        s_comp.abs() <= 1.0e-15 * gross_sum,
+        "two-sum relative residual too large: {s_comp:e} vs gross {gross_sum:e}"
+    );
+}

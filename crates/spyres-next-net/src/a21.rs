@@ -151,6 +151,23 @@ pub struct A21Rates<'a> {
     pub dy2: &'a [f64],
 }
 
+/// Knuth `TwoSum` error-free accumulation into `(sum, rem)`.
+///
+/// Captures the exact rounding error of `*sum + x` into `*rem` for any
+/// ordering of addends, eliminating catastrophic cancellation across
+/// opposing nuclear fluxes without changing the `f64` order of operations.
+/// Non-finite inputs bypass the error-free transform so `NaN`/`Inf` do not
+/// poison `*rem`.
+#[inline]
+fn two_sum_add(sum: &mut f64, rem: &mut f64, x: f64) {
+    let s = *sum + x;
+    if s.is_finite() && x.is_finite() {
+        let bb = s - *sum;
+        *rem += (*sum - (s - bb)) + (x - bb);
+    }
+    *sum = s;
+}
+
 impl A21Program {
     /// Sets the fake Fe56 electron-capture factor and its threshold
     /// temperature (K), which a star sets on its network
@@ -441,6 +458,11 @@ impl A21Program {
         o: &mut A21Out,
     ) {
         let ns = self.ns;
+        assert!(
+            ns <= 32,
+            "A21Program species count {ns} exceeds two-sum buffer"
+        );
+        let mut dydt_rem = [0.0_f64; 32];
         let ff = eval_fe56ec_fake_factor(self.fake_in, self.fake_tmin, t);
         o.dydt.fill(0.0);
         o.dfdt.fill(0.0);
@@ -495,7 +517,7 @@ impl A21Program {
             for k in nus.clone() {
                 let i = self.nu_sp[k] as usize;
                 let c = self.nu_c[k];
-                o.dydt[i] += c * phi;
+                two_sum_add(&mut o.dydt[i], &mut dydt_rem[i], c * phi);
                 o.dfdt[i] += c * pt;
                 o.dfdrho[i] += c * pr;
             }
@@ -543,6 +565,9 @@ impl A21Program {
                 }
                 o.deps_dy[j] += q * d;
             }
+        }
+        for (d, &r) in o.dydt[..ns].iter_mut().zip(&dydt_rem[..ns]) {
+            *d += r;
         }
         o.eps_total = e0;
         o.deps_dt = et;
@@ -610,6 +635,12 @@ impl A21Program {
         t: f64,
         o: &mut A21Out,
     ) {
+        let ns = self.ns;
+        assert!(
+            ns <= 32,
+            "A21Program species count {ns} exceeds two-sum buffer"
+        );
+        let mut dydt_rem = [0.0_f64; 32];
         let ff = eval_fe56ec_fake_factor(self.fake_in, self.fake_tmin, t);
         o.dydt.fill(0.0);
         let mut e0 = 0.0;
@@ -644,9 +675,13 @@ impl A21Program {
                 }
                 let (k0, k1) = (fl.nu.0 as usize, fl.nu.1 as usize);
                 for (&sp, &c) in nu_sp[k0..k1].iter().zip(&nu_c[k0..k1]) {
-                    o.dydt[sp as usize] += c * phi;
+                    let i = sp as usize;
+                    two_sum_add(&mut o.dydt[i], &mut dydt_rem[i], c * phi);
                 }
                 e0 += fl.q * phi;
+            }
+            for (d, &rem) in o.dydt[..ns].iter_mut().zip(&dydt_rem[..ns]) {
+                *d += rem;
             }
             o.eps_total = e0;
             return;
@@ -678,9 +713,17 @@ impl A21Program {
                 continue;
             }
             for k in self.nu_off[f] as usize..self.nu_off[f + 1] as usize {
-                o.dydt[self.nu_sp[k] as usize] += self.nu_c[k] * phi;
+                let i = self.nu_sp[k] as usize;
+                two_sum_add(
+                    &mut o.dydt[i],
+                    &mut dydt_rem[i],
+                    self.nu_c[k] * phi,
+                );
             }
             e0 += self.q[f] * phi;
+        }
+        for (d, &rem) in o.dydt[..ns].iter_mut().zip(&dydt_rem[..ns]) {
+            *d += rem;
         }
         o.eps_total = e0;
     }
@@ -708,6 +751,11 @@ impl A21Program {
         o: &mut A21Out,
     ) {
         let ns = self.ns;
+        assert!(
+            ns <= 32,
+            "A21Program species count {ns} exceeds two-sum buffer"
+        );
+        let mut dydt_rem = [0.0_f64; 32];
         let ff = eval_fe56ec_fake_factor(self.fake_in, self.fake_tmin, t);
         o.dydt.fill(0.0);
         o.jac.fill(0.0);
@@ -737,7 +785,11 @@ impl A21Program {
                 let phi = yp * v;
                 for k in nus.clone() {
                     let i = self.nu_sp[k] as usize;
-                    o.dydt[i] += self.nu_c[k] * phi;
+                    two_sum_add(
+                        &mut o.dydt[i],
+                        &mut dydt_rem[i],
+                        self.nu_c[k] * phi,
+                    );
                 }
                 e0 += self.q[f] * phi;
                 for p in 0..ys.len() {
@@ -774,6 +826,9 @@ impl A21Program {
                     o.jac[i * ns + j] += self.nu_c[k] * d;
                 }
             }
+        }
+        for (d, &rem) in o.dydt[..ns].iter_mut().zip(&dydt_rem[..ns]) {
+            *d += rem;
         }
         o.eps_total = e0;
     }
