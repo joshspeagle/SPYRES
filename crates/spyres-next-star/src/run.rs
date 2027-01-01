@@ -77,12 +77,56 @@ pub struct Micro {
     /// Shared per-cell injected heating (`erg g^-1 s^-1`) for the
     /// energy balance when [`StarConfig::extra_heat`] is active.
     pub injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    /// Shared per-cell `eps_diffusion` total (`erg g^-1 s^-1`: diffusion
+    /// settling heat, WD sedimentation, phase separation, and injected
+    /// extra heat). When `Some`, [`Self::energy_balance_with_eps`] uses
+    /// this instead of `injected_extra_heat` so injected heat is counted
+    /// once.
+    pub eps_diffusion: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     /// The run's values a relax changes ([`StarConfig::live`]), which
     /// replace [`Self::irradiation`] when set.
     pub live: Option<crate::irradiation::LiveControls>,
     /// The case's `other_cgrav` ([`StarConfig::cgrav`]), whose held
     /// profile the energy balance reads for the potential energy.
     pub cgrav: Option<crate::cgrav::Cgrav>,
+}
+
+/// Reads a per-cell optional heating buffer shared from `StarStructure`.
+///
+/// An absent or empty buffer means zero heating; any non-empty buffer whose
+/// length differs from `nz` is an explicit error naming both lengths.
+fn read_heat_slot(
+    slot: Option<&Arc<std::sync::Mutex<Vec<f64>>>>,
+    name: &str,
+    nz: usize,
+) -> Result<Option<Vec<f64>>, StarError> {
+    let Some(s) = slot else {
+        return Ok(None);
+    };
+    let v = s.lock().map_err(|_| {
+        StarError::Model(format!("{name}: buffer mutex poisoned"))
+    })?;
+    if v.is_empty() {
+        return Ok(None);
+    }
+    if v.len() != nz {
+        return Err(StarError::Model(format!(
+            "{name}: buffer length {} != nz {nz}",
+            v.len()
+        )));
+    }
+    Ok(Some(v.clone()))
+}
+
+/// Restores `pending_after_start_job` after a step retry when the attempted
+/// step carried the post-cut marker.
+fn restore_after_start_job(
+    pending: &mut bool,
+    attempted_after_start_job: bool,
+) {
+    if attempted_after_start_job {
+        *pending = true;
+    }
 }
 
 /// Evaluates gas pressure `ln(P_gas / dyn cm^-2)` under `cfg`'s EOS settings
@@ -388,6 +432,7 @@ impl Micro {
             irradiation: cfg.irradiation,
             relax_extra_heat: cfg.relax_extra_heat.clone(),
             injected_extra_heat: None,
+            eps_diffusion: None,
             live: cfg.live.clone(),
             cgrav: cfg.cgrav.clone(),
         })
@@ -717,12 +762,22 @@ impl Micro {
         let irr_heat = irradiation
             .is_on()
             .then(|| irradiation.heats(prev.ln_r[0], &cur.dm));
-        let inj_heat = self
-            .injected_extra_heat
-            .as_ref()
-            .and_then(|s| s.lock().ok())
-            .filter(|v| v.len() == cur.n_zones())
-            .map(|v| v.clone());
+        let eps_diff = read_heat_slot(
+            self.eps_diffusion.as_ref(),
+            "eps_diffusion",
+            cur.n_zones(),
+        )?;
+        // `eps_diffusion` already includes injected extra heat; read the
+        // separate slot only when `eps_diffusion` is not wired.
+        let inj_heat = if self.eps_diffusion.is_none() {
+            read_heat_slot(
+                self.injected_extra_heat.as_ref(),
+                "injected_extra_heat",
+                cur.n_zones(),
+            )?
+        } else {
+            None
+        };
         let relax_xmstar = self
             .relax_extra_heat
             .is_some()
@@ -779,6 +834,7 @@ impl Micro {
             );
             let eps = eps_nuc - eps_neu_k
                 + irr_heat.as_ref().map_or(0.0, |h| h[k])
+                + eps_diff.as_ref().map_or(0.0, |h| h[k])
                 + inj_heat.as_ref().map_or(0.0, |h| h[k])
                 + relax_h;
             let em_k = eps_mdot.map_or(0.0, |em| em.eps_mdot[k]);
@@ -2158,6 +2214,10 @@ pub struct StepRecord {
     pub angular_momentum: Option<(f64, f64, f64)>,
     /// Recoverable Newton iterate evaluation back-offs during this step.
     pub eval_backoffs: u64,
+    /// True on the first accepted step emitted after an in-loop start job
+    /// (`do_relax_to_star_cut`), so callers re-anchor cumulative energy books
+    /// to the post-job state rather than treating the mass cut as burning.
+    pub after_start_job: bool,
 }
 
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
@@ -4668,6 +4728,7 @@ struct MeshHandles {
     /// is enabled.
     diffusion_core_field: Option<Arc<std::sync::Mutex<Option<f64>>>>,
     injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    eps_diffusion: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     rti_alpha: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     /// Shared upper bound (exclusive) of `model_number` for holding the mesh
     /// after a retry (`restore_mesh_on_retry` +
@@ -5067,6 +5128,7 @@ fn star_engine(
         .as_ref()
         .map(|d| Arc::clone(&d.last_core_e_over_amu_g));
     let injected_extra_heat = comps.physics.last_injected_extra_heat.clone();
+    let eps_diffusion = comps.physics.last_eps_diffusion.clone();
     let rti_alpha = comps.physics.rti_alpha_slot.clone();
     let hold_until_model = (cfg.restore_mesh_on_retry
         && cfg.num_steps_to_hold_mesh_after_retry > 0)
@@ -5110,6 +5172,7 @@ fn star_engine(
         rot_mstar_dot,
         diffusion_core_field,
         injected_extra_heat,
+        eps_diffusion,
         rti_alpha,
         hold_until_model,
     };
@@ -5728,6 +5791,7 @@ pub(crate) fn evolve_core_stoppable(
     let mut first_on_new_net = false;
     let mut pending_new_net: Option<(String, Option<std::path::PathBuf>)> =
         None;
+    let mut pending_after_start_job = false;
     #[allow(clippy::redundant_locals)]
     let mut start = start;
     crate::riemann::apply_flags(cfg.v_flag, cfg.u_flag, &mut start);
@@ -6006,6 +6070,7 @@ pub(crate) fn evolve_core_stoppable(
     micro
         .injected_extra_heat
         .clone_from(&mesh.injected_extra_heat);
+    micro.eps_diffusion.clone_from(&mesh.eps_diffusion);
     if let Some(enabled) = startup_diff {
         match &mesh.diffusion_enabled {
             Some(flag) => flag.store(enabled, Ordering::Relaxed),
@@ -6149,6 +6214,10 @@ pub(crate) fn evolve_core_stoppable(
                 run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
             };
             micro = new_micro;
+            micro
+                .injected_extra_heat
+                .clone_from(&mesh.injected_extra_heat);
+            micro.eps_diffusion.clone_from(&mesh.eps_diffusion);
             atm_micro = hook_atm_micro(cfg, &micro);
             kept = None;
             change.wall_s = t_change.elapsed().as_secs_f64();
@@ -6177,6 +6246,7 @@ pub(crate) fn evolve_core_stoppable(
         let ledd_next_before = ledd_next;
         let first_on_new_net_before = first_on_new_net;
         let pending_new_net_before = pending_new_net.clone();
+        let pending_after_start_job_before = pending_after_start_job;
         let redos_before = redos;
         let rotating =
             cfg.rotation_run.is_some() && engine.state().j_rot.is_some();
@@ -6577,6 +6647,7 @@ pub(crate) fn evolve_core_stoppable(
                 .and_then(|s| s.lock().ok().and_then(|mut g| g.take())),
             eps_mdot_ms: 0.0,
             eval_backoffs: engine.eval_backoffs() - backoffs0,
+            after_start_job: std::mem::take(&mut pending_after_start_job),
             angular_momentum: mesh.j_ledger.as_ref().zip(j_start).map(
                 |(l, j0)| {
                     (
@@ -6747,6 +6818,10 @@ pub(crate) fn evolve_core_stoppable(
                             ledd_next = ledd_next_before;
                             first_on_new_net = first_on_new_net_before;
                             pending_new_net = pending_new_net_before;
+                            restore_after_start_job(
+                                &mut pending_after_start_job,
+                                pending_after_start_job_before,
+                            );
                             redos = redos_before;
                             if let (Some(slot), Some(b)) =
                                 (&mesh.burn, rec.burn_scheme)
@@ -7159,6 +7234,10 @@ pub(crate) fn evolve_core_stoppable(
                         was_in_implicit_wind_limit = was_in_limit_before;
                         ledd_next = ledd_next_before;
                         first_on_new_net = first_on_new_net_before;
+                        restore_after_start_job(
+                            &mut pending_after_start_job,
+                            pending_after_start_job_before,
+                        );
                         redos = redos_before;
                         if let (Some(slot), Some(b)) =
                             (&mesh.burn, rec.burn_scheme)
@@ -7598,9 +7677,14 @@ pub(crate) fn evolve_core_stoppable(
             )?;
             engine = new_engine;
             mesh = new_mesh;
+            micro
+                .injected_extra_heat
+                .clone_from(&mesh.injected_extra_heat);
+            micro.eps_diffusion.clone_from(&mesh.eps_diffusion);
             budgeted = new_budgeted;
             extended = Some(new_cfg);
             kept = None;
+            pending_after_start_job = true;
             continue;
         }
         if let Some(h) = edit.hydro_mode {
@@ -7633,6 +7717,10 @@ pub(crate) fn evolve_core_stoppable(
                 )?;
                 engine = new_engine;
                 mesh = new_mesh;
+                micro
+                    .injected_extra_heat
+                    .clone_from(&mesh.injected_extra_heat);
+                micro.eps_diffusion.clone_from(&mesh.eps_diffusion);
                 budgeted = new_budgeted;
                 extended = Some(new_cfg);
                 kept = None;
@@ -7738,6 +7826,10 @@ pub(crate) fn evolve_core_stoppable(
                     run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
                 };
                 micro = new_micro;
+                micro
+                    .injected_extra_heat
+                    .clone_from(&mesh.injected_extra_heat);
+                micro.eps_diffusion.clone_from(&mesh.eps_diffusion);
                 atm_micro = hook_atm_micro(cfg, &micro);
                 kept = None;
                 change.wall_s = t_change.elapsed().as_secs_f64();
@@ -7800,6 +7892,10 @@ pub(crate) fn evolve_core_stoppable(
                 run_stops(&new_cfg, &new_micro.net.species, xc_stop)?
             };
             micro = new_micro;
+            micro
+                .injected_extra_heat
+                .clone_from(&mesh.injected_extra_heat);
+            micro.eps_diffusion.clone_from(&mesh.eps_diffusion);
             atm_micro = hook_atm_micro(cfg, &micro);
             kept = None;
             change.wall_s = t_change.elapsed().as_secs_f64();
@@ -8380,6 +8476,144 @@ mod accreted_x_tests {
         assert!(cell_velocity_pair(&still, &still).unwrap().is_none());
         assert!(cell_velocity_pair(&still, &moving).is_err());
         assert!(cell_velocity_pair(&moving, &still).is_err());
+    }
+
+    #[test]
+    fn energy_balance_includes_eps_diffusion_once_and_rejects_wrong_length() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.energy_form = crate::physics::EnergyForm::TotalEnergy;
+        cfg.neu_mean = false;
+        let mut micro = Micro::new(&cfg).expect("micro");
+        let dm = 1.0e30;
+        let eps_diff = 1.0e4;
+        let l_surf = dm * eps_diff;
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(
+            micro.net.species.n(),
+            1,
+        );
+        x.set(micro.net.species.h1, 0, 1.0);
+        let prev = State {
+            dm: vec![dm],
+            ln_rho: vec![0.0],
+            ln_t: vec![16.0],
+            ln_r: vec![24.0],
+            lum: vec![0.0],
+            x,
+            ..State::default()
+        };
+        let cur = State {
+            lum: vec![l_surf],
+            ..prev.clone()
+        };
+        let mut d = Derived::default();
+        d.eos.e.val = vec![1.0e14];
+        d.eos.ln_p.val = vec![20.0];
+        d.eos.s.val = vec![1.0e8];
+        d.neu.eps_neu.val = vec![0.0];
+        let mut net = NetOut::default();
+        net.eps_nuc.val = vec![0.0];
+        let cur_eval = (d.clone(), net);
+        let mut ledger = None;
+
+        // Without the buffer wired, the balance misses the full heating.
+        let (_, err_off, _) = micro
+            .energy_balance_with_eps(
+                &prev,
+                &d,
+                &cur,
+                &cur_eval,
+                None,
+                1.0,
+                false,
+                None,
+                None,
+                None,
+                None,
+                &mut ledger,
+            )
+            .expect("unwired balance");
+        assert!(
+            err_off.abs() / l_surf > 0.99,
+            "expected unwired balance to miss heat: err={err_off}"
+        );
+
+        // With both slots set, eps_diffusion is used alone (injected heat is
+        // counted once, not twice), closing the balance to < 1e-8.
+        micro.eps_diffusion =
+            Some(Arc::new(std::sync::Mutex::new(vec![eps_diff])));
+        micro.injected_extra_heat =
+            Some(Arc::new(std::sync::Mutex::new(vec![eps_diff])));
+        let (_, err_on, _) = micro
+            .energy_balance_with_eps(
+                &prev,
+                &d,
+                &cur,
+                &cur_eval,
+                None,
+                1.0,
+                false,
+                None,
+                None,
+                None,
+                None,
+                &mut ledger,
+            )
+            .expect("wired balance");
+        assert!(
+            err_on.abs() / l_surf < 1e-8,
+            "expected wired balance < 1e-8: err={err_on} l_surf={l_surf}"
+        );
+
+        // Empty buffer means zero heating (no error).
+        micro.eps_diffusion = Some(Arc::new(std::sync::Mutex::new(Vec::new())));
+        let (_, err_empty, _) = micro
+            .energy_balance_with_eps(
+                &prev,
+                &d,
+                &cur,
+                &cur_eval,
+                None,
+                1.0,
+                false,
+                None,
+                None,
+                None,
+                None,
+                &mut ledger,
+            )
+            .expect("empty buffer");
+        assert!(err_empty.abs() / l_surf > 0.99);
+
+        // Non-empty wrong-length buffer returns an explicit Err naming both.
+        micro.eps_diffusion =
+            Some(Arc::new(std::sync::Mutex::new(vec![eps_diff, eps_diff])));
+        let msg = micro
+            .energy_balance_with_eps(
+                &prev,
+                &d,
+                &cur,
+                &cur_eval,
+                None,
+                1.0,
+                false,
+                None,
+                None,
+                None,
+                None,
+                &mut ledger,
+            )
+            .expect_err("wrong length must error")
+            .to_string();
+        assert!(msg.contains("length 2") && msg.contains("nz 1"), "{msg}");
+    }
+
+    #[test]
+    fn restore_after_start_job_keeps_flag_across_retry() {
+        let mut pending = false;
+        restore_after_start_job(&mut pending, true);
+        assert!(pending);
+        restore_after_start_job(&mut pending, false);
+        assert!(pending);
     }
 
     #[test]

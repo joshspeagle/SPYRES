@@ -2601,6 +2601,10 @@ pub struct StarStructure {
     /// Shared per-cell injected heating (`erg g^-1 s^-1`) for the active
     /// step, read by `Micro::energy_balance`.
     pub last_injected_extra_heat: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
+    /// Shared per-cell `eps_diffusion` total (`erg g^-1 s^-1`: diffusion
+    /// settling heat, WD sedimentation, phase separation, and injected
+    /// extra heat) for the active step, read by `Micro::energy_balance`.
+    pub last_eps_diffusion: Option<Arc<std::sync::Mutex<Vec<f64>>>>,
     /// Values a relax changes between models
     /// ([`crate::irradiation::LiveControls`]): when set, they replace
     /// [`Self::irradiation`] and the `T_tau` boundary's `tau_factor` at
@@ -3245,6 +3249,14 @@ impl StarStructure {
         Ok(())
     }
 
+    fn publish_eps_diffusion(&self) {
+        if let Some(slot) = &self.last_eps_diffusion {
+            if let Ok(mut g) = slot.lock() {
+                g.clone_from(&self.eps_diffusion);
+            }
+        }
+    }
+
     /// Evaluates `check_for_extra_heat` after `e_start`, `ln_r_start`, and
     /// `u_start` / `v_start` are populated on the trial's mesh.
     fn apply_extra_heat(
@@ -3255,6 +3267,7 @@ impl StarStructure {
     ) -> Result<(), EngineError> {
         self.apply_mix_heat(trial, dt, has_mass_map)?;
         if !self.extra_heat_cfg.is_active() {
+            self.publish_eps_diffusion();
             return Ok(());
         }
         let nz = trial.n_zones();
@@ -3308,6 +3321,7 @@ impl StarStructure {
                 }
             }
         }
+        self.publish_eps_diffusion();
         Ok(())
     }
     /// Structure equations with convection settings `conv`, the network
@@ -3355,6 +3369,7 @@ impl StarStructure {
             extra_heat_end_time: None,
             total_energy_initial: None,
             last_injected_extra_heat: None,
+            last_eps_diffusion: None,
             live: None,
             entropy_relax_heat: None,
             m_above: Vec::new(),

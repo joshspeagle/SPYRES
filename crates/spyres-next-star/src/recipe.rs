@@ -2704,6 +2704,8 @@ impl StarConfig {
                     s.last_injected_extra_heat =
                         Some(Arc::new(std::sync::Mutex::new(Vec::new())));
                 }
+                s.last_eps_diffusion =
+                    Some(Arc::new(std::sync::Mutex::new(Vec::new())));
                 s.live.clone_from(&self.live);
                 s.entropy_relax_heat.clone_from(&self.entropy_relax_heat);
                 s.t_tau_gradr_factor = self.t_tau_gradr_factor;

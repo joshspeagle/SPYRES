@@ -4662,6 +4662,7 @@ fn run_inner(
     let mut prev_q = cell_binding_q(&start);
     let mut prev_binding = binding_from(&prev_dm, &prev_q);
     let mut heat_ledger: Vec<(u64, f64, f64, f64)> = Vec::new();
+    let mut omitted_post_cut_notes: Vec<String> = Vec::new();
     let mut post_sum = 0.0_f64;
     // With face velocities (`#2225`): per step the kinetic energy and the
     // energy check, in `kinetic.tsv`, and the face velocities of every
@@ -4999,80 +5000,98 @@ fn run_inner(
             // energy of the composition change the burn made.
             let e_struct = rec.nuc_heating * rec.dt;
             let e_comp = cfg.safeguards.tally().burn_energy_last;
-            nuc_sums.0 += e_struct;
-            nuc_sums.1 += e_comp;
-            let gap = e_struct - e_comp;
-            let gap_rel = if e_comp.abs() > 0.0 {
-                gap.abs() / e_comp.abs()
-            } else if gap.abs() > 0.0 {
-                f64::INFINITY
-            } else {
-                0.0
-            };
-            if gap_rel > burn_gap_worst.0
-                || (gap_rel == 0.0 && gap.abs() > burn_gap_worst.1.abs())
-            {
-                burn_gap_worst = (gap_rel, gap, st.model_number);
-            }
             let q_now = cell_binding_q(st);
             let b_now = binding_from(&st.dm, &q_now);
-            let mass_now: f64 = st.dm.iter().sum();
-            let accrete_q = cfg
-                .accretion
-                .as_ref()
-                .and_then(|acc| acc.xa(&species_now.borrow()).ok())
-                .map(|xa| {
-                    let qp = q_per_a.borrow();
-                    xa.iter().zip(qp.iter()).map(|(x, qi)| x * qi).sum::<f64>()
-                })
-                .unwrap_or_else(|| prev_q.first().copied().unwrap_or(0.0));
-            let dm_binding =
-                mass_change_binding(&prev_dm, &prev_q, mass_now, accrete_q);
-            let e_neu = cfg.safeguards.tally().burn_neu_last;
-            let e_ledger = b_now - prev_binding - dm_binding - e_neu;
-            heat_ledger.push((st.model_number, e_struct, e_ledger, e_neu));
-            live_steps_seen += 1;
-            if cfg.energy_check {
-                if let Some(b) = rec.remap {
-                    live_energy_acc.6 += b.d_e_int + b.d_e_grav;
-                    live_energy_acc.7 += (b.d_e_int + b.d_e_grav).abs();
+            if rec.after_start_job {
+                // Re-anchor cumulative energy books after an in-loop start
+                // job (`do_relax_to_star_cut`) so the removed envelope is not
+                // charged to nuclear burning.
+                omitted_post_cut_notes.push(format_omitted_post_cut_step(
+                    st.model_number,
+                    e_struct,
+                    b_now,
+                ));
+                prev_dm = st.dm.clone();
+                prev_q = q_now;
+                prev_binding = b_now;
+                live_steps_seen += 1;
+            } else {
+                nuc_sums.0 += e_struct;
+                nuc_sums.1 += e_comp;
+                let gap = e_struct - e_comp;
+                let gap_rel = if e_comp.abs() > 0.0 {
+                    gap.abs() / e_comp.abs()
+                } else if gap.abs() > 0.0 {
+                    f64::INFINITY
+                } else {
+                    0.0
+                };
+                if gap_rel > burn_gap_worst.0
+                    || (gap_rel == 0.0 && gap.abs() > burn_gap_worst.1.abs())
+                {
+                    burn_gap_worst = (gap_rel, gap, st.model_number);
                 }
-                if let Some(e) = rec.energy {
-                    if e.1.is_nan() {
-                        live_energy_acc.5 += 1;
-                    } else {
-                        live_energy_acc.0 += rec.dt * e.1;
-                        live_energy_acc.1 += rec.dt * e.1.abs();
-                        live_energy_acc.2 += rec.dt * e.0;
-                        live_energy_acc.3 += rec.dt * e.0.abs();
-                        live_energy_acc.4 += rec.dt * e.2;
+                let mass_now: f64 = st.dm.iter().sum();
+                let accrete_q = cfg
+                    .accretion
+                    .as_ref()
+                    .and_then(|acc| acc.xa(&species_now.borrow()).ok())
+                    .map(|xa| {
+                        let qp = q_per_a.borrow();
+                        xa.iter()
+                            .zip(qp.iter())
+                            .map(|(x, qi)| x * qi)
+                            .sum::<f64>()
+                    })
+                    .unwrap_or_else(|| prev_q.first().copied().unwrap_or(0.0));
+                let dm_binding =
+                    mass_change_binding(&prev_dm, &prev_q, mass_now, accrete_q);
+                let e_neu = cfg.safeguards.tally().burn_neu_last;
+                let e_ledger = b_now - prev_binding - dm_binding - e_neu;
+                heat_ledger.push((st.model_number, e_struct, e_ledger, e_neu));
+                live_steps_seen += 1;
+                if cfg.energy_check {
+                    if let Some(b) = rec.remap {
+                        live_energy_acc.6 += b.d_e_int + b.d_e_grav;
+                        live_energy_acc.7 += (b.d_e_int + b.d_e_grav).abs();
+                    }
+                    if let Some(e) = rec.energy {
+                        if e.1.is_nan() {
+                            live_energy_acc.5 += 1;
+                        } else {
+                            live_energy_acc.0 += rec.dt * e.1;
+                            live_energy_acc.1 += rec.dt * e.1.abs();
+                            live_energy_acc.2 += rec.dt * e.0;
+                            live_energy_acc.3 += rec.dt * e.0.abs();
+                            live_energy_acc.4 += rec.dt * e.2;
+                        }
+                    }
+                    live_ledger_acc.0 += e_struct;
+                    live_ledger_acc.1 += e_ledger;
+                    live_ledger_acc.2 += (e_struct - e_ledger).abs();
+                    live_ledger_acc.3 += e_neu;
+                    if live_steps_seen.is_multiple_of(10) {
+                        let (cs, ca, es, ea, er, un, rs, ra) = live_energy_acc;
+                        let (ls, ll, la, ln) = live_ledger_acc;
+                        let _ = writeln!(
+                            live_energy_tsv,
+                            "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}\t{ln:.6e}",
+                            rec.model,
+                            cs / er,
+                            ca / er,
+                            es / er,
+                            ea / er,
+                            rs / er,
+                            ra / er,
+                            ls / ll - 1.0,
+                            la / ll
+                        );
                     }
                 }
-                live_ledger_acc.0 += e_struct;
-                live_ledger_acc.1 += e_ledger;
-                live_ledger_acc.2 += (e_struct - e_ledger).abs();
-                live_ledger_acc.3 += e_neu;
-                if live_steps_seen.is_multiple_of(10) {
-                    let (cs, ca, es, ea, er, un, rs, ra) = live_energy_acc;
-                    let (ls, ll, la, ln) = live_ledger_acc;
-                    let _ = writeln!(
-                        live_energy_tsv,
-                        "{}\t{:.3e}\t{:.3e}\t{:.3e}\t{:.3e}\t{un}\t{:.3e}\t{:.3e}\t{ls:.6e}\t{ll:.6e}\t{:.3e}\t{:.3e}\t{ln:.6e}",
-                        rec.model,
-                        cs / er,
-                        ca / er,
-                        es / er,
-                        ea / er,
-                        rs / er,
-                        ra / er,
-                        ls / ll - 1.0,
-                        la / ll
-                    );
-                }
+                prev_dm = st.dm.clone();
+                prev_q = q_now;
+                prev_binding = b_now;
             }
-            prev_dm = st.dm.clone();
-            prev_q = q_now;
-            prev_binding = b_now;
             let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
             // The row's work after engine.step (rec.post_s) and this
             // callback's writing up to here; what is left of it (one line
@@ -6336,6 +6355,9 @@ fn run_inner(
         .filter(|(_, l)| l.is_finite())
         .map(|(dt, l)| dt * l)
         .sum();
+    for note in &omitted_post_cut_notes {
+        let _ = writeln!(txt, "{note}");
+    }
     let heat_ledger_line = format_heat_ledger_check(
         &heat_ledger,
         nuc_sums.1,
@@ -6519,10 +6541,25 @@ fn run_inner(
     }))
 }
 
+/// Formats the single `run.txt` line logged when the first accepted step
+/// after an in-loop start job (`do_relax_to_star_cut`) is omitted from the
+/// cumulative energy books so the removed envelope is not charged to burning.
+fn format_omitted_post_cut_step(
+    model_number: u64,
+    e_struct: f64,
+    b_now: f64,
+) -> String {
+    format!(
+        "energy_books: omitted first post-cut step model={model_number} \
+         e_struct={e_struct:.6e} erg (re-anchored prev_binding={b_now:.6e} erg)"
+    )
+}
+
 /// Formats one `heat_ledger_check:` summary line reporting both
-/// `(S - C) / (E_rad + E_neu)` (skipped when `eps_nuc_factor == 0.0`) and
-/// `(G - C) / (E_rad + E_neu)` (never failing the run yet; prints `WARN`
-/// when either active ratio exceeds `0.01`).
+/// `(S - C)` (skipped when `eps_nuc_factor == 0.0`) and `(G - C)` against
+/// both `E_rad + E_neu` and `gross_change = sum_steps max(|es|, |el|)`
+/// (never failing the run yet; prints `WARN` when either active ratio over
+/// `max(E_rad + E_neu, gross_change)` exceeds `0.01`).
 fn format_heat_ledger_check(
     heat_ledger: &[(u64, f64, f64, f64)],
     nuc_comp_erg: f64,
@@ -6530,44 +6567,63 @@ fn format_heat_ledger_check(
     eps_nuc_factor: f64,
 ) -> String {
     const LEDGER_GAP_REL_LIMIT: f64 = 0.01;
-    let (mut last_model, mut ls, mut ll, mut ln) =
-        (0_u64, 0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut last_model, mut ls, mut ll, mut ln, mut gross_erg) =
+        (0_u64, 0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
     for &(model, es, el, en) in heat_ledger {
         last_model = model;
         ls += es;
         ll += el;
         ln += en;
+        gross_erg += es.abs().max(el.abs());
     }
     let rpn = energy_radiated_erg + ln;
-    let has_denom = rpn.is_finite() && rpn > 0.0;
-    #[allow(clippy::float_cmp)]
-    let (sc_str, sc_warn) = if eps_nuc_factor == 0.0 {
-        ("skipped_eps_nuc_factor_zero".to_owned(), false)
-    } else if has_denom {
-        let r = (ls - nuc_comp_erg) / rpn;
-        (
-            format!("{r:.3e}"),
-            !r.is_finite() || r.abs() > LEDGER_GAP_REL_LIMIT,
-        )
-    } else {
-        ("skipped_zero_denom".to_owned(), false)
+    let has_rpn = rpn.is_finite() && rpn > 0.0;
+    let has_gross = gross_erg.is_finite() && gross_erg > 0.0;
+    let denom = match (has_rpn, has_gross) {
+        (true, true) => rpn.max(gross_erg),
+        (true, false) => rpn,
+        (false, true) => gross_erg,
+        (false, false) => 0.0,
     };
-    let (gc_str, gc_warn) = if has_denom {
-        let r = (ll - nuc_comp_erg) / rpn;
-        (
-            format!("{r:.3e}"),
-            !r.is_finite() || r.abs() > LEDGER_GAP_REL_LIMIT,
-        )
+    let has_denom = denom.is_finite() && denom > 0.0;
+    #[allow(clippy::float_cmp)]
+    let sc_skipped = eps_nuc_factor == 0.0;
+    let fmt_ratio = |diff: f64, ok: bool, d: f64, skip: bool| -> String {
+        if skip {
+            "skipped_eps_nuc_factor_zero".to_owned()
+        } else if ok {
+            format!("{:.3e}", diff / d)
+        } else {
+            "skipped_zero_denom".to_owned()
+        }
+    };
+    let sc_rpn = fmt_ratio(ls - nuc_comp_erg, has_rpn, rpn, sc_skipped);
+    let gc_rpn = fmt_ratio(ll - nuc_comp_erg, has_rpn, rpn, false);
+    let sc_gross =
+        fmt_ratio(ls - nuc_comp_erg, has_gross, gross_erg, sc_skipped);
+    let gc_gross = fmt_ratio(ll - nuc_comp_erg, has_gross, gross_erg, false);
+    let sc_warn = if sc_skipped || !has_denom {
+        false
     } else {
-        ("skipped_zero_denom".to_owned(), false)
+        let r = (ls - nuc_comp_erg) / denom;
+        !r.is_finite() || r.abs() > LEDGER_GAP_REL_LIMIT
+    };
+    let gc_warn = if !has_denom {
+        false
+    } else {
+        let r = (ll - nuc_comp_erg) / denom;
+        !r.is_finite() || r.abs() > LEDGER_GAP_REL_LIMIT
     };
     let status = if sc_warn || gc_warn { "WARN" } else { "OK" };
     format!(
         "heat_ledger_check: {status} model={last_model} \
-         s_minus_c_over_rad_plus_neu={sc_str} \
-         g_minus_c_over_rad_plus_neu={gc_str} \
+         s_minus_c_over_rad_plus_neu={sc_rpn} \
+         g_minus_c_over_rad_plus_neu={gc_rpn} \
+         s_minus_c_over_gross={sc_gross} \
+         g_minus_c_over_gross={gc_gross} \
          s_erg={ls:.6e} g_erg={ll:.6e} c_erg={nuc_comp_erg:.6e} \
-         rad_plus_neu_erg={rpn:.6e}"
+         rad_plus_neu_erg={rpn:.6e} gross_change_erg={gross_erg:.6e} \
+         denom_erg={denom:.6e}"
     )
 }
 
@@ -9479,6 +9535,48 @@ mod tests {
         assert!(
             warn.contains("g_minus_c_over_rad_plus_neu=0.000e0"),
             "{warn}"
+        );
+        // When gross_change >> rad_plus_neu (e.g. conductive_flame, pisn_p7),
+        // both denominators/ratios are printed and WARN uses max(rpn, gross).
+        let gross_ok = format_heat_ledger_check(
+            &[(4, 4.677684e17, 4.677763e17, 0.0)],
+            4.677763e17,
+            7.355062e10,
+            1.0,
+        );
+        assert!(gross_ok.starts_with("heat_ledger_check: OK "), "{gross_ok}");
+        assert!(
+            gross_ok.contains("s_minus_c_over_rad_plus_neu=-1.074e2"),
+            "{gross_ok}"
+        );
+        assert!(
+            gross_ok.contains("s_minus_c_over_gross=-1.689e-5"),
+            "{gross_ok}"
+        );
+        assert!(gross_ok.contains("gross_change_erg="), "{gross_ok}");
+        assert!(gross_ok.contains("denom_erg="), "{gross_ok}");
+        // Exceeding 1% of max(rpn, gross) still prints WARN.
+        let gross_warn = format_heat_ledger_check(
+            &[(5, 1.02e50, 1.00e50, 0.0)],
+            1.00e50,
+            1.0e44,
+            1.0,
+        );
+        assert!(
+            gross_warn.starts_with("heat_ledger_check: WARN "),
+            "{gross_warn}"
+        );
+    }
+
+    #[test]
+    fn omitted_post_cut_step_line_names_model_and_e_struct() {
+        let line =
+            super::format_omitted_post_cut_step(609, 1.812953e36, 9.0e50);
+        assert!(line.contains("model=609"), "{line}");
+        assert!(line.contains("e_struct=1.812953e36 erg"), "{line}");
+        assert!(
+            line.contains("re-anchored prev_binding=9.000000e50 erg"),
+            "{line}"
         );
     }
 
