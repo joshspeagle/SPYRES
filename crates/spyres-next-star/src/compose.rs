@@ -6524,24 +6524,6 @@ mod tests {
 
     #[test]
     fn block_mass_conservation_guard_fails_lagged_passes_linearized() {
-        use spyres_chem::NuclideCatalog;
-        let cat = NuclideCatalog::builtin_ref();
-        let ids = vec![
-            cat.get_by_name("c12").expect("c12").chem_id,
-            cat.get_by_name("fe56").expect("fe56").chem_id,
-        ];
-        let eos = spyres_next_micro::OracleEos::new(ids);
-        let ln_t = 20.203_223_054_368;
-        let ln_rho = 20.172_572_101_862;
-        let (ln_p, _, _, cp0) = crate::mix_heat::eval_zone_pt_raw(
-            &eos,
-            ln_rho,
-            ln_t,
-            &[0.5, 0.5],
-            0,
-        )
-        .expect("eos");
-
         let n = 2usize;
         let dt = 1.0_f64;
         let dm = [1.0e30_f64, 1.0e30];
@@ -6606,30 +6588,12 @@ mod tests {
             &[0.0, 0.0],
         );
         // Linearized fi passes the 1e-9 * block_mass hard guard.
-        crate::mix_heat::compute_mix_heat(
-            &eos,
-            &dm,
-            dt,
-            &[ln_p, ln_p],
-            &[ln_t, ln_t],
-            &[ln_rho, ln_rho],
-            &[cp0, cp0],
-            &blk_lin,
-        )
-        .expect("linearized fi must pass block matter-conservation guard");
+        crate::mix_heat::build_face_mix_flows(&dm, dt, &blk_lin)
+            .expect("linearized fi must pass block matter-conservation guard");
         // Lagged dydt (without J*step) fails loudly.
-        let err = crate::mix_heat::compute_mix_heat(
-            &eos,
-            &dm,
-            dt,
-            &[ln_p, ln_p],
-            &[ln_t, ln_t],
-            &[ln_rho, ln_rho],
-            &[cp0, cp0],
-            &blk_lag,
-        )
-        .unwrap_err()
-        .to_string();
+        let err = crate::mix_heat::build_face_mix_flows(&dm, dt, &blk_lag)
+            .unwrap_err()
+            .to_string();
         assert!(
             err.contains("block matter-conservation violation")
                 && err.contains("[0..=1]")

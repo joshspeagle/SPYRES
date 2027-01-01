@@ -471,6 +471,8 @@ impl StarStructure {
         &self,
         ctx: &AssemblyCtx<'_, E>,
         net: &spyres_next_engine::micro::NetOut,
+        mix_heat: &[f64],
+        face_slopes: &[crate::mix_heat::FaceMixSlope],
         f: Option<&mut [f64]>,
         jac: Option<&mut BlockTridiagonal>,
     ) -> Result<(), SolveError> {
@@ -504,7 +506,7 @@ impl StarStructure {
         let mut f = f;
         let mut jac = jac;
         for k in ctx.zones.clone() {
-            let z = self.zone_const_at::<P, E>(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, mix_heat, k);
             let uz = self.u_zone::<P, E>(ctx, k);
             if let Some(jac) = jac.as_deref_mut() {
                 let rows = u_zone_rows(
@@ -553,6 +555,12 @@ impl StarStructure {
         }
         if let Some(jac) = jac {
             self.add_burn_neighbours(ctx, jac, (o.pos[0], o.pos[1], o.pos[3]));
+            self.add_mix_heat_face_slopes(
+                ctx,
+                jac,
+                face_slopes,
+                (o.pos[0], o.pos[1], o.pos[3]),
+            );
         }
         self.latch_faces::<P, E>(ctx)
     }
@@ -951,7 +959,10 @@ fn u_zone_rows<R: Real, E: Extras>(
     } else {
         extra
     };
-    let energy = (cell.lum - l_in - c(z.dm) * (cell.eps + extra + eps_grav))
+    let energy = (cell.lum
+        - l_in
+        - c(z.mix_heat)
+        - c(z.dm) * (cell.eps + extra + eps_grav))
         / c(z.l_scale);
     // Temperature row and momentum row.
     let (temperature, momentum) = match &out {

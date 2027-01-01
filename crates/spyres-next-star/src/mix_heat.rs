@@ -1,27 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Block-conserving enthalpy redistribution for convective/turbulent
-//! composition mixing (`STAR_MIX_CARRIES_HEAT=1`, D2, off by default).
+//! Face-placed enthalpy flux for convective/turbulent composition mixing
+//! (`STAR_MIX_CARRIES_HEAT=1`, D2, `#2461`).
 //!
 //! Under Lie-split `compose` + held start energy (`e_start = e(X_start)`),
-//! homogenization across a sharp composition cliff (such as the Fe/C boundary
-//! in thin neutron-star carbon-burning shells) injects the entire composition enthalpy change
-//! `q_k = dm_k [h(P_k, T_k, X_after_mix[k]) - h(P_k, T_k, X_before_mix[k])]`
-//! into a single structure step independently of `dt`, creating a `1 / dt`
-//! residual wall whenever `dt >> dr^2 / D_mix`.
+//! homogenization across a sharp composition cliff injects the composition
+//! enthalpy change into the structure step independently of `dt`. Rather than
+//! evaluating cell-local enthalpy differences and spreading a non-linearity
+//! residual `S` across the block, this module accumulates the exact outward
+//! species mass flow `J[face][i]` (`g s^-1`) across each connected mixed block
+//! `[l..=r]`:
 //!
-//! For each connected mixed block `[l..=r]` (`a[l] == 0`, `a[l+1..=r] > 0`,
-//! `a[r+1] == 0`), D2 evaluates `q_k` at each cell's own start-of-step
-//! `(P_k, T_k)` using only real pre-mix and post-mix compositions (burning
-//! excluded), then distributes the small non-linearity mismatch
-//! `S = sum_{k=l}^r q_k` across the block in proportion to heat capacity
-//! `wt_k = dm_k cp_k T_k`:
-//! `mix_heat[k] = (q_k - (wt_k / W) * S) / dt`.
-//! The tiny rounding remainder is absorbed into the cell with largest `wt_k`,
-//! so `sum_{k=l}^r mix_heat[k] == 0` to machine precision without altering
-//! `L`, `gradr`, or MLT.
+//! - `J[l][i] = 0`, `J[k+1][i] = J[k][i] + dm[k] * dX[k][i] / dt`, `J[r+1][i] = 0`,
+//! - zero net mass on every interior face: `J[k][i] -= X_f[i] * sum_j J[k][j]`,
+//! - face enthalpy flux (positive outward, `erg s^-1`):
+//!   `E_k = (m / e) * [h(T_f, P_f, (1-e) X_f + e c_+) - h(T_f, P_f, (1-e) X_f + e c_-)]`,
+//!   with `e = 1e-5` (below Skye's `1e-4` cutoff sensitivity),
+//! - cell heating: `mix_heat[k] = E_{k+1} - E_k` (positive = heat brought in),
+//!   so the block sum cancels identically in pairs with no weights or
+//!   correction cell,
+//! - exact face slopes `dE_k / d ln T_f` and `dE_k / d ln P_f` obtained from
+//!   the same two `(P, T)` EOS evaluations, yielding a strictly tridiagonal
+//!   addition to the structure Jacobian.
 
 use std::fmt;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{BatchKey, EosOut, Provider, ThermoBatch};
@@ -29,11 +31,11 @@ use spyres_next_engine::state::SpeciesMajor;
 use spyres_next_micro::{finish_zone, OracleEos};
 use spyres_next_num::{CostCounters, Exact, MathPolicy};
 
-/// Error returned by the mixing-enthalpy evaluation (`#2457`).
+/// Error returned by the mixing-enthalpy flow construction (`#2457`, `#2461`).
 ///
 /// Only [`MixHeatError::RoundingLimit`] is retryable at a shorter step; every
 /// other defect (length mismatch, mass imbalance, non-finite inputs, EOS
-/// failure, block matter-conservation violation) is wrapped in
+/// failure, block or per-cell matter-conservation violation) is wrapped in
 /// [`MixHeatError::Fatal`] and stops the run.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MixHeatError {
@@ -132,6 +134,20 @@ const PT_TOTAL_ITERS: usize = PT_MAX_ITERS + PT_RAD_TAIL_ITERS;
 /// Maximum `|d ln rho|` step per Newton iteration.
 const PT_MAX_STEP: f64 = 0.5;
 
+/// Fixed perturbation fraction for the face partial-enthalpy difference
+/// (`heat_at_faces.txt` §2: kept small because Skye drops species below
+/// `X = 1e-4`).
+pub const FACE_HEAT_STEP_E: f64 = 1.0e-5;
+
+/// Minimum face mass flow `m = sum_{J > 0} J_i` (`g s^-1`) kept as an active
+/// face. Tiny physical flows (such as `1e-20 * dm / dt`) are intentionally
+/// retained so they evaluate cleanly without dropping.
+pub const FACE_MIN_FLOW: f64 = 1.0e-300;
+
+/// Per-cell species-flow conservation tolerance for `k = l..=r-1` relative to
+/// cell mass (scaled by flow magnitude when `|J| * dt > dm`).
+pub const FACE_FLOW_CELL_CONS_TOL: f64 = 1.0e-12;
+
 /// Real pre-mixing and post-mixing compositions (or coupled mixing increment
 /// `dx_mix`) for one connected mixed block `[l..=r]` (`a[l] == 0`,
 /// `a[l+1..=r] > 0`, `a[r+1] == 0`).
@@ -159,8 +175,7 @@ pub struct MixBlock {
     /// renormalization does not masquerade as mass error.
     pub dx_raw: Vec<Option<Vec<f64>>>,
     /// Optional `m = 0.5 * (sum_p + sum_m)` per coupled cell (Form 1 and
-    /// Form 2) for `max_m` tracking and Switch C (`STAR_MIX_HEAT_ZERO_M_GT`).
-    /// Empty for pure/alone blocks.
+    /// Form 2) for `max_m` tracking. Empty for pure/alone blocks.
     pub m_coupled: Vec<Option<f64>>,
     /// Per-cell dimensionless gross nuclear flow estimate
     /// `dt_r[k] * max_i sum_j (A_i * |J_{ij}| * |y_j|)` (empty for pure
@@ -183,18 +198,12 @@ pub struct MixBlocks {
 pub type SharedMixBlocks = Arc<Mutex<Option<MixBlocks>>>;
 
 /// Threshold on `neg_clipped = sum_{before_i < 0} (-before_i)` above which a
-/// coupled cell switches from Form 1 (`h(after) - h(before)`) to Form 2
-/// (normalized `Dp`/`Dm` convex-combination difference).
+/// coupled cell switches from Form 1 to Form 2 (unclipped `dx_mix`).
 pub const FORM2_NEG_CLIP_THRESHOLD: f64 = 1.0e-12;
 
 /// Maximum positive/negative mixing mass imbalance allowed in Form 2
 /// relative to `max(1.0, m)`, floored at `f64::EPSILON * gross_flow` and
 /// capped at [`FORM2_SUM_DX_HARD_CAP`].
-///
-/// Separate `Dp`/`Dm` normalization keeps matter and energy from leaking
-/// between species and leaves `m` uncertain by `d/2`. During stiff burning
-/// (`g_jac = 1.29e8 -> f64::EPSILON * g_jac = 2.9e-8`), the largest measured
-/// `diff / (f64::EPSILON * g_jac)` was `0.059` (`17x` margin).
 const FORM2_SUM_DX_REL_TOL: f64 = 1.0e-9;
 
 /// Hard ceiling on the derived Form 2 rounding allowance
@@ -210,56 +219,39 @@ const FORM2_SUM_DX_WARN_TOL: f64 = 1.0e-9;
 pub const FORM2_UG_REPORT_FLOOR: f64 = 1.0e-9;
 
 /// Hard block-and-species matter-conservation limit relative to `block_mass`.
-///
-/// Guards against lagged-rate or non-conservative mixing errors across active
-/// blocks and species.
 const BLOCK_CONS_REL_TOL: f64 = 1.0e-9;
 
 /// Warning/counter threshold on block matter-conservation error relative to
 /// `block_mass` (counted in `block_cons_over_1e9`).
 const BLOCK_CONS_WARN_TOL: f64 = 1.0e-9;
 
-/// Minimum `sum_dm_abs_dx / block_mass` for `max_cons_rel` reporting (dust
-/// below this floor is excluded from `max_cons_rel`).
+/// Minimum `sum_dm_abs_dx / block_mass` for `max_cons_rel` reporting.
 const CONS_REL_DUST_FLOOR: f64 = 1.0e-12;
-
-/// Maximum convex-combination step `e = min(m, FORM2_MAX_E)` for Form 2.
-pub const FORM2_MAX_E: f64 = 0.01;
-
-fn check_half_e_enabled() -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| {
-        std::env::var("STAR_MIX_HEAT_CHECK_HALF_E")
-            .ok()
-            .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-    })
-}
 
 /// Returns whether a cell triggers Form 2 (`neg_clipped > 1e-12`).
 fn neg_clipped_of(before: &[f64]) -> f64 {
     before.iter().filter(|&&b| b < 0.0).map(|&b| -b).sum()
 }
 
-/// Run-level diagnostic summary of the D2 block mismatch `S = sum q_k`.
+/// Run-level diagnostic summary of the face-based D2 mixing enthalpy flux.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MixHeatSummary {
     /// Number of accepted evaluations with at least one active block.
     pub active_steps: u64,
-    /// Largest single-block `|S| / (L_scale * dt)` encountered.
+    /// Unused in face mode (`0.0`; there is no redistributed residual `S`).
     pub max_abs_s_over_l_dt: f64,
-    /// Model number where `max_abs_s_over_l_dt` occurred.
+    /// Model number at `max_abs_s_over_l_dt`.
     pub max_model: u64,
-    /// Block `[l..=r]` where `max_abs_s_over_l_dt` occurred.
+    /// Block `[l..=r]` at `max_abs_s_over_l_dt`.
     pub max_block: (usize, usize),
-    /// Accumulated `sum |S|` (erg) over recorded evaluations.
+    /// Unused in face mode (`0.0`; there is no redistributed residual `S`).
     pub sum_abs_s: f64,
     /// Accumulated inner EOS evaluations (`eval_zone_pt_raw`) over recorded
     /// accepted evaluations.
     pub eos_calls: u64,
-    /// Accumulated `s_before` evaluations skipped by `start_h` reuse over
-    /// recorded accepted evaluations.
+    /// Unused in face mode (`0`).
     pub start_h_hits: u64,
-    /// Number of `prepare_structure` passes that reused `try_mix_heat`.
+    /// Number of `prepare_structure` passes that reused `FaceMixFlows`.
     pub cache_hits: u64,
     /// Number of accepted evaluations containing at least one active Form 2
     /// cell.
@@ -268,7 +260,8 @@ pub struct MixHeatSummary {
     pub form2_cells: u64,
     /// Largest `m = 0.5 * (sum_p + sum_m)` observed across coupled cells.
     pub max_m: f64,
-    /// Largest `|sum_p - sum_m|` observed across active coupled cells.
+    /// Largest `|sum_p - sum_m|` observed across active Form 2 cells (or net
+    /// face flow residual before zero-net-mass projection).
     pub max_sum_dx_diff: f64,
     /// `m = 0.5 * (sum_p + sum_m)` at `max_sum_dx_diff`.
     pub max_sum_dx_m: f64,
@@ -276,7 +269,7 @@ pub struct MixHeatSummary {
     pub max_sum_dx_model: u64,
     /// Zone index at `max_sum_dx_diff`.
     pub max_sum_dx_zone: usize,
-    /// Number of Form 2 cell evaluations with `|sum_p - sum_m| > 1.0e-9`.
+    /// Number of Form 2 cell checks with `|sum_p - sum_m| > 1.0e-9`.
     pub form2_sum_dx_over_1e9: u64,
     /// Largest `|sum_p - sum_m| / (f64::EPSILON * gross_flow)` over Form 2
     /// cells with `gross_flow > 0.0`.
@@ -285,18 +278,17 @@ pub struct MixHeatSummary {
     pub max_sum_dx_over_ug_model: u64,
     /// Zone index at `max_sum_dx_over_ug`.
     pub max_sum_dx_over_ug_zone: usize,
-    /// Largest `|q(e) - q(e/2)|` relative diff when
-    /// `STAR_MIX_HEAT_CHECK_HALF_E=1`.
+    /// Unused in face mode (`0.0`).
     pub half_e_max_rel: f64,
-    /// Model number at `half_e_max_rel`.
+    /// Unused in face mode (`0`).
     pub half_e_model: u64,
-    /// Zone index at `half_e_max_rel`.
+    /// Unused in face mode (`0`).
     pub half_e_zone: usize,
-    /// Step size `e` at `half_e_max_rel`.
+    /// Unused in face mode (`0.0`).
     pub half_e_e: f64,
-    /// Mixing amplitude `m` at `half_e_max_rel`.
+    /// Unused in face mode (`0.0`).
     pub half_e_m: f64,
-    /// Number of Form 2 cells sampled by `STAR_MIX_HEAT_CHECK_HALF_E=1`.
+    /// Unused in face mode (`0`).
     pub half_e_samples: u64,
     /// Largest `|sum_j dm_j dx_j[i]| / sum_j dm_j |dx_j[i]|` across active
     /// blocks and species.
@@ -372,6 +364,13 @@ static MIX_HEAT_SUMMARY: Mutex<MixHeatSummary> = Mutex::new(MixHeatSummary {
     rounding_retries: 0,
 });
 
+/// Records one `FaceMixFlows` cache hit in the run-level summary.
+pub fn record_mix_heat_cache_hit() {
+    if let Ok(mut g) = MIX_HEAT_SUMMARY.lock() {
+        g.cache_hits += 1;
+    }
+}
+
 /// Records one retryable [`MixHeatError::RoundingLimit`] try.
 pub fn record_mix_heat_rounding_retry() {
     if let Ok(mut g) = MIX_HEAT_SUMMARY.lock() {
@@ -379,14 +378,8 @@ pub fn record_mix_heat_rounding_retry() {
     }
 }
 
-/// Records one `try_mix_heat` cache hit in the run-level summary.
-pub fn record_mix_heat_cache_hit() {
-    if let Ok(mut g) = MIX_HEAT_SUMMARY.lock() {
-        g.cache_hits += 1;
-    }
-}
-
-/// Records one step's block mismatch diagnostics into the run-level summary.
+/// Records one accepted step's mixing-enthalpy diagnostics into the run-level
+/// summary.
 pub fn record_mix_heat_summary(
     model: u64,
     dt: f64,
@@ -395,9 +388,6 @@ pub fn record_mix_heat_summary(
 ) {
     if stats.active_blocks == 0 {
         return;
-    }
-    if crate::diag::enabled() && stats.form2_cells > 0 {
-        crate::diag::set("mix_heat_max_m", format!("{:.6e}", stats.max_m));
     }
     let denom = (l_scale * dt).max(f64::MIN_POSITIVE);
     let max_ratio = stats.max_block_abs_s / denom;
@@ -442,16 +432,6 @@ pub fn record_mix_heat_summary(
         }
         g.form2_sum_dx_over_1e9 += stats.form2_sum_dx_over_1e9;
         g.block_cons_over_1e9 += stats.block_cons_over_1e9;
-        if stats.half_e_samples > 0 {
-            g.half_e_samples += stats.half_e_samples;
-            if stats.half_e_max_rel > g.half_e_max_rel {
-                g.half_e_max_rel = stats.half_e_max_rel;
-                g.half_e_model = model;
-                g.half_e_zone = stats.half_e_zone;
-                g.half_e_e = stats.half_e_e;
-                g.half_e_m = stats.half_e_m;
-            }
-        }
         if max_ratio > g.max_abs_s_over_l_dt {
             g.max_abs_s_over_l_dt = max_ratio;
             g.max_model = model;
@@ -460,7 +440,7 @@ pub fn record_mix_heat_summary(
     }
 }
 
-/// Returns and resets the run-level D2 block mismatch summary.
+/// Returns and resets the run-level mixing-enthalpy summary.
 #[must_use]
 pub fn take_mix_heat_summary() -> MixHeatSummary {
     if let Ok(mut g) = MIX_HEAT_SUMMARY.lock() {
@@ -470,36 +450,36 @@ pub fn take_mix_heat_summary() -> MixHeatSummary {
     }
 }
 
-/// Per-step diagnostic statistics returned by [`compute_mix_heat`].
+/// Per-step diagnostic statistics for face-based mixing enthalpy.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MixHeatStats {
-    /// Sum of `S` across all active blocks (erg).
+    /// Unused in face mode (`0.0`).
     pub sum_s: f64,
-    /// Sum of `|S|` across all active blocks (erg).
+    /// Unused in face mode (`0.0`).
     pub sum_abs_s: f64,
-    /// Largest single-block `|S|` (erg).
+    /// Unused in face mode (`0.0`).
     pub max_block_abs_s: f64,
-    /// `[l..=r]` range of the block with `max_block_abs_s`.
+    /// Unused in face mode (`(0, 0)`).
     pub max_block_range: (usize, usize),
-    /// Number of connected mixed blocks evaluated.
+    /// Number of connected mixed blocks with at least one active face.
     pub active_blocks: usize,
-    /// Number of cells with `max_i |x_after - x_before| > 1e-15`.
+    /// Number of active interior faces evaluated.
     pub active_cells: usize,
     /// Inner EOS evaluations (`eval_zone_pt_raw`) executed for this call.
     pub eos_calls: u64,
-    /// Number of `s_before` evaluations skipped via `start_h` reuse.
+    /// Unused in face mode (`0`).
     pub start_h_hits: u64,
-    /// Number of active Form 2 cells evaluated in this call.
+    /// Number of Form 2 cells checked during flow construction.
     pub form2_cells: u64,
     /// Largest `m = 0.5 * (sum_p + sum_m)` observed across coupled cells.
     pub max_m: f64,
-    /// Largest `|sum_p - sum_m|` observed across active coupled cells.
+    /// Largest `|sum_p - sum_m|` observed across Form 2 cells.
     pub max_sum_dx_diff: f64,
     /// `m = 0.5 * (sum_p + sum_m)` at `max_sum_dx_diff`.
     pub max_sum_dx_m: f64,
     /// Zone index at `max_sum_dx_diff`.
     pub max_sum_dx_zone: usize,
-    /// Number of Form 2 cell evaluations with `|sum_p - sum_m| > 1.0e-9`.
+    /// Number of Form 2 cells with `|sum_p - sum_m| > 1.0e-9`.
     pub form2_sum_dx_over_1e9: u64,
     /// Largest `|sum_p - sum_m| / (f64::EPSILON * gross_flow)` over Form 2
     /// cells with `gross_flow > 0.0`.
@@ -508,17 +488,6 @@ pub struct MixHeatStats {
     pub max_sum_dx_over_ug_model: u64,
     /// Zone index at `max_sum_dx_over_ug`.
     pub max_sum_dx_over_ug_zone: usize,
-    /// Largest `|q(e) - q(e/2)|` relative diff when
-    /// `STAR_MIX_HEAT_CHECK_HALF_E=1`.
-    pub half_e_max_rel: f64,
-    /// Zone index at `half_e_max_rel`.
-    pub half_e_zone: usize,
-    /// Step size `e` at `half_e_max_rel`.
-    pub half_e_e: f64,
-    /// Mixing amplitude `m` at `half_e_max_rel`.
-    pub half_e_m: f64,
-    /// Number of Form 2 cells sampled by `STAR_MIX_HEAT_CHECK_HALF_E=1`.
-    pub half_e_samples: u64,
     /// Largest `|sum_j dm_j dx_j[i]| / sum_j dm_j |dx_j[i]|` across active
     /// blocks and species.
     pub max_cons_rel: f64,
@@ -543,8 +512,53 @@ pub struct MixHeatStats {
     pub cons_mblk_mass: f64,
     /// Number of block-species checks with `over_m > 1.0e-9`.
     pub block_cons_over_1e9: u64,
-    /// Number of tries retried due to [`MixHeatError::RoundingLimit`].
-    pub rounding_retries: u64,
+}
+
+/// One active interior face carrying nonzero net-zero species mass flow
+/// `J[k][i]` (`g s^-1`, positive outward across face `k` between outer cell
+/// `k - 1` and inner cell `k`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActiveFaceFlow {
+    /// Interior face index `k` (`l < k <= r`), between cell `k - 1` (outer)
+    /// and cell `k` (inner).
+    pub k: usize,
+    /// Mass-linear interpolation weight `w = dm[k] / (dm[k] + dm[k - 1])`
+    /// applied to outer cell `k - 1` (`1 - w` applies to inner cell `k`).
+    pub w: f64,
+    /// Outward positive mass flow magnitude `m = sum_{J > 0} J_i` (`g s^-1`).
+    pub m: f64,
+    /// Normalized outward species fractions `max(J_i, 0) / sum J_+` (sum 1).
+    pub c_pos: Vec<f64>,
+    /// Normalized inward species fractions `max(-J_i, 0) / sum J_-` (sum 1).
+    pub c_neg: Vec<f64>,
+    /// Mass-linear face composition `w * X[k-1] + (1 - w) * X[k]` on the
+    /// simplex.
+    pub x_f: Vec<f64>,
+}
+
+/// Cached per-try active face flows constructed once from mixing-only `dX`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FaceMixFlows {
+    /// Number of zones `nz` the face indices refer to.
+    pub nz: usize,
+    /// Active interior faces with `m > FACE_MIN_FLOW`.
+    pub faces: Vec<ActiveFaceFlow>,
+    /// Block- and Form-2-level diagnostics collected while building `faces`.
+    pub block_stats: MixHeatStats,
+}
+
+/// Exact face-level enthalpy-flux slopes (`erg s^-1`) for one active interior
+/// face `k`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FaceMixSlope {
+    /// Interior face index `k` (`l < k <= r`).
+    pub k: usize,
+    /// Mass-linear weight `w = dm[k] / (dm[k] + dm[k - 1])` on cell `k - 1`.
+    pub w: f64,
+    /// `dE_k / d ln T_f` at fixed `P_f` (`erg s^-1`).
+    pub de_dln_t: f64,
+    /// `dE_k / d ln P_f` at fixed `T_f` (`erg s^-1`).
+    pub de_dln_p: f64,
 }
 
 /// Normalizes a composition vector onto the simplex (`x >= 0, sum x == 1`).
@@ -613,15 +627,6 @@ pub fn build_mix_blocks_pure(
 }
 
 /// Records connected mixed blocks from a coupled burn+mix solve (`compose.rs`).
-///
-/// Matches the residual `y - y0a - dt_r * f_burn = mix`:
-/// - For `alone[k]` cells (including `op_split` cells), `x_before = A * y0`,
-///   `x_after = A * y`, `dx_mix = None` (the unchanged path).
-/// - For coupled burning cells (`!alone[k]`), stores the unclipped, unrescaled
-///   mixing increment `dx_mix = Some(A * (y - y0a - dt_r * f_burn))` alongside
-///   `x_after = A * y` (normalized onto the simplex), leaving `x_before` empty
-///   so nuclear burning never enters `q_k` and no negative mass fractions are
-///   ever clipped/rescaled.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn build_mix_blocks_coupled(
@@ -707,7 +712,7 @@ pub fn build_mix_blocks_coupled(
                 mc.push(Some(m_val));
                 gf.push(gross_flow.get(cell).copied().unwrap_or(0.0));
                 if neg_clipped_of(&before) <= FORM2_NEG_CLIP_THRESHOLD {
-                    // Form 1: the unchanged path, bit-for-bit identical.
+                    // Form 1: preserve normalized before/after and raw dx.
                     normalize_simplex(&mut before);
                     normalize_simplex(&mut after);
                     xb.push(before);
@@ -778,9 +783,13 @@ pub struct PtState {
     pub e: f64,
     /// Specific heat at constant pressure `c_P` (erg g^-1 K^-1).
     pub cp: f64,
+    /// `d ln P / d ln rho` at fixed `(T, X)`.
+    pub chi_rho: f64,
+    /// `d ln P / d ln T` at fixed `(rho, X)`.
+    pub chi_t: f64,
 }
 
-/// Evaluates `(ln_p, d_lnp_dlnrho, e, cp)` for one zone via `eos.fast()`, or
+/// Evaluates `(ln_p, chi_rho, chi_t, e, cp)` for one zone via `eos.fast()`, or
 /// via `Provider::<Exact>::eval_batch` when `eos.fast()` is unavailable.
 pub(crate) fn eval_zone_pt_raw(
     eos: &OracleEos,
@@ -788,11 +797,17 @@ pub(crate) fn eval_zone_pt_raw(
     ln_t: f64,
     xa: &[f64],
     zone: usize,
-) -> Result<(f64, f64, f64, f64), MicroError> {
+) -> Result<(f64, f64, f64, f64, f64), MicroError> {
     if let Some(fast) = eos.fast() {
         let z = fast.eval_zone(ln_rho, ln_t, xa, zone)?;
         let (fields, _) = finish_zone(&z, ln_rho, ln_t, xa);
-        return Ok((fields[0][0], fields[0][1], fields[1][0], fields[4][0]));
+        return Ok((
+            fields[0][0],
+            fields[0][1],
+            fields[0][2],
+            fields[1][0],
+            fields[4][0],
+        ));
     }
     let mut x = SpeciesMajor::zeros(xa.len(), 1);
     for (s, &v) in xa.iter().enumerate() {
@@ -820,14 +835,16 @@ pub(crate) fn eval_zone_pt_raw(
     Ok((
         out.ln_p.val[0],
         out.ln_p.d_ln_rho[0],
+        out.ln_p.d_ln_t[0],
         out.e.val[0],
         out.cp.val[0],
     ))
 }
 
-/// Evaluates specific enthalpy `h = e + P / rho` (erg g^-1) and the converged
-/// `ln_rho` at fixed total pressure `ln_p_f`, temperature `ln_t_f`, and
-/// composition `xa` using the run's own [`OracleEos`].
+/// Evaluates specific enthalpy `h = e + P / rho` (erg g^-1), converged
+/// `ln_rho`, `cp`, `chi_rho`, and `chi_t` at fixed total pressure `ln_p_f`,
+/// temperature `ln_t_f`, and composition `xa` using the run's own
+/// [`OracleEos`].
 ///
 /// # Errors
 ///
@@ -874,9 +891,13 @@ fn eval_h_at_pt_counted(
     let mut last_err = String::new();
     for iter in 0..PT_TOTAL_ITERS {
         *eos_calls += 1;
-        let (ln_p, d_lnp_dlnrho, e, cp) =
+        let (ln_p, d_lnp_dlnrho, d_lnp_dlnt, e, cp) =
             eval_zone_pt_raw(eos, ln_rho, ln_t_f, xa, zone)?;
-        if !(ln_p.is_finite() && e.is_finite() && d_lnp_dlnrho.is_finite()) {
+        if !(ln_p.is_finite()
+            && e.is_finite()
+            && d_lnp_dlnrho.is_finite()
+            && d_lnp_dlnt.is_finite())
+        {
             return Err(MicroError::Oracle {
                 provider: "mix-heat",
                 message: format!("non-finite EOS state at zone {zone}"),
@@ -885,7 +906,14 @@ fn eval_h_at_pt_counted(
         let f = ln_p - ln_p_f;
         if f.abs() <= PT_TOL {
             let h = e + Exact::exp(ln_p - ln_rho);
-            return Ok(PtState { h, ln_rho, e, cp });
+            return Ok(PtState {
+                h,
+                ln_rho,
+                e,
+                cp,
+                chi_rho: d_lnp_dlnrho,
+                chi_t: d_lnp_dlnt,
+            });
         }
         if f < 0.0 {
             lo = Some((ln_rho, f));
@@ -915,7 +943,14 @@ fn eval_h_at_pt_counted(
         }
         if step.abs() <= 1.0e-14 * ln_rho.abs().max(1.0) {
             let h = e + Exact::exp(ln_p - ln_rho);
-            return Ok(PtState { h, ln_rho, e, cp });
+            return Ok(PtState {
+                h,
+                ln_rho,
+                e,
+                cp,
+                chi_rho: d_lnp_dlnrho,
+                chi_t: d_lnp_dlnt,
+            });
         }
         last_err = format!(
             "|ln_p - ln_p_f| = {:.3e} at ln_rho = {ln_rho:.8}",
@@ -931,109 +966,21 @@ fn eval_h_at_pt_counted(
     })
 }
 
-/// Minimum per-cell composition change (`max_j |x_after - x_before|`) for
-/// which D2 evaluates mixing enthalpy (drops pure floating-point dust).
-pub const MIX_HEAT_MIN_DX: f64 = 1.0e-15;
-
-/// Optional cached start-of-step `(h_before, cp_before)` for a cell `k`
-/// when `!has_mass_map && !kept_eos_start[k] && x_before == x_start`
-/// (skips the first `eval_h_at_pt` call cleanly).
-pub type StartHSlice<'a> = &'a [Option<(f64, f64)>];
-
-/// Computes per-cell D2 block-conserving mixing enthalpy rates (erg s^-1,
-/// exact zero sum per block) from `blocks` at each cell's own start-of-step
-/// `(ln_p_start[k], ln_t_start[k])`.
-///
-/// # Errors
-///
-/// Propagates EOS failures from [`eval_h_at_pt`].
-#[allow(clippy::too_many_arguments)]
-pub fn compute_mix_heat(
-    eos: &OracleEos,
-    dm: &[f64],
-    dt: f64,
-    ln_p_start: &[f64],
-    ln_t_start: &[f64],
-    ln_rho_start: &[f64],
-    cp_start: &[f64],
-    blocks: &MixBlocks,
-) -> Result<(Vec<f64>, MixHeatStats), MixHeatError> {
-    compute_mix_heat_with_start(
-        eos,
-        dm,
-        dt,
-        ln_p_start,
-        ln_t_start,
-        ln_rho_start,
-        cp_start,
-        None,
-        blocks,
-    )
-}
-
-/// Evaluates Form 2 mixing enthalpy change per unit mass `(m / e) * (h_p - h_m)`
-/// using non-negative normalized positive/negative increments `Dp` and `Dm`:
-/// `xp = (1 - e) * xa + e * Dp`, `xm = (1 - e) * xa + e * Dm`, with
-/// `e = min(m, 0.01)` and exact 2 EOS calls per cell (plus 2 diagnostic calls
-/// when `STAR_MIX_HEAT_CHECK_HALF_E=1`).
-#[allow(clippy::too_many_arguments)]
-fn eval_dh_dx_form2(
-    eos: &OracleEos,
-    ln_p_f: f64,
-    ln_t_f: f64,
-    xa: &[f64],
+/// Validates Form 2's unclipped `dx_mix` increment against its rounding limit
+/// and updates `stats`.
+fn validate_form2_dx_mix(
+    xa_len: usize,
     dx_mix: &[f64],
-    ln_rho_seed: f64,
-    dm_k: f64,
     zone: usize,
     gross_flow: f64,
-    check_half_e: bool,
     stats: &mut MixHeatStats,
-) -> Result<(f64, f64), MixHeatError> {
-    eval_dh_dx_form2_with(
-        xa,
-        dx_mix,
-        dm_k,
-        zone,
-        gross_flow,
-        check_half_e,
-        stats,
-        |x, calls| {
-            let s = eval_h_at_pt_counted(
-                eos,
-                ln_p_f,
-                ln_t_f,
-                x,
-                ln_rho_seed,
-                zone,
-                calls,
-            )?;
-            Ok((s.h, s.cp))
-        },
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn eval_dh_dx_form2_with<F>(
-    xa: &[f64],
-    dx_mix: &[f64],
-    dm_k: f64,
-    zone: usize,
-    gross_flow: f64,
-    check_half_e: bool,
-    stats: &mut MixHeatStats,
-    mut eval_h: F,
-) -> Result<(f64, f64), MixHeatError>
-where
-    F: FnMut(&[f64], &mut u64) -> Result<(f64, f64), MicroError>,
-{
-    if xa.len() != dx_mix.len() {
+) -> Result<(), MixHeatError> {
+    if xa_len != dx_mix.len() {
         return Err(MixHeatError::Fatal(MicroError::Oracle {
             provider: "mix-heat",
             message: format!(
-                "form2 dx_mix length {} != x_after length {} at zone {zone}",
-                dx_mix.len(),
-                xa.len()
+                "form2 dx_mix length {} != x_after length {xa_len} at zone {zone}",
+                dx_mix.len()
             ),
         }));
     }
@@ -1046,7 +993,6 @@ where
             ),
         }));
     }
-    let n_sp = xa.len();
     let mut sum_p = 0.0_f64;
     let mut sum_m = 0.0_f64;
     for &d in dx_mix {
@@ -1120,271 +1066,358 @@ where
         stats.max_sum_dx_m = m;
         stats.max_sum_dx_zone = zone;
     }
-
-    let e = m.min(FORM2_MAX_E);
-    let mut xp = vec![0.0_f64; n_sp];
-    let mut xm = vec![0.0_f64; n_sp];
-    let eval_at = |step_e: f64,
-                   x_p: &mut [f64],
-                   x_m: &mut [f64],
-                   calls: &mut u64,
-                   ev: &mut F|
-     -> Result<(f64, f64, f64), MicroError> {
-        let one_minus_e = 1.0 - step_e;
-        for i in 0..n_sp {
-            let d = dx_mix[i];
-            let dp = if d > 0.0 { d / sum_p } else { 0.0 };
-            let dm_i = if d < 0.0 { (-d) / sum_m } else { 0.0 };
-            x_p[i] = one_minus_e * xa[i] + step_e * dp;
-            x_m[i] = one_minus_e * xa[i] + step_e * dm_i;
-        }
-        let (hp_h, hp_cp) = ev(x_p, calls)?;
-        let (hm_h, hm_cp) = ev(x_m, calls)?;
-        let dh = (m / step_e) * (hp_h - hm_h);
-        let cp = 0.5 * (hp_cp + hm_cp);
-        Ok((dh, cp, hp_h.abs().max(hm_h.abs())))
-    };
-
-    let (dh, cp_avg, h_max) =
-        eval_at(e, &mut xp, &mut xm, &mut stats.eos_calls, &mut eval_h)?;
-    if check_half_e {
-        let (dh2, _, h_max2) = eval_at(
-            0.5 * e,
-            &mut xp,
-            &mut xm,
-            &mut stats.eos_calls,
-            &mut eval_h,
-        )?;
-        let q1 = dm_k * dh;
-        let q2 = dm_k * dh2;
-        let denom = q1
-            .abs()
-            .max(q2.abs())
-            .max(1.0e-30 * dm_k * h_max.max(h_max2));
-        let rel = if denom > 0.0 {
-            (q1 - q2).abs() / denom
-        } else {
-            0.0
-        };
-        stats.half_e_samples += 1;
-        if rel > stats.half_e_max_rel {
-            stats.half_e_max_rel = rel;
-            stats.half_e_zone = zone;
-            stats.half_e_e = e;
-            stats.half_e_m = m;
-        }
-    }
-    Ok((dh, cp_avg))
+    stats.form2_cells += 1;
+    Ok(())
 }
 
-/// As [`compute_mix_heat`], optionally reusing pre-evaluated start-of-step
-/// `(h_before, cp_before)` entries from `start_h` to skip the first
-/// `eval_h_at_pt` call on cells whose start state already matches `x_before`.
+/// Builds cached active interior face mass flows `J[k][i]` (`g s^-1`, positive
+/// outward) from mixing-only `dX` in `blocks`.
+///
+/// Enforces:
+/// - Form 2 `|sum_p - sum_m| <= raw_tol <= FORM2_SUM_DX_HARD_CAP` (retryable
+///   only when `raw_tol > FORM2_SUM_DX_HARD_CAP`),
+/// - block matter conservation `|sum_k dm_k dX_k[i]| / block_mass <= 1e-9`,
+/// - per-cell flow conservation `|(J[k+1][i] - J[k][i]) * dt - dm_k dX_k[i]|`
+///   for `k = l..=r-1` (the residual left in cell `r` is the block error),
+/// - zero net mass on every interior face via `J[k][i] -= X_f[i] * sum_j J[k][j]`.
 ///
 /// # Errors
 ///
-/// Propagates EOS failures from [`eval_h_at_pt`].
-#[allow(clippy::too_many_arguments)]
-pub fn compute_mix_heat_with_start(
-    eos: &OracleEos,
+/// Returns [`MixHeatError`] if any guard fails.
+pub fn build_face_mix_flows(
     dm: &[f64],
     dt: f64,
-    ln_p_start: &[f64],
-    ln_t_start: &[f64],
-    ln_rho_start: &[f64],
-    cp_start: &[f64],
-    start_h: Option<StartHSlice<'_>>,
     blocks: &MixBlocks,
-) -> Result<(Vec<f64>, MixHeatStats), MixHeatError> {
+) -> Result<FaceMixFlows, MixHeatError> {
     let nz = dm.len();
-    let mut out = vec![0.0_f64; nz];
     let mut stats = MixHeatStats::default();
+    let mut faces = Vec::new();
     if blocks.nz != nz
         || blocks.blocks.is_empty()
         || !(dt > 0.0 && dt.is_finite())
     {
-        return Ok((out, stats));
+        return Ok(FaceMixFlows {
+            nz,
+            faces,
+            block_stats: stats,
+        });
     }
     for b in &blocks.blocks {
         if b.r <= b.l || b.r >= nz {
             continue;
         }
         let len = b.r - b.l + 1;
-        let mut q = vec![0.0_f64; len];
-        let mut wt = vec![0.0_f64; len];
-        let mut any_active = false;
+        let n_sp = b.x_after.first().map_or(0, Vec::len);
+        if n_sp == 0 {
+            continue;
+        }
+        // Extract mixing-only dX[j][i] and validate Form 2 cells.
+        let mut dxs: Vec<Vec<f64>> = Vec::with_capacity(len);
+        let mut has_form2 = false;
         for j in 0..len {
             let k = b.l + j;
-            let xa = &b.x_after[j];
-            let t_k = Exact::exp(ln_t_start[k]);
-            let mut cp_k = cp_start.get(k).copied().unwrap_or(0.0);
             if let Some(Some(mv)) = b.m_coupled.get(j) {
                 if *mv > stats.max_m {
                     stats.max_m = *mv;
                 }
             }
-            if let Some(Some(dx_mix)) = b.dx_mix.get(j) {
-                let max_dx =
-                    dx_mix.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
-                if max_dx > MIX_HEAT_MIN_DX {
+            let dx_slice: Vec<f64> = if let Some(Some(d)) = b.dx_mix.get(j) {
+                let max_dx = d.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+                if max_dx > 0.0 {
                     let gross_k = b.gross_flow.get(j).copied().unwrap_or(0.0);
-                    let (dh, cp_c) = eval_dh_dx_form2(
-                        eos,
-                        ln_p_start[k],
-                        ln_t_start[k],
-                        xa,
-                        dx_mix,
-                        ln_rho_start[k],
-                        dm[k],
+                    validate_form2_dx_mix(
+                        b.x_after[j].len(),
+                        d,
                         k,
                         gross_k,
-                        check_half_e_enabled(),
                         &mut stats,
                     )?;
-                    q[j] = dm[k] * dh;
-                    cp_k = cp_c;
-                    any_active = true;
-                    stats.active_cells += 1;
-                    stats.form2_cells += 1;
+                    has_form2 = true;
                 }
+                d.clone()
+            } else if let Some(Some(d)) = b.dx_raw.get(j) {
+                d.clone()
             } else {
-                let xb = &b.x_before[j];
-                let max_dx = xb
+                b.x_after[j]
                     .iter()
-                    .zip(xa)
-                    .map(|(&u, &v)| (v - u).abs())
-                    .fold(0.0_f64, f64::max);
-                if max_dx > MIX_HEAT_MIN_DX {
-                    let (h_before, cp_b, seed_ln_rho) = match start_h
-                        .and_then(|sh| sh.get(k).copied().flatten())
-                    {
-                        Some((hb, cpb)) => {
-                            stats.start_h_hits += 1;
-                            (hb, cpb, ln_rho_start[k])
-                        }
-                        None => {
-                            let s_before = eval_h_at_pt_counted(
-                                eos,
-                                ln_p_start[k],
-                                ln_t_start[k],
-                                xb,
-                                ln_rho_start[k],
-                                k,
-                                &mut stats.eos_calls,
-                            )?;
-                            (s_before.h, s_before.cp, s_before.ln_rho)
-                        }
-                    };
-                    let s_after = eval_h_at_pt_counted(
-                        eos,
-                        ln_p_start[k],
-                        ln_t_start[k],
-                        xa,
-                        seed_ln_rho,
-                        k,
-                        &mut stats.eos_calls,
-                    )?;
-                    q[j] = dm[k] * (s_after.h - h_before);
-                    cp_k = cp_b;
-                    any_active = true;
-                    stats.active_cells += 1;
-                }
+                    .zip(&b.x_before[j])
+                    .map(|(&a, &b0)| a - b0)
+                    .collect()
+            };
+            if dx_slice.len() != n_sp || dx_slice.iter().any(|v| !v.is_finite())
+            {
+                return Err(MixHeatError::Fatal(MicroError::Oracle {
+                    provider: "mix-heat",
+                    message: format!(
+                        "invalid mixing dX at zone {k} (len {} != {n_sp} or non-finite)",
+                        dx_slice.len()
+                    ),
+                }));
             }
-            wt[j] = (dm[k] * cp_k.max(0.0) * t_k).max(0.0);
+            dxs.push(dx_slice);
         }
-        if !any_active {
+
+        // Permanent block-and-species matter-conservation audit and hard check.
+        let block_mass: f64 = (0..len).map(|j| dm[b.l + j]).sum();
+        if !(block_mass > 0.0 && block_mass.is_finite()) {
             continue;
         }
-        // Permanent block-and-species mass-conservation audit and hard check.
-        let n_sp = b.x_after.first().map_or(0, Vec::len);
-        if n_sp > 0 {
-            let block_mass: f64 = (0..len).map(|j| dm[b.l + j]).sum();
-            for i in 0..n_sp {
-                let mut sum_dm_dx = 0.0_f64;
-                let mut sum_dm_abs_dx = 0.0_f64;
-                for j in 0..len {
-                    let dm_k = dm[b.l + j];
-                    let dx_i = match b.dx_mix.get(j).and_then(Option::as_deref)
-                    {
-                        Some(d) => d[i],
-                        None => {
-                            match b.dx_raw.get(j).and_then(Option::as_deref) {
-                                Some(d) => d[i],
-                                None => b.x_after[j][i] - b.x_before[j][i],
-                            }
-                        }
-                    };
-                    sum_dm_dx += dm_k * dx_i;
-                    sum_dm_abs_dx += dm_k * dx_i.abs();
-                }
-                if block_mass > 0.0 {
-                    let over_m = sum_dm_dx.abs() / block_mass;
-                    if over_m > BLOCK_CONS_REL_TOL || !over_m.is_finite() {
-                        return Err(MixHeatError::Fatal(MicroError::Oracle {
-                            provider: "mix-heat",
-                            message: format!(
-                                "block matter-conservation violation in [{l}..={r}] species {i}: sum_dm_dx={sum_dm_dx:+.3e} block_mass={block_mass:.3e} rel={over_m:.3e} > {BLOCK_CONS_REL_TOL:.1e}",
-                                l = b.l,
-                                r = b.r,
-                            ),
-                        }));
-                    }
-                    if over_m > BLOCK_CONS_WARN_TOL {
-                        stats.block_cons_over_1e9 += 1;
-                    }
-                    if sum_dm_abs_dx >= CONS_REL_DUST_FLOOR * block_mass
-                        && sum_dm_abs_dx > 0.0
-                    {
-                        let rel = sum_dm_dx.abs() / sum_dm_abs_dx;
-                        if rel > stats.max_cons_rel {
-                            stats.max_cons_rel = rel;
-                            stats.cons_rel_block = (b.l, b.r);
-                            stats.cons_rel_sp = i;
-                            stats.cons_rel_sum_dm_dx = sum_dm_dx;
-                            stats.cons_rel_sum_dm_abs_dx = sum_dm_abs_dx;
-                        }
-                    }
-                    if over_m > stats.max_cons_over_mblk {
-                        stats.max_cons_over_mblk = over_m;
-                        stats.cons_mblk_block = (b.l, b.r);
-                        stats.cons_mblk_sp = i;
-                        stats.cons_mblk_sum_dm_dx = sum_dm_dx;
-                        stats.cons_mblk_mass = block_mass;
-                    }
+        for i in 0..n_sp {
+            let mut sum_dm_dx = 0.0_f64;
+            let mut sum_dm_abs_dx = 0.0_f64;
+            for j in 0..len {
+                let dm_k = dm[b.l + j];
+                let dx_i = dxs[j][i];
+                sum_dm_dx += dm_k * dx_i;
+                sum_dm_abs_dx += dm_k * dx_i.abs();
+            }
+            let over_m = sum_dm_dx.abs() / block_mass;
+            if over_m > BLOCK_CONS_REL_TOL || !over_m.is_finite() {
+                return Err(MixHeatError::Fatal(MicroError::Oracle {
+                    provider: "mix-heat",
+                    message: format!(
+                        "block matter-conservation violation in [{l}..={r}] species {i}: sum_dm_dx={sum_dm_dx:+.3e} block_mass={block_mass:.3e} rel={over_m:.3e} > {BLOCK_CONS_REL_TOL:.1e}",
+                        l = b.l,
+                        r = b.r,
+                    ),
+                }));
+            }
+            if over_m > BLOCK_CONS_WARN_TOL {
+                stats.block_cons_over_1e9 += 1;
+            }
+            if sum_dm_abs_dx >= CONS_REL_DUST_FLOOR * block_mass
+                && sum_dm_abs_dx > 0.0
+            {
+                let rel = sum_dm_dx.abs() / sum_dm_abs_dx;
+                if rel > stats.max_cons_rel {
+                    stats.max_cons_rel = rel;
+                    stats.cons_rel_block = (b.l, b.r);
+                    stats.cons_rel_sp = i;
+                    stats.cons_rel_sum_dm_dx = sum_dm_dx;
+                    stats.cons_rel_sum_dm_abs_dx = sum_dm_abs_dx;
                 }
             }
-        }
-        let s_blk: f64 = q.iter().sum();
-        let w_tot: f64 = wt.iter().sum();
-        let (mut k_max_j, mut w_max) = (0usize, -1.0_f64);
-        for (j, &wj) in wt.iter().enumerate() {
-            if wj > w_max {
-                w_max = wj;
-                k_max_j = j;
+            if over_m > stats.max_cons_over_mblk {
+                stats.max_cons_over_mblk = over_m;
+                stats.cons_mblk_block = (b.l, b.r);
+                stats.cons_mblk_sp = i;
+                stats.cons_mblk_sum_dm_dx = sum_dm_dx;
+                stats.cons_mblk_mass = block_mass;
             }
         }
-        let mut blk_sum = 0.0_f64;
-        for j in 0..len {
+
+        // Accumulate outward species mass flow J[face][i] (g s^-1) from outer
+        // face l (J = 0) to inner face r (J[r+1] = 0).
+        let mut j_cur = vec![0.0_f64; n_sp];
+        let mut j_next = vec![0.0_f64; n_sp];
+        let mut blk_has_active_face = false;
+        let net_tol = if has_form2 {
+            FORM2_SUM_DX_HARD_CAP
+        } else {
+            BLOCK_CONS_REL_TOL
+        };
+        for j in 0..(len - 1) {
             let k = b.l + j;
-            let share = if w_tot > 0.0 {
-                wt[j] / w_tot
-            } else {
-                1.0 / len as f64
-            };
-            let rate = (q[j] - share * s_blk) / dt;
-            out[k] = rate;
-            blk_sum += rate;
+            let face_k = k + 1;
+            let dm_k = dm[k];
+            let dm_in = dm[face_k];
+            for i in 0..n_sp {
+                let d_g = dm_k * dxs[j][i];
+                let jn = j_cur[i] + d_g / dt;
+                // Per-cell flow conservation check on k = l..=r-1.
+                let err = (jn - j_cur[i]) * dt - d_g;
+                let scale =
+                    dm_k.max((j_cur[i].abs() + jn.abs()) * dt + d_g.abs());
+                if !err.is_finite()
+                    || err.abs() > FACE_FLOW_CELL_CONS_TOL * scale
+                {
+                    return Err(MixHeatError::Fatal(MicroError::Oracle {
+                        provider: "mix-heat",
+                        message: format!(
+                            "per-cell flow conservation violation at zone {k} species {i}: err={err:+.3e} scale={scale:.3e}"
+                        ),
+                    }));
+                }
+                j_next[i] = jn;
+            }
+
+            // Mass-linear face composition (larger weight to smaller cell k).
+            let w = dm_in / (dm_in + dm_k);
+            let omw = 1.0 - w;
+            let mut x_f = vec![0.0_f64; n_sp];
+            for i in 0..n_sp {
+                x_f[i] = w * b.x_after[j][i] + omw * b.x_after[j + 1][i];
+            }
+            normalize_simplex(&mut x_f);
+
+            // Check net mass flow before projecting onto zero net mass.
+            let net_j: f64 = j_next.iter().sum();
+            let net_rel = net_j.abs() * dt / block_mass;
+            if !net_rel.is_finite() || net_rel > net_tol {
+                return Err(MixHeatError::Fatal(MicroError::Oracle {
+                    provider: "mix-heat",
+                    message: format!(
+                        "face net mass flow violation at face {face_k} in [{l}..={r}]: net_rel={net_rel:.3e} > {net_tol:.1e}",
+                        l = b.l,
+                        r = b.r,
+                    ),
+                }));
+            }
+
+            let mut m_pos = 0.0_f64;
+            let mut m_neg = 0.0_f64;
+            let mut c_pos = vec![0.0_f64; n_sp];
+            let mut c_neg = vec![0.0_f64; n_sp];
+            for i in 0..n_sp {
+                let jp = j_next[i] - x_f[i] * net_j;
+                if jp > 0.0 {
+                    m_pos += jp;
+                    c_pos[i] = jp;
+                } else if jp < 0.0 {
+                    let v = -jp;
+                    m_neg += v;
+                    c_neg[i] = v;
+                }
+            }
+            if m_pos > FACE_MIN_FLOW && m_neg > FACE_MIN_FLOW {
+                for v in &mut c_pos {
+                    *v /= m_pos;
+                }
+                for v in &mut c_neg {
+                    *v /= m_neg;
+                }
+                let m = 0.5 * (m_pos + m_neg);
+                faces.push(ActiveFaceFlow {
+                    k: face_k,
+                    w,
+                    m,
+                    c_pos,
+                    c_neg,
+                    x_f,
+                });
+                blk_has_active_face = true;
+            }
+            std::mem::swap(&mut j_cur, &mut j_next);
         }
-        out[b.l + k_max_j] -= blk_sum;
-        stats.sum_s += s_blk;
-        stats.sum_abs_s += s_blk.abs();
-        stats.active_blocks += 1;
-        if s_blk.abs() > stats.max_block_abs_s {
-            stats.max_block_abs_s = s_blk.abs();
-            stats.max_block_range = (b.l, b.r);
+        if blk_has_active_face {
+            stats.active_blocks += 1;
         }
     }
-    Ok((out, stats))
+    Ok(FaceMixFlows {
+        nz,
+        faces,
+        block_stats: stats,
+    })
+}
+
+/// Evaluates per-cell face-flux heating rates `mix_heat[k] = E_{k+1} - E_k`
+/// (`erg s^-1`, exact zero sum per block by telescoping) and exact face slopes
+/// `(dE_k / d ln T_f, dE_k / d ln P_f)` at the current iterate
+/// `(ln_p, ln_t, ln_rho)`.
+///
+/// # Errors
+///
+/// Returns [`MicroError`] if an EOS evaluation fails or produces non-finite or
+/// non-positive `chi_rho`.
+pub fn compute_face_mix_heat(
+    eos: &OracleEos,
+    flows: &FaceMixFlows,
+    ln_p: &[f64],
+    ln_t: &[f64],
+    ln_rho: &[f64],
+) -> Result<(Vec<f64>, Vec<FaceMixSlope>, MixHeatStats), MicroError> {
+    let nz = flows.nz;
+    let mut out = vec![0.0_f64; nz];
+    let mut slopes = Vec::with_capacity(flows.faces.len());
+    let mut stats = flows.block_stats.clone();
+    stats.eos_calls = 0;
+    stats.active_cells = 0;
+    if flows.faces.is_empty() {
+        return Ok((out, slopes, stats));
+    }
+    let e = FACE_HEAT_STEP_E;
+    let one_minus_e = 1.0 - e;
+    let mut x_p = Vec::new();
+    let mut x_m = Vec::new();
+    for f in &flows.faces {
+        let k = f.k;
+        if k == 0 || k >= nz {
+            continue;
+        }
+        let n_sp = f.x_f.len();
+        x_p.resize(n_sp, 0.0);
+        x_m.resize(n_sp, 0.0);
+        for i in 0..n_sp {
+            let base = one_minus_e * f.x_f[i];
+            x_p[i] = base + e * f.c_pos[i];
+            x_m[i] = base + e * f.c_neg[i];
+        }
+        let w = f.w;
+        let omw = 1.0 - w;
+        let ln_t_f = w * ln_t[k - 1] + omw * ln_t[k];
+        let ln_p_f = w * ln_p[k - 1] + omw * ln_p[k];
+        let ln_rho_seed = w * ln_rho[k - 1] + omw * ln_rho[k];
+        let s_p = eval_h_at_pt_counted(
+            eos,
+            ln_p_f,
+            ln_t_f,
+            &x_p,
+            ln_rho_seed,
+            k,
+            &mut stats.eos_calls,
+        )?;
+        let s_m = eval_h_at_pt_counted(
+            eos,
+            ln_p_f,
+            ln_t_f,
+            &x_m,
+            ln_rho_seed,
+            k,
+            &mut stats.eos_calls,
+        )?;
+        if !(s_p.chi_rho > 0.0
+            && s_m.chi_rho > 0.0
+            && s_p.chi_rho.is_finite()
+            && s_m.chi_rho.is_finite()
+            && s_p.chi_t.is_finite()
+            && s_m.chi_t.is_finite())
+        {
+            return Err(MicroError::Oracle {
+                provider: "mix-heat",
+                message: format!(
+                    "invalid face EOS slope at face {k}: chi_rho=({}, {}), chi_t=({}, {})",
+                    s_p.chi_rho, s_m.chi_rho, s_p.chi_t, s_m.chi_t
+                ),
+            });
+        }
+        let scale = f.m / e;
+        let e_k = scale * (s_p.h - s_m.h);
+        let de_dln_t = scale * Exact::exp(ln_t_f) * (s_p.cp - s_m.cp);
+        let pr_p = Exact::exp(ln_p_f - s_p.ln_rho);
+        let pr_m = Exact::exp(ln_p_f - s_m.ln_rho);
+        let de_dln_p = scale
+            * (pr_p * (1.0 - s_p.chi_t / s_p.chi_rho)
+                - pr_m * (1.0 - s_m.chi_t / s_m.chi_rho));
+        if !(e_k.is_finite() && de_dln_t.is_finite() && de_dln_p.is_finite()) {
+            return Err(MicroError::Oracle {
+                provider: "mix-heat",
+                message: format!(
+                    "non-finite face flux/slope at face {k}: E={e_k:e} dT={de_dln_t:e} dP={de_dln_p:e}"
+                ),
+            });
+        }
+        // Cell k - 1 has inner face k (+E_k); cell k has outer face k (-E_k).
+        out[k - 1] += e_k;
+        out[k] -= e_k;
+        slopes.push(FaceMixSlope {
+            k,
+            w,
+            de_dln_t,
+            de_dln_p,
+        });
+        stats.active_cells += 1;
+    }
+    Ok((out, slopes, stats))
 }
 
 #[cfg(test)]
@@ -1402,83 +1435,116 @@ mod tests {
     }
 
     #[test]
-    fn two_cell_pure_c_fe_exact_without_s() {
-        let eos = make_eos(&["c12", "fe56"]);
-        let ln_t0 = 20.203_223_054_368;
-        let ln_rho0 = 20.172_572_101_862;
-        let (ln_p0, _, _, cp0) =
-            eval_zone_pt_raw(&eos, ln_rho0, ln_t0, &[1.0, 0.0], 0).unwrap();
-        let s_fe =
-            eval_h_at_pt(&eos, ln_p0, ln_t0, &[0.0, 1.0], ln_rho0, 1).unwrap();
-        let s_c =
-            eval_h_at_pt(&eos, ln_p0, ln_t0, &[1.0, 0.0], ln_rho0, 0).unwrap();
-        let dm = [1.0e23, 1.0e21];
-        let tot = dm[0] + dm[1];
-        let c_bar = dm[0] / tot;
-        let fe_bar = dm[1] / tot;
-        let s_bar =
-            eval_h_at_pt(&eos, ln_p0, ln_t0, &[c_bar, fe_bar], ln_rho0, 0)
-                .unwrap();
-        let dt = 0.05;
-        let blocks = build_mix_blocks_pure(
-            &[0.0, 1.0e32, 0.0],
-            2,
-            &[vec![1.0, 0.0], vec![0.0, 1.0]],
-            &[vec![c_bar, c_bar], vec![fe_bar, fe_bar]],
-        );
-        let (mh, stats) = compute_mix_heat(
-            &eos,
-            &dm,
-            dt,
-            &[ln_p0, ln_p0],
-            &[ln_t0, ln_t0],
-            &[ln_rho0, s_fe.ln_rho],
-            &[cp0, s_fe.cp],
-            &blocks,
-        )
-        .unwrap();
-        assert_eq!(stats.active_blocks, 1);
-        assert_eq!(stats.active_cells, 2);
-        // Without S, residual of dm * (h(X_after) - h(X_before)) / dt - q/dt == 0.
-        let q0 = dm[0] * (s_bar.h - s_c.h);
-        let q1 = dm[1] * (s_bar.h - s_fe.h);
-        let wt0 = dm[0] * s_c.cp * Exact::exp(ln_t0);
-        let wt1 = dm[1] * s_fe.cp * Exact::exp(ln_t0);
-        let s_blk = q0 + q1;
-        let res0 = (q0 - (wt0 / (wt0 + wt1)) * s_blk) / dt - mh[0];
-        let res1 = (q1 - (wt1 / (wt0 + wt1)) * s_blk) / dt - mh[1];
-        let scale = q0.abs().max(q1.abs()) / dt;
-        assert!(res0.abs() <= 1.0e-10 * scale, "res0={res0}");
-        assert!(res1.abs() <= 1.0e-10 * scale, "res1={res1}");
-        // Exact conservation with S included.
-        let sum_h = mh[0] + mh[1];
+    fn three_cell_box_leaves_tiny_flow_cell_unchanged() {
+        // Test (a): 3 cells (c12+o16 | o16 | si28), top cell tied only by a
+        // flow of 1e-20 of its mass. Its mix_heat must be <= 1e-15 of the
+        // others and |dT/T| <= 1e-10.
+        let eos = make_eos(&["c12", "o16", "si28"]);
+        let dm = [1.0e31_f64, 1.0e30, 1.0e30];
+        let ln_p = [5e22_f64.ln(), 1e23_f64.ln(), 1e24_f64.ln()];
+        let ln_t = [1.2e9_f64.ln(), 1.5e9_f64.ln(), 2.5e9_f64.ln()];
+        let xb = [
+            vec![0.3_f64, 0.7, 0.0],
+            vec![0.0, 1.0, 0.0],
+            vec![0.0, 0.0, 1.0],
+        ];
+        // Solve consistent start ln_rho at each cell's (P, T).
+        let mut ln_rho = [0.0_f64; 3];
+        let mut cp = [0.0_f64; 3];
+        for k in 0..3 {
+            let s = eval_h_at_pt(&eos, ln_p[k], ln_t[k], &xb[k], 14.0, k)
+                .expect("start eos");
+            ln_rho[k] = s.ln_rho;
+            cp[k] = s.cp;
+        }
+        // Tiny mass exchange across face 1 (1e11 g = 1e-20 * dm[0]) and full
+        // exchange across face 2 (1e30 g).
+        let dt = 1.0_f64;
+        let eps = 1.0e-20_f64;
+        let m_tiny = eps * dm[0];
+        let dx0 = [-0.3 * eps, 0.3 * eps, 0.0];
+        let dx2 = [0.0, 0.5, -0.5];
+        let mut dx1 = [0.0_f64; 3];
+        for i in 0..3 {
+            dx1[i] = -(dm[0] * dx0[i] + dm[2] * dx2[i]) / dm[1];
+        }
+        let xa: Vec<Vec<f64>> = (0..3)
+            .map(|k| {
+                let d = match k {
+                    0 => dx0,
+                    1 => dx1,
+                    _ => dx2,
+                };
+                xb[k].iter().zip(d).map(|(x, dv)| x + dv).collect()
+            })
+            .collect();
+        let blocks = MixBlocks {
+            nz: 3,
+            blocks: vec![MixBlock {
+                l: 0,
+                r: 2,
+                x_before: xb.to_vec(),
+                x_after: xa,
+                dx_mix: Vec::new(),
+                dx_raw: vec![
+                    Some(dx0.to_vec()),
+                    Some(dx1.to_vec()),
+                    Some(dx2.to_vec()),
+                ],
+                m_coupled: Vec::new(),
+                gross_flow: Vec::new(),
+            }],
+        };
+        let flows = build_face_mix_flows(&dm, dt, &blocks).expect("flows");
         assert!(
-            sum_h.abs() <= 1.0e-15 * mh[0].abs().max(mh[1].abs()),
-            "sum_h={sum_h}"
+            flows
+                .faces
+                .iter()
+                .any(|f| f.k == 1 && f.m > 0.0 && f.m <= m_tiny),
+            "tiny flow face must be retained: {:?}",
+            flows.faces.iter().map(|f| (f.k, f.m)).collect::<Vec<_>>()
         );
-        // Check pure C -> Fe heating sign: Fe cell receives positive heat.
-        assert!(mh[1] > 0.0 && mh[0] < 0.0);
+        let (mh, _, _) =
+            compute_face_mix_heat(&eos, &flows, &ln_p, &ln_t, &ln_rho)
+                .expect("face heat");
+        let max_other = mh[1].abs().max(mh[2].abs());
+        assert!(max_other > 0.0);
+        let ratio = mh[0].abs() / max_other;
+        assert!(
+            ratio <= 1.0e-15,
+            "tiny-flow cell ratio={ratio:e} > 1e-15 (mh={mh:?})"
+        );
+        let dt_over_t =
+            (mh[0] * dt / (dm[0] * cp[0] * Exact::exp(ln_t[0]))).abs();
+        assert!(
+            dt_over_t <= 1.0e-10,
+            "tiny-flow cell |dT/T|={dt_over_t:e} > 1e-10"
+        );
+        // Test (b): exact block sum == 0 with no correction cell.
+        let sum_mh: f64 = mh.iter().sum();
+        assert!(
+            sum_mh.abs() <= 1.0e-14 * max_other,
+            "block sum={sum_mh:e} max={max_other:e}"
+        );
     }
 
     #[test]
-    fn forty_cell_block_exact_on_every_cell_and_zero_sum() {
+    fn forty_cell_block_zero_sum_and_exact_telescoping() {
         let eos = make_eos(&["c12", "fe56"]);
         let n = 40usize;
         let mut dm = vec![0.0_f64; n];
         let mut ln_p = vec![0.0_f64; n];
         let mut ln_t = vec![0.0_f64; n];
         let mut ln_rho = vec![0.0_f64; n];
-        let mut cp = vec![0.0_f64; n];
         let mut xc0 = vec![0.0_f64; n];
         let mut xfe0 = vec![0.0_f64; n];
         for k in 0..n {
-            // Varying (T, P) across 40 cells with a flat-start Fe core and C cap.
             ln_t[k] = 20.15 + 0.002 * k as f64;
             ln_rho[k] = 20.10 + 0.004 * k as f64;
             dm[k] = if k < 20 { 5.0e22 } else { 5.0e21 };
             xc0[k] = if k < 20 { 0.85 } else { 0.05 };
             xfe0[k] = 1.0 - xc0[k];
-            let (p, _, _, c) = eval_zone_pt_raw(
+            let (p, _, _, _, _) = eval_zone_pt_raw(
                 &eos,
                 ln_rho[k],
                 ln_t[k],
@@ -1487,580 +1553,281 @@ mod tests {
             )
             .unwrap();
             ln_p[k] = p;
-            cp[k] = c;
         }
         let tot_m: f64 = dm.iter().sum();
         let c_bar: f64 =
             dm.iter().zip(&xc0).map(|(m, x)| m * x).sum::<f64>() / tot_m;
         let fe_bar = 1.0 - c_bar;
-        let xc1 = vec![c_bar; n];
-        let xfe1 = vec![fe_bar; n];
         let mut a = vec![1.0e32_f64; n + 1];
         a[0] = 0.0;
         a[n] = 0.0;
-        let dt = 1.0e-6;
         let blocks = build_mix_blocks_pure(
             &a,
             n,
-            &[xc0.clone(), xfe0.clone()],
-            &[xc1.clone(), xfe1.clone()],
+            &[xc0, xfe0],
+            &[vec![c_bar; n], vec![fe_bar; n]],
         );
-        assert_eq!(blocks.blocks.len(), 1);
-        let (mh, stats) = compute_mix_heat(
-            &eos, &dm, dt, &ln_p, &ln_t, &ln_rho, &cp, &blocks,
-        )
-        .unwrap();
+        let flows = build_face_mix_flows(&dm, 1.0e-6, &blocks).unwrap();
+        assert_eq!(flows.faces.len(), n - 1);
+        let (mh, slopes, stats) =
+            compute_face_mix_heat(&eos, &flows, &ln_p, &ln_t, &ln_rho).unwrap();
         assert_eq!(stats.active_blocks, 1);
-        assert_eq!(stats.active_cells, n);
-        let mut max_q = 0.0_f64;
-        let mut sum_q = 0.0_f64;
-        let mut wt = vec![0.0_f64; n];
-        let mut q = vec![0.0_f64; n];
-        for k in 0..n {
-            let sb = eval_h_at_pt(
-                &eos,
-                ln_p[k],
-                ln_t[k],
-                &[xc0[k], xfe0[k]],
-                ln_rho[k],
-                k,
-            )
-            .unwrap();
-            let sa = eval_h_at_pt(
-                &eos,
-                ln_p[k],
-                ln_t[k],
-                &[c_bar, fe_bar],
-                sb.ln_rho,
-                k,
-            )
-            .unwrap();
-            q[k] = dm[k] * (sa.h - sb.h);
-            wt[k] = dm[k] * sb.cp * Exact::exp(ln_t[k]);
-            max_q = max_q.max(q[k].abs());
-            sum_q += q[k];
-        }
-        let w_tot: f64 = wt.iter().sum();
-        for k in 0..n {
-            // Check cell residual against exact D2 formula (without S term).
-            let raw_res = q[k] / dt - (mh[k] + (wt[k] / w_tot) * sum_q / dt);
-            assert!(
-                raw_res.abs() <= 1.0e-10 * max_q / dt,
-                "cell {k} residual {raw_res}"
-            );
-        }
+        assert_eq!(stats.active_cells, n - 1);
+        assert_eq!(slopes.len(), n - 1);
         let max_mh = mh.iter().fold(0.0_f64, |acc, v| acc.max(v.abs()));
         let sum_mh: f64 = mh.iter().sum();
         assert!(
             sum_mh.abs() <= 1.0e-14 * max_mh,
-            "conservation violation: sum={sum_mh}, max={max_mh}"
+            "block sum={sum_mh:e} max={max_mh:e}"
         );
     }
 
     #[test]
-    fn zero_mixing_and_unchanged_cells_do_zero_work() {
-        let eos = make_eos(&["c12", "fe56"]);
-        let dm = [1.0e21, 1.0e21];
+    fn two_cell_o16_fe56_enthalpy_conserved_and_slopes_match_fd() {
+        // Test (c): two cells o16 | fe56 at 2e9 K, P = 1e24 dyn cm^-2, plus
+        // Test (d): face slopes dE/dlnTf and dE/dlnPf vs central FD <= 1e-3.
+        let eos = make_eos(&["o16", "fe56"]);
+        let ln_p0 = 1.0e24_f64.ln();
+        let ln_t0 = 2.0e9_f64.ln();
+        let dm = [1.0e30_f64, 1.0e30];
+        let x0 = [vec![1.0, 0.0], vec![0.0, 1.0]];
+        let s0 = eval_h_at_pt(&eos, ln_p0, ln_t0, &x0[0], 14.0, 0).unwrap();
+        let s1 = eval_h_at_pt(&eos, ln_p0, ln_t0, &x0[1], 14.0, 1).unwrap();
+        let h_tot_start = dm[0] * s0.h + dm[1] * s1.h;
+
+        // Solve exact equilibrium T_eq for the uniform 50/50 mix at P = 1e24.
+        let h_target = 0.5 * (s0.h + s1.h);
+        let x_eq = [0.5_f64, 0.5];
+        let mut ln_t_eq = ln_t0;
+        let mut ln_r_eq = 0.5 * (s0.ln_rho + s1.ln_rho);
+        for _ in 0..40 {
+            let st =
+                eval_h_at_pt(&eos, ln_p0, ln_t_eq, &x_eq, ln_r_eq, 0).unwrap();
+            ln_r_eq = st.ln_rho;
+            let d = (st.h - h_target) / (st.cp * Exact::exp(ln_t_eq));
+            ln_t_eq -= d;
+            if d.abs() < 1.0e-13 {
+                break;
+            }
+        }
+        let s_eq =
+            eval_h_at_pt(&eos, ln_p0, ln_t_eq, &x_eq, ln_r_eq, 0).unwrap();
+        let rel_h_eq =
+            ((dm[0] + dm[1]) * s_eq.h - h_tot_start).abs() / h_tot_start.abs();
+        assert!(rel_h_eq <= 1.0e-12, "eq enthalpy rel={rel_h_eq:e}");
+
+        // One-step exact conservation: sum_k (h_end_k - h_start_k) dm_k = sum_k mh_k dt = 0.
         let blocks = build_mix_blocks_pure(
-            &[0.0, 0.0, 0.0],
+            &[0.0, 1.0e36, 0.0],
             2,
             &[vec![1.0, 0.0], vec![0.0, 1.0]],
-            &[vec![1.0, 0.0], vec![0.0, 1.0]],
+            &[vec![0.5, 0.5], vec![0.5, 0.5]],
         );
-        assert!(blocks.blocks.is_empty());
-        let (mh, stats) = compute_mix_heat(
-            &eos,
-            &dm,
-            1.0,
-            &[50.0, 50.0],
-            &[20.0, 20.0],
-            &[20.0, 20.0],
-            &[1.0e8, 1.0e8],
-            &blocks,
-        )
-        .unwrap();
-        assert_eq!(stats.active_blocks, 0);
-        assert_eq!(mh, vec![0.0, 0.0]);
-    }
-
-    #[test]
-    fn dust_below_1e15_skips_eos_and_start_h_reuse_matches_eval_h_at_pt() {
-        let eos = make_eos(&["c12", "fe56"]);
-        let dm = [1.0e21, 1.0e21];
-        let ln_t = [20.19, 20.19];
-        let ln_rho = [20.20, 20.20];
-        let (p0, _, _, cp0) =
-            eval_zone_pt_raw(&eos, ln_rho[0], ln_t[0], &[0.8, 0.2], 0).unwrap();
-        let (p1, _, _, cp1) =
-            eval_zone_pt_raw(&eos, ln_rho[1], ln_t[1], &[0.2, 0.8], 1).unwrap();
-        let ln_p = [p0, p1];
-        let cp = [cp0, cp1];
-
-        // 1. max_dx = 0.5 * MIX_HEAT_MIN_DX must skip EOS work entirely
-        //    under both 1e-15 and 1e-12 thresholds.
-        let eps = 0.5 * MIX_HEAT_MIN_DX;
-        let dust_blocks = MixBlocks {
-            nz: 2,
-            blocks: vec![MixBlock {
-                l: 0,
-                r: 1,
-                x_before: vec![vec![0.8, 0.2], vec![0.2, 0.8]],
-                x_after: vec![
-                    vec![0.8 - eps, 0.2 + eps],
-                    vec![0.2 + eps, 0.8 - eps],
-                ],
-                dx_mix: Vec::new(),
-                dx_raw: Vec::new(),
-                m_coupled: Vec::new(),
-                gross_flow: Vec::new(),
-            }],
-        };
-        let (mh_dust, stats_dust) = compute_mix_heat(
-            &eos,
-            &dm,
-            1.0,
-            &ln_p,
-            &ln_t,
-            &ln_rho,
-            &cp,
-            &dust_blocks,
-        )
-        .unwrap();
-        assert_eq!(stats_dust.active_cells, 0);
-        assert_eq!(stats_dust.active_blocks, 0);
-        assert_eq!(stats_dust.eos_calls, 0);
-        assert_eq!(mh_dust, vec![0.0, 0.0]);
-
-        // 2. Reused start_h must match full eval_h_at_pt path to <= 1e-15 rel.
-        let real_blocks = MixBlocks {
-            nz: 2,
-            blocks: vec![MixBlock {
-                l: 0,
-                r: 1,
-                x_before: vec![vec![0.8, 0.2], vec![0.2, 0.8]],
-                x_after: vec![vec![0.5, 0.5], vec![0.5, 0.5]],
-                dx_mix: Vec::new(),
-                dx_raw: Vec::new(),
-                m_coupled: Vec::new(),
-                gross_flow: Vec::new(),
-            }],
-        };
-        let (mh_ref, stats_ref) = compute_mix_heat(
-            &eos,
-            &dm,
-            1.0,
-            &ln_p,
-            &ln_t,
-            &ln_rho,
-            &cp,
-            &real_blocks,
-        )
-        .unwrap();
-        let s0 =
-            eval_h_at_pt(&eos, ln_p[0], ln_t[0], &[0.8, 0.2], ln_rho[0], 0)
-                .unwrap();
-        let s1 =
-            eval_h_at_pt(&eos, ln_p[1], ln_t[1], &[0.2, 0.8], ln_rho[1], 1)
-                .unwrap();
-        let start_h = [Some((s0.h, s0.cp)), Some((s1.h, s1.cp))];
-        let (mh_reused, stats_reused) = compute_mix_heat_with_start(
-            &eos,
-            &dm,
-            1.0,
-            &ln_p,
-            &ln_t,
-            &ln_rho,
-            &cp,
-            Some(&start_h),
-            &real_blocks,
-        )
-        .unwrap();
-        assert_eq!(stats_reused.active_cells, stats_ref.active_cells);
-        assert_eq!(stats_reused.start_h_hits, 2);
-        assert!(stats_reused.eos_calls < stats_ref.eos_calls);
-        for k in 0..2 {
-            let scale = mh_ref[k].abs().max(1.0);
-            let rel = (mh_reused[k] - mh_ref[k]).abs() / scale;
-            assert!(
-                rel <= 1.0e-15,
-                "cell {k} start_h reuse mismatch: rel={rel:e} ref={:e} got={:e}",
-                mh_ref[k],
-                mh_reused[k]
-            );
-        }
-    }
-
-    #[test]
-    fn rad_dominated_true_slope_tail_converges_and_matches_bisection() {
-        // Radiation constant a_rad = 4 sigma_SB / c (erg cm^-3 K^-4).
-        const A_RAD: f64 = 7.565_723_25e-15;
-        let eos = make_eos(&["he4", "c12", "o16"]);
-        let ln_t = 12.06_f64;
-        let t = Exact::exp(ln_t);
-        let p_rad = (A_RAD / 3.0) * t * t * t * t;
-        let x_start = [0.20, 0.30, 0.50];
-        let x_after = [0.80, 0.10, 0.10];
-
-        // Target gas-pressure fractions beta = P_gas / P_tot = 1%, 2%, 5%.
-        for target_beta in [0.01_f64, 0.02, 0.05] {
-            let target_ln_p = (p_rad / (1.0 - target_beta)).ln();
-            // Bracket ln_rho for x_start via pure bisection to hit target_beta.
-            let mut r_lo = -24.0_f64;
-            let mut r_hi = -12.0_f64;
-            for _ in 0..80 {
-                let mid = 0.5 * (r_lo + r_hi);
-                let (lp, _, _, _) =
-                    eval_zone_pt_raw(&eos, mid, ln_t, &x_start, 0).unwrap();
-                if lp < target_ln_p {
-                    r_lo = mid;
-                } else {
-                    r_hi = mid;
-                }
-            }
-            let ln_rho_start = 0.5 * (r_lo + r_hi);
-            let (ln_p_f, chi_rho_s, _, _) =
-                eval_zone_pt_raw(&eos, ln_rho_start, ln_t, &x_start, 0)
-                    .unwrap();
-            let beta_actual = 1.0 - p_rad / Exact::exp(ln_p_f);
-            assert!(
-                (beta_actual - target_beta).abs() <= 0.1 * target_beta,
-                "beta mismatch: target={target_beta} actual={beta_actual} chi_rho={chi_rho_s}"
-            );
-
-            // Solve x_after at fixed (ln_p_f, ln_t) starting from ln_rho_start.
-            let got =
-                eval_h_at_pt(&eos, ln_p_f, ln_t, &x_after, ln_rho_start, 0)
-                    .unwrap();
-            let (ln_p_chk, _, _, _) =
-                eval_zone_pt_raw(&eos, got.ln_rho, ln_t, &x_after, 0).unwrap();
-            assert!(
-                (ln_p_chk - ln_p_f).abs() <= PT_TOL,
-                "beta={target_beta}: |ln_p - ln_p_f| = {:e} > {PT_TOL:e}",
-                (ln_p_chk - ln_p_f).abs()
-            );
-
-            // Independent pure bisection oracle for x_after.
-            let mut b_lo = got.ln_rho - 4.0;
-            let mut b_hi = got.ln_rho + 4.0;
-            let (lp_lo, _, _, _) =
-                eval_zone_pt_raw(&eos, b_lo, ln_t, &x_after, 0).unwrap();
-            let (lp_hi, _, _, _) =
-                eval_zone_pt_raw(&eos, b_hi, ln_t, &x_after, 0).unwrap();
-            assert!(lp_lo < ln_p_f && lp_hi > ln_p_f);
-            for _ in 0..80 {
-                let mid = 0.5 * (b_lo + b_hi);
-                let (lp, _, _, _) =
-                    eval_zone_pt_raw(&eos, mid, ln_t, &x_after, 0).unwrap();
-                if lp < ln_p_f {
-                    b_lo = mid;
-                } else {
-                    b_hi = mid;
-                }
-            }
-            let r_bis = 0.5 * (b_lo + b_hi);
-            let (lp_b, _, e_b, _) =
-                eval_zone_pt_raw(&eos, r_bis, ln_t, &x_after, 0).unwrap();
-            let h_bis = e_b + Exact::exp(lp_b - r_bis);
-            let rel_h = (got.h - h_bis).abs() / h_bis.abs().max(1.0);
-            assert!(
-                rel_h <= 1.0e-11,
-                "beta={target_beta}: h rel diff {rel_h:e} > 1e-11 (got={:e}, bis={:e})",
-                got.h,
-                h_bis
-            );
-        }
-    }
-
-    #[test]
-    fn form2_m100_linear_exact_second_order_zero_sum_tiny_x_and_imbalance_err()
-    {
-        let eos = make_eos(&["c12", "o16", "fe56"]);
-        let ln_t = 17.5_f64;
-        let ln_rho = 1.0_f64;
-        let xa0 = vec![0.50, 0.30, 0.20];
-        let xa1 = vec![0.40, 0.35, 0.25];
-        let (ln_p0, _, _, cp0) =
-            eval_zone_pt_raw(&eos, ln_rho, ln_t, &xa0, 0).unwrap();
-        let (ln_p1, _, _, cp1) =
-            eval_zone_pt_raw(&eos, ln_rho, ln_t, &xa1, 1).unwrap();
-        let dm = [2.0e29_f64, 1.5e29];
         let dt = 1.0_f64;
-
-        // 1. Ideal-gas linear mixture exact to <= 1e-10 for m = 100.
-        let dx_m100 = vec![-40.0_f64, 100.0, -60.0];
-        let h_sp = [3.1e16_f64, 2.4e16, 1.3e16];
-        let cp_sp = [2.5e9_f64, 2.1e9, 1.7e9];
-        let mut st_lin = MixHeatStats::default();
-        let (lin_dh, _) = eval_dh_dx_form2_with(
-            &xa0,
-            &dx_m100,
-            dm[0],
-            0,
-            0.0,
-            true,
-            &mut st_lin,
-            |x, calls| {
-                *calls += 1;
-                let h = x.iter().zip(&h_sp).map(|(a, b)| a * b).sum();
-                let cp = x.iter().zip(&cp_sp).map(|(a, b)| a * b).sum();
-                Ok((h, cp))
-            },
-        )
-        .unwrap();
-        let lin_exact: f64 =
-            dx_m100.iter().zip(&h_sp).map(|(a, b)| a * b).sum();
-        let rel_lin = (lin_dh - lin_exact).abs() / lin_exact.abs();
-        assert!(
-            rel_lin <= 1.0e-10,
-            "m=100 linear mismatch: rel={rel_lin:e} got={lin_dh:e} exact={lin_exact:e}"
-        );
-        assert_eq!(st_lin.half_e_samples, 1);
-        assert!(st_lin.half_e_max_rel <= 1.0e-10);
-
-        // 2. Real OracleEos Form 2 block sum zero (<= 1e-14), mass-conserving.
-        let scale = -(dm[0] / dm[1]);
-        let dx_opp: Vec<f64> = dx_m100.iter().map(|&d| scale * d).collect();
-        let m_opp = 0.5 * dx_opp.iter().map(|&d| d.abs()).sum::<f64>();
-        let blk = MixBlocks {
-            nz: 2,
-            blocks: vec![MixBlock {
-                l: 0,
-                r: 1,
-                x_before: vec![Vec::new(), Vec::new()],
-                x_after: vec![xa0.clone(), xa1.clone()],
-                dx_mix: vec![Some(dx_m100.clone()), Some(dx_opp)],
-                dx_raw: vec![None, None],
-                m_coupled: vec![Some(100.0), Some(m_opp)],
-                gross_flow: vec![0.0, 0.0],
-            }],
-        };
-        let (mh, st_blk) = compute_mix_heat(
+        let flows = build_face_mix_flows(&dm, dt, &blocks).unwrap();
+        let (mh, slopes, _) = compute_face_mix_heat(
             &eos,
-            &dm,
-            dt,
-            &[ln_p0, ln_p1],
-            &[ln_t, ln_t],
-            &[ln_rho, ln_rho],
-            &[cp0, cp1],
-            &blk,
-        )
-        .unwrap();
-        assert_eq!(st_blk.form2_cells, 2);
-        let max_mh = mh[0].abs().max(mh[1].abs());
-        assert!(
-            (mh[0] + mh[1]).abs() <= 1.0e-14 * max_mh,
-            "form2 block sum != 0: {}",
-            mh[0] + mh[1]
-        );
-
-        // 3. Small m agrees with Form 1 to 2nd order (halving m shrinks ~4x).
-        let base_dx = vec![0.008_f64, -0.005, -0.003];
-        let mut errs = Vec::new();
-        for fac in [1.0_f64, 0.5] {
-            let d: Vec<f64> = base_dx.iter().map(|v| v * fac).collect();
-            let xb: Vec<f64> =
-                xa0.iter().zip(&d).map(|(x, dv)| x - dv).collect();
-            let mut st_tmp = MixHeatStats::default();
-            let (dh2, _) = eval_dh_dx_form2(
-                &eos,
-                ln_p0,
-                ln_t,
-                &xa0,
-                &d,
-                ln_rho,
-                dm[0],
-                0,
-                0.0,
-                false,
-                &mut st_tmp,
-            )
-            .unwrap();
-            let ha = eval_h_at_pt(&eos, ln_p0, ln_t, &xa0, ln_rho, 0).unwrap();
-            let hb = eval_h_at_pt(&eos, ln_p0, ln_t, &xb, ln_rho, 0).unwrap();
-            errs.push((dh2 - (ha.h - hb.h)).abs());
-        }
-        assert!(
-            errs[1] <= 0.35 * errs[0] || errs[1] <= 1.0e-12 * 1.0e17,
-            "form2 second-order check failed: errs={errs:?}"
-        );
-
-        // 4. X = 0 with dx = -1e-129 passes cleanly in both coupled dispatch
-        //    (Form 1 dust skip) and Form 2 alongside a real mixing direction.
-        let y0 = [0.5 / 12.0, 0.5 / 16.0, 0.0, 0.5 / 12.0, 0.5 / 16.0, 0.0];
-        let y = y0;
-        let f_burn = [0.0, 0.0, 1.238e-129 / 56.0, 0.0, 0.0, 0.0];
-        let blk_tiny = build_mix_blocks_coupled(
-            &[0.0, 1.0e32, 0.0],
-            2,
-            3,
-            &y0,
-            &y0,
-            &y,
-            &[1.0, 1.0],
-            &f_burn,
-            &[false, false],
-            &[12.0, 16.0, 56.0],
-            &[0.0, 0.0],
-        );
-        let (mh_tiny, st_tiny) = compute_mix_heat(
-            &eos,
-            &dm,
-            dt,
+            &flows,
             &[ln_p0, ln_p0],
-            &[ln_t, ln_t],
-            &[ln_rho, ln_rho],
-            &[cp0, cp0],
-            &blk_tiny,
+            &[ln_t0, ln_t0],
+            &[s0.ln_rho, s1.ln_rho],
         )
         .unwrap();
-        assert_eq!(st_tiny.form2_cells, 0);
-        assert_eq!(st_tiny.active_cells, 0);
-        assert_eq!(mh_tiny, vec![0.0, 0.0]);
-
-        let xa_zero = [0.6_f64, 0.4, 0.0];
-        let dx_zero_sp = [5.0_f64, -5.0, -1.0e-129];
-        let mut st_z = MixHeatStats::default();
-        eval_dh_dx_form2_with(
-            &xa_zero,
-            &dx_zero_sp,
-            dm[0],
-            0,
-            0.0,
-            false,
-            &mut st_z,
-            |x, calls| {
-                *calls += 1;
-                assert!(x.iter().all(|&v| v >= 0.0 && v.is_finite()));
-                Ok((x[0] * h_sp[0] + x[1] * h_sp[1], cp_sp[0]))
-            },
-        )
-        .unwrap();
-
-        // 5. diff = 5e-10 passes under 1e-9 * max(1, m) with counter 0.
-        let warn_dx = vec![1.0_f64, -1.0 + 5.0e-10, 0.0];
-        let mut st_warn = MixHeatStats::default();
-        eval_dh_dx_form2(
+        let rel_sum = (mh[0] + mh[1]).abs() * dt / h_tot_start.abs();
+        assert!(
+            rel_sum <= 1.0e-10,
+            "two-cell enthalpy conservation rel={rel_sum:e} > 1e-10"
+        );
+        assert_eq!(slopes.len(), 1);
+        let sl = slopes[0];
+        let q = 1.0e-4_f64;
+        let e_tp = compute_face_mix_heat(
             &eos,
-            ln_p0,
-            ln_t,
-            &xa0,
-            &warn_dx,
-            ln_rho,
-            dm[0],
-            7,
-            0.0,
-            false,
-            &mut st_warn,
+            &flows,
+            &[ln_p0, ln_p0],
+            &[ln_t0 + q, ln_t0 + q],
+            &[s0.ln_rho, s1.ln_rho],
         )
-        .unwrap();
-        assert_eq!(st_warn.form2_sum_dx_over_1e9, 0);
-
-        // 6. Error guard trips when |sum_p - sum_m| > 1e-9 * max(1, m).
-        let bad_dx = vec![1.0_f64, -1.0 + 2.0e-9, 0.0];
-        let mut st_bad = MixHeatStats::default();
-        let err = eval_dh_dx_form2(
+        .unwrap()
+        .0[0];
+        let e_tm = compute_face_mix_heat(
             &eos,
-            ln_p0,
-            ln_t,
-            &xa0,
-            &bad_dx,
-            ln_rho,
-            dm[0],
-            7,
-            0.0,
-            false,
-            &mut st_bad,
+            &flows,
+            &[ln_p0, ln_p0],
+            &[ln_t0 - q, ln_t0 - q],
+            &[s0.ln_rho, s1.ln_rho],
+        )
+        .unwrap()
+        .0[0];
+        let fd_t = (e_tp - e_tm) / (2.0 * q);
+        let rel_dt = (sl.de_dln_t - fd_t).abs() / fd_t.abs().max(1.0);
+        assert!(
+            rel_dt <= 1.0e-3,
+            "dE/dlnT_f mismatch: an={:e} fd={fd_t:e} rel={rel_dt:e}",
+            sl.de_dln_t
+        );
+
+        let e_pp = compute_face_mix_heat(
+            &eos,
+            &flows,
+            &[ln_p0 + q, ln_p0 + q],
+            &[ln_t0, ln_t0],
+            &[s0.ln_rho, s1.ln_rho],
+        )
+        .unwrap()
+        .0[0];
+        let e_pm = compute_face_mix_heat(
+            &eos,
+            &flows,
+            &[ln_p0 - q, ln_p0 - q],
+            &[ln_t0, ln_t0],
+            &[s0.ln_rho, s1.ln_rho],
+        )
+        .unwrap()
+        .0[0];
+        let fd_p = (e_pp - e_pm) / (2.0 * q);
+        let rel_dp = (sl.de_dln_p - fd_p).abs() / fd_p.abs().max(1.0);
+        assert!(
+            rel_dp <= 1.0e-3,
+            "dE/dlnP_f mismatch: an={:e} fd={fd_p:e} rel={rel_dp:e}",
+            sl.de_dln_p
+        );
+    }
+
+    #[test]
+    fn uneven_1_to_3_cells_converge_second_order() {
+        // Test (e): alternating 1:3 cell masses across smooth o16/si28/s32/fe54
+        // profiles matching `mixh/face.py`. Error of E(face) shrinks by ~4x
+        // per halving (2nd order).
+        let eos = make_eos(&["o16", "si28", "s32", "fe54"]);
+        let lt_fn = |m: f64| 2.0e9_f64.ln() + 0.5 * m + 0.1 * (2.0 * m).sin();
+        let lp_fn = |m: f64| 3.0e24_f64.ln() + 1.6 * m;
+        let x_fn = |m: f64| {
+            let o = 0.6 * (1.0 - m) * (1.0 - m) + 0.02;
+            let f = 0.5 * m * m;
+            let s = 0.3 + 0.1 * (3.0 * m).sin();
+            [o, 1.0 - o - f - s, s, f]
+        };
+        let j_fn = |m: f64| {
+            let s = (crate::consts::PI * m).sin() * 1.0e30;
+            [s, -0.45 * s, -0.35 * s, -0.20 * s]
+        };
+        let eval_e = |j: [f64; 4], lt: f64, lp: f64, x: [f64; 4]| -> f64 {
+            let mut m_pos = 0.0_f64;
+            let mut cp = [0.0_f64; 4];
+            let mut cn = [0.0_f64; 4];
+            for i in 0..4 {
+                if j[i] > 0.0 {
+                    m_pos += j[i];
+                    cp[i] = j[i];
+                } else {
+                    cn[i] = -j[i];
+                }
+            }
+            let e = FACE_HEAT_STEP_E;
+            let xp: [f64; 4] =
+                std::array::from_fn(|i| (1.0 - e) * x[i] + e * cp[i] / m_pos);
+            let xm: [f64; 4] =
+                std::array::from_fn(|i| (1.0 - e) * x[i] + e * cn[i] / m_pos);
+            let sp = eval_h_at_pt(&eos, lp, lt, &xp, 14.0, 0).unwrap();
+            let sm = eval_h_at_pt(&eos, lp, lt, &xm, 14.0, 0).unwrap();
+            (m_pos / e) * (sp.h - sm.h)
+        };
+        let e_ref = eval_e(j_fn(0.5), lt_fn(0.5), lp_fn(0.5), x_fn(0.5)).abs();
+        let mut errs = Vec::new();
+        for n in [16usize, 32, 64, 128] {
+            let mut d = vec![0.0_f64; n];
+            let mut dsum = 0.0_f64;
+            for k in 0..n {
+                d[k] = if k % 2 == 0 { 1.0 } else { 3.0 };
+                dsum += d[k];
+            }
+            for v in &mut d {
+                *v /= dsum;
+            }
+            let mut b = vec![0.0_f64; n + 1];
+            for k in 0..n {
+                b[k + 1] = b[k] + d[k];
+            }
+            let c: Vec<f64> = (0..n).map(|k| 0.5 * (b[k] + b[k + 1])).collect();
+            let mut sq = 0.0_f64;
+            for k in 1..n {
+                let w = d[k] / (d[k] + d[k - 1]);
+                let omw = 1.0 - w;
+                let lt = w * lt_fn(c[k - 1]) + omw * lt_fn(c[k]);
+                let lp = w * lp_fn(c[k - 1]) + omw * lp_fn(c[k]);
+                let xl = x_fn(c[k - 1]);
+                let xr = x_fn(c[k]);
+                let xf: [f64; 4] =
+                    std::array::from_fn(|i| w * xl[i] + omw * xr[i]);
+                let err = eval_e(j_fn(b[k]), lt, lp, xf)
+                    - eval_e(j_fn(b[k]), lt_fn(b[k]), lp_fn(b[k]), x_fn(b[k]));
+                sq += err * err;
+            }
+            errs.push((sq / (n - 1) as f64).sqrt() / e_ref);
+        }
+        for i in 0..3 {
+            let ratio = errs[i] / errs[i + 1];
+            assert!(
+                ratio > 3.5 && ratio < 4.5,
+                "expected 2nd-order factor ~4.0 between steps {i} and {}: ratio={ratio:.2} errs={errs:?}",
+                i + 1
+            );
+        }
+    }
+
+    #[test]
+    fn form2_validation_rounding_limit_and_fatal_guards() {
+        let mut st1 = MixHeatStats::default();
+        validate_form2_dx_mix(
+            3,
+            &[0.5, -0.5 + 1.0e-8, 0.0],
+            3,
+            1.0e8,
+            &mut st1,
+        )
+        .expect("s = 1e-8 passes under g_jac = 1e8");
+        assert!(st1.max_sum_dx_over_ug > 0.4 && st1.max_sum_dx_over_ug < 0.5);
+
+        let mut st2 = MixHeatStats::default();
+        let err2 = validate_form2_dx_mix(
+            3,
+            &[0.5, -0.5 + 1.0e-7, 0.0],
+            3,
+            1.0e8,
+            &mut st2,
         )
         .unwrap_err();
-        let msg = err.to_string();
-        assert!(
-            msg.contains("mass imbalance")
-                && msg.contains("zone 7")
-                && msg.contains("sum_p=")
-                && msg.contains("sum_m="),
-            "unexpected imbalance error: {msg}"
-        );
+        assert!(matches!(err2, MixHeatError::Fatal(_)));
+        assert!(err2.to_string().contains("mass imbalance"));
+
+        let mut st3 = MixHeatStats::default();
+        let err3 =
+            validate_form2_dx_mix(3, &[0.5, -0.5, 0.0], 1133, 1.0e10, &mut st3)
+                .unwrap_err();
+        assert!(matches!(
+            err3,
+            MixHeatError::RoundingLimit { zone: 1133, .. }
+        ));
+        assert!(err3.to_string().contains("1.0e-6"));
+
+        let mut st4 = MixHeatStats::default();
+        let err4 =
+            validate_form2_dx_mix(2, &[0.1], 7, 0.0, &mut st4).unwrap_err();
+        assert!(matches!(err4, MixHeatError::Fatal(_)));
+        assert!(err4.to_string().contains("length"));
+
+        let mut st5 = MixHeatStats::default();
+        let err5 = validate_form2_dx_mix(2, &[f64::NAN, 0.0], 9, 0.0, &mut st5)
+            .unwrap_err();
+        assert!(matches!(err5, MixHeatError::Fatal(_)));
+        assert!(err5.to_string().contains("non-finite"));
     }
 
     #[test]
-    fn coupled_alone_cell_matches_pure_block_bit_for_bit() {
-        let eos = make_eos(&["c12", "fe56"]);
-        // Mass-conserving 90/10 mixture of pure c12 and pure fe56.
-        let dm = [9.0e22_f64, 1.0e22];
-        let ln_t0 = 20.203_223_054_368;
-        let ln_rho0 = 20.172_572_101_862;
-        let (ln_p0, _, _, cp0) =
-            eval_zone_pt_raw(&eos, ln_rho0, ln_t0, &[1.0, 0.0], 0).unwrap();
-        let s_fe =
-            eval_h_at_pt(&eos, ln_p0, ln_t0, &[0.0, 1.0], ln_rho0, 1).unwrap();
-        let pure = build_mix_blocks_pure(
-            &[0.0, 1.0e32, 0.0],
-            2,
-            &[vec![1.0, 0.0], vec![0.0, 1.0]],
-            &[vec![0.9, 0.9], vec![0.1, 0.1]],
-        );
-        let y0 = [1.0 / 12.0, 0.0, 0.0, 1.0 / 56.0];
-        let y = [0.9 / 12.0, 0.1 / 56.0, 0.9 / 12.0, 0.1 / 56.0];
-        let zeros = [0.0; 4];
-        let coupled_alone = build_mix_blocks_coupled(
-            &[0.0, 1.0e32, 0.0],
-            2,
-            2,
-            &y0,
-            &y0,
-            &y,
-            &[1.0, 1.0],
-            &zeros,
-            &[true, true],
-            &[12.0, 56.0],
-            &[0.0, 0.0],
-        );
-        let (mh_p, st_p) = compute_mix_heat(
-            &eos,
-            &dm,
-            0.05,
-            &[ln_p0, ln_p0],
-            &[ln_t0, ln_t0],
-            &[ln_rho0, s_fe.ln_rho],
-            &[cp0, s_fe.cp],
-            &pure,
-        )
-        .unwrap();
-        let (mh_c, st_c) = compute_mix_heat(
-            &eos,
-            &dm,
-            0.05,
-            &[ln_p0, ln_p0],
-            &[ln_t0, ln_t0],
-            &[ln_rho0, s_fe.ln_rho],
-            &[cp0, s_fe.cp],
-            &coupled_alone,
-        )
-        .unwrap();
-        assert_eq!(st_p.form2_cells, 0);
-        assert_eq!(st_c.form2_cells, 0);
-        assert_eq!(mh_p[0].to_bits(), mh_c[0].to_bits());
-        assert_eq!(mh_p[1].to_bits(), mh_c[1].to_bits());
-    }
-
-    #[test]
-    fn block_cons_uses_dx_raw_for_form1_cells() {
-        use spyres_chem::NuclideCatalog;
-        let cat = NuclideCatalog::builtin_ref();
-        let ids = vec![
-            cat.get_by_name("c12").expect("c12").chem_id,
-            cat.get_by_name("fe56").expect("fe56").chem_id,
-        ];
-        let eos = spyres_next_micro::OracleEos::new(ids);
-        let ln_t = 20.203_223_054_368;
-        let ln_rho = 20.172_572_101_862;
-        let (ln_p, _, _, cp0) =
-            eval_zone_pt_raw(&eos, ln_rho, ln_t, &[0.5, 0.5], 0).unwrap();
+    fn block_cons_uses_dx_raw_and_rejects_violation() {
         let dm = [1.0e30_f64, 1.0e30];
         let dt = 1.0_f64;
-        // Cell 0 starts with raw sum(X) = 1 + 3e-5 and receives an exact
-        // mass-conserving Form 1 increment; separate normalization of before
-        // and after creates O(1e-5) apparent mismatch that dx_raw avoids.
         let y0 = [0.6 / 12.0, (0.4 + 3.0e-5) / 56.0, 0.4 / 12.0, 0.6 / 56.0];
         let y = [
             0.59 / 12.0,
@@ -2082,273 +1849,270 @@ mod tests {
             &[12.0, 56.0],
             &[0.0, 0.0],
         );
-        assert!(blk_ok.blocks[0].dx_mix[0].is_none());
-        assert!(blk_ok.blocks[0].dx_raw[0].is_some());
-        compute_mix_heat(
-            &eos,
-            &dm,
-            dt,
-            &[ln_p, ln_p],
-            &[ln_t, ln_t],
-            &[ln_rho, ln_rho],
-            &[cp0, cp0],
-            &blk_ok,
-        )
-        .expect("raw-conserving Form 1 block must pass 1e-9 via dx_raw");
+        build_face_mix_flows(&dm, dt, &blk_ok)
+            .expect("raw-conserving Form 1 block passes via dx_raw");
 
-        // Genuine 2e-9 raw conservation error must still fail loudly at 1e-9.
         let mut blk_bad = blk_ok;
         blk_bad.blocks[0].dx_raw[0].as_mut().unwrap()[0] += 4.0e-9;
-        let err = compute_mix_heat(
-            &eos,
-            &dm,
-            dt,
-            &[ln_p, ln_p],
-            &[ln_t, ln_t],
-            &[ln_rho, ln_rho],
-            &[cp0, cp0],
-            &blk_bad,
-        )
-        .unwrap_err()
-        .to_string();
+        let err = build_face_mix_flows(&dm, dt, &blk_bad)
+            .unwrap_err()
+            .to_string();
         assert!(
             err.contains("block matter-conservation violation")
                 && err.contains("> 1.0e-9"),
-            "expected 1e-9 block conservation failure, got: {err}"
+            "unexpected error: {err}"
         );
     }
 
     #[test]
-    fn form2_rounding_limit_scales_with_gross_flow_and_caps_at_1e6() {
-        let xa = [0.5_f64, 0.5, 0.0];
-        let ev =
-            |x: &[f64], calls: &mut u64| -> Result<(f64, f64), MicroError> {
-                *calls += 1;
-                Ok((x[0] * 1.0e16 + x[1] * 2.0e16, 1.0e8))
-            };
-        // g_jac = 1.0e8 -> u_g = 2.22e-8: s = 1.0e-8 passes.
-        let mut st1 = MixHeatStats::default();
-        eval_dh_dx_form2_with(
-            &xa,
-            &[0.5, -0.5 + 1.0e-8, 0.0],
-            1.0e30,
-            3,
-            1.0e8,
-            false,
-            &mut st1,
-            ev,
-        )
-        .expect("s = 1e-8 must pass under g_jac = 1e8");
-        assert!(st1.max_sum_dx_over_ug > 0.4 && st1.max_sum_dx_over_ug < 0.5);
-        assert_eq!(st1.max_sum_dx_over_ug_zone, 3);
+    fn engine_box_o16_fe56_total_heat_and_o16_s32_burning_first_order() {
+        // `#6186` Item 1.(1): run the face-flux engine on both `mixh/box.py`
+        // boxes with real `OracleEos`:
+        // 1) `o16 | fe56` at 2e9 K, P=1e24 for n = 1, 2, 4 steps:
+        //    total enthalpy kept <= 5e-11 (mark <= 1e-10).
+        // 2) Burning box `o16 | s32` (rate = 0.3*(T/2e9)^8, Q=5e17, a=2e30,
+        //    t=1 s) for n = 1..64 vs Richardson 2*T(256)-T(128): 1st order
+        //    or better under step halving.
+        let solve_t = |eos: &OracleEos,
+                       lp: f64,
+                       h_target: f64,
+                       x: &[f64],
+                       lt_guess: f64,
+                       lr_guess: f64|
+         -> (f64, f64) {
+            let mut lt = lt_guess;
+            let mut lr = lr_guess;
+            for _ in 0..50 {
+                let st =
+                    eval_h_at_pt(eos, lp, lt, x, lr, 0).expect("solve_t eos");
+                lr = st.ln_rho;
+                let d = (st.h - h_target) / (st.cp * Exact::exp(lt));
+                lt -= d;
+                if d.abs() < 1.0e-13 {
+                    break;
+                }
+            }
+            (lt, lr)
+        };
+        let run_box = |eos: &OracleEos,
+                       lp: f64,
+                       dm: [f64; 2],
+                       a_face: f64,
+                       t_end: f64,
+                       n_steps: usize,
+                       x_init: [Vec<f64>; 2],
+                       lt_init: [f64; 2],
+                       burn_q: f64|
+         -> ([f64; 2], f64, f64) {
+            let dt = t_end / n_steps as f64;
+            let n_sp = x_init[0].len();
+            let mut x = x_init;
+            let mut lt = lt_init;
+            let mut lr = [14.0_f64, 14.0];
+            for k in 0..2 {
+                lr[k] = eval_h_at_pt(eos, lp, lt[k], &x[k], 14.0, k)
+                    .unwrap()
+                    .ln_rho;
+            }
+            let h_start: f64 = (0..2)
+                .map(|k| {
+                    dm[k]
+                        * eval_h_at_pt(eos, lp, lt[k], &x[k], lr[k], k)
+                            .unwrap()
+                            .h
+                })
+                .sum();
+            let mut max_h_rel = 0.0_f64;
+            for _ in 0..n_steps {
+                let h0: [f64; 2] = std::array::from_fn(|k| {
+                    eval_h_at_pt(eos, lp, lt[k], &x[k], lr[k], k).unwrap().h
+                });
+                let c0 = a_face * dt / dm[0];
+                let c1 = a_face * dt / dm[1];
+                let mut x1 = [vec![0.0_f64; n_sp], vec![0.0_f64; n_sp]];
+                let mut dx_mix = [vec![0.0_f64; n_sp], vec![0.0_f64; n_sp]];
+                let mut b_burn = [0.0_f64; 2];
+                for s in 0..n_sp {
+                    if burn_q > 0.0 && s == 0 {
+                        let l0 = 0.3 * (Exact::exp(lt[0]) / 2.0e9).powi(8);
+                        let l1 = 0.3 * (Exact::exp(lt[1]) / 2.0e9).powi(8);
+                        let a00 = 1.0 + c0 + l0 * dt;
+                        let a11 = 1.0 + c1 + l1 * dt;
+                        let det = a00 * a11 - c0 * c1;
+                        x1[0][0] = (a11 * x[0][0] + c0 * x[1][0]) / det;
+                        x1[1][0] = (c1 * x[0][0] + a00 * x[1][0]) / det;
+                        b_burn[0] = l0 * dt * x1[0][0];
+                        b_burn[1] = l1 * dt * x1[1][0];
+                        dx_mix[0][0] = x1[0][0] - x[0][0] + b_burn[0];
+                        dx_mix[1][0] = x1[1][0] - x[1][0] + b_burn[1];
+                    } else if burn_q > 0.0 && s == 1 {
+                        let r0 = x[0][1] + b_burn[0];
+                        let r1 = x[1][1] + b_burn[1];
+                        let a00 = 1.0 + c0;
+                        let a11 = 1.0 + c1;
+                        let det = a00 * a11 - c0 * c1;
+                        x1[0][1] = (a11 * r0 + c0 * r1) / det;
+                        x1[1][1] = (c1 * r0 + a00 * r1) / det;
+                        dx_mix[0][1] = x1[0][1] - x[0][1] - b_burn[0];
+                        dx_mix[1][1] = x1[1][1] - x[1][1] - b_burn[1];
+                    } else {
+                        let a00 = 1.0 + c0;
+                        let a11 = 1.0 + c1;
+                        let det = a00 * a11 - c0 * c1;
+                        x1[0][s] = (a11 * x[0][s] + c0 * x[1][s]) / det;
+                        x1[1][s] = (c1 * x[0][s] + a00 * x[1][s]) / det;
+                        dx_mix[0][s] = x1[0][s] - x[0][s];
+                        dx_mix[1][s] = x1[1][s] - x[1][s];
+                    }
+                }
+                let blk = MixBlocks {
+                    nz: 2,
+                    blocks: vec![MixBlock {
+                        l: 0,
+                        r: 1,
+                        x_before: x.to_vec(),
+                        x_after: x1.to_vec(),
+                        dx_mix: Vec::new(),
+                        dx_raw: vec![
+                            Some(dx_mix[0].clone()),
+                            Some(dx_mix[1].clone()),
+                        ],
+                        m_coupled: Vec::new(),
+                        gross_flow: Vec::new(),
+                    }],
+                };
+                let flows = build_face_mix_flows(&dm, dt, &blk).unwrap();
+                let (mh, _, _) =
+                    compute_face_mix_heat(eos, &flows, &[lp, lp], &lt, &lr)
+                        .unwrap();
+                for k in 0..2 {
+                    let h_new = h0[k] + mh[k] * dt / dm[k] + burn_q * b_burn[k];
+                    let (lt_n, lr_n) =
+                        solve_t(eos, lp, h_new, &x1[k], lt[k], lr[k]);
+                    lt[k] = lt_n;
+                    lr[k] = lr_n;
+                }
+                x = x1;
+                if burn_q == 0.0 {
+                    let h_now: f64 = (0..2)
+                        .map(|k| {
+                            dm[k]
+                                * eval_h_at_pt(eos, lp, lt[k], &x[k], lr[k], k)
+                                    .unwrap()
+                                    .h
+                        })
+                        .sum();
+                    max_h_rel =
+                        max_h_rel.max((h_now - h_start).abs() / h_start.abs());
+                }
+            }
+            ([Exact::exp(lt[0]), Exact::exp(lt[1])], max_h_rel, h_start)
+        };
 
-        // g_jac = 1.0e8 -> u_g = 2.22e-8: s = 1.0e-7 stops.
-        let mut st2 = MixHeatStats::default();
-        let err2 = eval_dh_dx_form2_with(
-            &xa,
-            &[0.5, -0.5 + 1.0e-7, 0.0],
-            1.0e30,
-            3,
-            1.0e8,
-            false,
-            &mut st2,
-            ev,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(err2.contains("mass imbalance"), "got: {err2}");
-
-        // Small g_jac = 1.0e5 -> u_g = 2.22e-11 < 1e-9: s = 2.0e-9 stops.
-        let mut st3 = MixHeatStats::default();
-        let err3 = eval_dh_dx_form2_with(
-            &xa,
-            &[0.5, -0.5 + 2.0e-9, 0.0],
-            1.0e30,
-            3,
-            1.0e5,
-            false,
-            &mut st3,
-            ev,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(err3.contains("mass imbalance"), "got: {err3}");
-
-        // g_jac = 1.0e10 -> u_g = 2.22e-6 > 1.0e-6: hard cap stops.
-        let mut st4 = MixHeatStats::default();
-        let err4 = eval_dh_dx_form2_with(
-            &xa,
-            &[0.5, -0.5, 0.0],
-            1.0e30,
-            3,
-            1.0e10,
-            false,
-            &mut st4,
-            ev,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(err4.contains("asks for more than 1.0e-6"), "got: {err4}");
-    }
-
-    #[test]
-    fn form2_ug_report_floor_ignores_cool_cells_and_records_stiff_cells() {
-        let xa = [0.5_f64, 0.5, 0.0];
-        let ev =
-            |x: &[f64], calls: &mut u64| -> Result<(f64, f64), MicroError> {
-                *calls += 1;
-                Ok((x[0] * 1.0e16 + x[1] * 2.0e16, 1.0e8))
-            };
-        // Cool cell: gross_flow = 1e-8 -> u_g ~ 2.22e-24 <= 1e-9 -> ignored.
-        let mut st_cool = MixHeatStats::default();
-        eval_dh_dx_form2_with(
-            &xa,
-            &[0.5, -0.5 + 1.0e-15, 0.0],
-            1.0e30,
-            1,
-            1.0e-8,
-            false,
-            &mut st_cool,
-            ev,
-        )
-        .expect("cool cell passes");
-        assert_eq!(st_cool.max_sum_dx_over_ug, 0.0);
-
-        // Stiff cell: gross_flow = 1e8 -> u_g ~ 2.22e-8 > 1e-9 -> recorded.
-        let mut st_stiff = MixHeatStats::default();
-        eval_dh_dx_form2_with(
-            &xa,
-            &[0.5, -0.5 + 1.0e-8, 0.0],
-            1.0e30,
-            4,
-            1.0e8,
-            false,
-            &mut st_stiff,
-            ev,
-        )
-        .expect("stiff cell passes");
-        assert!(
-            st_stiff.max_sum_dx_over_ug > 0.4
-                && st_stiff.max_sum_dx_over_ug < 0.5
+        let eos_of = make_eos(&["o16", "fe56"]);
+        let lp = 1.0e24_f64.ln();
+        let lt0 = [2.0e9_f64.ln(), 2.0e9_f64.ln()];
+        let dm = [1.0e30_f64, 1.0e30];
+        let s0 =
+            eval_h_at_pt(&eos_of, lp, lt0[0], &[1.0, 0.0], 14.0, 0).unwrap();
+        let s1 =
+            eval_h_at_pt(&eos_of, lp, lt0[1], &[0.0, 1.0], 14.0, 1).unwrap();
+        let (lt_eq, _) = solve_t(
+            &eos_of,
+            lp,
+            0.5 * (s0.h + s1.h),
+            &[0.5, 0.5],
+            lt0[0],
+            0.5 * (s0.ln_rho + s1.ln_rho),
         );
-        assert_eq!(st_stiff.max_sum_dx_over_ug_zone, 4);
-    }
+        let t_eq = Exact::exp(lt_eq);
+        for n in [1usize, 2, 4] {
+            let (ts, h_rel, _) = run_box(
+                &eos_of,
+                lp,
+                dm,
+                1.0e36,
+                1.0,
+                n,
+                [vec![1.0, 0.0], vec![0.0, 1.0]],
+                lt0,
+                0.0,
+            );
+            eprintln!(
+                "BOX_O16_FE56 n={n} T/Teq-1=[{:+.3e}, {:+.3e}] total_h_rel={h_rel:.3e}",
+                ts[0] / t_eq - 1.0,
+                ts[1] / t_eq - 1.0
+            );
+            assert!(
+                h_rel <= 5.0e-11,
+                "n={n}: total enthalpy drift {h_rel:e} > 5e-11"
+            );
+        }
 
-    #[test]
-    fn form2_rounding_limit_returns_retryable_with_top3_species() {
-        let xa = [0.25_f64, 0.25, 0.25, 0.25];
-        let dx = [100.0_f64, -1500.0, 2000.0, -600.0];
-        let ev = |_x: &[f64],
-                  _calls: &mut u64|
-         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
-        let mut st = MixHeatStats::default();
-        let err = eval_dh_dx_form2_with(
-            &xa, &dx, 1.0e30, 1133, 1.0e6, false, &mut st, ev,
+        let eos_os = make_eos(&["o16", "s32"]);
+        let t256 = run_box(
+            &eos_os,
+            lp,
+            dm,
+            2.0e30,
+            1.0,
+            256,
+            [vec![1.0, 0.0], vec![0.0, 1.0]],
+            lt0,
+            5.0e17,
         )
-        .unwrap_err();
-        match &err {
-            MixHeatError::RoundingLimit {
-                zone,
-                m,
-                raw_tol,
-                top_dx_mix,
-                ..
-            } => {
-                assert_eq!(*zone, 1133);
-                assert!(*m > 1000.0);
-                assert!(*raw_tol > FORM2_SUM_DX_HARD_CAP);
-                assert_eq!(
-                    top_dx_mix,
-                    &vec![(2, 2000.0), (1, -1500.0), (3, -600.0)]
+        .0;
+        let t512 = run_box(
+            &eos_os,
+            lp,
+            dm,
+            2.0e30,
+            1.0,
+            512,
+            [vec![1.0, 0.0], vec![0.0, 1.0]],
+            lt0,
+            5.0e17,
+        )
+        .0;
+        let t_lim = [2.0 * t512[0] - t256[0], 2.0 * t512[1] - t256[1]];
+        let mut prev_e = None::<[f64; 2]>;
+        for n in [1usize, 2, 4, 8, 16, 32, 64, 128] {
+            let ts = run_box(
+                &eos_os,
+                lp,
+                dm,
+                2.0e30,
+                1.0,
+                n,
+                [vec![1.0, 0.0], vec![0.0, 1.0]],
+                lt0,
+                5.0e17,
+            )
+            .0;
+            let err = [
+                (ts[0] / t_lim[0] - 1.0).abs(),
+                (ts[1] / t_lim[1] - 1.0).abs(),
+            ];
+            if let Some(pe) = prev_e {
+                let r0 = pe[0] / err[0];
+                let r1 = pe[1] / err[1];
+                eprintln!(
+                    "BOX_BURN n={n:3} err=[{:.3e}, {:.3e}] ratio=[{r0:.2}, {r1:.2}]",
+                    err[0], err[1]
+                );
+                if n == 128 {
+                    assert!(
+                        r0 >= 1.8 && r1 >= 1.8,
+                        "burning box < 1st order at n={n}: ratio=[{r0:.2}, {r1:.2}]"
+                    );
+                }
+            } else {
+                eprintln!(
+                    "BOX_BURN n={n:3} err=[{:.3e}, {:.3e}]",
+                    err[0], err[1]
                 );
             }
-            MixHeatError::Fatal(other) => {
-                panic!("expected RoundingLimit, got Fatal({other})")
-            }
-        }
-        let names = vec![
-            "he4".to_owned(),
-            "fe54".to_owned(),
-            "si28".to_owned(),
-            "s32".to_owned(),
-        ];
-        let msg = err.format_with_species(&names);
-        assert!(msg.contains("si28[2]=+2.000e3"), "{msg}");
-        assert!(msg.contains("fe54[1]=-1.500e3"), "{msg}");
-        assert!(msg.contains("s32[3]=-6.000e2"), "{msg}");
-        assert!(msg.contains("1.0e-6"), "{msg}");
-    }
-
-    #[test]
-    fn form2_length_mismatch_is_fatal() {
-        let ev = |_x: &[f64],
-                  _calls: &mut u64|
-         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
-        let mut st = MixHeatStats::default();
-        let err = eval_dh_dx_form2_with(
-            &[0.5, 0.5],
-            &[0.1],
-            1.0e30,
-            7,
-            0.0,
-            false,
-            &mut st,
-            ev,
-        )
-        .unwrap_err();
-        assert!(matches!(err, MixHeatError::Fatal(_)), "got: {err:?}");
-        assert!(err.to_string().contains("length"), "got: {err}");
-    }
-
-    #[test]
-    fn form2_mass_imbalance_is_fatal() {
-        let ev = |_x: &[f64],
-                  _calls: &mut u64|
-         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
-        let mut st = MixHeatStats::default();
-        let err = eval_dh_dx_form2_with(
-            &[0.5, 0.5],
-            &[0.5, -0.4],
-            1.0e30,
-            8,
-            0.0,
-            false,
-            &mut st,
-            ev,
-        )
-        .unwrap_err();
-        assert!(matches!(err, MixHeatError::Fatal(_)), "got: {err:?}");
-        assert!(err.to_string().contains("mass imbalance"), "got: {err}");
-    }
-
-    #[test]
-    fn form2_non_finite_is_fatal() {
-        let ev = |_x: &[f64],
-                  _calls: &mut u64|
-         -> Result<(f64, f64), MicroError> { Ok((0.0, 1.0)) };
-        for (dx, g) in [
-            ([f64::NAN, 0.0], 0.0),
-            ([f64::INFINITY, -f64::INFINITY], 0.0),
-            ([0.5, -0.5], f64::NAN),
-            ([0.5, -0.5], f64::INFINITY),
-        ] {
-            let mut st = MixHeatStats::default();
-            let err = eval_dh_dx_form2_with(
-                &[0.5, 0.5],
-                &dx,
-                1.0e30,
-                9,
-                g,
-                false,
-                &mut st,
-                ev,
-            )
-            .unwrap_err();
-            assert!(
-                matches!(err, MixHeatError::Fatal(_)),
-                "dx={dx:?} g={g:?} got: {err:?}"
-            );
-            assert!(err.to_string().contains("non-finite"), "got: {err}");
+            prev_e = Some(err);
         }
     }
 }

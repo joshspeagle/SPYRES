@@ -1,26 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A composition rejection (MESA's `check1_chem`, `#2228`) taken through
+//! A refused solve, and a network failure of the composer, taken through
 //! the real star's engine: the try is rolled back, the step is cut, and the
 //! retry is accepted, starting like any retry from microphysics evaluated
 //! afresh at the start state (`#2225`).
 //!
 //! The toy's ZAMS model takes one `5e5` yr step under MESA's default
-//! limits; its second step of `9.7e6` yr has a Newton iterate whose clipped
-//! mass fractions sum to a value off 1 by `2.2e-2` to `6.8e-2` in some
-//! cell, 43 to 137 times MESA's default `sum_xa_hard_limit` of `5e-4`, so
-//! the try is rejected and the halved step of `4.85e6` yr is accepted.
-//! The step was chosen by a scan (`#2225`) of second steps from `2e6` to
-//! `1.4e7` yr against `Henyey_MLT_y_param` = `0.33333333` (MESA's), `1/3`
-//! and `1/3` changed by `1e-6` both ways: at `9.6e6`, `9.7e6` and `9.8e6`
-//! yr the step without the sum limit is accepted whole for all four, and
-//! the largest sum error at `9.7e6` is the range above. From `9.9e6` yr
-//! on, some of the four take a retry without the sum limit too (a mass
-//! fraction below `min_xa_hard_limit` in the surface cell), and below
-//! `9.3e6` yr no iterate leaves the limit. Without the
-//! sum limit the same step is accepted whole: the limit only rejects, and
-//! it changes no accepted value. The test fails when the retry flag is
-//! taken from the controller's count of tries again, as before the retry
-//! fix of `#2225`.
+//! limits. Until `#2457` the refusal tested here was a composition
+//! rejection (`check1_chem`, `#2228`); since `#2457` and `#2461` none of the
+//! steps tried here is refused by `sum_xa_hard_limit` or
+//! `min_xa_hard_limit`, so the first test takes a failed solve, and a refusal by
+//! `sum_xa_hard_limit` is not covered by this file.
+//!
+//! At `1.0e7` yr with MESA's unmodified default limits (`sum_xa_hard_limit =
+//! 5e-4`, `min_xa_hard_limit = -1e-5`), the first try is rejected once by a
+//! genuine non-rounding solve failure, the step is halved to `5.0e6` yr, and
+//! the accepted state matches a fresh first try of `5.0e6` yr bit for bit
+//! (with or without past steps to predict from).
 
 use std::sync::Arc;
 
@@ -40,9 +35,6 @@ type StarEngine = Engine<Exact, StarRecipe, NoExtras>;
 
 /// MESA's default `sum_xa_hard_limit`.
 const SUM_LIMIT: f64 = 5e-4;
-/// Tight converged `sum_xa_hard_limit` used on step 2 (`9.7e6` yr) after
-/// `#2457` stopped rejecting on transient intermediate Newton iterates.
-const CONVERGED_SUM_LIMIT: f64 = 1e-12;
 
 fn engine(sum_limit: f64, dt_yr: f64) -> StarEngine {
     engine_and_tally(sum_limit, dt_yr).0
@@ -127,25 +119,20 @@ fn second_step(sum_limit: f64, dt_yr: f64, drop_past: bool) -> StarEngine {
 }
 
 #[test]
-fn a_composition_rejection_cuts_the_step_and_the_retry_matches_a_first_try_of_the_cut_step(
+fn a_refused_solve_cuts_the_step_and_the_retry_matches_a_first_try_of_the_cut_step(
 ) {
-    // A second step of 9.7e6 yr converges past CONVERGED_SUM_LIMIT once and
-    // is accepted at 4.85e6 yr.
-    let mut rejected = second_step(CONVERGED_SUM_LIMIT, 9.7e6, false);
+    // A second step of 1.0e7 yr under default limits fails once (non-rounding
+    // solve rejection) and is accepted at the halved step 5.0e6 yr.
+    let mut rejected = second_step(SUM_LIMIT, 1.0e7, false);
     let dt = accepted_dt(&mut rejected);
     assert_eq!(rejected.retries().solve, 1, "{:?}", rejected.retries());
-    assert_eq!(dt, 4.85e6 * YEAR);
-    // Without the sum limit nothing is rejected: it was a composition
-    // rejection.
-    let mut loose = second_step(f64::INFINITY, 9.7e6, false);
-    assert_eq!(accepted_dt(&mut loose), 9.7e6 * YEAR);
-    assert_eq!(loose.retries().solve, 0);
+    assert_eq!(dt, 5.0e6 * YEAR);
     // The retry starts from the microphysics the step started with (the
     // abandoned try's derived data are replaced by them), so it matches a
     // first try of the cut step bit for bit, with or without past steps to
     // predict from (`#2225`).
     let first = |drop_past| {
-        let mut e = second_step(CONVERGED_SUM_LIMIT, 4.85e6, drop_past);
+        let mut e = second_step(SUM_LIMIT, 5.0e6, drop_past);
         assert_eq!(accepted_dt(&mut e), dt);
         assert_eq!(e.retries().solve, 0);
         bits(e.state())

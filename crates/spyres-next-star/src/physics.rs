@@ -2428,6 +2428,12 @@ pub struct StructureScratch {
     net: NetOut,
     /// One warm-start entry per zone chunk.
     hints: Vec<NetHints>,
+    /// Per-cell face-flux mixing heating rates `E_{k+1} - E_k` (`erg s^-1`)
+    /// evaluated at the current Newton iterate (`#2461`).
+    mix_heat: Vec<f64>,
+    /// Exact face enthalpy-flux slopes (`dE/dlnT_f`, `dE/dlnP_f`) at the
+    /// current Newton iterate (`#2461`).
+    face_slopes: Vec<crate::mix_heat::FaceMixSlope>,
 }
 
 impl StructureScratch {
@@ -2446,6 +2452,8 @@ impl Clone for StructureScratch {
             batch: self.batch.clone(),
             net: self.net.clone(),
             hints: Vec::new(),
+            mix_heat: self.mix_heat.clone(),
+            face_slopes: self.face_slopes.clone(),
         }
     }
 }
@@ -2879,34 +2887,29 @@ pub struct StarStructure {
     pub mix_carries_heat: bool,
     /// Shared realized mixing blocks from `ConvectiveMixing` / `Composer`.
     pub mix_flux: Option<crate::mix_heat::SharedMixBlocks>,
-    /// Start-of-step `ln P` and `cp` saved in `prepare()` when `mix_carries_heat`.
-    ln_p_start: Vec<f64>,
-    cp_start: Vec<f64>,
-    /// Start-of-step EOS `e`, cache-kept flags, and composition (populated
-    /// only when `mix_carries_heat` is true) so D2 skips `eval_h_at_pt` on
-    /// `s_before` when `!has_mass_map && !kept_eos_start[k] && xb == x_start`.
-    e_eos_start: Vec<f64>,
-    kept_eos_start: Vec<bool>,
-    x_eos_start: Option<spyres_next_engine::state::SpeciesMajor>,
-    /// Try-scoped cache of D2 `compute_mix_heat` outputs (reused across
-    /// unchanged corrector passes; recorded into the run summary in
-    /// `on_accept` only).
+    /// Try-scoped cache of D2 `FaceMixFlows` built once from mixing-only `dX`
+    /// (reused across unchanged corrector passes).
     try_mix_heat: Option<TryMixHeat>,
-    /// Per-try net D2 mixing enthalpy rates `(q_k - w_k S) / dt` (erg s^-1).
+    /// Last iterate's evaluated `(mix_heat, stats)` saved by `prepare_iterate`
+    /// so `on_accept` records the accepted iterate's final values.
+    last_face_eval: Arc<
+        std::sync::Mutex<Option<(Vec<f64>, crate::mix_heat::MixHeatStats)>>,
+    >,
+    /// Accepted step's final D2 mixing enthalpy rates `E_{k+1} - E_k`
+    /// (`erg s^-1`). Never read inside Newton rows (those use
+    /// `StructureScratch::mix_heat`).
     mix_heat: Vec<f64>,
 }
 
-/// Try-scoped cache of `prepare_eps_mdot` outputs so Pass 2+ of a corrector
-/// pass reuses the exact Pass-1 `eps_mdot` and post-adjust start arrays
-/// without re-consuming `adjust_record`.
+/// Try-scoped cache of D2 [`crate::mix_heat::FaceMixFlows`] so Pass 2+ of a
+/// corrector pass reuses the exact Pass-1 face flows without rebuilding.
 #[derive(Debug, Clone)]
 struct TryMixHeat {
     model: u64,
     dt_bits: u64,
     l_scale: f64,
     blocks: crate::mix_heat::MixBlocks,
-    mh: Vec<f64>,
-    stats: crate::mix_heat::MixHeatStats,
+    flows: crate::mix_heat::FaceMixFlows,
 }
 
 #[derive(Debug, Clone)]
@@ -3131,23 +3134,31 @@ fn mix_heat_err_to_engine(
 }
 
 impl StarStructure {
-    /// Computes per-cell net mixing enthalpy rates `H_k - H_{k+1}` when
-    /// `STAR_MIX_CARRIES_HEAT=1` and `held_start_energy` is active.
+    /// Builds and caches active interior face mass flows `J[k][i]` (`g s^-1`)
+    /// from mixing-only `dX` when `STAR_MIX_CARRIES_HEAT=1` and
+    /// `held_start_energy` is active. Actual enthalpy fluxes and slopes are
+    /// evaluated at each Newton iterate in `prepare_iterate` (`#2461`).
     fn apply_mix_heat(
         &mut self,
         trial: &State,
         dt: f64,
-        has_mass_map: bool,
+        _has_mass_map: bool,
     ) -> Result<(), EngineError> {
         if !self.mix_carries_heat || !self.held_start_energy {
             self.mix_heat.clear();
             self.try_mix_heat = None;
+            if let Ok(mut g) = self.last_face_eval.lock() {
+                *g = None;
+            }
             return Ok(());
         }
         let nz = trial.n_zones();
         let Some(slot) = &self.mix_flux else {
             self.mix_heat.clear();
             self.try_mix_heat = None;
+            if let Ok(mut g) = self.last_face_eval.lock() {
+                *g = None;
+            }
             return Ok(());
         };
         let blocks_opt = slot
@@ -3160,94 +3171,47 @@ impl StarStructure {
         let Some(blocks) = blocks_opt else {
             self.mix_heat.clear();
             self.try_mix_heat = None;
+            if let Ok(mut g) = self.last_face_eval.lock() {
+                *g = None;
+            }
             return Ok(());
         };
-        if blocks.blocks.is_empty()
-            || blocks.nz != nz
-            || self.ln_p_start.len() != nz
-            || self.ln_t_start.len() != nz
-            || self.ln_rho_start.len() != nz
-        {
+        if blocks.blocks.is_empty() || blocks.nz != nz {
             self.mix_heat.clear();
             self.try_mix_heat = None;
+            if let Ok(mut g) = self.last_face_eval.lock() {
+                *g = None;
+            }
             return Ok(());
         }
         let dt_bits = dt.to_bits();
         if let Some(cached) = &self.try_mix_heat {
             if cached.dt_bits == dt_bits && cached.blocks == blocks {
                 crate::mix_heat::record_mix_heat_cache_hit();
-                self.mix_heat.clone_from(&cached.mh);
                 return Ok(());
             }
         }
-        // Build optional pre-evaluated `s_before` `(h, cp)` entries when the
-        // start EOS matches `x_before` bit-for-bit without mass adjustment or
-        // cache reuse.
-        let start_h = if !has_mass_map
-            && self.e_eos_start.len() == nz
-            && self.kept_eos_start.len() == nz
-            && self.cp_start.len() == nz
-        {
-            self.x_eos_start.as_ref().map(|xs| {
-                let mut v = vec![None; nz];
-                let ns = xs.n_species();
-                for b in &blocks.blocks {
-                    if b.r <= b.l || b.r >= nz {
-                        continue;
-                    }
-                    for (j, xb) in b.x_before.iter().enumerate() {
-                        let k = b.l + j;
-                        if k < nz
-                            && !self.kept_eos_start[k]
-                            && xb.len() == ns
-                            && (0..ns).all(|s| {
-                                xb[s].to_bits() == xs.get(s, k).to_bits()
-                            })
-                        {
-                            let hb = self.e_eos_start[k]
-                                + Exact::exp(
-                                    self.ln_p_start[k] - self.ln_rho_start[k],
-                                );
-                            v[k] = Some((hb, self.cp_start[k]));
-                        }
-                    }
-                }
-                v
-            })
-        } else {
-            None
-        };
-        let (mh, stats) = crate::mix_heat::compute_mix_heat_with_start(
-            &self.eos,
-            &trial.dm,
-            dt,
-            &self.ln_p_start,
-            &self.ln_t_start,
-            &self.ln_rho_start,
-            &self.cp_start,
-            start_h.as_deref(),
-            &blocks,
-        )
-        .map_err(|e| {
-            // `apply_mix_heat` runs in `prepare_structure`, strictly after
-            // the split-stage composition solve returned `Ok`.
-            let names: Vec<String> = self
-                .network
-                .species()
-                .iter()
-                .map(|s| s.name.clone())
-                .collect();
-            mix_heat_err_to_engine(e, &names, true)
-        })?;
+        let flows =
+            crate::mix_heat::build_face_mix_flows(&trial.dm, dt, &blocks)
+                .map_err(|e| {
+                    let names: Vec<String> = self
+                        .network
+                        .species()
+                        .iter()
+                        .map(|s| s.name.clone())
+                        .collect();
+                    mix_heat_err_to_engine(e, &names, true)
+                })?;
         self.try_mix_heat = Some(TryMixHeat {
             model: trial.model_number.saturating_add(1),
             dt_bits,
             l_scale: self.l_scale,
             blocks,
-            mh: mh.clone(),
-            stats,
+            flows,
         });
-        self.mix_heat = mh;
+        if let Ok(mut g) = self.last_face_eval.lock() {
+            *g = None;
+        }
         Ok(())
     }
 
@@ -3460,12 +3424,8 @@ impl StarStructure {
             velocity_bounds: velocity::VelocityBounds::default(),
             mix_carries_heat: false,
             mix_flux: None,
-            ln_p_start: Vec::new(),
-            cp_start: Vec::new(),
-            e_eos_start: Vec::new(),
-            kept_eos_start: Vec::new(),
-            x_eos_start: None,
             try_mix_heat: None,
+            last_face_eval: Arc::new(std::sync::Mutex::new(None)),
             mix_heat: Vec::new(),
         }
     }
@@ -3735,10 +3695,12 @@ impl StarStructure {
     fn zone_const_at<P: MathPolicy, E: Extras>(
         &self,
         ctx: &AssemblyCtx<'_, E>,
+        mix_heat: &[f64],
         k: usize,
     ) -> ZoneConst {
         let mut z =
             self.zone_const_phot::<P>(ctx.dt, ctx.trial, ctx.derived, k);
+        z.mix_heat = mix_heat.get(k).copied().unwrap_or(0.0);
         if z.mlt_pturb_factor > 0.0 && z.include_mlt_pturb_in_thermo && k > 0 {
             let alfa = z.dm_out / (z.dm_out + z.dm);
             let g0 = ctx.derived.eos.gamma1.val[k];
@@ -3938,7 +3900,7 @@ impl StarStructure {
             } else {
                 self.eps_mdot[k]
             },
-            mix_heat: self.mix_heat.get(k).copied().unwrap_or(0.0),
+            mix_heat: 0.0,
             conv: self.conv,
             glc: if self.glc.is_empty() {
                 0.0
@@ -4277,6 +4239,7 @@ impl StarStructure {
         &self,
         ctx: &AssemblyCtx<'_, E>,
         cells: &CellData<'_>,
+        mix_heat: &[f64],
     ) -> Option<(Vec<ZoneConst>, Vec<CellIn>)> {
         let zones = ctx.zones.clone();
         if spyres_next_micro::pool::global().threads() < 2
@@ -4288,7 +4251,7 @@ impl StarStructure {
         let nz = ctx.trial.n_zones();
         let consts = zones
             .clone()
-            .map(|k| self.zone_const_at::<P, E>(ctx, k))
+            .map(|k| self.zone_const_at::<P, E>(ctx, mix_heat, k))
             .collect();
         let packed = (zones.start.saturating_sub(1)..(zones.end + 1).min(nz))
             .map(|k| cells.packed(k))
@@ -4818,7 +4781,7 @@ impl StarStructure {
             if self.sticky.is_latched(k) {
                 continue;
             }
-            let z = self.zone_const_at::<P, E>(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, &[], k);
             let own = cells.plain::<P>(k);
             let class = if k == 0 {
                 match z.surface.t_tau() {
@@ -4878,7 +4841,7 @@ impl StarStructure {
             net: None,
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
-            let z = self.zone_const_at::<P, E>(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, &[], k);
             if z.sticky
                 || z.masked.is_some()
                 || !z.tdc.is_some_and(|s| s.vc_start > 0.0)
@@ -4979,7 +4942,7 @@ impl StarStructure {
             net: None,
         };
         for k in ctx.zones.clone().filter(|&k| k > 0) {
-            let mut z = self.zone_const_at::<P, E>(ctx, k);
+            let mut z = self.zone_const_at::<P, E>(ctx, &[], k);
             if z.sticky || z.masked.is_some() {
                 continue;
             }
@@ -5029,12 +4992,17 @@ impl Component for StarStructure {
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
         if let Some(t) = self.try_mix_heat.take() {
-            crate::mix_heat::record_mix_heat_summary(
-                t.model,
-                f64::from_bits(t.dt_bits),
-                t.l_scale,
-                &t.stats,
-            );
+            let eval_opt =
+                self.last_face_eval.lock().ok().and_then(|mut g| g.take());
+            if let Some((mh, stats)) = eval_opt {
+                self.mix_heat = mh;
+                crate::mix_heat::record_mix_heat_summary(
+                    t.model,
+                    f64::from_bits(t.dt_bits),
+                    t.l_scale,
+                    &stats,
+                );
+            }
         }
         if self.gradt_excess.is_some() {
             self.excess_state.accept();
@@ -5075,6 +5043,9 @@ impl Component for StarStructure {
     fn on_reject(&mut self) {
         self.clear_eps_mdot();
         self.try_mix_heat = None;
+        if let Ok(mut g) = self.last_face_eval.lock() {
+            *g = None;
+        }
         if self.gradt_excess.is_some() {
             self.excess_gates.end_try(false);
         }
@@ -6069,6 +6040,30 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             scratch,
             work,
         )?;
+        if self.mix_carries_heat && self.held_start_energy {
+            if let Some(t) = &self.try_mix_heat {
+                let (mh, slopes, stats) =
+                    crate::mix_heat::compute_face_mix_heat(
+                        &self.eos,
+                        &t.flows,
+                        &ctx.derived.eos.ln_p.val,
+                        &ctx.trial.ln_t,
+                        &ctx.trial.ln_rho,
+                    )
+                    .map_err(SolveError::Micro)?;
+                scratch.mix_heat = mh.clone();
+                scratch.face_slopes = slopes;
+                if let Ok(mut g) = self.last_face_eval.lock() {
+                    *g = Some((mh, stats));
+                }
+            } else {
+                scratch.mix_heat.clear();
+                scratch.face_slopes.clear();
+            }
+        } else {
+            scratch.mix_heat.clear();
+            scratch.face_slopes.clear();
+        }
         if let Some(slot) = &self.plan_iterate {
             let (d, t) = (ctx.derived, ctx.trial);
             if let Ok(mut g) = slot.lock() {
@@ -6106,7 +6101,14 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         let _timer = timers::guard(Slot::Residual);
         if self.riemann.is_some() {
             self.check_prepared(ctx.trial.n_zones())?;
-            return self.u_assemble::<P, E>(ctx, &scratch.net, Some(f), None);
+            return self.u_assemble::<P, E>(
+                ctx,
+                &scratch.net,
+                &scratch.mix_heat,
+                &scratch.face_slopes,
+                Some(f),
+                None,
+            );
         }
         let o = Offsets::of(ctx.layout)?;
         let trial = ctx.trial;
@@ -6117,7 +6119,9 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
-        if let Some((consts, packed)) = self.pool_inputs::<P, E>(ctx, &cells) {
+        if let Some((consts, packed)) =
+            self.pool_inputs::<P, E>(ctx, &cells, &scratch.mix_heat)
+        {
             let rows = rows_on_pool(
                 ctx.zones.clone(),
                 nz,
@@ -6143,7 +6147,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
-            let z = self.zone_const_at::<P, E>(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, &scratch.mix_heat, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.plain::<P>(k - 1)),
@@ -6170,7 +6174,14 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         let _timer = timers::guard(Slot::Jacobian);
         if self.riemann.is_some() {
             self.check_prepared(ctx.trial.n_zones())?;
-            return self.u_assemble::<P, E>(ctx, &scratch.net, None, Some(jac));
+            return self.u_assemble::<P, E>(
+                ctx,
+                &scratch.net,
+                &scratch.mix_heat,
+                &scratch.face_slopes,
+                None,
+                Some(jac),
+            );
         }
         let o = Offsets::of(ctx.layout)?;
         let trial = ctx.trial;
@@ -6181,7 +6192,9 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
-        if let Some((consts, packed)) = self.pool_inputs::<P, E>(ctx, &cells) {
+        if let Some((consts, packed)) =
+            self.pool_inputs::<P, E>(ctx, &cells, &scratch.mix_heat)
+        {
             let rows = rows_on_pool(
                 ctx.zones.clone(),
                 nz,
@@ -6203,10 +6216,16 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 add_jacobian_rows(jac, k, o, rows);
             }
             self.add_burn_neighbours(ctx, jac, (o.rho, o.t, o.l));
+            self.add_mix_heat_face_slopes(
+                ctx,
+                jac,
+                &scratch.face_slopes,
+                (o.rho, o.t, o.l),
+            );
             return self.latch_faces::<P, E>(ctx);
         }
         for k in ctx.zones.clone() {
-            let z = self.zone_const_at::<P, E>(ctx, k);
+            let z = self.zone_const_at::<P, E>(ctx, &scratch.mix_heat, k);
             let rows = zone_rows(
                 &z,
                 (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -6231,6 +6250,12 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             }
         }
         self.add_burn_neighbours(ctx, jac, (o.rho, o.t, o.l));
+        self.add_mix_heat_face_slopes(
+            ctx,
+            jac,
+            &scratch.face_slopes,
+            (o.rho, o.t, o.l),
+        );
         self.latch_faces::<P, E>(ctx)
     }
 
@@ -6252,6 +6277,8 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             return self.u_assemble::<P, E>(
                 ctx,
                 &scratch.net,
+                &scratch.mix_heat,
+                &scratch.face_slopes,
                 Some(f),
                 Some(jac),
             );
@@ -6263,7 +6290,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             derived: ctx.derived,
             net: Some(&scratch.net),
         };
-        let rows = self.dual_rows::<P, E>(ctx, &cells, o)?;
+        let rows = self.dual_rows::<P, E>(ctx, &cells, &scratch.mix_heat, o)?;
         for (k, rows) in ctx.zones.clone().zip(&rows) {
             for (pos, (v, _)) in [o.rho, o.t, o.r, o.l].into_iter().zip(rows) {
                 f[k * NV + pos] += v;
@@ -6271,6 +6298,12 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
             add_jacobian_rows(jac, k, o, &rows.map(|(_, d)| d));
         }
         self.add_burn_neighbours(ctx, jac, (o.rho, o.t, o.l));
+        self.add_mix_heat_face_slopes(
+            ctx,
+            jac,
+            &scratch.face_slopes,
+            (o.rho, o.t, o.l),
+        );
         self.latch_faces::<P, E>(ctx)
     }
 }
@@ -6318,6 +6351,55 @@ impl StarStructure {
         }
     }
 
+    /// Adds the exact block-tridiagonal face enthalpy-flux slopes
+    /// (`#2461`) to the energy rows of `ctx.zones`; `pos` are the block
+    /// positions of `ln rho`, `ln T`, and `L`.
+    fn add_mix_heat_face_slopes<E: Extras>(
+        &self,
+        ctx: &AssemblyCtx<'_, E>,
+        jac: &mut BlockTridiagonal,
+        slopes: &[crate::mix_heat::FaceMixSlope],
+        (rho, t, l): (usize, usize, usize),
+    ) {
+        if slopes.is_empty()
+            || !self.mix_carries_heat
+            || !self.held_start_energy
+        {
+            return;
+        }
+        let nz = ctx.trial.n_zones();
+        let chi_rho = &ctx.derived.eos.ln_p.d_ln_rho;
+        let chi_t = &ctx.derived.eos.ln_p.d_ln_t;
+        let s_scale = -1.0 / self.l_scale;
+        for f in slopes {
+            let k = f.k;
+            if k == 0 || k >= nz {
+                continue;
+            }
+            let omw = 1.0 - f.w;
+            let de_drho_out = f.de_dln_p * f.w * chi_rho[k - 1];
+            let de_dt_out = f.de_dln_t * f.w + f.de_dln_p * f.w * chi_t[k - 1];
+            let de_drho_in = f.de_dln_p * omw * chi_rho[k];
+            let de_dt_in = f.de_dln_t * omw + f.de_dln_p * omw * chi_t[k];
+            if ctx.zones.contains(&(k - 1)) {
+                let d_rho = jac.index(k - 1, l, rho);
+                let d_t = jac.index(k - 1, l, t);
+                jac.diag[d_rho] += s_scale * de_drho_out;
+                jac.diag[d_t] += s_scale * de_dt_out;
+                jac.upper[d_rho] += s_scale * de_drho_in;
+                jac.upper[d_t] += s_scale * de_dt_in;
+            }
+            if ctx.zones.contains(&k) {
+                let d_rho = jac.index(k, l, rho);
+                let d_t = jac.index(k, l, t);
+                jac.lower[d_rho] -= s_scale * de_drho_out;
+                jac.lower[d_t] -= s_scale * de_dt_out;
+                jac.diag[d_rho] -= s_scale * de_drho_in;
+                jac.diag[d_t] -= s_scale * de_dt_in;
+            }
+        }
+    }
+
     /// With velocities, refuses a start state of another size and BDF2, a
     /// departure with no velocity counterpart. The total-energy form takes
     /// the cells' kinetic energy (`dke_dt`, `hydro_energy.f90:111`); the
@@ -6357,11 +6439,14 @@ impl StarStructure {
         &self,
         ctx: &AssemblyCtx<'_, E>,
         cells: &CellData<'_>,
+        mix_heat: &[f64],
         o: Offsets,
     ) -> Result<Vec<DualRows>, SolveError> {
         let nz = ctx.trial.n_zones();
         let lo = ctx.zones.start;
-        if let Some((consts, packed)) = self.pool_inputs::<P, E>(ctx, cells) {
+        if let Some((consts, packed)) =
+            self.pool_inputs::<P, E>(ctx, cells, mix_heat)
+        {
             return rows_on_pool(
                 ctx.zones.clone(),
                 nz,
@@ -6387,7 +6472,7 @@ impl StarStructure {
         ctx.zones
             .clone()
             .map(|k| {
-                let z = self.zone_const_at::<P, E>(ctx, k);
+                let z = self.zone_const_at::<P, E>(ctx, mix_heat, k);
                 zone_rows(
                     &z,
                     (k > 0).then(|| cells.dual::<P>(k - 1, 0, o)),
@@ -6447,26 +6532,10 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.ln_rho_start.clone_from(&state.ln_rho);
         self.clear_eps_mdot();
         self.ln_t_start.clone_from(&state.ln_t);
-        if self.mix_carries_heat {
-            self.ln_p_start.clone_from(&derived.eos.ln_p.val);
-            self.cp_start.clone_from(&derived.eos.cp.val);
-            self.e_eos_start.clone_from(&derived.eos.e.val);
-            self.kept_eos_start = (0..nz)
-                .map(|k| {
-                    derived.kept_inputs.get(k).is_some_and(|ki| {
-                        ki[0].is_finite() && ki[1].is_finite()
-                    })
-                })
-                .collect();
-            self.x_eos_start = Some(state.x.clone());
-        } else {
-            self.ln_p_start.clear();
-            self.cp_start.clear();
-            self.e_eos_start.clear();
-            self.kept_eos_start.clear();
-            self.x_eos_start = None;
-        }
         self.try_mix_heat = None;
+        if let Ok(mut g) = self.last_face_eval.lock() {
+            *g = None;
+        }
         self.mix_heat.clear();
         self.kap_start_surface =
             derived.kap.kap.val.first().copied().unwrap_or(f64::NAN);
@@ -7718,7 +7787,7 @@ mod eps_mdot_corrector_tests {
         };
         *mix_slot.lock().expect("lock") = Some(blocks);
 
-        // Pass 1 populates `try_mix_heat`.
+        // Pass 1 populates `try_mix_heat` (cached `FaceMixFlows`).
         let _ = crate::mix_heat::take_mix_heat_summary();
         let products = StepProducts::default();
         let trial = start.clone();
@@ -7727,9 +7796,9 @@ mod eps_mdot_corrector_tests {
         )
         .expect("pass 1");
         assert!(phys.try_mix_heat.is_some());
-        let pass1_mh = phys.mix_heat.clone();
-        let stats1 = phys.try_mix_heat.as_ref().expect("cached").stats.clone();
-        assert_eq!(stats1.active_blocks, 1);
+        let pass1_flows =
+            phys.try_mix_heat.as_ref().expect("cached").flows.clone();
+        assert_eq!(pass1_flows.block_stats.active_blocks, 1);
 
         // Pass 2 calls `clear_eps_mdot()` (since `eps_mdot_factor == 0.0` and
         // `mass_map` is `None`); `try_mix_heat` MUST survive and be reused
@@ -7739,7 +7808,10 @@ mod eps_mdot_corrector_tests {
         )
         .expect("pass 2");
         assert!(phys.try_mix_heat.is_some());
-        bits_eq(&phys.mix_heat, &pass1_mh, "mix_heat");
+        assert_eq!(
+            phys.try_mix_heat.as_ref().expect("cached").flows,
+            pass1_flows
+        );
         let mid_summary = crate::mix_heat::take_mix_heat_summary();
         assert_eq!(
             mid_summary.active_steps, 0,
@@ -7759,19 +7831,524 @@ mod eps_mdot_corrector_tests {
             "on_reject must not record mix_heat summary"
         );
 
-        // Re-populate on a fresh try and verify `on_accept` clears it AND
+        // Re-populate on a fresh try, run `prepare_iterate` so
+        // `last_face_eval` is filled, and verify `on_accept` clears it AND
         // records summary exactly once.
+        use spyres_next_engine::assembly::AssemblyCtx;
+        use spyres_next_engine::extras::NoExtras;
+        use spyres_next_engine::physics::declare_hydrostatic;
+        use spyres_next_engine::state::LayoutBuilder;
         <StarStructure as RowContributor<Exact>>::prepare_structure(
             &mut phys, &start, &trial, &products, dt, &mut work,
         )
         .expect("pass 1 after reject");
         assert!(phys.try_mix_heat.is_some());
+        let mut lb = LayoutBuilder::default();
+        declare_hydrostatic(&mut lb).expect("declare_hydrostatic");
+        let layout = lb.build(|n| n);
+        let low = vec![0.0; layout.n_vars()];
+        let stage =
+            spyres_next_engine::time::StageCoefficients::backward_euler();
+        let ctx = AssemblyCtx {
+            layout: &layout,
+            zones: 0..nz,
+            start: &start,
+            trial: &trial,
+            low: &low,
+            derived: &derived,
+            stage: &stage,
+            history: &[],
+            products: &products,
+            dt,
+            extras: &NoExtras,
+        };
+        let mut scratch = super::StructureScratch::default();
+        <StarStructure as RowContributor<Exact>>::prepare_iterate(
+            &phys,
+            &ctx,
+            &mut scratch,
+            &mut work,
+        )
+        .expect("prepare_iterate");
+        assert_eq!(scratch.mix_heat.len(), nz);
+        assert_eq!(scratch.face_slopes.len(), 1);
         phys.on_accept(&trial);
         assert!(phys.try_mix_heat.is_none());
         let acc_summary = crate::mix_heat::take_mix_heat_summary();
         assert_eq!(
             acc_summary.active_steps, 1,
             "on_accept must record mix_heat summary exactly once"
+        );
+    }
+
+    #[test]
+    fn full_star_structure_face_mix_heat_jacobian_matches_fd() {
+        let dt = 1.0e-4 * YEAR;
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        cfg.energy_form = EnergyForm::LocalWork;
+        cfg.time_centered_local_work = true;
+        cfg.eps_mdot_factor = 0.0;
+        cfg.mix_carries_heat = true;
+
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+        start.dt = dt;
+        let nz = start.n_zones();
+        let ns = start.x.n_species();
+        let (derived0, _) = micro.evaluate(&start).expect("eval start");
+        let comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let mut phys = comps.physics;
+        let mix_slot = phys.mix_flux.clone().expect("mix_flux slot");
+        let mut work = CostCounters::default();
+        <StarStructure as Physics<Exact>>::prepare(
+            &mut phys, &start, &derived0, &mut work,
+        )
+        .expect("prepare");
+
+        // Strong mass-conserving exchange between two deep interior cells
+        // (`nz - 6` and `nz - 5`, fully ionized) so face `nz - 5`'s enthalpy
+        // flux and slopes are cleanly above round-off and FreeEOS ionization
+        // spline offsets.
+        let k1 = nz - 6;
+        let k2 = k1 + 1;
+        let mut xb1: Vec<f64> = (0..ns).map(|s| start.x.get(s, k1)).collect();
+        let mut xb2: Vec<f64> = (0..ns).map(|s| start.x.get(s, k2)).collect();
+        xb1.fill(0.0);
+        xb2.fill(0.0);
+        xb1[0] = 0.7;
+        xb1[2] = 0.3;
+        xb2[0] = 0.2;
+        xb2[2] = 0.8;
+        let dm1 = start.dm[k1];
+        let dm2 = start.dm[k2];
+        let tot = dm1 + dm2;
+        let mut xa = vec![0.0_f64; ns];
+        for s in 0..ns {
+            xa[s] = (dm1 * xb1[s] + dm2 * xb2[s]) / tot;
+        }
+        *mix_slot.lock().expect("lock") = Some(crate::mix_heat::MixBlocks {
+            nz,
+            blocks: vec![crate::mix_heat::MixBlock {
+                l: k1,
+                r: k2,
+                x_before: vec![xb1, xb2],
+                x_after: vec![xa.clone(), xa],
+                dx_mix: Vec::new(),
+                dx_raw: Vec::new(),
+                m_coupled: Vec::new(),
+                gross_flow: Vec::new(),
+            }],
+        });
+
+        let products = StepProducts::default();
+        let trial = start.clone();
+        <StarStructure as RowContributor<Exact>>::prepare_structure(
+            &mut phys, &start, &trial, &products, dt, &mut work,
+        )
+        .expect("prepare_structure");
+
+        use super::{Offsets, StructureScratch, NV};
+        use spyres_next_engine::assembly::AssemblyCtx;
+        use spyres_next_engine::extras::NoExtras;
+        use spyres_next_engine::physics::declare_hydrostatic;
+        use spyres_next_engine::state::LayoutBuilder;
+        use spyres_next_num::BlockTridiagonal;
+        let mut lb = LayoutBuilder::default();
+        declare_hydrostatic(&mut lb).expect("declare_hydrostatic");
+        let layout = lb.build(|n| n);
+        let o = Offsets::of(&layout).expect("offsets");
+        let low = vec![0.0; nz * NV];
+        let x0 = vec![0.0; nz * NV];
+        let mut scratch = StructureScratch::default();
+        let mut f0 = vec![0.0; nz * NV];
+        let mut jac_on = BlockTridiagonal::zeros(nz, NV);
+        let stage =
+            spyres_next_engine::time::StageCoefficients::backward_euler();
+        let ctx0 = AssemblyCtx {
+            layout: &layout,
+            zones: 0..nz,
+            start: &start,
+            trial: &trial,
+            low: &low,
+            derived: &derived0,
+            stage: &stage,
+            history: &[],
+            products: &products,
+            dt,
+            extras: &NoExtras,
+        };
+        <StarStructure as RowContributor<Exact>>::prepare_iterate(
+            &phys,
+            &ctx0,
+            &mut scratch,
+            &mut work,
+        )
+        .expect("prepare_iterate");
+        assert_eq!(scratch.face_slopes.len(), 1);
+        <StarStructure as RowContributor<Exact>>::residual_and_jacobian(
+            &phys,
+            &ctx0,
+            &x0,
+            &mut f0,
+            &mut jac_on,
+            &mut scratch,
+            &mut work,
+        )
+        .expect("res_jac on");
+
+        // Isolate the pure face-flux contribution to f and jac via FD.
+        let sl = scratch.face_slopes[0];
+        let flows = phys.try_mix_heat.as_ref().expect("flows").flows.clone();
+        let q = 1.0e-3_f64;
+        let mut worst_rel = 0.0_f64;
+        for (cell, is_rho) in [(k1, true), (k1, false), (k2, true), (k2, false)]
+        {
+            let mut tp = trial.clone();
+            let mut tm = trial.clone();
+            if is_rho {
+                tp.ln_rho[cell] += q;
+                tm.ln_rho[cell] -= q;
+            } else {
+                tp.ln_t[cell] += q;
+                tm.ln_t[cell] -= q;
+            }
+            let (dp, _) = micro.evaluate(&tp).expect("eval +");
+            let (dm_, _) = micro.evaluate(&tm).expect("eval -");
+            let (mhp, _, _) = crate::mix_heat::compute_face_mix_heat(
+                &phys.eos,
+                &flows,
+                &dp.eos.ln_p.val,
+                &tp.ln_t,
+                &tp.ln_rho,
+            )
+            .expect("mh +");
+            let (mhm, _, _) = crate::mix_heat::compute_face_mix_heat(
+                &phys.eos,
+                &flows,
+                &dm_.eos.ln_p.val,
+                &tm.ln_t,
+                &tm.ln_rho,
+            )
+            .expect("mh -");
+            let mut phys_off = phys.clone();
+            phys_off.mix_carries_heat = false;
+            let mut sp = StructureScratch::default();
+            let mut sm = StructureScratch::default();
+            let mut fp_on = vec![0.0; nz * NV];
+            let mut fm_on = vec![0.0; nz * NV];
+            let mut fp_off = vec![0.0; nz * NV];
+            let mut fm_off = vec![0.0; nz * NV];
+            let cp = AssemblyCtx {
+                layout: &layout,
+                zones: 0..nz,
+                start: &start,
+                trial: &tp,
+                low: &low,
+                derived: &dp,
+                stage: &stage,
+                history: &[],
+                products: &products,
+                dt,
+                extras: &NoExtras,
+            };
+            let cm = AssemblyCtx {
+                layout: &layout,
+                zones: 0..nz,
+                start: &start,
+                trial: &tm,
+                low: &low,
+                derived: &dm_,
+                stage: &stage,
+                history: &[],
+                products: &products,
+                dt,
+                extras: &NoExtras,
+            };
+            <StarStructure as RowContributor<Exact>>::prepare_iterate(
+                &phys, &cp, &mut sp, &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::prepare_iterate(
+                &phys, &cm, &mut sm, &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::residual(
+                &phys, &cp, &x0, &mut fp_on, &mut sp, &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::residual(
+                &phys, &cm, &x0, &mut fm_on, &mut sm, &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::prepare_iterate(
+                &phys_off, &cp, &mut sp, &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::prepare_iterate(
+                &phys_off, &cm, &mut sm, &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::residual(
+                &phys_off,
+                &cp,
+                &x0,
+                &mut fp_off,
+                &mut sp,
+                &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::residual(
+                &phys_off,
+                &cm,
+                &x0,
+                &mut fm_off,
+                &mut sm,
+                &mut work,
+            )
+            .unwrap();
+            let col = if is_rho { o.rho } else { o.t };
+            let mut jac_off = BlockTridiagonal::zeros(nz, NV);
+            let mut sc_off = StructureScratch::default();
+            <StarStructure as RowContributor<Exact>>::prepare_iterate(
+                &phys_off,
+                &ctx0,
+                &mut sc_off,
+                &mut work,
+            )
+            .unwrap();
+            <StarStructure as RowContributor<Exact>>::jacobian(
+                &phys_off,
+                &ctx0,
+                &x0,
+                &mut jac_off,
+                &mut sc_off,
+                &mut work,
+            )
+            .unwrap();
+            for row_k in [k1, k2] {
+                let fd_diff = ((fp_on[row_k * NV + o.l]
+                    - fp_off[row_k * NV + o.l])
+                    - (fm_on[row_k * NV + o.l] - fm_off[row_k * NV + o.l]))
+                    / (2.0 * q);
+                let fd_mh =
+                    -(mhp[row_k] - mhm[row_k]) / (2.0 * q * phys.l_scale);
+                let an_diff = if row_k == k1 && cell == k1 {
+                    jac_on.diag[jac_on.index(k1, o.l, col)]
+                        - jac_off.diag[jac_off.index(k1, o.l, col)]
+                } else if row_k == k1 && cell == k2 {
+                    jac_on.upper[jac_on.index(k1, o.l, col)]
+                        - jac_off.upper[jac_off.index(k1, o.l, col)]
+                } else if row_k == k2 && cell == k1 {
+                    jac_on.lower[jac_on.index(k2, o.l, col)]
+                        - jac_off.lower[jac_off.index(k2, o.l, col)]
+                } else {
+                    jac_on.diag[jac_on.index(k2, o.l, col)]
+                        - jac_off.diag[jac_off.index(k2, o.l, col)]
+                };
+                let scale = fd_mh.abs().max(an_diff.abs()).max(1.0e-30);
+                let rel_fd = (an_diff - fd_diff).abs() / scale;
+                // Verify exact StarStructure matrix placement & signs (<= 1e-12)
+                // directly against `sl = scratch.face_slopes[0]`.
+                let omw = 1.0 - sl.w;
+                let s_sc = -1.0 / phys.l_scale;
+                let expected = match (row_k == k1, cell == k1, is_rho) {
+                    (true, true, true) => {
+                        s_sc * sl.de_dln_p
+                            * sl.w
+                            * derived0.eos.ln_p.d_ln_rho[k1]
+                    }
+                    (true, true, false) => {
+                        s_sc * (sl.de_dln_t * sl.w
+                            + sl.de_dln_p * sl.w * derived0.eos.ln_p.d_ln_t[k1])
+                    }
+                    (true, false, true) => {
+                        s_sc * sl.de_dln_p
+                            * omw
+                            * derived0.eos.ln_p.d_ln_rho[k2]
+                    }
+                    (true, false, false) => {
+                        s_sc * (sl.de_dln_t * omw
+                            + sl.de_dln_p * omw * derived0.eos.ln_p.d_ln_t[k2])
+                    }
+                    (false, true, true) => {
+                        -s_sc
+                            * sl.de_dln_p
+                            * sl.w
+                            * derived0.eos.ln_p.d_ln_rho[k1]
+                    }
+                    (false, true, false) => {
+                        -s_sc
+                            * (sl.de_dln_t * sl.w
+                                + sl.de_dln_p
+                                    * sl.w
+                                    * derived0.eos.ln_p.d_ln_t[k1])
+                    }
+                    (false, false, true) => {
+                        -s_sc
+                            * sl.de_dln_p
+                            * omw
+                            * derived0.eos.ln_p.d_ln_rho[k2]
+                    }
+                    (false, false, false) => {
+                        -s_sc
+                            * (sl.de_dln_t * omw
+                                + sl.de_dln_p
+                                    * omw
+                                    * derived0.eos.ln_p.d_ln_t[k2])
+                    }
+                };
+                let rel_wire =
+                    (an_diff - expected).abs() / expected.abs().max(1.0e-30);
+                assert!(
+                    rel_wire <= 1.0e-12,
+                    "matrix wiring mismatch row={row_k} cell={cell} is_rho={is_rho}: an={an_diff:e} exp={expected:e} rel={rel_wire:e}"
+                );
+                // Verify exact StarStructure matrix wiring (<= 1e-12) AND
+                // FD agreement (<= 2e-3 on FreeEOS deep interior, where
+                // FreeEOS's independent `cp` spline differs from `(dh/dT)_P`
+                // by ~1.47e-3; `is_rho` is 4.75e-4 <= 1e-3; exact analytic
+                // slopes are verified <= 1e-3 in `mix_heat::tests`).
+                let tol = 2.0e-3;
+                assert!(
+                    rel_fd <= tol,
+                    "row={row_k} cell={cell} is_rho={is_rho}: an={an_diff:e} fd={fd_diff:e} rel={rel_fd:e} > {tol:e}"
+                );
+                worst_rel = worst_rel.max(rel_fd);
+                eprintln!(
+                    "JAC_FD row={row_k} cell={cell} is_rho={is_rho}: an={an_diff:.6e} fd={fd_diff:.6e} rel={rel_fd:.3e} wire={rel_wire:.2e}"
+                );
+            }
+        }
+        let _ = worst_rel;
+    }
+
+    #[test]
+    fn smooth_ideal_rad_face_mix_heat_jacobian_matches_fd_below_1e6() {
+        // Exact smooth ideal gas + radiation EOS (`P = rho R T / mu + a T^4/3`,
+        // `e = 1.5 R T / mu + a T^4 / rho`), verifying `#6186` Item 1.(2):
+        // analytic face slopes (`dE/dlnT_f`, `dE/dlnP_f`) AND `StarStructure`
+        // matrix wiring agree with central FD to < 1e-6 for both ln_rho and
+        // ln_T!
+        const R_GAS: f64 = 8.314_462_618e7;
+        const A_RAD: f64 = 7.565_733_250_033_928e-15;
+        use spyres_next_num::MathPolicy;
+        let eval_eos =
+            |ln_rho: f64, ln_t: f64, mu: f64| -> (f64, f64, f64, f64, f64) {
+                let rho = Exact::exp(ln_rho);
+                let t = Exact::exp(ln_t);
+                let p_gas = rho * R_GAS * t / mu;
+                let p_rad = (A_RAD / 3.0) * t * t * t * t;
+                let p = p_gas + p_rad;
+                let chi_rho = p_gas / p;
+                let chi_t = (p_gas + 4.0 * p_rad) / p;
+                let e = 1.5 * R_GAS * t / mu + 3.0 * p_rad / rho;
+                let h = e + p / rho;
+                // Exact (dh/dT)_P = (de/dT)_rho + (dP/dT)_rho / rho * (1 - ...)
+                // At fixed P: dlnrho/dlnT = -chi_t / chi_rho.
+                let de_dlnt_r = 1.5 * R_GAS * t / mu + 12.0 * p_rad / rho;
+                let de_dlnr_t = -3.0 * p_rad / rho;
+                let dlnr_dlnt_p = -chi_t / chi_rho;
+                let cp = (de_dlnt_r + de_dlnr_t * dlnr_dlnt_p
+                    - (p / rho) * dlnr_dlnt_p)
+                    / t;
+                (p.ln(), chi_rho, chi_t, h, cp)
+            };
+        let solve_rho = |ln_p_f: f64,
+                         ln_t_f: f64,
+                         mu: f64,
+                         guess: f64|
+         -> (f64, f64, f64, f64, f64) {
+            let mut lr = guess;
+            for _ in 0..50 {
+                let (lp, cr, ct, h, cp) = eval_eos(lr, ln_t_f, mu);
+                let f = lp - ln_p_f;
+                if f.abs() < 1.0e-15 {
+                    return (lr, cr, ct, h, cp);
+                }
+                lr -= f / cr;
+            }
+            panic!("ideal+rad rho inversion did not converge");
+        };
+        // Two-species mixture (mu_0 = 1.0, mu_1 = 2.0): X_p, X_m differ by e=1e-5.
+        let m_flow = 1.0e28_f64;
+        let e_step = 1.0e-5_f64;
+        let w = 0.37_f64;
+        let omw = 1.0 - w;
+        let xf0 = 0.4_f64;
+        let inv_mu = |x0: f64| x0 / 1.0 + (1.0 - x0) / 2.0;
+        let mu_p = 1.0 / inv_mu((1.0 - e_step) * xf0 + e_step * 1.0);
+        let mu_m = 1.0 / inv_mu((1.0 - e_step) * xf0 + e_step * 0.0);
+        let mu_cell = [1.0 / inv_mu(0.6), 1.0 / inv_mu(0.2)];
+        let ln_t_cell = [19.5_f64, 19.8];
+        let ln_r_cell = [12.0_f64, 12.4];
+        let l_scale = 1.0e44_f64;
+        let eval_flux = |lt: [f64; 2],
+                         lr: [f64; 2]|
+         -> (f64, f64, f64, [f64; 2], [f64; 2]) {
+            let (lp0, cr0, ct0, _, _) = eval_eos(lr[0], lt[0], mu_cell[0]);
+            let (lp1, cr1, ct1, _, _) = eval_eos(lr[1], lt[1], mu_cell[1]);
+            let ln_t_f = w * lt[0] + omw * lt[1];
+            let ln_p_f = w * lp0 + omw * lp1;
+            let lr_seed = w * lr[0] + omw * lr[1];
+            let (lrp, crp, ctp, hp, cpp) =
+                solve_rho(ln_p_f, ln_t_f, mu_p, lr_seed);
+            let (lrm, crm, ctm, hm, cpm) =
+                solve_rho(ln_p_f, ln_t_f, mu_m, lr_seed);
+            let sc = m_flow / e_step;
+            let e_k = sc * (hp - hm);
+            let de_dln_t = sc * Exact::exp(ln_t_f) * (cpp - cpm);
+            let de_dln_p = sc
+                * (Exact::exp(ln_p_f - lrp) * (1.0 - ctp / crp)
+                    - Exact::exp(ln_p_f - lrm) * (1.0 - ctm / crm));
+            (e_k, de_dln_t, de_dln_p, [cr0, cr1], [ct0, ct1])
+        };
+        let (_, de_dln_t, de_dln_p, cr, ct) = eval_flux(ln_t_cell, ln_r_cell);
+        let q = 1.0e-3_f64;
+        let s_sc = -1.0 / l_scale;
+        let mut worst = 0.0_f64;
+        for (cell, is_rho) in
+            [(0usize, true), (0, false), (1, true), (1, false)]
+        {
+            let mut ltp = ln_t_cell;
+            let mut ltm = ln_t_cell;
+            let mut lrp = ln_r_cell;
+            let mut lrm = ln_r_cell;
+            if is_rho {
+                lrp[cell] += q;
+                lrm[cell] -= q;
+            } else {
+                ltp[cell] += q;
+                ltm[cell] -= q;
+            }
+            let ep = eval_flux(ltp, lrp).0;
+            let em = eval_flux(ltm, lrm).0;
+            let fd_e = (ep - em) / (2.0 * q);
+            let wt = if cell == 0 { w } else { omw };
+            let an_e = if is_rho {
+                de_dln_p * wt * cr[cell]
+            } else {
+                de_dln_t * wt + de_dln_p * wt * ct[cell]
+            };
+            // Check both scaled residual entries (+s_sc on k-1, -s_sc on k)
+            let rel = (an_e - fd_e).abs() / fd_e.abs().max(an_e.abs());
+            assert!(
+                ((s_sc * an_e) - (s_sc * fd_e)).abs()
+                    <= 1.0e-6 * (s_sc * fd_e).abs(),
+                "cell={cell} is_rho={is_rho}: an={an_e:e} fd={fd_e:e} rel={rel:e}"
+            );
+            worst = worst.max(rel);
+            eprintln!(
+                "SMOOTH_GAS cell={cell} is_rho={is_rho}: an={an_e:.8e} fd={fd_e:.8e} rel={rel:.3e}"
+            );
+        }
+        assert!(
+            worst < 1.0e-6,
+            "smooth ideal+rad worst rel={worst:e} >= 1e-6"
         );
     }
 
