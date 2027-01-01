@@ -577,15 +577,30 @@ impl RelaxOp for RelaxEntropy {
     }
 }
 
+/// Relative layer-count change below which `SettleMesh` treats the cut mesh
+/// as settled (`< 1%`): ignores single-cell remesh jitter while still
+/// requiring real re-gridding to finish before `relax_composition` starts.
+const SETTLE_REL_TOL: f64 = 0.01;
+
+/// Maximum number of `SettleMesh` steps before finishing gracefully without
+/// error: caps pathological cut-mesh oscillation after the bulk `3788 -> ~515`
+/// reduction is already done.
+const MAX_SETTLE_STEPS: u32 = 30;
+
 /// Executes MESA's `do_relax_to_star_cut`
 /// (`star/private/remove_shells.f90:1156-1404`), keeping cells
 /// `k_remove..nz` as the target interior profile.
 ///
 /// Pre-composition mesh-settling phase (`1e3 yr`, composition untouched):
-/// stops once `nz` stays unchanged for 4 consecutive steps (capped at 30).
+/// settles the mesh after the envelope cut, stopping once
+/// `|nz_now - nz_prev| / nz_prev < SETTLE_REL_TOL` for 4 consecutive steps, or
+/// gracefully after `MAX_SETTLE_STEPS` steps (no error).
 struct SettleMesh {
     last_nz: Option<usize>,
     stable: u32,
+    steps: u32,
+    hit_cap: bool,
+    last_rel: Option<f64>,
 }
 
 impl SettleMesh {
@@ -593,17 +608,45 @@ impl SettleMesh {
         Self {
             last_nz: None,
             stable: 0,
+            steps: 0,
+            hit_cap: false,
+            last_rel: None,
         }
     }
 
     fn observe(&mut self, nz_now: usize) -> bool {
-        if self.last_nz == Some(nz_now) {
+        self.steps += 1;
+        let rel = match self.last_nz {
+            Some(prev) if prev > 0 => {
+                (nz_now as f64 - prev as f64).abs() / prev as f64
+            }
+            _ => f64::INFINITY,
+        };
+        if self.last_nz.is_some() {
+            self.last_rel = Some(rel);
+        }
+        if self.last_nz.is_some() && rel < SETTLE_REL_TOL {
             self.stable += 1;
         } else {
-            self.last_nz = Some(nz_now);
             self.stable = 0;
         }
-        self.stable >= 4
+        self.last_nz = Some(nz_now);
+        if self.stable >= 4 {
+            return true;
+        }
+        if self.steps >= MAX_SETTLE_STEPS {
+            self.hit_cap = true;
+            return true;
+        }
+        false
+    }
+
+    fn reason(&self) -> &'static str {
+        if self.hit_cap {
+            "step_cap_30"
+        } else {
+            "stable_1pct"
+        }
     }
 }
 
@@ -629,7 +672,7 @@ impl RelaxOp for SettleMesh {
         ctl.burn_composition = false;
         ctl.mixing = false;
         ctl.dt_next = Some(1.0e3 * YEAR);
-        ctl.max_steps = Some(30);
+        ctl.max_steps = Some(u64::from(MAX_SETTLE_STEPS) + 1);
         Ok(())
     }
 
@@ -824,8 +867,11 @@ pub fn run_relax_to_star_cut(
         work = ro_settle.final_state;
         let nz_after = work.n_zones();
         let last = nz_after.saturating_sub(1);
+        let rel_str = settle_op
+            .last_rel
+            .map_or_else(|| "none".to_owned(), |r| format!("{r:.3e}"));
         notes.push(format!(
-            "star_cut_stage: settle_mesh steps={} retries={} nz={} -> {} dt={:.3e} s log_Tc={:.6} log_rhoc={:.6}",
+            "star_cut_stage: settle_mesh steps={} retries={} nz={} -> {} dt={:.3e} s log_Tc={:.6} log_rhoc={:.6} stop={} last_d_nz_rel={}",
             ro_settle.steps,
             ro_settle.retries.solve + ro_settle.retries.limit + ro_settle.retries.evaluation,
             nz_before,
@@ -833,6 +879,8 @@ pub fn run_relax_to_star_cut(
             work.dt,
             work.ln_t[last] / std::f64::consts::LN_10,
             work.ln_rho[last] / std::f64::consts::LN_10,
+            settle_op.reason(),
+            rel_str,
         ));
         reset_state_after_settle(&mut work, saved_dt);
     }
@@ -1125,15 +1173,31 @@ mod tests {
         assert!(!op.observe(501)); // 2 unchanged
         assert!(!op.observe(501)); // 3 unchanged
         assert!(op.observe(501)); // 4 unchanged -> finished
+        assert!(!op.hit_cap);
+        assert_eq!(op.reason(), "stable_1pct");
 
-        let mut op2 = SettleMesh::new();
-        assert!(!op2.observe(501));
-        assert!(!op2.observe(501));
-        assert!(!op2.observe(500)); // reset streak on change
-        assert!(!op2.observe(500));
-        assert!(!op2.observe(500));
-        assert!(!op2.observe(500));
-        assert!(op2.observe(500));
+        // < 1% oscillation settles after 4 steps; >= 1% resets the streak.
+        let mut op_pct = SettleMesh::new();
+        assert!(!op_pct.observe(500));
+        assert!(!op_pct.observe(504)); // 0.8% -> 1
+        assert!(!op_pct.observe(500)); // 0.79% -> 2
+        assert!(!op_pct.observe(506)); // 1.2% >= 1% -> reset to 0
+        assert!(!op_pct.observe(505)); // 0.2% -> 1
+        assert!(!op_pct.observe(506)); // 0.2% -> 2
+        assert!(!op_pct.observe(505)); // 0.2% -> 3
+        assert!(op_pct.observe(506)); // 0.2% -> 4 -> finished
+        assert!(!op_pct.hit_cap);
+        assert_eq!(op_pct.reason(), "stable_1pct");
+
+        // Persistent >= 1% changes finish gracefully at step 30 (no error).
+        let mut op_cap = SettleMesh::new();
+        for i in 0..29 {
+            let nz = if i % 2 == 0 { 500 } else { 520 };
+            assert!(!op_cap.observe(nz), "stopped early at step {}", i + 1);
+        }
+        assert!(op_cap.observe(520)); // step 30 -> graceful finish
+        assert!(op_cap.hit_cap);
+        assert_eq!(op_cap.reason(), "step_cap_30");
 
         let mut st =
             state_with_xa(vec![1.0; 4], vec![vec![0.7; 4], vec![0.3; 4]]);
