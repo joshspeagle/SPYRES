@@ -5577,9 +5577,7 @@ impl StarStructure {
         let kap = self.kap_eps_mdot.as_ref().ok_or_else(|| {
             bad("eps_mdot requires kap_eps_mdot provider".to_owned())
         })?;
-        // Both energy profiles read the `cgrav` of the step's start, as
-        // MESA's do: it sets the array again only after
-        // `calculate_eps_mdot` (`evolve.f90:596-606`).
+        // `total_energy_profile_before` reads the `cgrav` of the step's start.
         let total_energy_profile_before =
             crate::eps_mdot::total_energy_profile_cgrav(
                 &rec.dm_before,
@@ -5592,6 +5590,14 @@ impl StarStructure {
 
         let mut d_post =
             self.eval_post_adjust_micro(trial, &rec.x_after, kap, work)?;
+        // MESA updates `cgrav` on the post-adjust state after the EOS call
+        // and before `post_adjust_gradt` and `calculate_eps_mdot`
+        // (`adjust_mass.f90:234`, `evolve.f90:593`,
+        // `hydro_vars.f90:129-137, 525`).
+        if let Some(rule) = &self.cgrav_rule {
+            self.cgrav =
+                rule.profile(trial, &d_post.eos.ln_p.val).map_err(bad)?;
+        }
         let gradt = self.post_adjust_gradt(trial, &mut d_post, dt)?;
 
         let peos: Vec<f64> =
@@ -5609,13 +5615,6 @@ impl StarStructure {
                 ((trial.inner.m, trial.inner.r), &self.cgrav),
             )
             .map_err(|e| bad(e.to_string()))?;
-        // MESA's `set_vars` after `calculate_eps_mdot` sets `cgrav` again
-        // on the state after the mass change (`evolve.f90:606`,
-        // `hydro_vars.f90:525`); the try's rows read that one.
-        if let Some(rule) = &self.cgrav_rule {
-            self.cgrav =
-                rule.profile(trial, &d_post.eos.ln_p.val).map_err(bad)?;
-        }
 
         let regions = crate::eps_mdot::AdjustMassRegions {
             dm_before: rec.dm_before.clone(),
@@ -7821,6 +7820,110 @@ mod eps_mdot_corrector_tests {
         for (k, (&x, &y)) in a.iter().zip(b.iter()).enumerate() {
             assert_eq!(x.to_bits(), y.to_bits(), "{name}[{k}] mismatch");
         }
+    }
+
+    #[test]
+    fn eps_mdot_updates_cgrav_before_after_profile_and_const_g_is_bit_identical(
+    ) {
+        use crate::cgrav::Cgrav;
+        use crate::consts::G;
+
+        let dt = 1.0e-4 * YEAR;
+        let mdot = -1.0e-6 * M_SUN / YEAR;
+        let toy = ToyConfig::baseline(1.0).with_resolution(2.0, 1.0);
+        let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
+        start.dt = dt;
+        let nz = start.n_zones();
+
+        let run_case = |cgrav: Option<Cgrav>| {
+            let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+            cfg.external_mass_change = true;
+            cfg.wind_mass_rule = WindMassRule::MesaThreeRegion;
+            cfg.energy_form = EnergyForm::LocalWork;
+            cfg.time_centered_local_work = true;
+            cfg.eps_mdot_factor = 1.0;
+            cfg.cgrav.clone_from(&cgrav);
+            let micro = Micro::new(&cfg).expect("microphysics");
+            let (derived, _) = micro.evaluate(&start).expect("eval start");
+            let comps = cfg.components(
+                micro.eos.clone(),
+                micro.kap.clone(),
+                Arc::clone(&micro.net),
+            );
+            let mut phys = comps.physics;
+            phys.cgrav_rule = cgrav;
+            let adj_slot =
+                phys.adjust_record.clone().expect("adjust_record slot");
+            let mut work = CostCounters::default();
+            <StarStructure as Physics<Exact>>::prepare(
+                &mut phys, &start, &derived, &mut work,
+            )
+            .expect("prepare");
+            let mut wm = WindMesh::new(false)
+                .with_rule(WindMassRule::MesaThreeRegion)
+                .with_adjust_record(Some(adj_slot));
+            let mut trial = start.clone();
+            let rate = MassRate {
+                mdot,
+                accreted_x: Vec::new(),
+                accreted_j: 0.0,
+            };
+            <WindMesh as Mesh<Exact>>::change_mass(
+                &mut wm,
+                &mut trial,
+                mdot * dt,
+                &rate,
+                &mut work,
+            )
+            .expect("change_mass");
+            let products = StepProducts {
+                mass_map: <WindMesh as Mesh<Exact>>::take_mass_map(&mut wm),
+                ..StepProducts::default()
+            };
+            <StarStructure as RowContributor<Exact>>::prepare_structure(
+                &mut phys, &start, &trial, &products, dt, &mut work,
+            )
+            .expect("prepare_structure");
+            phys
+        };
+
+        // Constant-G rule must match no-rule bit for bit.
+        let p_none = run_case(None);
+        let p_const = run_case(Some(Cgrav::new(Arc::new(move |v| {
+            Ok(vec![G; v.m.len()])
+        }))));
+        bits_eq(&p_const.eps_mdot, &p_none.eps_mdot, "eps_mdot const G");
+        bits_eq(&p_const.e_start, &p_none.e_start, "e_start const G");
+        bits_eq(&p_const.r_start, &p_none.r_start, "r_start const G");
+        bits_eq(&p_const.rho_start, &p_none.rho_start, "rho_start const G");
+        bits_eq(&p_const.p_start, &p_none.p_start, "p_start const G");
+
+        // The field grows from G to 1.25 G when the mass differs from the one
+        // the rule was first called with, the start state in `prepare`. With
+        // the update after `total_energy_profile_after`, that profile would
+        // read G and eps_mdot would equal p_none.
+        let first_m = std::sync::OnceLock::new();
+        let p_shift = run_case(Some(Cgrav::new(Arc::new(move |v| {
+            let m0: f64 = *first_m.get_or_init(|| v.m[0]);
+            let changed = (v.m[0] - m0).abs() > 1.0e-12 * m0;
+            let g = if changed { 1.25 * G } else { G };
+            Ok(vec![g; v.m.len()])
+        }))));
+        let max_diff = p_shift
+            .eps_mdot
+            .iter()
+            .zip(&p_none.eps_mdot)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert_eq!(p_shift.cgrav.len(), nz);
+        assert!(
+            (p_shift.cgrav[0] - 1.25 * G).abs() == 0.0,
+            "cgrav must update on post-adjust state"
+        );
+        assert!(
+            max_diff > 1.0e9,
+            "total_energy_profile_after must read updated cgrav (max_diff={max_diff:e})"
+        );
     }
 
     #[test]

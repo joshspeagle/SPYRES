@@ -121,7 +121,7 @@ pub(crate) fn log1p_dd(x: Dd) -> Dd {
 }
 
 /// Moves outer face radii `ln_r` by the **volume change only** caused by a
-/// mass adjustment (`#2450` Fix 3', departure from MESA's
+/// mass adjustment (`#2206` Fix 3', departure from MESA's
 /// `adjust_mass.f90:137-167` center-outward re-sum):
 ///
 /// - `dV_k = sum_{j >= k} (dm_new[j]/rho_new[j] - dm_old[j]/rho_old[j])`
