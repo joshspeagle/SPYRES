@@ -1104,6 +1104,9 @@ struct VelZone {
     /// `hydro_momentum.f90:561-575`).
     force_zero: bool,
     force_zero_in: bool,
+    /// MESA's `local_v_flag` (`ln_t_start / LN10 >= velocity_logT_lower_bound`,
+    /// `hydro_momentum.f90:407-420`); when `false`, acceleration uses `2v/dt`.
+    local_v: bool,
 }
 
 /// A face's velocity (cm s^-1) from its `ln r` (the iterate's carrier),
@@ -1218,9 +1221,10 @@ fn t_tau_rows<R: Real>(
                 face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
             };
             let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
-            velocity::acceleration_with_drag(
+            velocity::acceleration_with_drag_local(
                 v,
                 vz.v0,
+                vz.local_v,
                 a_drag,
                 z.dt,
                 (r, dm_bar),
@@ -1611,9 +1615,10 @@ fn zone_rows<R: Real, E: Extras>(
                     face_velocity(own.ln_r, vz.r0, vz.dln.map(|d| d.0), z.dt)
                 };
                 let a_drag = velocity::drag_decel(v, vz.q, z.dt, vz.drag);
-                velocity::acceleration_with_drag(
+                velocity::acceleration_with_drag_local(
                     v,
                     vz.v0,
+                    vz.local_v,
                     a_drag,
                     z.dt,
                     (r, dm_bar),
@@ -3919,6 +3924,7 @@ impl StarStructure {
                         && self
                             .velocity_bounds
                             .forces_zero_v(self.ln_t_start[k + 1], ctx_dt),
+                    local_v: self.velocity_bounds.local_v(self.ln_t_start[k]),
                 }
             }),
             dt: ctx_dt,

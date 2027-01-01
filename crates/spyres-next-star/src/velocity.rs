@@ -130,6 +130,14 @@ impl VelocityBounds {
         ln_t_start / LN10 < self.logt_lower_bound
             && dt < YEAR * self.max_dt_yrs_for_logt_lower_bound
     }
+
+    /// Returns `true` iff MESA uses `(v - v0) / dt` rather than `2 * v / dt`
+    /// (`hydro_momentum.f90:407-420`).
+    #[inline]
+    #[must_use]
+    pub fn local_v(self, ln_t_start: f64) -> bool {
+        ln_t_start / LN10 >= self.logt_lower_bound
+    }
 }
 
 /// Face-velocity drag settings (`controls.defaults:8479-8510`).
@@ -230,8 +238,28 @@ pub fn acceleration_with_drag<R: Real>(
     dt: f64,
     (r, dm_bar): (R, f64),
 ) -> R {
+    acceleration_with_drag_local(v, v0, true, a_drag, dt, (r, dm_bar))
+}
+
+/// [`acceleration_with_drag`] with MESA's `local_v_flag`
+/// (`hydro_momentum.f90:407-420`): when `local_v` is `false` (start
+/// `log10 T < velocity_logT_lower_bound`), uses `2 * v / dt` (treating
+/// `v_start = 0` and constant acceleration) instead of `(v - v0) / dt`.
+#[inline]
+pub fn acceleration_with_drag_local<R: Real>(
+    v: R,
+    v0: f64,
+    local_v: bool,
+    a_drag: R,
+    dt: f64,
+    (r, dm_bar): (R, f64),
+) -> R {
     let c = R::cst;
-    let a = (v - c(v0)) / c(dt) + a_drag;
+    let a = if local_v {
+        (v - c(v0)) / c(dt)
+    } else {
+        c(2.0) * v / c(dt)
+    } + a_drag;
     a * c(dm_bar / FOUR_PI) / (r * r)
 }
 
@@ -439,8 +467,9 @@ fn face_intervals(dm: &[f64]) -> (Vec<f64>, Vec<f64>) {
 #[cfg(test)]
 mod tests {
     use super::{
-        acceleration_with_drag, apply_v_flag, drag_decel, drag_energy,
-        DragConfig, VelocityBounds, FOUR_PI, LN10, YEAR,
+        acceleration_with_drag, acceleration_with_drag_local, apply_v_flag,
+        drag_decel, drag_energy, DragConfig, VelocityBounds, FOUR_PI, LN10,
+        YEAR,
     };
     use crate::dual::Dual;
     use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
@@ -574,5 +603,47 @@ mod tests {
         assert!(!b.forces_zero_v(t_lo, dt_eq));
         assert!(!b.forces_zero_v(t_lo, dt_hi));
         assert!(!b.forces_zero_v(t_eq, dt_eq));
+    }
+
+    #[test]
+    fn acceleration_below_logt_lower_bound_uses_2v_over_dt() {
+        let b = VelocityBounds {
+            logt_lower_bound: 8.0,
+            max_dt_yrs_for_logt_lower_bound: 0.1,
+        };
+        assert!(!b.local_v(7.99 * LN10));
+        assert!(b.local_v(8.0 * LN10));
+        assert!(b.local_v(8.01 * LN10));
+
+        let v = Dual::<Exact, 1>::var(3.0e5, 0);
+        let v0 = 1.0e5;
+        let dt = 1.0e6;
+        let r = 1.0e11;
+        let dm_bar = 1.0e28;
+        let area = FOUR_PI * r * r;
+        let a_local = acceleration_with_drag_local(
+            v,
+            v0,
+            true,
+            Dual::cst(0.0),
+            dt,
+            (Dual::cst(r), dm_bar),
+        );
+        let a_2v = acceleration_with_drag_local(
+            v,
+            v0,
+            false,
+            Dual::cst(0.0),
+            dt,
+            (Dual::cst(r), dm_bar),
+        );
+        let want_local = ((v.v - v0) / dt) * dm_bar / area;
+        let want_2v = (2.0 * v.v / dt) * dm_bar / area;
+        assert!((a_local.v - want_local).abs() <= 1e-12 * want_local.abs());
+        assert!((a_2v.v - want_2v).abs() <= 1e-12 * want_2v.abs());
+        assert!(
+            (a_2v.d[0] - 2.0 * a_local.d[0]).abs()
+                <= 1e-12 * a_local.d[0].abs()
+        );
     }
 }
