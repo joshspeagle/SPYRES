@@ -156,6 +156,82 @@ pub struct ExtendNet {
     pub adv_net: String,
 }
 
+impl Default for ExtendNet {
+    fn default() -> Self {
+        Self {
+            h_he_net: "basic.net".to_owned(),
+            co_net: "co_burn.net".to_owned(),
+            adv_net: "approx21.net".to_owned(),
+        }
+    }
+}
+
+/// Once-per-star latch that emits a loud `NOT WIRED` warning on the first
+/// accepted step where [`ExtendNet::next_net`] would switch networks.
+#[derive(Debug, Clone)]
+pub struct ExtendNetWarn {
+    nets: ExtendNet,
+    runner: &'static str,
+    label: String,
+    emitted: bool,
+    message: Option<String>,
+}
+
+impl ExtendNetWarn {
+    /// Creates a latched warning helper for `runner` and optional star `label`.
+    #[must_use]
+    pub fn new(
+        nets: ExtendNet,
+        runner: &'static str,
+        label: impl Into<String>,
+    ) -> Self {
+        Self {
+            nets,
+            runner,
+            label: label.into(),
+            emitted: false,
+            message: None,
+        }
+    }
+
+    /// Evaluates [`ExtendNet::next_net`]; on the first trigger prints the
+    /// warning line to `stderr`, retains it for `run.txt`, and returns it.
+    pub fn check(
+        &mut self,
+        net: &str,
+        state: &State,
+        species: &Species,
+        ctl: ReportControls,
+        model: u64,
+    ) -> Option<&str> {
+        if self.emitted {
+            return None;
+        }
+        let to = self.nets.next_net(net, state, species, ctl)?;
+        let msg = if self.label.is_empty() {
+            format!(
+                "WARNING: model {model}: net would extend to {to}: NOT WIRED in {}",
+                self.runner
+            )
+        } else {
+            format!(
+                "WARNING: {} model {model}: net would extend to {to}: NOT WIRED in {}",
+                self.label, self.runner
+            )
+        };
+        eprintln!("{msg}");
+        self.emitted = true;
+        self.message = Some(msg);
+        self.message.as_deref()
+    }
+
+    /// The emitted warning line, if triggered (for `run.txt`).
+    #[must_use]
+    pub fn message(&self) -> Option<&str> {
+        self.message.as_deref()
+    }
+}
+
 /// `tiny` and `small` of `extend_net` (`run_star_support.f90:1808`): the
 /// largest central X(h1) and X(he4) at which `h_he_net` is extended.
 const TINY: f64 = 1e-10;
@@ -419,5 +495,52 @@ mod tests {
             let sum: f64 = (0..a21.n()).map(|j| new.get(j, k)).sum();
             assert!((sum - 1.0).abs() <= 1e-15, "{sum}");
         }
+    }
+
+    #[test]
+    fn extend_net_warn_fires_once_on_double_bh_trigger_and_stays_silent_below()
+    {
+        let ctl = ReportControls::default();
+        // He-depleted hot-core state: log_center_T = 8.58, h1 = 0, he4 = 2e-5.
+        let (st_hot, sp) =
+            star([0.0, 2.0e-5, 1.0 - 2.0e-5], [6.0, 8.58], [2.0, 6.0]);
+        let mut w_bin =
+            ExtendNetWarn::new(ExtendNet::default(), "binary_run", "star 1");
+        let first = w_bin
+            .check("basic.net", &st_hot, &sp, ctl, 42)
+            .expect("should fire on He-depleted hot-core trigger")
+            .to_owned();
+        assert!(
+            first.contains(
+                "net would extend to co_burn.net: NOT WIRED in binary_run"
+            ),
+            "unexpected message: {first}"
+        );
+        assert!(first.contains("star 1"), "missing label: {first}");
+        // Once-per-star latch: second call must return None.
+        assert!(w_bin.check("basic.net", &st_hot, &sp, ctl, 43).is_none());
+        assert_eq!(w_bin.message(), Some(first.as_str()));
+
+        // astero_run (empty label) format check.
+        let mut w_ast =
+            ExtendNetWarn::new(ExtendNet::default(), "astero_run", "");
+        let msg_ast = w_ast
+            .check("basic.net", &st_hot, &sp, ctl, 7)
+            .expect("astero trigger")
+            .to_owned();
+        assert!(
+            msg_ast.contains(
+                "net would extend to co_burn.net: NOT WIRED in astero_run"
+            ),
+            "unexpected astero message: {msg_ast}"
+        );
+
+        // Non-trigger state (log_center_T = 7.6): must stay silent.
+        let (st_cool, _) =
+            star([0.0, 2.0e-5, 1.0 - 2.0e-5], [6.0, 7.6], [2.0, 6.0]);
+        let mut w_silent =
+            ExtendNetWarn::new(ExtendNet::default(), "binary_run", "star 2");
+        assert!(w_silent.check("basic.net", &st_cool, &sp, ctl, 1).is_none());
+        assert!(w_silent.message().is_none());
     }
 }

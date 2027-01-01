@@ -2127,6 +2127,16 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let mut max_m_tot_rel = 0.0_f64;
         let mut outcome = "max_models";
         let mut reason = None;
+        let mut en_warn1 = spyres_next_star::extend_net::ExtendNetWarn::new(
+            spyres_next_star::extend_net::ExtendNet::default(),
+            "binary_run",
+            "star 1",
+        );
+        let mut en_warn2 = spyres_next_star::extend_net::ExtendNetWarn::new(
+            spyres_next_star::extend_net::ExtendNet::default(),
+            "binary_run",
+            "star 2",
+        );
         let t0 = Instant::now();
 
         for _ in 0..max_models {
@@ -2197,6 +2207,24 @@ pub fn run_from_inlist_with_hooks_and_extras(
             };
             total_retries += u64::from(rec.retries);
             total_redos += u64::from(rec.redos);
+            if drv.point_mass_i() != 1 {
+                en_warn1.check(
+                    &cfg1.net_name,
+                    drv.star1.state(),
+                    &sp1_chk,
+                    cfg1.report,
+                    rec.model_number,
+                );
+            }
+            if drv.point_mass_i() != 2 {
+                en_warn2.check(
+                    &cfg2.net_name,
+                    drv.star2.state(),
+                    &sp2_chk,
+                    cfg2.report,
+                    rec.model_number,
+                );
+            }
             if rec.model_number == 1 {
                 let s1_1 = if drv.point_mass_i() == 1 {
                     None
@@ -2422,6 +2450,12 @@ pub fn run_from_inlist_with_hooks_and_extras(
             .ok()
             .flatten();
         let mut j_cons_lines = Vec::new();
+        if let Some(m) = en_warn1.message() {
+            j_cons_lines.push(m.to_owned());
+        }
+        if let Some(m) = en_warn2.message() {
+            j_cons_lines.push(m.to_owned());
+        }
         j_cons_lines.push(format!(
             "rotation_omega_fallback_tries: star1={}, star2={}",
             j_ledger1_for_log.as_ref().map_or(
@@ -2584,6 +2618,11 @@ pub fn run_from_inlist_with_hooks_and_extras(
     let mut reason = None;
     let mut tested_super_edd = false;
     let mut tested_sub_edd = false;
+    let mut en_warn1 = spyres_next_star::extend_net::ExtendNetWarn::new(
+        spyres_next_star::extend_net::ExtendNet::default(),
+        "binary_run",
+        "star 1",
+    );
     let max_models = stop1
         .into_iter()
         .chain(opts.max_models)
@@ -2636,6 +2675,13 @@ pub fn run_from_inlist_with_hooks_and_extras(
         };
         total_retries += u64::from(rec.retries);
         total_redos += u64::from(rec.redos);
+        en_warn1.check(
+            &cfg1.net_name,
+            drv.star1.state(),
+            &sp1_chk,
+            cfg1.report,
+            rec.model_number,
+        );
         if rec.model_number == 1 {
             let s1_cur = total_spin_j(drv.star1.state())?;
             step1_j = Some((rec.j_orb, s1_cur, rec.jdot_gr * rec.dt));
@@ -2789,6 +2835,9 @@ pub fn run_from_inlist_with_hooks_and_extras(
         .ok()
         .flatten();
     let mut j_cons_lines = Vec::new();
+    if let Some(m) = en_warn1.message() {
+        j_cons_lines.push(m.to_owned());
+    }
     j_cons_lines.push(format!(
         "rotation_omega_fallback_tries: star1={}",
         j_ledger1_for_log.as_ref().map_or(

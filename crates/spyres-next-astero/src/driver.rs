@@ -2493,6 +2493,11 @@ fn run_just_call_my_extras_case(
         .unwrap_or(cfg.zbase);
 
     let mut last_state = start_state.clone();
+    let mut en_warn = spyres_next_star::extend_net::ExtendNetWarn::new(
+        spyres_next_star::extend_net::ExtendNet::default(),
+        "astero_run",
+        "",
+    );
     let (steps, retries, stop_reason, history_rows, last_step) =
         if max_steps == 0 {
             (
@@ -2526,7 +2531,16 @@ fn run_just_call_my_extras_case(
                 start_state,
                 0.0,
                 max_steps,
-                |_, _, s| last_state = s.clone(),
+                |_, _, s| {
+                    en_warn.check(
+                        &cfg.net_name,
+                        s,
+                        &species,
+                        cfg.report,
+                        s.model_number,
+                    );
+                    last_state = s.clone();
+                },
                 Some(&mut hooks),
             )
             .map_err(|e| format!("evolve: {e}"))?;
@@ -2544,7 +2558,16 @@ fn run_just_call_my_extras_case(
                 start_state,
                 0.0,
                 max_steps,
-                |_, _, s| last_state = s.clone(),
+                |_, _, s| {
+                    en_warn.check(
+                        &cfg.net_name,
+                        s,
+                        &species,
+                        cfg.report,
+                        s.model_number,
+                    );
+                    last_state = s.clone();
+                },
                 None,
             )
             .map_err(|e| format!("evolve: {e}"))?;
@@ -2682,6 +2705,9 @@ fn run_just_call_my_extras_case(
         applied.core_edge_use.as_deref(),
         applied.accuracy_report.as_ref(),
     )?;
+    if let Some(m) = en_warn.message() {
+        append_astero_line(&run_txt, m);
+    }
     let case_name = opts
         .case_dir
         .file_name()
@@ -3002,6 +3028,7 @@ fn run_optimizer_case(
     let mut per_trial_retries = Vec::new();
     let mut per_trial_stops = Vec::new();
     let mut last_err: Option<String> = None;
+    let en_warns = std::cell::RefCell::new(Vec::<String>::new());
 
     let mut runner = CleanTrialRunner::new(
         base_cfg,
@@ -3045,12 +3072,27 @@ fn run_optimizer_case(
             .with_star_max_years_for_timestep(
                 fresh_cfg.mesa_controls.max_years_for_timestep,
             );
+            let mut en_warn = spyres_next_star::extend_net::ExtendNetWarn::new(
+                spyres_next_star::extend_net::ExtendNet::default(),
+                "astero_run",
+                format!("trial {trial_id}"),
+            );
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
                 start_state,
                 0.0,
                 max_steps,
-                |_, _, _| {},
+                |_, _, s| {
+                    if let Some(m) = en_warn.check(
+                        &fresh_cfg.net_name,
+                        s,
+                        &micro.net.species,
+                        fresh_cfg.report,
+                        s.model_number,
+                    ) {
+                        en_warns.borrow_mut().push(m.to_owned());
+                    }
+                },
                 Some(&mut hooks),
             )
             .map_err(|e| format!("trial {trial_id} evolve: {e}"))?;
@@ -3154,6 +3196,9 @@ fn run_optimizer_case(
         &intake_warnings,
     )?;
     append_astero_star_switches_line(&run_txt, &star_switches)?;
+    for m in en_warns.borrow().iter() {
+        append_astero_line(&run_txt, m);
+    }
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
@@ -3305,6 +3350,7 @@ fn run_param_rows(
         ..ObservableOptions::default()
     };
 
+    let en_warns = std::cell::RefCell::new(Vec::<String>::new());
     let mut runner = CleanTrialRunner::new(
         base_cfg,
         |trial_id: usize,
@@ -3357,12 +3403,27 @@ fn run_param_rows(
                 fresh_cfg.mesa_controls.max_years_for_timestep,
             );
 
+            let mut en_warn = spyres_next_star::extend_net::ExtendNetWarn::new(
+                spyres_next_star::extend_net::ExtendNet::default(),
+                "astero_run",
+                format!("trial {trial_id}"),
+            );
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
                 start_state,
                 0.0,
                 max_steps,
-                |_, _, _| {},
+                |_, _, s| {
+                    if let Some(m) = en_warn.check(
+                        &fresh_cfg.net_name,
+                        s,
+                        &micro.net.species,
+                        fresh_cfg.report,
+                        s.model_number,
+                    ) {
+                        en_warns.borrow_mut().push(m.to_owned());
+                    }
+                },
                 Some(&mut hooks),
             )
             .map_err(|e| format!("trial {trial_id} evolve: {e}"))?;
@@ -3490,6 +3551,9 @@ fn run_param_rows(
         &intake_warnings,
     )?;
     append_astero_star_switches_line(&run_txt, &star_switches)?;
+    for m in en_warns.borrow().iter() {
+        append_astero_line(&run_txt, m);
+    }
     let case_name = opts
         .case_dir
         .file_name()
