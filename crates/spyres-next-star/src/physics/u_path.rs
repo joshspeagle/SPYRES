@@ -62,7 +62,6 @@ use crate::velocity;
 use spyres_next_engine::assembly::AssemblyCtx;
 use spyres_next_engine::error::{EngineError, MicroError, SolveError};
 use spyres_next_engine::extras::Extras;
-use spyres_next_engine::kernel::ZoneSample;
 use spyres_next_engine::micro::Field;
 use spyres_next_engine::state::{Layout, State, StructVar, VarClass};
 use spyres_next_num::{BlockTridiagonal, MathPolicy, Plain, Real};
@@ -827,7 +826,7 @@ fn u_zone_rows<R: Real, E: Extras>(
     out: Option<UCell<R>>,
     own: UCell<R>,
     inn: Option<UCell<R>>,
-    extras: &E,
+    _extras: &E,
 ) -> Result<[R; NU], RowError> {
     if z.w_div_wc_bad || uz.w_div_wc_in_bad {
         return Err(RowError::WDivWc);
@@ -931,15 +930,9 @@ fn u_zone_rows<R: Real, E: Extras>(
         w_in = c(z.inner_work);
     }
     let eps_grav = de_dt - dke - (dpe / c(z.dt) + (w_out - w_in) / c(z.dm));
-    let sample = ZoneSample {
-        k: z.k,
-        dm: z.dm,
-        ln_rho: cell.ln_rho,
-        ln_t: cell.ln_t,
-        ln_r: cell.ln_r,
-        lum: cell.lum,
-    };
-    let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
+    // MESA calls `other_energy` once before the solve and holds `extra_heat`
+    // with no partials (`star/private/evolve.f90:1649`).
+    let extra = c(z.extra_heat_held);
     let extra = if z.eps_diffusion == 0.0 {
         extra
     } else {
@@ -1090,7 +1083,6 @@ mod tests {
     #[test]
     fn u_zone_rows_refuses_try_when_w_div_wc_solve_failed() {
         let z = ZoneConst {
-            k: 0,
             dm: 1.0,
             dm_out: 1.0,
             m_face: 1.0,
@@ -1125,6 +1117,7 @@ mod tests {
             cgrav: G,
             irradiation_heat: 0.0,
             entropy_heat: 0.0,
+            extra_heat_held: 0.0,
             relax_extra_heat: 0.0,
             kap_start_surface: 1.0,
             surface_half_cell: false,

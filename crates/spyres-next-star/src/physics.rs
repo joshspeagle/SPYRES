@@ -855,7 +855,6 @@ pub fn face_inputs<P: MathPolicy>(
 /// Constants of one zone's rows.
 #[derive(Clone, Copy)]
 struct ZoneConst {
-    k: usize,
     dm: f64,
     dm_out: f64,
     /// Mass inside the zone's outer face, `M_center` included (g; MESA's
@@ -916,6 +915,10 @@ struct ZoneConst {
     /// Entropy-relax heating rate (`erg g^-1 s^-1`;
     /// [`crate::relax_profiles::EntropyRelaxHeat`]), 0 without.
     entropy_heat: f64,
+    /// Extra heat from user `Extras::extra_heat`, evaluated once per step
+    /// before the solve with plain start values (zero partials;
+    /// `evolve.f90:1649`).
+    extra_heat_held: f64,
     /// Extra heating from `relax_entropy` (erg g^-1 s^-1;
     /// [`crate::relax_ops::RelaxEntropyHeat`]), 0 without.
     relax_extra_heat: f64,
@@ -1425,7 +1428,7 @@ fn zone_rows<R: Real, E: Extras>(
     out: Option<Cell<R>>,
     own: Cell<R>,
     inn: Option<Cell<R>>,
-    extras: &E,
+    _extras: &E,
 ) -> Result<[R; 4], RowError> {
     let c = R::cst;
     let rho = own.ln_rho.exp();
@@ -1457,15 +1460,9 @@ fn zone_rows<R: Real, E: Extras>(
                 - velocity::kinetic_rate((v, vz.v0), (v_in, vz.v0_in), z.dt)
         }
     };
-    let sample = ZoneSample {
-        k: z.k,
-        dm: z.dm,
-        ln_rho: own.ln_rho,
-        ln_t: own.ln_t,
-        ln_r: own.ln_r,
-        lum: own.lum,
-    };
-    let extra = extras.extra_heat(&sample).unwrap_or(c(0.0));
+    // MESA calls `other_energy` once before the solve and holds `extra_heat`
+    // with no partials (`star/private/evolve.f90:1649`).
+    let extra = c(z.extra_heat_held);
     // MESA's `eps_diffusion` enters `others`, with no partials
     // (`star/private/hydro_energy.f90:249-257`).
     let extra = if z.eps_diffusion == 0.0 {
@@ -2551,7 +2548,11 @@ pub struct StarStructure {
     eos: OracleEos,
     ln_rho_start: Vec<f64>,
     ln_t_start: Vec<f64>,
+    lum_start: Vec<f64>,
     rho_start: Vec<f64>,
+    /// User `other_energy` (`Extras::extra_heat`) evaluated once per step on
+    /// the start state with plain values (`evolve.f90:1649`).
+    extra_heat_held: Arc<std::sync::Mutex<Option<Vec<f64>>>>,
     l_scale: f64,
     /// Per try: start-of-step specific energy (erg g^-1) and the mass
     /// inside each face (g).
@@ -3337,7 +3338,9 @@ impl StarStructure {
             eos,
             ln_rho_start: Vec::new(),
             ln_t_start: Vec::new(),
+            lum_start: Vec::new(),
             rho_start: Vec::new(),
+            extra_heat_held: Arc::new(std::sync::Mutex::new(None)),
             l_scale: 1.0,
             e_start: Vec::new(),
             m_face: Vec::new(),
@@ -3831,7 +3834,6 @@ impl StarStructure {
 
     fn zone_const(&self, ctx_dt: f64, trial: &State, k: usize) -> ZoneConst {
         ZoneConst {
-            k,
             dm: trial.dm[k],
             dm_out: if k > 0 { trial.dm[k - 1] } else { 0.0 },
             m_face: self.m_face[k] + trial.inner.m,
@@ -3945,6 +3947,7 @@ impl StarStructure {
             cgrav: crate::cgrav::at(&self.cgrav, k),
             irradiation_heat: self.irradiation_heat(trial, k),
             entropy_heat: 0.0,
+            extra_heat_held: self.extra_heat_held_at(k),
             relax_extra_heat: 0.0,
             kap_start_surface: self.kap_start_surface,
             surface_half_cell: self.surface_half_cell,
@@ -4698,6 +4701,66 @@ impl StarStructure {
     #[must_use]
     pub fn eps_neu_start(&self) -> &[f64] {
         &self.eps_neu_start
+    }
+
+    /// Evaluates `extras.extra_heat` once per step at the plain start state
+    /// (zero partials; MESA `evolve.f90:1649`) and caches it until the next
+    /// `prepare_structure`.
+    fn hold_extra_heat<E: Extras>(
+        &self,
+        trial: &State,
+        extras: &E,
+    ) -> Result<(), SolveError> {
+        if !extras.has_extra_heat() {
+            return Ok(());
+        }
+        let mut guard = self
+            .extra_heat_held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.is_some() {
+            return Ok(());
+        }
+        let nz = trial.n_zones();
+        if self.ln_rho_start.len() != nz
+            || self.ln_t_start.len() != nz
+            || self.ln_r_start.len() != nz
+            || self.lum_start.len() != nz
+        {
+            return Err(SolveError::Shape {
+                expected: nz,
+                got: self
+                    .ln_rho_start
+                    .len()
+                    .min(self.ln_t_start.len())
+                    .min(self.ln_r_start.len())
+                    .min(self.lum_start.len()),
+            });
+        }
+        let vals = (0..nz)
+            .map(|k| {
+                let sample = ZoneSample {
+                    k,
+                    dm: trial.dm[k],
+                    ln_rho: Plain::<Exact>::new(self.ln_rho_start[k]),
+                    ln_t: Plain::<Exact>::new(self.ln_t_start[k]),
+                    ln_r: Plain::<Exact>::new(self.ln_r_start[k]),
+                    lum: Plain::<Exact>::new(self.lum_start[k]),
+                };
+                extras.extra_heat(&sample).map_or(0.0, Real::val)
+            })
+            .collect();
+        *guard = Some(vals);
+        Ok(())
+    }
+
+    fn extra_heat_held_at(&self, k: usize) -> f64 {
+        self.extra_heat_held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_deref()
+            .and_then(|v| v.get(k).copied())
+            .unwrap_or(0.0)
     }
 
     fn check_prepared(&self, nz: usize) -> Result<(), SolveError> {
@@ -5843,6 +5906,10 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         self.dt_try = dt;
         self.r_center_start = start.inner.r;
         self.eval_eps_neu_start(trial, work)?;
+        *self
+            .extra_heat_held
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.sticky.start_solve(&self.ln_t_start, nz);
         self.tdc_hold.start_solve(trial.model_number, dt, nz);
         self.eps_diffusion.clear();
@@ -6164,6 +6231,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         let _timer = timers::guard(Slot::Net);
         self.sticky.begin_evaluation();
         self.tdc_hold.begin_evaluation();
+        self.hold_extra_heat(ctx.trial, ctx.extras)?;
         self.network_at::<P>(
             ctx.trial,
             &ctx.derived.eos.ln_p.val,
@@ -6665,6 +6733,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.ln_rho_start.clone_from(&state.ln_rho);
         self.clear_eps_mdot();
         self.ln_t_start.clone_from(&state.ln_t);
+        self.lum_start.clone_from(&state.lum);
         self.try_mix_heat = None;
         if let Ok(mut g) = self.last_face_eval.lock() {
             *g = None;
@@ -9275,7 +9344,6 @@ mod eps_mdot_corrector_tests {
         // Every shell's volume_row residual at the update_radius_dd state
         // must vanish to ~1e-28 (far below ulp(ln_r) ~ 1.8e-15).
         let mut z = ZoneConst {
-            k: 0,
             dm: 0.0,
             dm_out: 0.0,
             m_face: 0.0,
@@ -9310,6 +9378,7 @@ mod eps_mdot_corrector_tests {
             cgrav: G,
             irradiation_heat: 0.0,
             entropy_heat: 0.0,
+            extra_heat_held: 0.0,
             relax_extra_heat: 0.0,
             kap_start_surface: 1.0,
             surface_half_cell: false,
@@ -9344,7 +9413,6 @@ mod eps_mdot_corrector_tests {
         let mut l_k = l_center;
         let r_start: Vec<f64> = ln_r.iter().map(|v| Exact::exp(*v)).collect();
         for k in (0..nz).rev() {
-            z.k = k;
             z.dm = dm[k];
             z.ln_r_lo_own = lo0[k];
             z.ln_r_lo_in = if k + 1 < nz { lo0[k + 1] } else { ln_rc.lo };
@@ -9597,5 +9665,144 @@ mod eps_mdot_corrector_tests {
             r_prev: vec![1.0, 1.0],
         });
         assert_eq!(phys.neu_start_slice(2).expect("bdf2 slice"), None);
+    }
+    #[test]
+    fn other_energy_is_called_once_per_cell_per_step_with_zero_partials() {
+        use super::{zone_rows, Cell, Offsets, D12, NV};
+        use crate::species::StarNetwork;
+        use crate::surface::Surface;
+        use spyres_next_engine::extras::Extras;
+        use spyres_next_engine::kernel::ZoneSample;
+        use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+        use spyres_next_micro::OracleEos;
+        use spyres_next_num::{Exact, MathPolicy, Real};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct CountingHeat(AtomicUsize);
+        impl Extras for CountingHeat {
+            fn has_extra_heat(&self) -> bool {
+                true
+            }
+            fn extra_heat<R: Real>(&self, zone: &ZoneSample<R>) -> Option<R> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                Some(zone.ln_t * R::cst(1.0e5))
+            }
+        }
+
+        let net = Arc::new(StarNetwork::from_name("basic.net").expect("net"));
+        let eos = OracleEos::new(
+            spyres_next_micro::species_of_net("basic.net")
+                .expect("species")
+                .into_iter()
+                .map(|s| s.chem_id)
+                .collect(),
+        );
+        let conv = crate::mlt::Convection {
+            alpha: 2.0,
+            criterion: crate::mlt::Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: crate::mlt::MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut s = StarStructure::new(conv, net, eos);
+        s.surface = Surface::ConstantPt {
+            ln_p: 20.0,
+            ln_t: 17.0,
+        };
+        s.ln_rho_start = vec![0.0, 0.1];
+        s.ln_t_start = vec![15.0, 16.0];
+        s.ln_r_start = vec![20.0, 19.0];
+        s.lum_start = vec![1.0e33, 1.0e33];
+        s.rho_start = vec![1.0, Exact::exp(0.1)];
+        s.e_start = vec![1.0e14, 1.0e14];
+        s.m_face = vec![2.0e30, 1.0e30];
+        s.dt_try = 1.0;
+        s.l_scale = 1.0e33;
+        let trial1 = State {
+            dm: vec![1.0e30, 1.0e30],
+            ln_rho: vec![0.0, 0.1],
+            ln_t: vec![17.0, 18.0],
+            ln_r: vec![20.0, 19.0],
+            lum: vec![1.0e33, 1.0e33],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(0, 2),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 0,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let trial2 = State {
+            dm: vec![1.0e30, 1.0e30],
+            ln_rho: vec![0.0, 0.1],
+            ln_t: vec![19.0, 20.0],
+            ln_r: vec![20.0, 19.0],
+            lum: vec![1.0e33, 1.0e33],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(0, 2),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 0,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let extras = CountingHeat(AtomicUsize::new(0));
+        // Two iterates in the same step: called once per cell total, held at
+        // ln_t_start (not trial.ln_t).
+        s.hold_extra_heat(&trial1, &extras).expect("hold 1");
+        s.hold_extra_heat(&trial2, &extras).expect("hold 2");
+        assert_eq!(extras.0.load(Ordering::Relaxed), 2);
+        assert_eq!(s.extra_heat_held_at(0), 15.0 * 1.0e5);
+        assert_eq!(s.extra_heat_held_at(1), 16.0 * 1.0e5);
+        // Zero Jacobian sensitivity to ln_t (added as a plain constant).
+        let z_with = s.zone_const(1.0, &trial1, 0);
+        let mut z_zero = z_with.clone();
+        z_zero.extra_heat_held = 0.0;
+        let o = Offsets {
+            rho: 0,
+            t: 1,
+            r: 2,
+            l: 3,
+        };
+        let c0 = D12::<Exact>::cst(0.0);
+        let own = Cell {
+            ln_rho: D12::var(0.0, NV + o.rho),
+            ln_t: D12::var(17.0, NV + o.t),
+            ln_p: D12::with_partials(
+                20.0,
+                &[NV + o.rho, NV + o.t],
+                &[1.0, 1.0],
+            ),
+            e: D12::with_partials(
+                1.0e14,
+                &[NV + o.rho, NV + o.t],
+                &[0.0, 1.0e14],
+            ),
+            grad_ad: c0,
+            cp: D12::cst(1.0e8),
+            chi_rho: D12::cst(1.0),
+            chi_t: D12::cst(1.0),
+            kap: D12::cst(1.0),
+            eps: c0,
+            ln_r: D12::var(20.0, NV + o.r),
+            lum: D12::var(1.0e33, NV + o.l),
+        };
+        let rw = zone_rows(&z_with, None, own, None, &extras).expect("rows w");
+        let rz = zone_rows(&z_zero, None, own, None, &extras).expect("rows z");
+        assert_eq!(rw[o.l].d[NV + o.t], rz[o.l].d[NV + o.t]);
     }
 }
