@@ -391,6 +391,7 @@ controls	mass_change	mass_loss_winds	fail_base_rc	timing_10	10	-	FAIL_BASE_RC
 controls	mass_lower_limit_for_min_d_mix	mixing_overshoot	passed	timing	5	-	PASS
 controls	mass_upper_limit_for_min_d_mix	mixing_overshoot	passed	timing	5	-	PASS
 controls	max_abar_for_burning	net_burn	passed	12m_s5	5	-	PASS
+controls	max_abs_du_div_cs_for_convection	mixing_overshoot	skipped	pisn	5	SKIPPED_NEW_CONTROL_NOT_YET_SWEPT	SKIPPED
 controls	max_abs_rel_run_e_err	stops_limits	passed	timing_10	10	-	PASS
 controls	max_age	stops_limits	passed	timing_stop	5	-	PASS
 controls	max_age_in_seconds	stops_limits	passed	timing_stop	5	-	PASS

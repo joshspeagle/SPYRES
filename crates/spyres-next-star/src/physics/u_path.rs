@@ -52,9 +52,9 @@ use crate::consts::{FOUR_PI, G, LN10, YEAR};
 use crate::dual::Dual;
 use crate::mlt::{radiative_l_per_gradient, MixClass};
 use crate::riemann::{
-    compression_bc, cut_convection, dprad_dm_row, dudt_row, face_work,
-    hllc_face_g, kinetic_rate, radius_row, radius_row_forced, ConvectionCuts,
-    DpradFace, InnerFace, Side,
+    compression_bc, dprad_dm_row, dudt_row, face_work, hllc_face_g,
+    kinetic_rate, radius_row, radius_row_forced, ConvectionCuts, DpradFace,
+    InnerFace, Side,
 };
 use crate::surface::{surface_pressure_of_row, Surface};
 use crate::velocity;
@@ -116,7 +116,7 @@ impl Riemann {
             max_v_kms: 1.0e99,
             max_q: 1.0e99,
             max_v_div_cs: 1.0e99,
-            max_abs_du_div_cs: 1.0e99,
+            max_abs_du_div_cs: 0.03,
         },
     };
 }
@@ -651,33 +651,13 @@ impl StarStructure {
                     ),
                 });
             }
-            let xmstar = self.m_face.first().copied().unwrap_or(1.0).max(1e-99);
-            let cuts = self
-                .riemann
-                .map_or_else(ConvectionCuts::default, |r| r.conv_cuts);
             self.u_conv.push(false);
-            let mut n_cut = 0_usize;
-            self.u_conv.extend(classes.iter().enumerate().skip(1).map(
-                |(k, &cls)| {
-                    let q_k = self.m_face[k] / xmstar;
-                    let cs_k = self.cs_start[k];
-                    if cls != MixClass::Convective {
-                        return false;
-                    }
-                    if cut_convection(k, q_k, &self.u_start, cs_k, true, cuts) {
-                        n_cut += 1;
-                        return false;
-                    }
-                    true
-                },
-            ));
-            if n_cut > self.max_conv_cut_faces {
-                self.max_conv_cut_faces = n_cut;
-                eprintln!(
-                    "conv_cut_peak: model={} cut_faces={n_cut} max_v_kms={} max_v_div_cs={}",
-                    start.model_number, cuts.max_v_kms, cuts.max_v_div_cs
-                );
-            }
+            self.u_conv.extend(
+                classes
+                    .iter()
+                    .skip(1)
+                    .map(|&cls| cls == MixClass::Convective),
+            );
         }
         self.rti_sig.clear();
         self.rti_eta.clear();

@@ -16,11 +16,13 @@ const FORCE_ZERO: &[&str] =
     &["velocity_q_upper_bound", "velocity_tau_lower_bound"];
 
 /// Convection cut-offs on the start velocity
-/// (`star/private/turb_info.f90:165-205`), off at their defaults.
+/// (`star/private/turb_info.f90:165-205`). Only `max_abs_du_div_cs_for_convection`
+/// is active at its default (`0.03`, `controls.defaults:3529`).
 const CONVECTION_CUTS: &[&str] = &[
     "max_v_for_convection",
     "max_v_div_cs_for_convection",
     "max_q_for_convection_with_hydro_on",
+    "max_abs_du_div_cs_for_convection",
 ];
 
 /// The class of a velocity control, or `None` for any other control.
@@ -223,6 +225,24 @@ pub(super) fn classify(
             })
         }
         ("controls", n) if CONVECTION_CUTS.contains(&n) => {
+            if n == "max_abs_du_div_cs_for_convection" {
+                if v.at_default(group, n, 1) {
+                    return Some(Class::Honoured(
+                        "at its default 0.03: passed to riemann::cut_convection (turb_info.f90:196-205)"
+                            .to_owned(),
+                    ));
+                }
+                let Some(val) = real(v.get(group, n, 1)) else {
+                    return Some(refused(n, "expected a finite real number"));
+                };
+                if !val.is_finite() {
+                    return Some(refused(n, "must be finite"));
+                }
+                cfg.riemann.conv_cuts.max_abs_du_div_cs = val;
+                return Some(Class::Honoured(format!(
+                    "{n} = {val:e} passed to riemann::cut_convection (turb_info.f90:196-205)"
+                )));
+            }
             if v.at_default(group, n, 1) {
                 return Some(Class::Honoured(
                     "at its default: no convection cut on the start velocity (turb_info.f90:181-195)"
@@ -319,5 +339,71 @@ pub(super) fn classify(
             })
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::intake::receipt_coverage;
+
+    struct StubValues {
+        at_def: bool,
+        val: f64,
+    }
+
+    impl Values for StubValues {
+        fn get(
+            &self,
+            _group: &str,
+            _name: &str,
+            _i: usize,
+        ) -> Option<spyres_schema::ControlValue> {
+            Some(spyres_schema::ControlValue::Float(self.val))
+        }
+        fn at_default(&self, _group: &str, _name: &str, _i: usize) -> bool {
+            self.at_def
+        }
+        fn set_elements(&self, _group: &str, _name: &str) -> Vec<usize> {
+            Vec::new()
+        }
+        fn start_has_u(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn max_abs_du_div_cs_defaults_003_overrides_and_receipts() {
+        let mut cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        assert_eq!(cfg.riemann.conv_cuts.max_abs_du_div_cs, 0.03);
+        let def_v = StubValues {
+            at_def: true,
+            val: 0.03,
+        };
+        let cls_def = classify(
+            "controls",
+            "max_abs_du_div_cs_for_convection",
+            &def_v,
+            &mut cfg,
+        );
+        assert!(matches!(cls_def, Some(Class::Honoured(_))));
+        assert_eq!(cfg.riemann.conv_cuts.max_abs_du_div_cs, 0.03);
+
+        let ov_v = StubValues {
+            at_def: false,
+            val: 0.05,
+        };
+        let cls_ov = classify(
+            "controls",
+            "max_abs_du_div_cs_for_convection",
+            &ov_v,
+            &mut cfg,
+        );
+        assert!(matches!(cls_ov, Some(Class::Honoured(_))));
+        assert_eq!(cfg.riemann.conv_cuts.max_abs_du_div_cs, 0.05);
+        assert!(receipt_coverage::is_receipted(
+            "controls",
+            "max_abs_du_div_cs_for_convection"
+        ));
     }
 }

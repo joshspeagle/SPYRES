@@ -2880,6 +2880,9 @@ pub struct StarStructure {
     /// [`crate::mixing::ConvectiveMixing::form`] after all mixing-table and
     /// singleton edits, read by [`Self::prepare_u`].
     pub u_mix_classes: Option<Arc<std::sync::Mutex<Vec<MixClass>>>>,
+    /// Shared step-start `(u_start, cs_start)` published by [`Self::prepare`]
+    /// to [`crate::mixing::ConvectiveMixing::u_start_shared`].
+    pub u_start_shared: Option<crate::mixing::SharedUStart>,
     /// With velocities, where each try's sound speeds go for MESA's
     /// `dt_div_min_dr_div_cs_limit` ([`crate::mesa_limits::Sound`]).
     pub sound: Option<crate::mesa_limits::SoundSlot>,
@@ -3461,6 +3464,7 @@ impl StarStructure {
             u_start: Vec::new(),
             u_conv: Vec::new(),
             u_mix_classes: None,
+            u_start_shared: None,
             sound: None,
             other_kap: None,
             h1_idx: None,
@@ -6921,6 +6925,14 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
             h.lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone_from(&self.tdc_start);
+        }
+        if let Some(h) = &self.u_start_shared {
+            let payload = self
+                .riemann
+                .is_some()
+                .then(|| (self.u_start.clone(), self.cs_start.clone()));
+            *h.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                payload;
         }
         // `eps_mdot` takes the start state's energy before the adjustment
         // whichever start energy the rows use (`#2398`).

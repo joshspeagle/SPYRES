@@ -159,6 +159,11 @@ pub const RECEIPTED_CONTROLS: &[ReceiptedControl] = &[
     },
     ReceiptedControl {
         group: "controls",
+        name: "max_abs_du_div_cs_for_convection",
+        receipted_at: "crates/spyres-next-star/src/recipe.rs:3335",
+    },
+    ReceiptedControl {
+        group: "controls",
         name: "max_t_center_for_any_mass_loss",
         receipted_at: "crates/spyres-next-star/src/run.rs:2325",
     },

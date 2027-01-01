@@ -2589,6 +2589,8 @@ impl StarConfig {
         // with cell or face velocities (the start may carry them).
         let u_mix_classes = (self.u_flag == Some(true))
             .then(|| Arc::new(std::sync::Mutex::new(Vec::new())));
+        let u_start_shared = (self.u_flag == Some(true))
+            .then(|| Arc::new(std::sync::Mutex::new(None)));
         let sound = (self.mesa_limits
             && (self.mesa_controls.dt_div_min_dr_div_cs_limit > 0.0
                 || self.dynamical_cap.is_some()))
@@ -2845,6 +2847,7 @@ impl StarConfig {
                 s.time_scheme = self.time_scheme;
                 s.riemann = (self.u_flag == Some(true)).then_some(self.riemann);
                 s.u_mix_classes.clone_from(&u_mix_classes);
+                s.u_start_shared.clone_from(&u_start_shared);
                 s.sound.clone_from(&sound);
                 s.bdf_history_fault = self.bdf_history_fault;
                 s.bdf_flip_share = self.bdf_flip_share;
@@ -3329,6 +3332,28 @@ impl StarConfig {
                 t.tdc_start = tdc_shared;
                 t.mixed_faces = faces;
                 t.u_mix_classes.clone_from(&u_mix_classes);
+                t.u_start_shared.clone_from(&u_start_shared);
+                t.u_conv_cuts = (self.u_flag == Some(true))
+                    .then_some(self.riemann.conv_cuts);
+                if let Some(rc) = &self.receipts {
+                    if self.u_flag == Some(true) {
+                        rc.take(
+                            "max_abs_du_div_cs_for_convection",
+                            crate::receipts::ReceiptValue::Float(
+                                self.riemann.conv_cuts.max_abs_du_div_cs,
+                            ),
+                            "StarConfig::components",
+                            "crates/spyres-next-star/src/recipe.rs:3335",
+                        );
+                    } else {
+                        rc.wait(
+                            "max_abs_du_div_cs_for_convection",
+                            "u_flag = .true.",
+                            "StarConfig::components",
+                            "crates/spyres-next-star/src/recipe.rs:3335",
+                        );
+                    }
+                }
                 t.mesa_faces = mesa_faces;
                 t.conv_bdys = conv_bdys;
                 t.face_sig = face_sig;

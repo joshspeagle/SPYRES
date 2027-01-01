@@ -134,7 +134,8 @@ pub struct ConvectionCuts {
     pub max_q: f64,
     /// `max_v_div_cs_for_convection` (default `1e99`).
     pub max_v_div_cs: f64,
-    /// `max_abs_du_div_cs_for_convection` (default `1e99`, `u_flag` only).
+    /// `max_abs_du_div_cs_for_convection` (default `0.03`, `u_flag` only;
+    /// `controls.defaults:3529`).
     pub max_abs_du_div_cs: f64,
 }
 
@@ -144,7 +145,7 @@ impl Default for ConvectionCuts {
             max_v_kms: 1.0e99,
             max_q: 1.0e99,
             max_v_div_cs: 1.0e99,
-            max_abs_du_div_cs: 1.0e99,
+            max_abs_du_div_cs: 0.03,
         }
     }
 }

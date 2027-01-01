@@ -227,7 +227,8 @@ struct FaceInputs<P: MathPolicy> {
 }
 
 /// The mixing class of MESA's mixing type code `code` in a no-mixing mask
-/// ([`face_profile_masked`]): `-1` `crystallized`, `10`
+/// ([`face_profile_masked`]): `-2` hydro velocity cut (`set_no_mixing`,
+/// `turb_info.f90:181-208`), `-1` `crystallized`, `10`
 /// `phase_separation_mixing`, `None` for `0` (not masked).
 ///
 /// # Panics
@@ -237,9 +238,10 @@ struct FaceInputs<P: MathPolicy> {
 pub fn mask_class(code: i8) -> Option<MixClass> {
     match code {
         0 => None,
+        -2 => Some(MixClass::None),
         -1 => Some(MixClass::Crystallized),
         10 => Some(MixClass::PhaseSeparation),
-        c => panic!("no-mixing mask code {c} is not -1, 0 or 10"),
+        c => panic!("no-mixing mask code {c} is not -2, -1, 0 or 10"),
     }
 }
 
@@ -300,6 +302,11 @@ impl PartialEq for FaceLog {
         Arc::ptr_eq(&self.0, &other.0)
     }
 }
+
+/// Shared step-start `(u_start, cs_start)` published by
+/// [`crate::physics::StarStructure::prepare`] after remesh and before the
+/// first mixing pass of each step (`turb_info.f90:181-208`).
+pub type SharedUStart = Arc<Mutex<Option<(Vec<f64>, Vec<f64>)>>>;
 
 /// The convective-mixing transport component.
 #[derive(Debug, Clone)]
@@ -396,6 +403,14 @@ pub struct ConvectiveMixing {
     /// edits, read by [`crate::physics::StarStructure::prepare_u`] for
     /// `u_flag`.
     pub u_mix_classes: Option<Arc<Mutex<Vec<MixClass>>>>,
+    /// Optional hydro convection velocity cuts (`turb_info.f90:181-208`)
+    /// applied as `set_no_mixing` before MLT when `u_flag` is on.
+    pub u_conv_cuts: Option<crate::riemann::ConvectionCuts>,
+    /// Shared start-of-step `(u_start, cs_start)` published by
+    /// [`crate::physics::StarStructure::prepare`] (after remesh, before the
+    /// step's first mixing pass) and reused across retries of that step.
+    /// `q_k` stays on the current trial state (`turb_info.f90:189`).
+    pub u_start_shared: Option<SharedUStart>,
     /// The per-face alpha read for the current formation (empty without
     /// a rule).
     pub(crate) alpha_face: Vec<f64>,
@@ -904,6 +919,71 @@ impl ConvectiveMixing {
             }
             _ => Vec::new(),
         };
+        let mask: std::borrow::Cow<'_, [i8]> = match self.u_conv_cuts {
+            Some(cuts) if nz > 1 => {
+                let slot = self.u_start_shared.as_ref().ok_or_else(|| {
+                    EngineError::Component {
+                        component: "convective-mixing",
+                        message: "u_flag: start (u, cs) slot was not wired"
+                            .into(),
+                    }
+                })?;
+                let guard =
+                    slot.lock().map_err(|_| EngineError::Component {
+                        component: "convective-mixing",
+                        message: "u_flag: start (u, cs) lock poisoned".into(),
+                    })?;
+                let (u_start, cs_start) =
+                    guard.as_ref().ok_or_else(|| EngineError::Component {
+                        component: "convective-mixing",
+                        message: "u_flag: start (u, cs) missing before mixing"
+                            .into(),
+                    })?;
+                if u_start.len() != nz || cs_start.len() != nz {
+                    return Err(EngineError::Component {
+                        component: "convective-mixing",
+                        message: format!(
+                            "u_flag: start (u, cs) length mismatch \
+                             (u_start={}, cs_start={}, expected {nz})",
+                            u_start.len(),
+                            cs_start.len()
+                        ),
+                    });
+                }
+                let mut m_face = vec![0.0_f64; nz];
+                let mut acc = state.inner.m;
+                for k in (0..nz).rev() {
+                    acc += state.dm[k];
+                    m_face[k] = acc;
+                }
+                let xmstar = (acc - state.inner.m).max(1.0e-99);
+                let mut merged = if self.no_mixing_faces.is_empty() {
+                    vec![0_i8; nz]
+                } else {
+                    self.no_mixing_faces.clone()
+                };
+                for k in 1..nz {
+                    if merged[k] != 0 {
+                        continue;
+                    }
+                    // `turb_info.f90:189` reads `s% q(k)` (the current
+                    // trial's mass fraction) alongside start `(u, cs)`.
+                    let q_k = (m_face[k] - state.inner.m) / xmstar;
+                    if crate::riemann::cut_convection(
+                        k,
+                        q_k,
+                        u_start,
+                        cs_start[k],
+                        true,
+                        cuts,
+                    ) {
+                        merged[k] = -2;
+                    }
+                }
+                std::borrow::Cow::Owned(merged)
+            }
+            _ => std::borrow::Cow::Borrowed(&self.no_mixing_faces),
+        };
         let prof = match self.conv.option {
             // The trial's speeds are the start speeds until the structure
             // writes the try's own ([`crate::conv_speed`]).
@@ -913,12 +993,7 @@ impl ConvectiveMixing {
                 self.conv,
                 &glc,
                 steps_from(self.tdc_start.as_ref(), state, dt),
-                (
-                    &self.gradr_face,
-                    &self.no_mixing_faces,
-                    &thermo,
-                    &self.cgrav_face,
-                ),
+                (&self.gradr_face, &mask, &thermo, &self.cgrav_face),
             )?,
             _ => face_profile_cgrav::<P>(
                 state,
@@ -926,12 +1001,7 @@ impl ConvectiveMixing {
                 self.conv,
                 &glc,
                 Vec::new(),
-                (
-                    &self.gradr_face,
-                    &self.no_mixing_faces,
-                    &thermo,
-                    &self.cgrav_face,
-                ),
+                (&self.gradr_face, &mask, &thermo, &self.cgrav_face),
             )?,
         };
         work.record(WorkEvent::ProviderZones, 0);
@@ -1580,6 +1650,8 @@ impl ConvectiveMixing {
             rti_ctl: None,
             rti_eta_slot: None,
             u_mix_classes: None,
+            u_conv_cuts: None,
+            u_start_shared: None,
             alpha_face: Vec::new(),
             cgrav_rule: None,
             cgrav_face: Vec::new(),
@@ -1647,6 +1719,8 @@ impl ConvectiveMixing {
             rti_ctl: None,
             rti_eta_slot: None,
             u_mix_classes: None,
+            u_conv_cuts: None,
+            u_start_shared: None,
             alpha_face: Vec::new(),
             cgrav_rule: None,
             cgrav_face: Vec::new(),
@@ -2069,6 +2143,446 @@ mod tests {
         assert!(!held3);
         assert!(held_c3.is_none());
         assert_eq!(a3, vec![0.0, 2.0, 0.0]);
+    }
+
+    #[test]
+    fn u_conv_cut_uses_start_u_cs_and_trial_q_errors_on_mismatch() {
+        use super::{
+            Arc, Convection, ConvectiveMixing, Criterion, MixClass, MltOption,
+            Mutex, State,
+        };
+        use spyres_next_engine::micro::Field;
+        use spyres_next_num::Exact;
+
+        let make_state_and_derived = |nz: usize, dm: Vec<f64>, u: Vec<f64>| {
+            let k_mu: f64 = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+            let ln_rho = vec![0.0_f64; nz];
+            let ln_t: Vec<f64> =
+                (0..nz).map(|k| 15.0 + 0.05 * k as f64).collect();
+            let mut d = super::Derived::default();
+            d.eos.ln_p = Field {
+                val: (0..nz).map(|k| k_mu.ln() + ln_rho[k] + ln_t[k]).collect(),
+                d_ln_rho: vec![1.0; nz],
+                d_ln_t: vec![1.0; nz],
+            };
+            d.eos.e = Field {
+                val: (0..nz).map(|k| 1.5 * k_mu * ln_t[k].exp()).collect(),
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: (0..nz).map(|k| 1.5 * k_mu * ln_t[k].exp()).collect(),
+            };
+            d.eos.cp = Field {
+                val: vec![2.5 * k_mu; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.grad_ad = Field {
+                val: vec![0.4; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.gamma1 = Field {
+                val: vec![5.0 / 3.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.delta = Field {
+                val: vec![1.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.kap.kap = Field {
+                val: vec![10.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.neu.eps_neu = Field {
+                val: vec![0.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.chi_rho = Field {
+                val: vec![1.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            d.eos.chi_t = Field {
+                val: vec![1.0; nz],
+                d_ln_rho: vec![0.0; nz],
+                d_ln_t: vec![0.0; nz],
+            };
+            let cs: Vec<f64> = (0..nz)
+                .map(|k| {
+                    let rho = spyres_math::exp(ln_rho[k]);
+                    let p = spyres_math::exp(d.eos.ln_p.val[k]);
+                    (d.eos.gamma1.val[k] * p / rho).sqrt()
+                })
+                .collect();
+            let mut st = State {
+                model_number: 1,
+                age: 0.0,
+                dt: 1.0,
+                dm,
+                ln_rho,
+                ln_t,
+                ln_r: (0..nz)
+                    .map(|k| (7.0e10 - 0.5e10 * k as f64).ln())
+                    .collect(),
+                lum: vec![1.0e39; nz],
+                x: spyres_next_engine::state::SpeciesMajor::zeros(1, nz),
+                vel: None,
+                u: Some(u),
+                j_rot: None,
+                inner: spyres_next_engine::state::InnerBoundary::default(),
+                fields: Vec::new(),
+            };
+            for k in 0..nz {
+                st.x.species_mut(0)[k] = 1.0;
+            }
+            (st, d, cs)
+        };
+
+        let conv = Convection {
+            alpha: 2.0,
+            criterion: Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut work = super::CostCounters::default();
+
+        // Loud errors when slot is missing, empty, or wrong length.
+        let (st8, d8, cs8) =
+            make_state_and_derived(8, vec![1.0e32; 8], vec![0.0; 8]);
+        let mut m_unwired = ConvectiveMixing::new(conv);
+        m_unwired.species = vec![(1.0, 1.0)];
+        m_unwired.u_conv_cuts = Some(crate::riemann::ConvectionCuts::default());
+        assert!(m_unwired.form::<Exact>(&st8, &d8, 1.0, &mut work).is_err());
+
+        let slot = Arc::new(Mutex::new(None));
+        m_unwired.u_start_shared = Some(Arc::clone(&slot));
+        assert!(m_unwired.form::<Exact>(&st8, &d8, 1.0, &mut work).is_err());
+
+        *slot.lock().expect("lock") = Some((vec![0.0; 7], cs8.clone()));
+        assert!(m_unwired.form::<Exact>(&st8, &d8, 1.0, &mut work).is_err());
+
+        // (a) trial != start: trial.u is flat 0, start.u jumps across k=2 so
+        // face 2 must be cut using start (u_start, cs_start). With max_q = 0.5,
+        // trial's dm shifts q_2 above/below 0.5 to prove q_k comes from trial.
+        let mut u_start = vec![0.0_f64; 8];
+        u_start[2] = 0.1 * cs8[2];
+        *slot.lock().expect("lock") = Some((u_start, cs8));
+        let mut m = ConvectiveMixing::new(conv);
+        m.species = vec![(1.0, 1.0)];
+        m.u_conv_cuts = Some(crate::riemann::ConvectionCuts {
+            max_q: 0.5,
+            max_abs_du_div_cs: 0.03,
+            ..crate::riemann::ConvectionCuts::default()
+        });
+        m.u_start_shared = Some(Arc::clone(&slot));
+        m.u_mix_classes = Some(Arc::new(Mutex::new(Vec::new())));
+
+        // Trial dm gives q_2 = 0.40 <= 0.5 -> face 2 IS cut on start u_start.
+        let (st_cut, d_cut, _) = make_state_and_derived(
+            8,
+            vec![
+                3.0e32, 3.0e32, 1.0e32, 1.0e32, 0.5e32, 0.5e32, 0.5e32, 0.5e32,
+            ],
+            vec![0.0; 8],
+        );
+        let _ = m
+            .form::<Exact>(&st_cut, &d_cut, 1.0, &mut work)
+            .expect("cut");
+        assert_eq!(
+            m.u_mix_classes.as_ref().unwrap().lock().unwrap()[2],
+            MixClass::None,
+            "start (u, cs) jump with trial q_2 <= max_q must cut face 2 even when trial.u is 0"
+        );
+
+        // (c) retry reuses same start slot: trial dm shifts q_2 = 0.70 > 0.5
+        // (`turb_info.f90:189` cuts `q(k) > max_q`, so face 2 MUST be cut!).
+        let (st_nocut, d_nocut, _) = make_state_and_derived(
+            8,
+            vec![
+                1.5e32, 1.5e32, 1.0e32, 1.0e32, 1.0e32, 1.0e32, 1.5e32, 1.5e32,
+            ],
+            vec![0.0; 8],
+        );
+        let _ = m
+            .form::<Exact>(&st_nocut, &d_nocut, 0.5, &mut work)
+            .expect("retry");
+        assert_eq!(
+            m.u_mix_classes.as_ref().unwrap().lock().unwrap()[2],
+            MixClass::None,
+            "retry keeps start (u, cs) while trial q_2 > max_q cuts face 2"
+        );
+
+        // Flat start speeds: isolates trial q_k cut (q_2 = 0.40 => Convective,
+        // q_2 = 0.70 => None).
+        let flat_cs = d8
+            .eos
+            .ln_p
+            .val
+            .iter()
+            .zip(&st8.ln_rho)
+            .zip(&d8.eos.gamma1.val)
+            .map(|((ln_p, ln_r), g1)| (g1 * ln_p.exp() / ln_r.exp()).sqrt())
+            .collect();
+        *slot.lock().expect("lock") = Some((vec![0.0; 8], flat_cs));
+        let _ = m
+            .form::<Exact>(&st_cut, &d_cut, 1.0, &mut work)
+            .expect("flat q<=max_q");
+        assert_eq!(
+            m.u_mix_classes.as_ref().unwrap().lock().unwrap()[2],
+            MixClass::Convective,
+            "flat start speeds with trial q_2 = 0.40 <= 0.5 stay convective"
+        );
+        let _ = m
+            .form::<Exact>(&st_nocut, &d_nocut, 1.0, &mut work)
+            .expect("flat q>max_q");
+        assert_eq!(
+            m.u_mix_classes.as_ref().unwrap().lock().unwrap()[2],
+            MixClass::None,
+            "flat start speeds with trial q_2 = 0.70 > 0.5 are cut by q"
+        );
+
+        // (b) step 2 after nz change (8 -> 10): stale step-1 slot MUST error loudly;
+        // once updated for step 2 with smooth u_start and q_2 = 0.40 <= 0.5,
+        // face 2 stays convective.
+        let (st10, d10, cs10) = make_state_and_derived(
+            10,
+            vec![
+                3.0e32, 3.0e32, 1.0e32, 1.0e32, 0.5e32, 0.5e32, 0.25e32,
+                0.25e32, 0.25e32, 0.25e32,
+            ],
+            vec![0.0; 10],
+        );
+        assert!(
+            m.form::<Exact>(&st10, &d10, 1.0, &mut work).is_err(),
+            "stale step-1 (u_start, cs_start) of length 8 must error on nz=10"
+        );
+        *slot.lock().expect("lock") = Some((vec![0.0; 10], cs10));
+        let _ = m
+            .form::<Exact>(&st10, &d10, 1.0, &mut work)
+            .expect("step 2");
+        assert_eq!(
+            m.u_mix_classes.as_ref().unwrap().lock().unwrap()[2],
+            MixClass::Convective,
+            "step 2 uses its own smooth (u_start, cs_start), not step 1's"
+        );
+    }
+
+    #[test]
+    fn u_conv_cut_applies_before_mlt_and_cuts_heat_and_element_mixing() {
+        use super::{
+            Arc, Convection, ConvectiveMixing, Criterion, Glitches, MixClass,
+            MltOption, Mutex, State,
+        };
+        use spyres_next_engine::micro::Field;
+        use spyres_next_num::{Exact, Real};
+
+        let nz = 8;
+        let k_mu: f64 = 1.380_649e-16 / (0.6 * 1.660_539_066_6e-24);
+        let ln_rho = vec![0.0_f64; nz];
+        let ln_t: Vec<f64> = (0..nz).map(|k| 15.0 + 0.05 * k as f64).collect();
+        let mut d = super::Derived::default();
+        d.eos.ln_p = Field {
+            val: (0..nz).map(|k| k_mu.ln() + ln_rho[k] + ln_t[k]).collect(),
+            d_ln_rho: vec![1.0; nz],
+            d_ln_t: vec![1.0; nz],
+        };
+        d.eos.e = Field {
+            val: (0..nz).map(|k| 1.5 * k_mu * ln_t[k].exp()).collect(),
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: (0..nz).map(|k| 1.5 * k_mu * ln_t[k].exp()).collect(),
+        };
+        d.eos.cp = Field {
+            val: vec![2.5 * k_mu; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.eos.grad_ad = Field {
+            val: vec![0.4; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.eos.gamma1 = Field {
+            val: vec![5.0 / 3.0; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.eos.delta = Field {
+            val: vec![1.0; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.kap.kap = Field {
+            val: vec![10.0; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.neu.eps_neu = Field {
+            val: vec![0.0; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.eos.chi_rho = Field {
+            val: vec![1.0; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+        d.eos.chi_t = Field {
+            val: vec![1.0; nz],
+            d_ln_rho: vec![0.0; nz],
+            d_ln_t: vec![0.0; nz],
+        };
+
+        let mut st = State {
+            model_number: 1,
+            age: 0.0,
+            dt: 1.0,
+            dm: vec![1.0e32; nz],
+            ln_rho,
+            ln_t,
+            ln_r: (0..nz).map(|k| (7.0e10 - 0.5e10 * k as f64).ln()).collect(),
+            lum: vec![1.0e39; nz],
+            x: spyres_next_engine::state::SpeciesMajor::zeros(1, nz),
+            vel: None,
+            u: Some(vec![0.0; nz]),
+            j_rot: None,
+            inner: spyres_next_engine::state::InnerBoundary::default(),
+            fields: Vec::new(),
+        };
+        for k in 0..nz {
+            st.x.species_mut(0)[k] = 1.0;
+        }
+        // Sound speed at k = 2..4 is ~sqrt((5/3) * k_mu * T) ~ 2.9e7 cm/s.
+        // Put |u[2] - u[1]| / cs > 0.03 and |u[4] - u[3]| / cs > 0.03,
+        // leaving k = 3 smooth (|du|/cs == 0) between the two cut faces.
+        let cs2: f64 =
+            ((5.0 / 3.0) * d.eos.ln_p.val[2].exp() / st.ln_rho[2].exp()).sqrt();
+        // k=2 (|u2-u1|/cs=0.05) and k=4 (|u4-u5|/cs=0.07) are cut;
+        // k=3 has |du|/cs == 0 (lone face between two cut faces);
+        // k=6 and k=7 are smooth and remain convective.
+        let u = st.u.as_mut().expect("u");
+        u[0] = 0.0;
+        u[1] = 0.0;
+        u[2] = 0.05 * cs2;
+        u[3] = 0.05 * cs2;
+        u[4] = 0.05 * cs2;
+        u[5] = 0.12 * cs2;
+        u[6] = 0.12 * cs2;
+        u[7] = 0.12 * cs2;
+
+        let conv = Convection {
+            alpha: 2.0,
+            criterion: Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut work = super::CostCounters::default();
+
+        // Control without hydro cut: faces 2, 3, 4 are all convective.
+        let mut m_off = ConvectiveMixing::new(conv);
+        m_off.species = vec![(1.0, 1.0)];
+        m_off.glitches = Some(Glitches::default());
+        m_off.face_d = Some(Arc::new(Mutex::new(Vec::new())));
+        m_off.u_mix_classes = Some(Arc::new(Mutex::new(Vec::new())));
+        let f_off = m_off
+            .form::<Exact>(&st, &d, 1.0, &mut work)
+            .expect("control form");
+        let cls_off = m_off
+            .u_mix_classes
+            .as_ref()
+            .expect("slot")
+            .lock()
+            .expect("lock")
+            .clone();
+        let d_off = m_off
+            .face_d
+            .as_ref()
+            .expect("face_d")
+            .lock()
+            .expect("lock")
+            .clone();
+        let prof_ref = super::face_profile_cgrav::<Exact>(
+            &st,
+            &d,
+            conv,
+            &[],
+            Vec::new(),
+            (&[], &[], &[], &[]),
+        )
+        .expect("ref profile");
+        let grad_r: Vec<f64> =
+            prof_ref.iter().map(|p| p.1.grad_rad.val()).collect();
+        assert_eq!(cls_off[2], MixClass::Convective);
+        assert_eq!(cls_off[3], MixClass::Convective);
+        assert_eq!(cls_off[4], MixClass::Convective);
+        assert!(d_off[2] > 0.0);
+        assert!(f_off.grad_t[2] < grad_r[2]);
+
+        // With default u_conv_cuts (max_abs_du_div_cs = 0.03):
+        // faces 2 and 4 get set_no_mixing before MLT (heat + D_mix = 0),
+        // and remove_glitches runs after it so lone face 3 is cleared too.
+        let cs_start: Vec<f64> = (0..nz)
+            .map(|k| {
+                let rho = spyres_math::exp(st.ln_rho[k]);
+                let p = spyres_math::exp(d.eos.ln_p.val[k]);
+                (d.eos.gamma1.val[k] * p / rho).sqrt()
+            })
+            .collect();
+        let mut m_on = ConvectiveMixing::new(conv);
+        m_on.species = vec![(1.0, 1.0)];
+        m_on.glitches = Some(Glitches::default());
+        m_on.u_conv_cuts = Some(crate::riemann::ConvectionCuts::default());
+        m_on.u_start_shared = Some(Arc::new(Mutex::new(Some((
+            st.u.clone().expect("u"),
+            cs_start,
+        )))));
+        m_on.face_d = Some(Arc::new(Mutex::new(Vec::new())));
+        m_on.u_mix_classes = Some(Arc::new(Mutex::new(Vec::new())));
+        let f_on = m_on
+            .form::<Exact>(&st, &d, 1.0, &mut work)
+            .expect("cut form");
+        let cls_on = m_on
+            .u_mix_classes
+            .as_ref()
+            .expect("slot")
+            .lock()
+            .expect("lock")
+            .clone();
+        let d_on = m_on
+            .face_d
+            .as_ref()
+            .expect("face_d")
+            .lock()
+            .expect("lock")
+            .clone();
+        assert_eq!(cls_on[2], MixClass::None);
+        assert_eq!(cls_on[4], MixClass::None);
+        assert_eq!(d_on[2], 0.0, "cut face element mixing D_mix must be 0");
+        assert_eq!(d_on[4], 0.0, "cut face element mixing D_mix must be 0");
+        assert_eq!(
+            f_on.grad_t[2], grad_r[2],
+            "cut face heat must take gradT = gradr"
+        );
+        assert_eq!(
+            cls_on[3], MixClass::None,
+            "singleton face between cut faces must be cleared by mixing_table after set_no_mixing"
+        );
+        assert_eq!(d_on[3], 0.0);
+        assert_eq!(f_on.grad_t[3], grad_r[3]);
+        assert_eq!(
+            cls_on[6],
+            MixClass::Convective,
+            "smooth multi-face region must stay convective"
+        );
+        assert!(d_on[6] > 0.0);
     }
 }
 
