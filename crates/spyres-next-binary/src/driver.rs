@@ -1191,6 +1191,74 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         self.point_mass_i
     }
 
+    /// Species tables for both stars.
+    #[must_use]
+    pub const fn species(&self) -> &[Species; 2] {
+        &self.species
+    }
+
+    /// Optional per-star wind configs.
+    #[must_use]
+    pub const fn wind_configs(&self) -> &[Option<StarConfig>; 2] {
+        &self.star_wind_cfgs
+    }
+
+    /// Optional per-star angular-momentum ledgers.
+    #[must_use]
+    pub const fn j_ledgers(
+        &self,
+    ) -> &[Option<spyres_next_star::rotation::JLedger>; 2] {
+        &self.j_ledgers
+    }
+
+    /// Optional per-star tidal deformation slots.
+    #[must_use]
+    pub const fn tidal_slots(
+        &self,
+    ) -> &[Option<spyres_next_star::rotation::TidalSlot>; 2] {
+        &self.tidal_slots
+    }
+
+    /// Atomically replaces star 1's engine and all net-dependent handles
+    /// (`species`, `star_wind_cfgs[0]`, `tidal_slots[0]`, `tidal_orbits[0]`,
+    /// `j_ledgers[0]`), e.g. after `auto_extend_net`.
+    pub fn replace_star1(
+        &mut self,
+        star: Engine<Exact, StarRecipe, E1>,
+        species: Species,
+        wind_cfg: Option<StarConfig>,
+        tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
+        tidal_orbit: Option<Arc<Mutex<TidalOrbitSnapshot>>>,
+        j_ledger: Option<spyres_next_star::rotation::JLedger>,
+    ) {
+        self.star1 = star;
+        self.species[0] = species;
+        self.star_wind_cfgs[0] = wind_cfg;
+        self.tidal_slots[0] = tidal_slot;
+        self.tidal_orbits[0] = tidal_orbit;
+        self.j_ledgers[0] = j_ledger;
+    }
+
+    /// Atomically replaces star 2's engine and all net-dependent handles
+    /// (`species`, `star_wind_cfgs[1]`, `tidal_slots[1]`, `tidal_orbits[1]`,
+    /// `j_ledgers[1]`), e.g. after `auto_extend_net`.
+    pub fn replace_star2(
+        &mut self,
+        star: Engine<Exact, StarRecipe, E2>,
+        species: Species,
+        wind_cfg: Option<StarConfig>,
+        tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
+        tidal_orbit: Option<Arc<Mutex<TidalOrbitSnapshot>>>,
+        j_ledger: Option<spyres_next_star::rotation::JLedger>,
+    ) {
+        self.star2 = star;
+        self.species[1] = species;
+        self.star_wind_cfgs[1] = wind_cfg;
+        self.tidal_slots[1] = tidal_slot;
+        self.tidal_orbits[1] = tidal_orbit;
+        self.j_ledgers[1] = j_ledger;
+    }
+
     /// Mass of the first component turned into a black hole (`g`).
     #[must_use]
     pub const fn eq_initial_bh_mass(&self) -> f64 {
@@ -2868,6 +2936,44 @@ pub struct PointMassDriver<E: Extras> {
 }
 
 impl<E: Extras> PointMassDriver<E> {
+    /// Optional angular-momentum ledger attached to `star1`.
+    #[must_use]
+    pub const fn j_ledger(
+        &self,
+    ) -> Option<&spyres_next_star::rotation::JLedger> {
+        self.j_ledger.as_ref()
+    }
+
+    /// Species table for `star1`.
+    #[must_use]
+    pub const fn species(&self) -> &Species {
+        &self.species
+    }
+
+    /// Optional donor wind config for `star1`.
+    #[must_use]
+    pub const fn donor_wind_cfg(&self) -> Option<&StarConfig> {
+        self.donor_wind_cfg.as_ref()
+    }
+
+    /// Atomically replaces `star1`'s engine and all net-dependent handles
+    /// (`species`, `donor_wind_cfg`, `tidal_orbit`, `j_ledger`), e.g. after
+    /// `auto_extend_net`.
+    pub fn replace_star1(
+        &mut self,
+        star: Engine<Exact, StarRecipe, E>,
+        species: Species,
+        wind_cfg: Option<StarConfig>,
+        tidal_orbit: Option<Arc<Mutex<TidalOrbitSnapshot>>>,
+        j_ledger: Option<spyres_next_star::rotation::JLedger>,
+    ) {
+        self.star1 = star;
+        self.species = species;
+        self.donor_wind_cfg = wind_cfg;
+        self.tidal_orbit = tidal_orbit;
+        self.j_ledger = j_ledger;
+    }
+
     /// Constructs a 1-star + point-mass driver from an initialized donor
     /// engine and either an initial period (`period_s`) or initial separation
     /// (`separation_cm`, preferred when `Some`).

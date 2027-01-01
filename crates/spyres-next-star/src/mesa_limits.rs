@@ -2871,7 +2871,7 @@ impl MesaLimits {
         if lim <= 0.0 && hard_lim <= 0.0 {
             return Ck::Skip;
         }
-        let dt = t.s1.dt;
+        let dt = t.dt;
         if !(dt > 0.0 && dt.is_finite()) {
             return Ck::Set(0.0);
         }

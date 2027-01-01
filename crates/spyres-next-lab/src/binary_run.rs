@@ -1298,6 +1298,7 @@ pub fn prepare_binary_star_config_with_decl_and_pairs(
         eps_cli,
         eps_inlist_set,
     )?;
+    cfg.extend_net = case.extend_net(opts.initial_z)?;
     let start_rotation_wired = cfg.rotation_run.is_some();
     Ok((
         case,
@@ -1305,7 +1306,7 @@ pub fn prepare_binary_star_config_with_decl_and_pairs(
             cfg,
             donor_wind_wired: false,
             start_rotation_wired,
-            extend_net_wired: false,
+            extend_net_wired: true,
             applied,
         },
     ))
@@ -1415,14 +1416,254 @@ fn format_binary_star_switches(
 struct LoadedBinaryStar {
     eng: StarEngine,
     cfg: StarConfig,
+    micro: Micro,
     sp: Species,
+    case: CaseConfig,
     max_model_number: Option<u64>,
     stops: Stops,
     warnings: Vec<String>,
     other_wind: Option<spyres_next_star::hooks::OtherWindRule>,
+    active_torque: Option<OtherTorqueRule>,
+    tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
     j_ledger: Option<spyres_next_star::rotation::JLedger>,
     initial_y_line: String,
     core_edge_use: Option<String>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_binary_star_engine(
+    cfg: &StarConfig,
+    micro: &Micro,
+    state: spyres_next_engine::state::State,
+    case: &CaseConfig,
+    tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
+    active_torque: Option<OtherTorqueRule>,
+    other_wind_present: bool,
+) -> Result<
+    (StarEngine, Option<spyres_next_star::rotation::JLedger>),
+    Box<dyn std::error::Error>,
+> {
+    let mut comps = cfg.components(
+        micro.eos.clone(),
+        micro.kap.clone(),
+        Arc::clone(&micro.net),
+    );
+    if let Some(rc) = &cfg.receipts {
+        use spyres_next_star::receipts::ReceiptValue;
+        let at = "crates/spyres-next-lab/src/binary_run.rs:1460";
+        if cfg.use_accreted_material_j {
+            if cfg.rotation.is_some() {
+                rc.take(
+                    "use_accreted_material_j",
+                    ReceiptValue::Bool(true),
+                    "binary_run",
+                    at,
+                );
+            } else {
+                rc.wait(
+                    "use_accreted_material_j",
+                    "rotation enabled with do_j_accretion",
+                    "binary_run",
+                    at,
+                );
+            }
+        } else {
+            rc.take(
+                "use_accreted_material_j",
+                ReceiptValue::Bool(false),
+                "binary_run",
+                at,
+            );
+        }
+    }
+    let j_ledger = cfg.rotation.map(|(rot, mut j_lost)| {
+        if cfg.use_accreted_material_j {
+            j_lost.use_accreted_material_j = true;
+            j_lost.accreted_material_j = Some(cfg.accreted_material_j);
+        }
+        spyres_next_star::rotation::install(&mut comps, rot, j_lost)
+    });
+    comps.physics.tidal = tidal_slot;
+    if let (Some(m), Some(r)) =
+        (comps.mesh.rotation.as_mut(), &cfg.rotation_run)
+    {
+        m.omega_function_weight = r.omega_function_weight;
+    }
+    if cfg.rotation.is_some() {
+        let run = cfg
+            .rotation_run
+            .as_ref()
+            .ok_or("rotation without its run settings")?;
+        let eos = micro
+            .eos
+            .fast()
+            .cloned()
+            .ok_or("rotation mixing needs the fast EOS")?;
+        let tau_surf = cfg
+            .surface
+            .t_tau()
+            .map(spyres_next_star::surface::TTau::tau_surf)
+            .ok_or("rotation mixing needs T-tau surface")?;
+        let mut hook = RotationHook::new(
+            run,
+            eos,
+            Arc::clone(&micro.net),
+            cfg.kap.clone(),
+            tau_surf,
+        );
+        hook.phot_surface = match &cfg.surface {
+            Surface::TTau(t) => Some((
+                t.relation,
+                cfg.live
+                    .as_ref()
+                    .map_or(t.tau_factor, |l| l.get().tau_factor),
+                t.tau_base,
+            )),
+            _ => None,
+        };
+        hook.other_torque = active_torque.map(OtherTorqueSlot);
+        hook.brunt_b_smoothing = cfg.brunt_b_smoothing;
+        comps.transport.rotation_hook = Some(hook);
+        if let Some(rc) = &cfg.receipts {
+            use spyres_next_star::receipts::ReceiptValue;
+            let read_bool = |key: &str| {
+                case.report
+                    .lines
+                    .iter()
+                    .rev()
+                    .find(|l| l.group == "star_job" && l.name == key)
+                    .is_some_and(|l| {
+                        let v = l.value.trim().to_ascii_lowercase();
+                        v == ".true." || v == "true" || v == "t"
+                    })
+            };
+            let at = "crates/spyres-next-lab/src/binary_run.rs:1291";
+            rc.take(
+                "new_rotation_flag",
+                ReceiptValue::Bool(read_bool("new_rotation_flag")),
+                "binary_run",
+                at,
+            );
+            rc.take(
+                "change_rotation_flag",
+                ReceiptValue::Bool(read_bool("change_rotation_flag")),
+                "binary_run",
+                at,
+            );
+            rc.take(
+                "use_other_wind",
+                ReceiptValue::Bool(other_wind_present),
+                "binary_run",
+                at,
+            );
+            let win = cfg.surf_avg_window();
+            rc.take(
+                "surf_avg_tau_min",
+                ReceiptValue::Float(win.tau_min),
+                "binary_run",
+                at,
+            );
+            rc.take(
+                "surf_avg_tau",
+                ReceiptValue::Float(win.tau_max),
+                "binary_run",
+                at,
+            );
+        }
+    }
+    let nucls = nuclides(&species_of_net(&cfg.net_name)?);
+    let mut eng =
+        Engine::new(comps, NoExtras, state, cfg.engine_settings(nucls)?)?;
+    eng.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
+    Ok((eng, j_ledger))
+}
+
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
+fn try_extend_binary_star(
+    label: &str,
+    eng: &mut StarEngine,
+    cfg: &StarConfig,
+    micro: &Micro,
+    case: &CaseConfig,
+    tidal_slot: Option<spyres_next_star::rotation::TidalSlot>,
+    active_torque: Option<OtherTorqueRule>,
+    other_wind_present: bool,
+) -> Result<
+    Option<(
+        StarEngine,
+        StarConfig,
+        Micro,
+        Stops,
+        Option<spyres_next_star::rotation::JLedger>,
+        spyres_next_star::extend_net::NetChange,
+    )>,
+    Box<dyn std::error::Error>,
+> {
+    let next_net = cfg.extend_net.as_ref().and_then(|ax| {
+        ax.nets
+            .next_net(
+                &cfg.net_name,
+                eng.state(),
+                &micro.net.species,
+                cfg.report,
+            )
+            .map(str::to_owned)
+    });
+    let Some(to) = next_net else {
+        return Ok(None);
+    };
+    if let Some(rc) = &cfg.receipts {
+        rc.take(
+            "auto_extend_net",
+            spyres_next_star::receipts::ReceiptValue::Bool(true),
+            "binary_run",
+            concat!(file!(), ":", line!()),
+        );
+    }
+    let t_change = Instant::now();
+    let mut new_cfg = cfg.clone();
+    new_cfg.set_network(&to);
+    let (cur_derived, _) = micro.evaluate(eng.state())?;
+    let (new_micro, new_state, mut change) =
+        spyres_next_star::run::extend_net_state(
+            cfg,
+            micro,
+            &new_cfg,
+            eng.state(),
+            &cur_derived,
+        )?;
+    let snap = eng.snapshot();
+    let (mut new_eng, new_j_ledger) = build_binary_star_engine(
+        &new_cfg,
+        &new_micro,
+        new_state,
+        case,
+        tidal_slot,
+        active_torque,
+        other_wind_present,
+    )?;
+    spyres_next_star::run::carry_components(&mut new_eng, &snap)?;
+    let mut new_stops = new_cfg.stops.clone();
+    let skipped = new_stops.resolve(|n| new_micro.net.species.index(n));
+    for sp_name in &skipped {
+        eprintln!(
+            "{label}: stop skipped: species '{sp_name}' is not in network {}",
+            new_cfg.net_name
+        );
+    }
+    change.wall_s = t_change.elapsed().as_secs_f64();
+    eprintln!(
+        "{label}: {}",
+        spyres_next_star::run::format_net_change(&change)
+    );
+    Ok(Some((
+        new_eng,
+        new_cfg,
+        new_micro,
+        new_stops,
+        new_j_ledger,
+        change,
+    )))
 }
 
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -1656,148 +1897,36 @@ fn load_star_from_inlist(
     state.dt = loaded
         .dt_next
         .ok_or("ZAMS model missing dt_next for first step")?;
-    let mut comps = cfg.components(
-        micro.eos.clone(),
-        micro.kap.clone(),
-        Arc::clone(&micro.net),
-    );
-    if let Some(rc) = &cfg.receipts {
-        use spyres_next_star::receipts::ReceiptValue;
-        let at = "crates/spyres-next-lab/src/binary_run.rs:1460";
-        if cfg.use_accreted_material_j {
-            if cfg.rotation.is_some() {
-                rc.take(
-                    "use_accreted_material_j",
-                    ReceiptValue::Bool(true),
-                    "binary_run",
-                    at,
-                );
-            } else {
-                rc.wait(
-                    "use_accreted_material_j",
-                    "rotation enabled with do_j_accretion",
-                    "binary_run",
-                    at,
-                );
-            }
-        } else {
-            rc.take(
-                "use_accreted_material_j",
-                ReceiptValue::Bool(false),
-                "binary_run",
-                at,
-            );
-        }
-    }
-    let j_ledger = cfg.rotation.map(|(rot, mut j_lost)| {
-        if cfg.use_accreted_material_j {
-            j_lost.use_accreted_material_j = true;
-            j_lost.accreted_material_j = Some(cfg.accreted_material_j);
-        }
-        spyres_next_star::rotation::install(&mut comps, rot, j_lost)
-    });
-    comps.physics.tidal = tidal_slot;
-    if let (Some(m), Some(r)) =
-        (comps.mesh.rotation.as_mut(), &cfg.rotation_run)
-    {
-        m.omega_function_weight = r.omega_function_weight;
-    }
-    if cfg.rotation.is_some() {
-        let run = cfg
-            .rotation_run
-            .as_ref()
-            .ok_or("rotation without its run settings")?;
-        let eos = micro
-            .eos
-            .fast()
-            .cloned()
-            .ok_or("rotation mixing needs the fast EOS")?;
-        let tau_surf = cfg
-            .surface
-            .t_tau()
-            .map(spyres_next_star::surface::TTau::tau_surf)
-            .ok_or("rotation mixing needs T-tau surface")?;
-        let mut hook = RotationHook::new(
-            run,
-            eos,
-            Arc::clone(&micro.net),
-            cfg.kap.clone(),
-            tau_surf,
-        );
-        hook.phot_surface = match &cfg.surface {
-            Surface::TTau(t) => Some((
-                t.relation,
-                cfg.live
-                    .as_ref()
-                    .map_or(t.tau_factor, |l| l.get().tau_factor),
-                t.tau_base,
-            )),
-            _ => None,
-        };
-        hook.other_torque = active_torque.map(OtherTorqueSlot);
-        hook.brunt_b_smoothing = cfg.brunt_b_smoothing;
-        comps.transport.rotation_hook = Some(hook);
-        if let Some(rc) = &cfg.receipts {
-            use spyres_next_star::receipts::ReceiptValue;
-            let read_bool = |key: &str| {
-                case.report
-                    .lines
-                    .iter()
-                    .rev()
-                    .find(|l| l.group == "star_job" && l.name == key)
-                    .is_some_and(|l| {
-                        let v = l.value.trim().to_ascii_lowercase();
-                        v == ".true." || v == "true" || v == "t"
-                    })
-            };
-            let at = "crates/spyres-next-lab/src/binary_run.rs:1291";
-            rc.take(
-                "new_rotation_flag",
-                ReceiptValue::Bool(read_bool("new_rotation_flag")),
-                "binary_run",
-                at,
-            );
-            rc.take(
-                "change_rotation_flag",
-                ReceiptValue::Bool(read_bool("change_rotation_flag")),
-                "binary_run",
-                at,
-            );
-            rc.take(
-                "use_other_wind",
-                ReceiptValue::Bool(other_wind_rule.is_some()),
-                "binary_run",
-                at,
-            );
-            let win = cfg.surf_avg_window();
-            rc.take(
-                "surf_avg_tau_min",
-                ReceiptValue::Float(win.tau_min),
-                "binary_run",
-                at,
-            );
-            rc.take(
-                "surf_avg_tau",
-                ReceiptValue::Float(win.tau_max),
-                "binary_run",
-                at,
-            );
-        }
-    }
-    let nucls = nuclides(&species_of_net(&cfg.net_name)?);
-    let mut eng =
-        Engine::new(comps, NoExtras, state, cfg.engine_settings(nucls)?)?;
-    eng.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
+    let (eng, j_ledger) = build_binary_star_engine(
+        &cfg,
+        &micro,
+        state,
+        &case,
+        tidal_slot.clone(),
+        active_torque.clone(),
+        other_wind_rule.is_some(),
+    )?;
     let mut stops = cfg.stops.clone();
-    let _skipped = stops.resolve(|n| sp.index(n));
+    let skipped = stops.resolve(|n| sp.index(n));
+    for sp_name in &skipped {
+        eprintln!(
+            "{label}: stop skipped: species '{sp_name}' is not in network {}",
+            cfg.net_name
+        );
+    }
+    let max_model_number = case.stops.max_model_number;
     Ok(LoadedBinaryStar {
         eng,
         cfg,
+        micro,
         sp,
-        max_model_number: case.stops.max_model_number,
+        case,
+        max_model_number,
         stops,
         warnings: rep_warnings,
         other_wind: other_wind_rule,
+        active_torque,
+        tidal_slot,
         j_ledger,
         initial_y_line,
         core_edge_use,
@@ -1981,12 +2110,16 @@ pub fn run_from_inlist_with_hooks_and_extras(
     };
     let LoadedBinaryStar {
         eng: eng1,
-        cfg: cfg1,
+        cfg: mut cfg1,
+        micro: mut micro1,
         sp: sp1,
+        case: case1,
         max_model_number: stop1,
-        stops: stops1,
+        stops: mut stops1,
         warnings: w1,
         other_wind: wind1,
+        active_torque: active_torque1,
+        tidal_slot: tidal_slot1,
         j_ledger: j_ledger1,
         initial_y_line: initial_y_line1,
         core_edge_use: core_edge_use1,
@@ -2005,7 +2138,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
         bcfg.do_j_accretion,
     )?;
     all_warnings.extend(w1);
-    let sp1_chk = sp1.clone();
+    let mut sp1_chk = sp1.clone();
 
     let mut ctrl = bcfg.to_binary_controls();
     ctrl.do_rlof = opts.do_rlof;
@@ -2022,12 +2155,16 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let inlist2_path = case_dir.join(&bcfg.inlist_names[1]);
         let LoadedBinaryStar {
             eng: eng2,
-            cfg: cfg2,
+            cfg: mut cfg2,
+            micro: mut micro2,
             sp: sp2,
+            case: case2,
             max_model_number: stop2,
-            stops: stops2,
+            stops: mut stops2,
             warnings: w2,
             other_wind: wind2,
+            active_torque: active_torque2,
+            tidal_slot: tidal_slot2,
             j_ledger: j_ledger2,
             initial_y_line: initial_y_line2,
             core_edge_use: core_edge_use2,
@@ -2046,7 +2183,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
             bcfg.do_j_accretion,
         )?;
         all_warnings.extend(w2);
-        let sp2_chk = sp2.clone();
+        let mut sp2_chk = sp2.clone();
         emit_intake_warnings_stderr(policy, &all_warnings);
         let period_s = match bcfg.initial_period_s() {
             Some(p) => p,
@@ -2064,8 +2201,14 @@ pub fn run_from_inlist_with_hooks_and_extras(
         if let Some(ex) = binary_extras.as_mut() {
             ex.on_init(ctrl.ignore_rlof_flag, period_s);
         }
-        let j_ledger1_for_log = j_ledger1.clone();
-        let j_ledger2_for_log = j_ledger2.clone();
+        let mut j_ledger1_for_log = j_ledger1.clone();
+        let mut j_ledger2_for_log = j_ledger2.clone();
+        let mut omega_fallback_tries1 = 0_u64;
+        let mut omega_fallback_tries2 = 0_u64;
+        let wind1_present = wind1.is_some();
+        let wind2_present = wind2.is_some();
+        let tidal_orbit1_keep = tidal_orbit.clone();
+        let tidal_orbit2_keep = tidal_orbit_2.clone();
         let mut drv = BinaryDriver::new(
             eng1,
             eng2,
@@ -2127,16 +2270,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let mut max_m_tot_rel = 0.0_f64;
         let mut outcome = "max_models";
         let mut reason = None;
-        let mut en_warn1 = spyres_next_star::extend_net::ExtendNetWarn::new(
-            spyres_next_star::extend_net::ExtendNet::default(),
-            "binary_run",
-            "star 1",
-        );
-        let mut en_warn2 = spyres_next_star::extend_net::ExtendNetWarn::new(
-            spyres_next_star::extend_net::ExtendNet::default(),
-            "binary_run",
-            "star 2",
-        );
+        let mut net_change_lines: Vec<String> = Vec::new();
         let t0 = Instant::now();
 
         for _ in 0..max_models {
@@ -2208,22 +2342,84 @@ pub fn run_from_inlist_with_hooks_and_extras(
             total_retries += u64::from(rec.retries);
             total_redos += u64::from(rec.redos);
             if drv.point_mass_i() != 1 {
-                en_warn1.check(
-                    &cfg1.net_name,
-                    drv.star1.state(),
-                    &sp1_chk,
-                    cfg1.report,
-                    rec.model_number,
-                );
+                if let Some((
+                    new_eng,
+                    new_cfg,
+                    new_micro,
+                    new_stops,
+                    new_j_ledger,
+                    change,
+                )) = try_extend_binary_star(
+                    "star 1",
+                    &mut drv.star1,
+                    &cfg1,
+                    &micro1,
+                    &case1,
+                    tidal_slot1.clone(),
+                    active_torque1.clone(),
+                    wind1_present,
+                )? {
+                    if let Some(old_l) = &j_ledger1_for_log {
+                        omega_fallback_tries1 += old_l.omega_fallback_tries();
+                    }
+                    drv.replace_star1(
+                        new_eng,
+                        (*new_micro.net.species).clone(),
+                        Some(new_cfg.clone()),
+                        tidal_slot1.clone(),
+                        tidal_orbit1_keep.clone(),
+                        new_j_ledger.clone(),
+                    );
+                    cfg1 = new_cfg;
+                    micro1 = new_micro;
+                    sp1_chk = (*micro1.net.species).clone();
+                    stops1 = new_stops;
+                    j_ledger1_for_log = new_j_ledger;
+                    net_change_lines.push(format!(
+                        "star 1: {}",
+                        spyres_next_star::run::format_net_change(&change)
+                    ));
+                }
             }
             if drv.point_mass_i() != 2 {
-                en_warn2.check(
-                    &cfg2.net_name,
-                    drv.star2.state(),
-                    &sp2_chk,
-                    cfg2.report,
-                    rec.model_number,
-                );
+                if let Some((
+                    new_eng,
+                    new_cfg,
+                    new_micro,
+                    new_stops,
+                    new_j_ledger,
+                    change,
+                )) = try_extend_binary_star(
+                    "star 2",
+                    &mut drv.star2,
+                    &cfg2,
+                    &micro2,
+                    &case2,
+                    tidal_slot2.clone(),
+                    active_torque2.clone(),
+                    wind2_present,
+                )? {
+                    if let Some(old_l) = &j_ledger2_for_log {
+                        omega_fallback_tries2 += old_l.omega_fallback_tries();
+                    }
+                    drv.replace_star2(
+                        new_eng,
+                        (*new_micro.net.species).clone(),
+                        Some(new_cfg.clone()),
+                        tidal_slot2.clone(),
+                        tidal_orbit2_keep.clone(),
+                        new_j_ledger.clone(),
+                    );
+                    cfg2 = new_cfg;
+                    micro2 = new_micro;
+                    sp2_chk = (*micro2.net.species).clone();
+                    stops2 = new_stops;
+                    j_ledger2_for_log = new_j_ledger;
+                    net_change_lines.push(format!(
+                        "star 2: {}",
+                        spyres_next_star::run::format_net_change(&change)
+                    ));
+                }
             }
             if rec.model_number == 1 {
                 let s1_1 = if drv.point_mass_i() == 1 {
@@ -2450,22 +2646,19 @@ pub fn run_from_inlist_with_hooks_and_extras(
             .ok()
             .flatten();
         let mut j_cons_lines = Vec::new();
-        if let Some(m) = en_warn1.message() {
-            j_cons_lines.push(m.to_owned());
-        }
-        if let Some(m) = en_warn2.message() {
-            j_cons_lines.push(m.to_owned());
-        }
+        j_cons_lines.extend(net_change_lines);
         j_cons_lines.push(format!(
             "rotation_omega_fallback_tries: star1={}, star2={}",
-            j_ledger1_for_log.as_ref().map_or(
-                0,
-                spyres_next_star::rotation::JLedger::omega_fallback_tries
-            ),
-            j_ledger2_for_log.as_ref().map_or(
-                0,
-                spyres_next_star::rotation::JLedger::omega_fallback_tries
-            ),
+            omega_fallback_tries1
+                + j_ledger1_for_log.as_ref().map_or(
+                    0,
+                    spyres_next_star::rotation::JLedger::omega_fallback_tries
+                ),
+            omega_fallback_tries2
+                + j_ledger2_for_log.as_ref().map_or(
+                    0,
+                    spyres_next_star::rotation::JLedger::omega_fallback_tries
+                ),
         ));
         if let (Some(s1_start), Some(s2_start)) = (s1_0, s2_0) {
             let s1_end = if drv.point_mass_i() == 1 {
@@ -2551,7 +2744,10 @@ pub fn run_from_inlist_with_hooks_and_extras(
     }
 
     emit_intake_warnings_stderr(policy, &all_warnings);
-    let j_ledger1_for_log = j_ledger1.clone();
+    let mut j_ledger1_for_log = j_ledger1.clone();
+    let mut omega_fallback_tries1 = 0_u64;
+    let wind1_present = wind1.is_some();
+    let tidal_orbit1_keep = tidal_orbit.clone();
     let mut drv = PointMassDriver::new(
         eng1,
         cfg1.conv,
@@ -2618,11 +2814,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
     let mut reason = None;
     let mut tested_super_edd = false;
     let mut tested_sub_edd = false;
-    let mut en_warn1 = spyres_next_star::extend_net::ExtendNetWarn::new(
-        spyres_next_star::extend_net::ExtendNet::default(),
-        "binary_run",
-        "star 1",
-    );
+    let mut net_change_lines: Vec<String> = Vec::new();
     let max_models = stop1
         .into_iter()
         .chain(opts.max_models)
@@ -2675,13 +2867,44 @@ pub fn run_from_inlist_with_hooks_and_extras(
         };
         total_retries += u64::from(rec.retries);
         total_redos += u64::from(rec.redos);
-        en_warn1.check(
-            &cfg1.net_name,
-            drv.star1.state(),
-            &sp1_chk,
-            cfg1.report,
-            rec.model_number,
-        );
+        if let Some((
+            new_eng,
+            new_cfg,
+            new_micro,
+            new_stops,
+            new_j_ledger,
+            change,
+        )) = try_extend_binary_star(
+            "star 1",
+            &mut drv.star1,
+            &cfg1,
+            &micro1,
+            &case1,
+            tidal_slot1.clone(),
+            active_torque1.clone(),
+            wind1_present,
+        )? {
+            if let Some(old_l) = &j_ledger1_for_log {
+                omega_fallback_tries1 += old_l.omega_fallback_tries();
+            }
+            let new_wind = new_cfg.has_active_winds().then(|| new_cfg.clone());
+            drv.replace_star1(
+                new_eng,
+                (*new_micro.net.species).clone(),
+                new_wind,
+                tidal_orbit1_keep.clone(),
+                new_j_ledger.clone(),
+            );
+            cfg1 = new_cfg;
+            micro1 = new_micro;
+            sp1_chk = (*micro1.net.species).clone();
+            stops1 = new_stops;
+            j_ledger1_for_log = new_j_ledger;
+            net_change_lines.push(format!(
+                "star 1: {}",
+                spyres_next_star::run::format_net_change(&change)
+            ));
+        }
         if rec.model_number == 1 {
             let s1_cur = total_spin_j(drv.star1.state())?;
             step1_j = Some((rec.j_orb, s1_cur, rec.jdot_gr * rec.dt));
@@ -2835,15 +3058,14 @@ pub fn run_from_inlist_with_hooks_and_extras(
         .ok()
         .flatten();
     let mut j_cons_lines = Vec::new();
-    if let Some(m) = en_warn1.message() {
-        j_cons_lines.push(m.to_owned());
-    }
+    j_cons_lines.extend(net_change_lines);
     j_cons_lines.push(format!(
         "rotation_omega_fallback_tries: star1={}",
-        j_ledger1_for_log.as_ref().map_or(
-            0,
-            spyres_next_star::rotation::JLedger::omega_fallback_tries
-        ),
+        omega_fallback_tries1
+            + j_ledger1_for_log.as_ref().map_or(
+                0,
+                spyres_next_star::rotation::JLedger::omega_fallback_tries
+            ),
     ));
     if let (Some(s0), Some(s_end)) = (s1_0, total_spin_j(drv.star1.state())?) {
         let j_tot_0 = j_orb_0 + s0;

@@ -361,7 +361,7 @@ pub fn prepare_astero_trial_config(
             params,
             ctrl,
         ),
-        extend_net_wired: false,
+        extend_net_wired: true,
     }
 }
 
@@ -539,6 +539,36 @@ fn read_and_judge_star_config(
     )
 }
 
+fn reload_end_micro_if_extended(
+    cfg: &StarConfig,
+    micro: &Micro,
+    species: &Species,
+    fast_eos: &Arc<FastEos>,
+    net_changes: &[spyres_next_star::extend_net::NetChange],
+) -> Result<(StarConfig, Micro, Species, Arc<FastEos>), String> {
+    let Some(last) = net_changes.last() else {
+        return Ok((
+            cfg.clone(),
+            micro.clone(),
+            species.clone(),
+            Arc::clone(fast_eos),
+        ));
+    };
+    let mut end_cfg = cfg.clone();
+    end_cfg.set_network(&last.to);
+    let end_micro = Micro::new(&end_cfg)
+        .map_err(|e| format!("extended micro init: {e}"))?;
+    let end_species = (*end_micro.net.species).clone();
+    let end_fast_eos = Arc::new(
+        FastEos::with_config(
+            end_micro.eos.chem_id().to_vec(),
+            *end_micro.eos.eos_config(),
+        )
+        .map_err(|e| format!("extended FastEos init: {e}"))?,
+    );
+    Ok((end_cfg, end_micro, end_species, end_fast_eos))
+}
+
 fn read_and_judge_star_config_with_pairs(
     opts: &AsteroRunOptions,
     ctrl: &AsteroSearchControls,
@@ -588,6 +618,12 @@ fn read_and_judge_star_config_with_pairs(
         true,
     )
     .map_err(|e| format!("astero unified star defaults: {e}"))?;
+    let init_z = report_value(&judged, "controls", "initial_z")
+        .and_then(parse_fortran_real)
+        .unwrap_or(cfg.zbase);
+    cfg.extend_net = judged
+        .extend_net(init_z)
+        .map_err(|e| format!("astero auto_extend_net: {e}"))?;
     judged.config = cfg;
     let warnings = judged.report.warnings.clone();
     Ok((judged, warnings, applied))
@@ -2491,14 +2527,10 @@ fn run_just_call_my_extras_case(
     let init_z = report_value(&case_cfg, "controls", "initial_z")
         .and_then(parse_fortran_real)
         .unwrap_or(cfg.zbase);
+    cfg.extend_net = case_cfg.extend_net(init_z)?;
 
     let mut last_state = start_state.clone();
-    let mut en_warn = spyres_next_star::extend_net::ExtendNetWarn::new(
-        spyres_next_star::extend_net::ExtendNet::default(),
-        "astero_run",
-        "",
-    );
-    let (steps, retries, stop_reason, history_rows, last_step) =
+    let (steps, retries, stop_reason, history_rows, last_step, net_changes) =
         if max_steps == 0 {
             (
                 0_u64,
@@ -2506,6 +2538,7 @@ fn run_just_call_my_extras_case(
                 "max_model_number".to_owned(),
                 Vec::<HistoryRow>::new(),
                 None::<StepRecord>,
+                Vec::new(),
             )
         } else if let AsteroExtrasMode::ModeCheck { check_interval, .. } =
             extras_decl.mode
@@ -2532,13 +2565,6 @@ fn run_just_call_my_extras_case(
                 0.0,
                 max_steps,
                 |_, _, s| {
-                    en_warn.check(
-                        &cfg.net_name,
-                        s,
-                        &species,
-                        cfg.report,
-                        s.model_number,
-                    );
                     last_state = s.clone();
                 },
                 Some(&mut hooks),
@@ -2551,6 +2577,7 @@ fn run_just_call_my_extras_case(
                 stop,
                 out.history,
                 out.steps.last().cloned(),
+                out.net_changes,
             )
         } else {
             let out = evolve_hooked::<Exact>(
@@ -2559,13 +2586,6 @@ fn run_just_call_my_extras_case(
                 0.0,
                 max_steps,
                 |_, _, s| {
-                    en_warn.check(
-                        &cfg.net_name,
-                        s,
-                        &species,
-                        cfg.report,
-                        s.model_number,
-                    );
                     last_state = s.clone();
                 },
                 None,
@@ -2577,8 +2597,18 @@ fn run_just_call_my_extras_case(
                 out.stop,
                 out.history,
                 out.steps.last().cloned(),
+                out.net_changes,
             )
         };
+
+    let (end_cfg, end_micro, end_species, end_fast_eos) =
+        reload_end_micro_if_extended(
+            &cfg,
+            &micro,
+            &species,
+            &fast_eos,
+            &net_changes,
+        )?;
 
     // Write MESA-format LOGS/history.data (includes `center_h1` and
     // `mass_conv_core` columns).
@@ -2586,7 +2616,7 @@ fn run_just_call_my_extras_case(
     std::fs::create_dir_all(&logs_dir)
         .map_err(|e| format!("failed creating {}: {e}", logs_dir.display()))?;
     let hist_header = [
-        ("net_name", cfg.net_name.clone()),
+        ("net_name", end_cfg.net_name.clone()),
         ("initial_mass", format!("{start_mass_msun:.16e}")),
         ("initial_z", format!("{init_z:.16e}")),
     ];
@@ -2594,17 +2624,17 @@ fn run_just_call_my_extras_case(
     std::fs::write(&hist_path, render_history(&hist_header, &history_rows))
         .map_err(|e| format!("failed writing {}: {e}", hist_path.display()))?;
 
-    let (derived, net) = micro
+    let (derived, net) = end_micro
         .evaluate(&last_state)
         .map_err(|e| format!("final state evaluate: {e}"))?;
     let (gm, obs) = build_star_gyre_model(
         &last_state,
         &derived,
         &net,
-        &species,
-        &cfg,
+        &end_species,
+        &end_cfg,
         &ctrl,
-        &fast_eos,
+        &end_fast_eos,
         &obs_opts,
         opts.min_magnitude_brunt_b,
         opts.brunt_n2_coefficient,
@@ -2630,7 +2660,7 @@ fn run_just_call_my_extras_case(
                     dt_next_s: last_state.dt,
                 });
             }
-            write_mod_file(&target, &last_state, &species, &meta)
+            write_mod_file(&target, &last_state, &end_species, &meta)
                 .map_err(|e| format!("save_model_when_terminate: {e}"))?;
             eprintln!("save_model_when_terminate: wrote {}", target.display());
         }
@@ -2705,8 +2735,11 @@ fn run_just_call_my_extras_case(
         applied.core_edge_use.as_deref(),
         applied.accuracy_report.as_ref(),
     )?;
-    if let Some(m) = en_warn.message() {
-        append_astero_line(&run_txt, m);
+    for c in &net_changes {
+        append_astero_line(
+            &run_txt,
+            &spyres_next_star::run::format_net_change(c),
+        );
     }
     let case_name = opts
         .case_dir
@@ -3033,10 +3066,13 @@ fn run_optimizer_case(
     let mut runner = CleanTrialRunner::new(
         base_cfg,
         |trial_id: usize,
-         fresh_cfg: StarConfig,
+         mut fresh_cfg: StarConfig,
          comp: crate::adapter::ResolvedComposition,
          params: &AsteroParamSet|
          -> Result<(AsteroSampleResult, u64, u64, String), String> {
+            if let Some(ax) = fresh_cfg.extend_net.as_mut() {
+                ax.initial_z = comp.z;
+            }
             let mut trial_req = base_req.clone();
             trial_req.spec.initial_mass = params.initial_mass;
             trial_req.spec.initial_z = comp.z;
@@ -3072,30 +3108,21 @@ fn run_optimizer_case(
             .with_star_max_years_for_timestep(
                 fresh_cfg.mesa_controls.max_years_for_timestep,
             );
-            let mut en_warn = spyres_next_star::extend_net::ExtendNetWarn::new(
-                spyres_next_star::extend_net::ExtendNet::default(),
-                "astero_run",
-                format!("trial {trial_id}"),
-            );
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
                 start_state,
                 0.0,
                 max_steps,
-                |_, _, s| {
-                    if let Some(m) = en_warn.check(
-                        &fresh_cfg.net_name,
-                        s,
-                        &micro.net.species,
-                        fresh_cfg.report,
-                        s.model_number,
-                    ) {
-                        en_warns.borrow_mut().push(m.to_owned());
-                    }
-                },
+                |_, _, _| {},
                 Some(&mut hooks),
             )
             .map_err(|e| format!("trial {trial_id} evolve: {e}"))?;
+            for c in &out.net_changes {
+                en_warns.borrow_mut().push(format!(
+                    "trial {trial_id}: {}",
+                    spyres_next_star::run::format_net_change(c)
+                ));
+            }
             let steps = u64::try_from(out.steps.len()).unwrap_or(0);
             let retries = out.retries.total();
             let stop = hooks.stop_reason.unwrap_or(out.stop);
@@ -3354,7 +3381,7 @@ fn run_param_rows(
     let mut runner = CleanTrialRunner::new(
         base_cfg,
         |trial_id: usize,
-         fresh_cfg: StarConfig,
+         mut fresh_cfg: StarConfig,
          comp: crate::adapter::ResolvedComposition,
          params: &AsteroParamSet|
          -> Result<
@@ -3367,6 +3394,9 @@ fn run_param_rows(
             ),
             String,
         > {
+            if let Some(ax) = fresh_cfg.extend_net.as_mut() {
+                ax.initial_z = comp.z;
+            }
             let mut trial_req = base_req.clone();
             trial_req.spec.initial_mass = params.initial_mass;
             trial_req.spec.initial_z = comp.z;
@@ -3403,30 +3433,21 @@ fn run_param_rows(
                 fresh_cfg.mesa_controls.max_years_for_timestep,
             );
 
-            let mut en_warn = spyres_next_star::extend_net::ExtendNetWarn::new(
-                spyres_next_star::extend_net::ExtendNet::default(),
-                "astero_run",
-                format!("trial {trial_id}"),
-            );
             let out = evolve_hooked::<Exact>(
                 &fresh_cfg,
                 start_state,
                 0.0,
                 max_steps,
-                |_, _, s| {
-                    if let Some(m) = en_warn.check(
-                        &fresh_cfg.net_name,
-                        s,
-                        &micro.net.species,
-                        fresh_cfg.report,
-                        s.model_number,
-                    ) {
-                        en_warns.borrow_mut().push(m.to_owned());
-                    }
-                },
+                |_, _, _| {},
                 Some(&mut hooks),
             )
             .map_err(|e| format!("trial {trial_id} evolve: {e}"))?;
+            for c in &out.net_changes {
+                en_warns.borrow_mut().push(format!(
+                    "trial {trial_id}: {}",
+                    spyres_next_star::run::format_net_change(c)
+                ));
+            }
 
             let steps = u64::try_from(out.steps.len()).unwrap_or(0);
             let retries = out.retries.total();
@@ -3445,30 +3466,28 @@ fn run_param_rows(
                 );
             }
             let fc_res = if let Some(spec) = opts.freq_check {
+                let (end_cfg, end_micro, end_species, end_eos) =
+                    reload_end_micro_if_extended(
+                        &fresh_cfg,
+                        &micro,
+                        &micro.net.species,
+                        &hooks.fast_eos,
+                        &out.net_changes,
+                    )?;
                 let (end_derived, end_net) =
-                    micro.evaluate(&out.final_state).map_err(|e| {
+                    end_micro.evaluate(&out.final_state).map_err(|e| {
                         format!("trial {trial_id} final micro: {e}")
                     })?;
-                let end_eos = Arc::new(
-                    FastEos::with_config(
-                        micro.eos.chem_id().to_vec(),
-                        *micro.eos.eos_config(),
-                    )
-                    .map_err(|e| {
-                        format!("trial {trial_id} final FastEos: {e}")
-                    })?,
-                );
                 let brunt_b = composition_term::<Exact>(
                     &out.final_state,
                     &end_derived,
                     &end_eos,
-                    fresh_cfg.brunt_b_smoothing,
+                    end_cfg.brunt_b_smoothing,
                 )?;
-                let species = Species::of_net_name(&fresh_cfg.net_name)?;
                 let obs = AsteroObservables::from_state(
                     &out.final_state,
                     &end_derived,
-                    &species,
+                    &end_species,
                     None,
                     &obs_opts,
                 );
@@ -3478,7 +3497,7 @@ fn run_param_rows(
                     &out.final_state,
                     &end_derived,
                     &end_net,
-                    fresh_cfg.conv,
+                    end_cfg.conv,
                     &brunt_b,
                     r_phot_cm,
                     ctrl.add_atmosphere,
@@ -3813,8 +3832,8 @@ mod own_check_tests {
         assert_eq!(m_case, to_map(&prep_multi.cfg), "multi must equal case");
 
         // Written allowlist for Astero vs Case (checked both ways):
-        // astero_run does not drive auto_extend_net yet.
-        let astero_allowlist: &[&str] = &["extend_net"];
+        // empty now that astero_run wires auto_extend_net.
+        let astero_allowlist: &[&str] = &[];
         let m_astero = to_map(&c_astero.config);
         for (k, v) in &m_case {
             if m_astero.get(k) != Some(v) {
@@ -3840,7 +3859,7 @@ mod own_check_tests {
         // `binary_run` overrides an inlist `eps_grav` to `TotalEnergy` as our
         // choice.
         let binary_allowlist: &[&str] =
-            &["external_mass_change", "first_model_of_run", "extend_net"];
+            &["external_mass_change", "first_model_of_run"];
         let m_bin = to_map(&prep_bin.cfg);
         let diffs: Vec<String> = m_case
             .iter()
@@ -3861,5 +3880,53 @@ mod own_check_tests {
                 m_case.get(k)
             );
         }
+    }
+
+    #[test]
+    fn reload_end_micro_if_extended_switches_to_final_extended_net() {
+        use spyres_next_eos::fast::FastEos;
+        use spyres_next_star::recipe::StarConfig;
+        use spyres_next_star::run::Micro;
+        use std::sync::Arc;
+
+        let cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        let micro = Micro::new(&cfg).expect("basic micro");
+        let species = (*micro.net.species).clone();
+        let fast_eos = Arc::new(
+            FastEos::with_config(
+                micro.eos.chem_id().to_vec(),
+                *micro.eos.eos_config(),
+            )
+            .expect("basic fast_eos"),
+        );
+
+        let (c0, _, s0, e0) = super::reload_end_micro_if_extended(
+            &cfg,
+            &micro,
+            &species,
+            &fast_eos,
+            &[],
+        )
+        .expect("no-change reload ok");
+        assert_eq!(c0.net_name, "basic.net");
+        assert_eq!(s0.n(), species.n());
+        assert_eq!(e0.chem_id(), fast_eos.chem_id());
+
+        let changes = [spyres_next_star::extend_net::NetChange {
+            after_model: 42,
+            from: "basic.net".to_owned(),
+            to: "co_burn.net".to_owned(),
+            max_group_change: 0.0,
+            dt_next: (100.0, 20.0),
+            wall_s: 0.1,
+        }];
+        let (c1, m1, s1, e1) = super::reload_end_micro_if_extended(
+            &cfg, &micro, &species, &fast_eos, &changes,
+        )
+        .expect("extended reload ok");
+        assert_eq!(c1.net_name, "co_burn.net");
+        assert_eq!(s1.n(), m1.net.species.n());
+        assert_ne!(s1.n(), species.n());
+        assert_eq!(e1.chem_id(), m1.eos.chem_id());
     }
 }

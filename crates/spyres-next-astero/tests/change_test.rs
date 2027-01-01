@@ -56,7 +56,6 @@ fn is_known_drop(name: &str) -> bool {
             | "overshoot_f0"
             | "overshoot_d0"
             | "overshoot_delta0"
-            | "auto_extend_net"
     )
 }
 

@@ -2766,3 +2766,47 @@ fn delta_lgp_cntr_limit_tracks_old_and_retries_on_hard_limit() {
     Component::restore(&mut back, &snap).unwrap();
     assert_eq!(back.ln_p_cntr_old, Some(10.0 * LN10));
 }
+
+#[test]
+fn delta_mdot_uses_trial_dt_not_state_dt() {
+    let mut c = MesaLimitControls::default();
+    c.delta_mdot_atol = 1.0e-6;
+    c.delta_mdot_rtol = 0.1;
+    c.delta_mdot_limit = 1.0;
+    c.delta_mdot_hard_limit = 5.0;
+    let lim = mk(c);
+
+    let mdot_true = -1.387e21_f64; // g/s
+    let dt1 = 1.0e10_f64;
+    let mut s0 = state(&[1.0; 6], &[1.0; 6], &[1.0; 6]);
+    s0.model_number = 1;
+    s0.dm = vec![1.0e35; 6];
+    s0.dt = dt1;
+    let mut s1 = s0.clone();
+    s1.dm[0] += mdot_true * dt1;
+    s1.dt = dt1;
+    // Step 1 establishes prev_mdot = mdot_true.
+    match lim.evaluate(&s0, &s1, dt1, false, false) {
+        Outcome::Ratios(r) => assert_eq!(r[tlim::DEL_MDOT], 0.0),
+        other => panic!("expected Ratios on step 1, got {other:?}"),
+    }
+
+    // Step 2 runs at dt_try = dt1 / 5 (e.g. after auto_extend_net cuts the
+    // companion's dt_next by 5), while s2.dt still holds dt1. Using s2.dt
+    // would underestimate |mdot| by 5x and trip delta_mdot_hard_limit = 5.
+    let dt_try = dt1 / 5.0;
+    let mut s2 = s1.clone();
+    s2.model_number = 2;
+    s2.dm[0] += mdot_true * dt_try;
+    s2.dt = dt1;
+    match lim.evaluate(&s1, &s2, dt_try, false, false) {
+        Outcome::Ratios(r) => assert!(
+            r[tlim::DEL_MDOT] < 1.0e-6,
+            "unexpected DEL_MDOT ratio {} when mdot is constant",
+            r[tlim::DEL_MDOT]
+        ),
+        other => panic!(
+            "expected Ratios when trial dt differs from s.dt, got {other:?}"
+        ),
+    }
+}

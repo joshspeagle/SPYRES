@@ -5135,7 +5135,7 @@ impl Retired {
 /// others (the composition solve's history, the predictor, the remesh's
 /// held plan inputs, which MESA also drops with
 /// `prev_mesh_species_or_nvar_hydro_changed`) start empty.
-const NET_FREE_COMPONENTS: [&str; 3] = [
+pub const NET_FREE_COMPONENTS: [&str; 3] = [
     "star-structure",
     "mesa-limits (lab)",
     "star-controller (schedule, then error control)",
@@ -5147,7 +5147,7 @@ const NET_FREE_COMPONENTS: [&str; 3] = [
 /// # Errors
 ///
 /// A component that refuses its old state.
-fn carry_components(
+pub fn carry_components(
     engine: &mut StarEngine,
     old: &spyres_next_engine::engine::EngineSnapshot,
 ) -> Result<(), StarError> {
@@ -5249,7 +5249,29 @@ fn adjust_net_state(
     Ok((new_micro, st, change))
 }
 
-fn extend_net_state(
+/// Formats a [`crate::extend_net::NetChange`] line for `run.txt`.
+#[must_use]
+pub fn format_net_change(c: &crate::extend_net::NetChange) -> String {
+    format!(
+        "network: {} -> {} after model {} (auto_extend_net, run_star_support.f90:1804-1886); next step {:e} s -> {:e} s (dt_next / 5); largest change of an element group's mass fraction in a cell {:e}; change wall {:.3} s",
+        c.from, c.to, c.after_model, c.dt_next.0, c.dt_next.1, c.max_group_change, c.wall_s
+    )
+}
+
+/// MESA's `change_net` on the accepted `state` (network of `cfg`,
+/// microphysics `micro`, its evaluation `derived`) to the network of
+/// `new_cfg` (`run_star_support.f90:1854-1883`,
+/// `adjust_xyz.f90:73-243`): the new network's microphysics, the state
+/// with its mass fractions on the new species
+/// ([`crate::extend_net::change_net_abundances`]) and the next step cut
+/// to a fifth (`s% dt_next = s% dt_next/5`, `:1879`), and the record of
+/// the change.
+///
+/// # Errors
+///
+/// The new network cannot be built, or `set_new_abundances` or `clean1`
+/// refuse a cell.
+pub fn extend_net_state(
     cfg: &StarConfig,
     micro: &Micro,
     new_cfg: &StarConfig,

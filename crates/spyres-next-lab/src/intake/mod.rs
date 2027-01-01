@@ -1212,13 +1212,14 @@ impl CaseConfig {
         if !on {
             return Ok(None);
         }
-        let net = |name: &str| {
-            line(name).ok_or_else(|| format!("&star_job {name} is not read"))
+        let defaults = spyres_next_star::extend_net::ExtendNet::default();
+        let net = |name: &str, default: &str| {
+            line(name).unwrap_or_else(|| default.to_owned())
         };
         let nets = spyres_next_star::extend_net::ExtendNet {
-            h_he_net: net("h_he_net")?,
-            co_net: net("co_net")?,
-            adv_net: net("adv_net")?,
+            h_he_net: net("h_he_net", &defaults.h_he_net),
+            co_net: net("co_net", &defaults.co_net),
+            adv_net: net("adv_net", &defaults.adv_net),
         };
         let ov = start::parse_start_overrides(&self.report)?;
         Ok(Some(spyres_next_star::extend_net::AutoExtend {
@@ -2571,5 +2572,62 @@ mod other_hook_receipt_tests {
             }
             other => panic!("expected InertByCase note, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn extend_net_reads_custom_nets_defaults_when_omitted_and_none_when_false()
+    {
+        let mk = |lines: Vec<(&str, &str)>| CaseConfig {
+            config: StarConfig::new("basic.net", 0.02, 1.89),
+            stops: CaseStops::default(),
+            report: Report {
+                header: PathBuf::from("inlist"),
+                lines: lines
+                    .into_iter()
+                    .map(|(n, v)| Line {
+                        group: "star_job",
+                        name: n.to_owned(),
+                        value: v.to_owned(),
+                        source: "inlist".to_owned(),
+                        class: Class::Honoured("test".to_owned()),
+                    })
+                    .collect(),
+                allowed: Vec::new(),
+                absent: Vec::new(),
+                replacements: Vec::new(),
+                warnings: Vec::new(),
+                live_dangerously: false,
+            },
+            start_model: None,
+        };
+
+        // Explicit .false. -> Ok(None).
+        let off = mk(vec![("auto_extend_net", ".false.")]);
+        assert!(off.extend_net(0.02).expect("off ok").is_none());
+
+        // .true. with omitted nets -> MESA star_job.defaults.
+        let def = mk(vec![("auto_extend_net", ".true.")]);
+        let ax = def
+            .extend_net(0.015)
+            .expect("def ok")
+            .expect("Some when true");
+        assert_eq!(ax.nets.h_he_net, "basic.net");
+        assert_eq!(ax.nets.co_net, "co_burn.net");
+        assert_eq!(ax.nets.adv_net, "approx21.net");
+        assert!((ax.initial_z - 0.015).abs() <= 1e-15);
+
+        // .true. with custom net names.
+        let custom = mk(vec![
+            ("auto_extend_net", ".true."),
+            ("h_he_net", "'basic.net'"),
+            ("co_net", "'co_burn.net'"),
+            ("adv_net", "'mesa_49.net'"),
+        ]);
+        let axc = custom
+            .extend_net(0.03)
+            .expect("custom ok")
+            .expect("Some when true");
+        assert_eq!(axc.nets.adv_net, "mesa_49.net");
+        assert!((axc.initial_z - 0.03).abs() <= 1e-15);
     }
 }

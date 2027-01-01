@@ -257,7 +257,6 @@ fn is_known_drop(driver: &str, domain: Domain, name: &str) -> bool {
         "binary" => matches!(
             (domain, name),
             (Domain::Wind, _)
-                | (Domain::Burning, "auto_extend_net")
                 | (
                     Domain::Rotation,
                     "change_rotation_flag"

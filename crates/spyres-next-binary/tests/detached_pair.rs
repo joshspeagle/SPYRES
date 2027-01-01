@@ -378,6 +378,68 @@ fn post_ms_helium_core_uses_report_interpolation_and_drives_fm() {
 }
 
 #[test]
+fn replace_star1_and_replace_star2_rebind_all_handles() {
+    let (e1, cfg1, sp1) = make_toy_star(1.5, 5.0e5, None);
+    let (e2, cfg2, sp2) = make_toy_star(1.2, 5.0e5, None);
+    let ctrl = fm_detached_controls();
+    let mut drv = BinaryDriver::new(
+        e1,
+        e2,
+        [cfg1.conv, cfg2.conv],
+        [sp1, sp2],
+        10.0 * DAY_S,
+        0.0,
+        ctrl,
+    )
+    .expect("driver");
+    assert_eq!(drv.species()[0].n(), 8);
+    assert_eq!(drv.species()[1].n(), 8);
+
+    let sp_co = Species::of_net_name("co_burn.net").expect("co_burn species");
+    let (new_e1, mut new_cfg1, _) = make_toy_star(1.5, 5.0e5, None);
+    new_cfg1.set_network("co_burn.net");
+    let ts1 = spyres_next_star::rotation::TidalSlot::default();
+    let jl1 = spyres_next_star::rotation::JLedger::default();
+    let (new_e2, mut new_cfg2, _) = make_toy_star(1.2, 5.0e5, None);
+    new_cfg2.set_network("co_burn.net");
+    let ts2 = spyres_next_star::rotation::TidalSlot::default();
+    let jl2 = spyres_next_star::rotation::JLedger::default();
+
+    drv.replace_star1(
+        new_e1,
+        sp_co.clone(),
+        Some(new_cfg1),
+        Some(ts1),
+        None,
+        Some(jl1),
+    );
+    assert_eq!(drv.species()[0].n(), sp_co.n());
+    assert_eq!(
+        drv.wind_configs()[0].as_ref().map(|c| c.net_name.as_str()),
+        Some("co_burn.net")
+    );
+    assert!(drv.tidal_slots()[0].is_some());
+    assert!(drv.j_ledgers()[0].is_some());
+    assert_eq!(drv.species()[1].n(), 8);
+
+    drv.replace_star2(
+        new_e2,
+        sp_co.clone(),
+        Some(new_cfg2),
+        Some(ts2),
+        None,
+        Some(jl2),
+    );
+    assert_eq!(drv.species()[1].n(), sp_co.n());
+    assert_eq!(
+        drv.wind_configs()[1].as_ref().map(|c| c.net_name.as_str()),
+        Some("co_burn.net")
+    );
+    assert!(drv.tidal_slots()[1].is_some());
+    assert!(drv.j_ledgers()[1].is_some());
+}
+
+#[test]
 fn test_2a_toy_pair_lockstep_and_identical_to_single_star_runs() {
     let dt_s = 5.0e5 * SECYER;
     let sched = vec![dt_s; 10];
