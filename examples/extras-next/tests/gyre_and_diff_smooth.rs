@@ -294,13 +294,16 @@ fn gyre_in_mesa_builds_schema_120_reusing_astero_with_real_columns() {
     let model = build_gyre_model(&view).expect("schema-120 model");
     assert_eq!(model.version, 120);
     assert_eq!(model.global_data[1], r_phot_cm);
-    assert_eq!(model.point_data.len(), 4);
+    // `keep_surface_point = false`, `add_center_point = false` (`#2490`):
+    // nz - 1 = 3 interior faces (surface-first indices 3, 2, 1).
+    assert_eq!(model.point_data.len(), 3);
     assert!(model.point_data.iter().all(|r| r.len() == 19));
 
     let (want_grad_t, want_n2, _) =
         compute_grad_t_and_brunt_n2(&state, &derived, conv, &brunt_b, 0.0, 1.0);
-    // Centre-to-surface order: point_data[0] is surface-first index 3.
-    for (j, k) in (0..4).rev().enumerate() {
+    // Centre-to-surface order: point_data[0] is surface-first index 3 and
+    // point_data[2] is surface-first index 1 (MESA face k = 2).
+    for (j, k) in (1..4).rev().enumerate() {
         assert_eq!(model.point_data[j][6].to_bits(), want_grad_t[k].to_bits());
         assert_eq!(model.point_data[j][7].to_bits(), want_n2[k].to_bits());
         assert_eq!(model.point_data[j][18].to_bits(), omega_rot[k].to_bits());
@@ -314,4 +317,24 @@ fn gyre_in_mesa_builds_schema_120_reusing_astero_with_real_columns() {
         model.point_data.iter().any(|r| r[17] != 0.0),
         "expected non-zero face-interpolated eps_grav"
     );
+
+    // `#2490`: with `r_phot_cm == r_surf` (tau_factor = 1), `build_gyre_model`
+    // drops surface face `k = 0` so `nn == nz - 1` and `x_outer < 1.0` matches
+    // surface-first face index `1` (MESA `k = 2`).
+    let r_surf = state.ln_r[0].exp();
+    let r_face_k2 = state.ln_r[1].exp();
+    let view_surf = FinishView {
+        gyre_aux: Some(GyreAux {
+            r_phot_cm: r_surf,
+            ..view.gyre_aux.expect("gyre_aux")
+        }),
+        ..view
+    };
+    let model_surf = build_gyre_model(&view_surf).expect("schema-120 model");
+    assert_eq!(model_surf.point_data.len(), state.n_zones() - 1);
+    let outer = model_surf.point_data.last().expect("outermost point");
+    let x_outer = outer[0] / model_surf.global_data[1];
+    assert!(x_outer < 1.0, "expected x_outer < 1.0, got {x_outer}");
+    assert!((outer[0] - r_face_k2).abs() <= 1.0e-12 * r_face_k2);
+    assert!((x_outer - r_face_k2 / r_surf).abs() <= 1.0e-14);
 }

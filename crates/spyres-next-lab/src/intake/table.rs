@@ -930,9 +930,46 @@ fn classify_kap(
     })
 }
 
+/// `&star_job pre_ms_*` controls mapped by `intake::start::parse_pre_ms_start_request`
+/// into `init_prems::PreMsSpec` (`#2489`: explicit list instead of `starts_with("pre_ms_")`).
+pub const PRE_MS_MAPPED_KEYS: &[&str] = &[
+    "pre_ms_t_c",
+    "pre_ms_guess_rho_c",
+    "pre_ms_d_log10_p",
+    "pre_ms_logt_surf_limit",
+    "pre_ms_logp_surf_limit",
+    "pre_ms_relax_num_steps",
+    "pre_ms_relax_to_start_radiative_core",
+];
+
+/// `&star_job pre_ms_*` radiative-core relaxation thresholds (`init.f90:1102`,
+/// `relax.f90:3442-3523`) that `PreMsRelax::mesa` currently holds at MESA's
+/// defaults (`#2489`): inert when pre-MS radiative-core relaxation is off,
+/// borrowed at MESA default, and refused when customized while active.
+pub const PRE_MS_RADIATIVE_CORE_THRESHOLDS: &[&str] = &[
+    "pre_ms_min_steps_before_check_radiative_core",
+    "pre_ms_check_radiative_core_start",
+    "pre_ms_check_radiative_core_stop",
+    "pre_ms_check_radiative_core_lnuc_div_l_limit",
+    "pre_ms_check_radiative_core_min_mass",
+];
+
+/// Include directives accepted as inert in `&eos` and `&kap`
+/// (`#2489`: exact names, never a broad `extra_` prefix).
+pub const EOS_KAP_INCLUDE_KEYS: &[(&str, &str)] = &[
+    ("eos", "read_extra_eos_inlist"),
+    ("eos", "extra_eos_inlist_name"),
+    ("kap", "read_extra_kap_inlist"),
+    ("kap", "extra_kap_inlist_name"),
+];
+
 /// Output, terminal and diagnostic controls of `&controls` and `&star_job`,
-/// by prefix: they change what is written, not the run.
-const INERT_PREFIXES: &[&str] = &[
+/// by prefix or exact name: they change what is written, not the run.
+///
+/// `#2489`: uses exact `extra_*` include/terminal names rather than a broad
+/// `"extra_"` prefix so physics keys (`extra_power_source`,
+/// `extra_mass_retained_by_remove_H_env`) cannot be silently swallowed.
+pub const INERT_PREFIXES: &[&str] = &[
     "history_",
     "profile_",
     "photo_",
@@ -954,7 +991,14 @@ const INERT_PREFIXES: &[&str] = &[
     "echo_",
     "pause_",
     "read_extra_",
-    "extra_",
+    "extra_star_job_inlist_name",
+    "extra_controls_inlist_name",
+    "extra_kap_inlist_name",
+    "extra_eos_inlist_name",
+    "extra_pgstar_inlist_name",
+    "extra_binary_job_inlist_name",
+    "extra_binary_controls_inlist_name",
+    "extra_terminal_output_file",
 ];
 
 /// `&star_job` controls that act only when the start model is built or
@@ -1338,6 +1382,7 @@ const AT_DEFAULT_REASONS: &[(&str, &str)] = &[
     ("num_adjusted_dt_steps_before_max_age", "acts only when positive (evolve.f90:2089)"),
     ("dt_years_for_steps_before_max_age", "acts only with num_adjusted_dt_steps_before_max_age > 0 (evolve.f90:2089-2114)"),
     ("reduction_factor_for_max_timestep", "acts only with num_adjusted_dt_steps_before_max_age > 0 (evolve.f90:2089-2119)"),
+    ("extra_power_source", "uniform extra heating; acts only when nonzero (evolve.f90:1646)"),
     ("inject_uniform_extra_heat", "acts only when nonzero (evolve.f90:1656)"),
     ("min_q_for_uniform_extra_heat", "acts only with inject_uniform_extra_heat nonzero (evolve.f90:1656-1658)"),
     ("max_q_for_uniform_extra_heat", "acts only with inject_uniform_extra_heat nonzero (evolve.f90:1656-1659)"),
@@ -4074,7 +4119,7 @@ pub fn classify(
                 return Some(c);
             }
         }
-        if name.starts_with("read_extra_") || name.starts_with("extra_") {
+        if EOS_KAP_INCLUDE_KEYS.contains(&(group, name)) {
             return Some(Class::Inert("include control"));
         }
         if group == "eos"
@@ -5061,10 +5106,34 @@ pub fn classify(
                     },
                 }
             }
-            n if n.starts_with("pre_ms_") => Some(Class::Borrowed(
-                "pre-MS start: mapped into init_prems::PreMsSpec (no relax loop yet)"
-                    .to_owned(),
+            n if PRE_MS_MAPPED_KEYS.contains(&n) => Some(Class::Borrowed(
+                "pre-MS start: mapped into init_prems::PreMsSpec".to_owned(),
             )),
+            n if PRE_MS_RADIATIVE_CORE_THRESHOLDS.contains(&n) => {
+                let rad_core_on =
+                    flag(get("create_pre_main_sequence_model")) == Some(true)
+                        && flag(get("pre_ms_relax_to_start_radiative_core"))
+                            != Some(false);
+                if !rad_core_on {
+                    Some(Class::Inert(
+                        "read only when create_pre_main_sequence_model = .true. \
+                         and pre_ms_relax_to_start_radiative_core = .true. \
+                         (init.f90:1102, relax.f90:3442-3523)",
+                    ))
+                } else if at_default(name) {
+                    Some(Class::Borrowed(
+                        "pre-MS radiative-core threshold at MESA's default \
+                         (PreMsRelax::mesa uses MESA defaults)"
+                            .to_owned(),
+                    ))
+                } else {
+                    Some(refused(
+                        name,
+                        "custom pre_ms radiative-core threshold is not wired \
+                         into PreMsRelax (relax_ops.rs uses MESA defaults)",
+                    ))
+                }
+            }
             n if START_ONLY.contains(&n) => {
                 Some(Class::Borrowed(
                     "start state: the case's start (its saved model, or the frozen engine's capture)"
@@ -5295,9 +5364,18 @@ pub fn classify(
                 ))
             }
         }
-        "no_dedt_form_during_relax" => {
-            Class::Inert("acts only while MESA relaxes a model; the engine starts from the frozen capture")
-        }
+        "no_dedt_form_during_relax" => match flag(get(name)) {
+            Some(true) => Class::Inert(
+                "at MESA's default .true. (relax uses eps_grav form, \
+                 hydro_energy.f90:400-403)",
+            ),
+            Some(false) => refused(
+                name,
+                "no_dedt_form_during_relax = .false. is not wired from inlists \
+                 (engine relaxes default to eps_grav form; hydro_energy.f90:400-403)",
+            ),
+            None => refused(name, "must be logical"),
+        },
         "use_pvsc_art_visc" => {
             if flag(get(name)) == Some(false) {
                 Class::Honoured("no artificial viscosity".to_owned())
@@ -6498,6 +6576,9 @@ pub fn classify(
                 return Some(refused(name, "must be finite"));
             }
             cfg.mesh_mesa_min_dq_for_xa = c;
+            // Acts in the smooth planner only when `min_dq_for_xa` differs
+            // from MESA's default (`1e-14`) — naming `1e-14` still gets our
+            // `min_dq_for_xa_convective` (`1e-6`).
             let active = !v.at_default("controls", name, 1);
             cfg.mesh_mesa_min_dq_for_xa_active = active;
             let conv_off = real(get("min_dq_for_xa_convective"))
@@ -6508,7 +6589,7 @@ pub fn classify(
                 ))
             } else {
                 Class::Shortcut(format!(
-                    "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c} outside gradr > grada (mesh_plan.f90:643-649); at MESA's default the smooth planner keeps min_dq_for_xa_convective everywhere unless min_dq_for_xa is set or min_dq_for_xa_convective <= 0"
+                    "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c} outside gradr > grada (mesh_plan.f90:643-649); at MESA's default (1e-14), even if named in the inlist, the smooth planner keeps min_dq_for_xa_convective (default 1e-6) everywhere unless min_dq_for_xa differs from 1e-14 or min_dq_for_xa_convective <= 0"
                 ))
             }
         }

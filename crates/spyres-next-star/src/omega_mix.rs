@@ -560,6 +560,7 @@ fn min_mixing_timescale(
 
 /// The tridiagonal solve (Thomas, MESA's `solve_tridiag`, `:398-433`):
 /// row `k` reads `lo[k] x[k-1] + di[k] x[k] + up[k] x[k+1] = rhs[k]`.
+/// A zero pivot is marked `(retry)` (`solve_omega_mix.f90:219-224`).
 fn thomas(
     lo: &[Dd],
     di: &[Dd],
@@ -573,14 +574,14 @@ fn thomas(
     vp[0] = rhs[0];
     for i in 1..n {
         if bp[i - 1].hi == 0.0 {
-            return Err(format!("omega mix: zero pivot at face {i}"));
+            return Err(format!("omega mix: zero pivot at face {i} (retry)"));
         }
         let m = lo[i] / bp[i - 1];
         bp[i] = di[i] - m * up[i - 1];
         vp[i] = rhs[i] - m * vp[i - 1];
     }
     if bp[n - 1].hi == 0.0 {
-        return Err(format!("omega mix: zero pivot at face {n}"));
+        return Err(format!("omega mix: zero pivot at face {n} (retry)"));
     }
     let mut x = vec![Dd::ZERO; n];
     x[n - 1] = vp[n - 1] / bp[n - 1];
@@ -760,5 +761,51 @@ mod tests {
             None,
         )
         .is_err());
+    }
+
+    #[test]
+    fn thomas_zero_pivots_mark_retry_and_bad_inputs_do_not() {
+        // Exact power-of-two arithmetic (`dt = 1`): `bp[0] == 0` hits the loop
+        // zero-pivot check at face 1 (`solve_omega_mix.f90:219-224`).
+        let e1 = mix_omega(
+            &[2.0, 3.0],
+            &[1.0, 1.0],
+            &[2.0, 2.0],
+            &[-1.0, 0.0],
+            &[0.0, 0.0],
+            4.0,
+        )
+        .expect_err("interior zero pivot must fail");
+        assert!(
+            e1.contains("zero pivot at face 1") && e1.contains("(retry)"),
+            "{e1}"
+        );
+
+        // Exact power-of-two arithmetic (`dmb = [1, 2, 2]`, `dt = 1`,
+        // `bp = [1, 0.5, 0]`): hits the final-face zero-pivot check at face 3.
+        let e3 = mix_omega(
+            &[1.0, 2.0, 3.0],
+            &[1.0, 1.0, 1.0],
+            &[2.0, 2.0, 1.0],
+            &[0.0, -1.0, 0.0],
+            &[0.0, 0.0, 0.0],
+            4.0,
+        )
+        .expect_err("final-face zero pivot must fail");
+        assert!(
+            e3.contains("zero pivot at face 3") && e3.contains("(retry)"),
+            "{e3}"
+        );
+
+        let e_len = mix_omega(
+            &[1.0, 2.0],
+            &[1.0],
+            &[2.0, 2.0],
+            &[0.0; 2],
+            &[0.0; 2],
+            4.0,
+        )
+        .expect_err("length mismatch must fail");
+        assert!(!e_len.contains("(retry)"), "{e_len}");
     }
 }

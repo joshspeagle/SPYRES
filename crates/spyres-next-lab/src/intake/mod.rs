@@ -53,7 +53,10 @@ use spyres_schema::ControlValue;
 
 pub use read::Defaults;
 pub(crate) use table::{is_stop_control, TDC};
-pub use table::{table_names, CaseStops, NAMED};
+pub use table::{
+    table_names, CaseStops, EOS_KAP_INCLUDE_KEYS, INERT_PREFIXES, NAMED,
+    PRE_MS_MAPPED_KEYS, PRE_MS_RADIATIVE_CORE_THRESHOLDS,
+};
 pub use winds::KEYS as WIND_KEYS;
 
 use read::{Effective, Entry, FType};

@@ -650,10 +650,11 @@ pub struct StarConfig {
     /// `1e-14`), applied outside `gradr > grada` (and in all cells when
     /// `min_dq_for_xa_convective <= 0`, `mesh_plan.f90:643-649`).
     pub mesh_mesa_min_dq_for_xa: f64,
-    /// Whether `min_dq_for_xa` was explicitly named in the inlist so the
+    /// Whether `min_dq_for_xa` differs from MESA's default (`1e-14`) so the
     /// default smooth/targets planner applies [`Self::mesh_mesa_min_dq_for_xa`]
     /// outside `gradr > grada` even when smaller than
-    /// [`Self::mesh_min_dq_for_xa`] (default `false`).
+    /// [`Self::mesh_min_dq_for_xa`] (default `false`; naming `1e-14` still
+    /// gets [`Self::mesh_min_dq_for_xa`], default `1e-6`).
     pub mesh_mesa_min_dq_for_xa_active: bool,
     /// `max_delta_x_for_merge` for MESA's planner
     /// ([`crate::remesh::MeshControls::max_delta_x_for_merge`], default

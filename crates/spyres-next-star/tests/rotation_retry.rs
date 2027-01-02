@@ -237,3 +237,146 @@ fn clear_try_drops_stale_products_and_first_half_for_same_age_and_dt() {
     assert!(hook.products.lock().expect("products").is_none());
     assert!(hook.first_half.lock().expect("first_half").is_none());
 }
+
+/// Synthetic 8-zone sub-critical compact-star state whose surface `am_nu_j`
+/// coupling triggers `omega_mix`'s `MAX_ITERS_PER_SUBSTEP` `"(retry)"` error
+/// on the first substep without overflow (`omega = 1 rad s^-1 < omega_crit`).
+fn omega_mix_retry_state(dt: f64) -> (State, StructureRotation) {
+    let nz = 8_usize;
+    let r: Vec<f64> = (0..8_u32)
+        .map(|k| 1.0e8 * (1.0 - 0.1 * f64::from(k)))
+        .collect();
+    let ln_r: Vec<f64> = r.iter().map(|v| v.ln()).collect();
+    let j_rot: Vec<f64> = r.iter().map(|rk| (2.0 / 3.0) * rk * rk).collect();
+    let state = State {
+        dm: vec![1.0e32; nz],
+        ln_rho: vec![1.0e6_f64.ln(); nz],
+        ln_t: vec![15.0; nz],
+        ln_r,
+        lum: vec![1.0e33; nz],
+        vel: None,
+        u: None,
+        j_rot: Some(j_rot),
+        x: spyres_next_engine::state::SpeciesMajor::zeros(1, nz),
+        age: 0.0,
+        dt,
+        model_number: 1,
+        inner: spyres_next_engine::state::InnerBoundary::default(),
+        fields: Vec::new(),
+    };
+    let mut rot = StructureRotation::default();
+    rot.controls.simple_i_rot = true;
+    (state, rot)
+}
+
+fn assert_omega_mix_retry(err: spyres_next_engine::error::EngineError) {
+    use spyres_next_engine::error::{EngineError, SolveError};
+
+    match err {
+        EngineError::Solve(se) => {
+            assert!(
+                se.is_recoverable(),
+                "omega_mix retry must be recoverable: {se}"
+            );
+            assert!(
+                matches!(
+                    &se,
+                    SolveError::Diverged {
+                        iteration: 0,
+                        detail: Some(d),
+                    } if d.contains("(retry)")
+                ),
+                "unexpected SolveError: {se:?}"
+            );
+        }
+        other => {
+            panic!("expected recoverable EngineError::Solve, got {other:?}")
+        }
+    }
+}
+
+fn assert_fatal_rotation_component(
+    err: spyres_next_engine::error::EngineError,
+) {
+    use spyres_next_engine::error::EngineError;
+
+    assert!(
+        matches!(
+            err,
+            EngineError::Component {
+                component: "star-rotation-mixing",
+                ..
+            }
+        ),
+        "non-retry structural error must stay fatal Component, got {err:?}"
+    );
+}
+
+#[test]
+fn omega_mix_retry_error_in_first_and_second_half_is_recoverable_with_no_mutation(
+) {
+    let dt = 2.0e13;
+    let (s0, rot) = omega_mix_retry_state(dt);
+    let nz = s0.n_zones();
+    let hook = hook_for(&s0, dt);
+    {
+        let mut guard = hook.products.lock().expect("products");
+        let p = guard.as_mut().expect("seeded products");
+        p.am_nu_omega = vec![0.0; nz];
+        p.am_nu_j = vec![1.0e14; nz];
+    }
+
+    // `first_half` (`rotation_hook.rs:566`) must return recoverable
+    // `SolveError::Diverged` and leave `state.j_rot` and `first_half`
+    // untouched.
+    let mut s_first = s0.clone();
+    let err_first = hook
+        .first_half::<Exact>(&mut s_first, &rot, dt)
+        .expect_err("first_half must return omega_mix retry error");
+    assert_omega_mix_retry(err_first);
+    assert_eq!(j_bits(&s_first), j_bits(&s0));
+    assert!(hook.first_half.lock().expect("first_half").is_none());
+
+    // `second_half` (`rotation_hook.rs:630`) must likewise return recoverable
+    // `SolveError::Diverged` and leave `state.j_rot` untouched.
+    let mut s_second = s0.clone();
+    let err_second = hook
+        .second_half::<Exact>(&mut s_second, &rot, dt)
+        .expect_err("second_half must return omega_mix retry error");
+    assert_omega_mix_retry(err_second);
+    assert_eq!(j_bits(&s_second), j_bits(&s0));
+}
+
+#[test]
+fn omega_mix_structural_errors_stay_fatal_component_errors() {
+    let dt = 2.0e13;
+    let (s0, rot) = omega_mix_retry_state(dt);
+    let nz = s0.n_zones();
+    let hook = hook_for(&s0, dt);
+
+    let mut s_no_j = s0.clone();
+    s_no_j.j_rot = None;
+    assert_fatal_rotation_component(
+        hook.first_half::<Exact>(&mut s_no_j, &rot, dt)
+            .expect_err("missing j_rot in first_half must fail"),
+    );
+    assert_fatal_rotation_component(
+        hook.second_half::<Exact>(&mut s_no_j, &rot, dt)
+            .expect_err("missing j_rot in second_half must fail"),
+    );
+
+    {
+        let mut guard = hook.products.lock().expect("products");
+        let p = guard.as_mut().expect("seeded products");
+        p.am_nu_omega = vec![0.0; nz - 1];
+    }
+    let mut s_bad_len = s0.clone();
+    assert_fatal_rotation_component(
+        hook.first_half::<Exact>(&mut s_bad_len, &rot, dt)
+            .expect_err("mismatched viscosities in first_half must fail"),
+    );
+    assert_fatal_rotation_component(
+        hook.second_half::<Exact>(&mut s_bad_len, &rot, dt)
+            .expect_err("mismatched viscosities in second_half must fail"),
+    );
+}

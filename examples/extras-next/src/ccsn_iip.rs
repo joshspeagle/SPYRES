@@ -5,18 +5,28 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use spyres_next_engine::state::State;
 use spyres_next_star::consts::M_SUN;
 use spyres_next_star::hooks::{
-    AlphaRule, ControlDecl, ControlUse, Declaration, FinishView,
-    HookTerminationCode, OtherDecl, OtherUse, StarHooks, StartView, StepAction,
+    AlphaRule, CheckVerdict, ControlDecl, ControlUse, Declaration, EndView,
+    Ending, FinishView, HookTerminationCode, OtherDecl, OtherUse, StarHooks,
+    StartView, StepAction,
 };
 use spyres_next_star::init_mod::{
     load_mod_file, read_mod_net_name, LoadedModel, StartOverrides,
 };
 use spyres_next_star::recipe::StarConfig;
+use spyres_next_star::rti::ALPHA_FIELD;
 use spyres_next_star::species::Species;
 
+use crate::own_check::enclosed_masses;
 use crate::CaseValues;
+
+/// `INLIST_SHOCK_PART4` selector (`src/run_star_extras.f90:85`).
+const INLIST_SHOCK_PART4: i64 = 4;
+
+/// `h1_limit` threshold used by `check_rti` (`src/run_star_extras.f90:97`).
+const RTI_H1_LIMIT: f64 = 0.1;
 
 /// Declaration for `star/test_suite/ccsn_IIp/src/run_star_extras.f90` at
 /// MESA `26.4.1`.
@@ -29,7 +39,7 @@ pub const CCSN_IIP_DECL: Declaration = Declaration {
             usage: ControlUse::Hook(
                 "inlist part selector in CcsnIipHooks::from_values",
             ),
-            reads: "src/run_star_extras.f90:428,440,452,481,506",
+            reads: "src/run_star_extras.f90:428,440,452,481,506,755",
         },
         ControlDecl {
             name: "x_integer_ctrl(3)",
@@ -162,6 +172,7 @@ pub struct CcsnIipHooks {
     force_stop_m: f64,
     default_stop_m: f64,
     stop_m: f64,
+    rti_flag_override: Option<bool>,
     max_mass_h_g: Option<f64>,
 }
 
@@ -186,9 +197,23 @@ impl Default for CcsnIipHooks {
             force_stop_m: 0.0,
             default_stop_m: 0.0,
             stop_m: 0.0,
+            rti_flag_override: None,
             max_mass_h_g: None,
         }
     }
+}
+
+fn parse_bool_any(values: &dyn CaseValues, names: &[&str]) -> bool {
+    names
+        .iter()
+        .find_map(|n| values.value(n))
+        .is_some_and(|raw| {
+            let t = raw.trim();
+            t.eq_ignore_ascii_case(".true.")
+                || t.eq_ignore_ascii_case("true")
+                || t.eq_ignore_ascii_case(".t.")
+                || t.eq_ignore_ascii_case("t")
+        })
 }
 
 fn parse_f64_opt(values: &dyn CaseValues, name: &str) -> Result<f64, String> {
@@ -230,6 +255,14 @@ impl CcsnIipHooks {
                     p
                 }
             });
+        let asked_rti =
+            parse_bool_any(values, &["change_rti_flag", "change_RTI_flag"])
+                || parse_bool_any(
+                    values,
+                    &["change_initial_rti_flag", "change_initial_RTI_flag"],
+                );
+        let rti_flag_override = asked_rti
+            .then(|| parse_bool_any(values, &["new_rti_flag", "new_RTI_flag"]));
         Ok(Self {
             part: parse_i64_opt(values, "x_integer_ctrl(1)")?,
             stop_m_frac_he: parse_f64_opt(values, "x_ctrl(7)")?,
@@ -249,8 +282,100 @@ impl CcsnIipHooks {
             force_stop_m: parse_f64_opt(values, "x_ctrl(98)")?,
             default_stop_m: parse_f64_opt(values, "x_ctrl(99)")?,
             stop_m: 0.0,
+            rti_flag_override,
             max_mass_h_g: None,
         })
+    }
+
+    fn rti_active(&self, state: &State) -> bool {
+        self.rti_flag_override
+            .unwrap_or_else(|| state.field(ALPHA_FIELD).is_some())
+    }
+
+    /// Evaluates MESA's `check_rti` (`src/run_star_extras.f90:755-788`):
+    /// active iff `x_integer_ctrl(1) == INLIST_SHOCK_PART4 (4)` and
+    /// `s% rti_flag == .true.`.
+    fn evaluate_check_rti(&self, view: &EndView<'_>) -> Ending {
+        let rti_active = self.rti_active(view.state);
+        if self.part != INLIST_SHOCK_PART4 || !rti_active {
+            return Ending {
+                values: Vec::new(),
+                lines: vec![format!(
+                    "ccsn_IIp check_rti: inactive (x_integer_ctrl(1) = {}, \
+                     rti_flag = {rti_active})",
+                    self.part
+                )],
+                verdict: CheckVerdict::None,
+            };
+        }
+        let Some(max_mass_h) = self.max_mass_h_g else {
+            let line = "Error: Could not find h1 limit \
+                        (startup: no cell with h1 < 0.1)"
+                .to_owned();
+            eprintln!("{line}");
+            return Ending {
+                values: vec![("h1_limit", RTI_H1_LIMIT)],
+                lines: vec![line],
+                verdict: CheckVerdict::Failed,
+            };
+        };
+        let m_g = enclosed_masses(view.state);
+        let nz = view.state.n_zones();
+        // MESA `src/run_star_extras.f90:778` wrote `s% net_iso(s% net_iso(ih1))`,
+        // a double-lookup typo that still resolves to `h1` in
+        // `approx21_cr60_plus_co56.net` where `ih1 == 2` and `net_iso(2) == 2`.
+        // Look up `view.species.h1` directly so any network ordering works.
+        let h1_mass = (0..nz.saturating_sub(1))
+            .find(|&k| m_g[k] >= max_mass_h && m_g[k + 1] <= max_mass_h)
+            .map_or(-1.0, |k| view.state.x.get(view.species.h1, k));
+        let max_mass_h_msun = max_mass_h / M_SUN;
+        let values = vec![
+            ("max_mass_h_msun", max_mass_h_msun),
+            ("h1_mass", h1_mass),
+            ("h1_limit", RTI_H1_LIMIT),
+        ];
+        if !h1_mass.is_finite() || h1_mass < 0.0 {
+            let line = format!(
+                "Error: Could not find h1 limit \
+                 (max_mass_h = {max_mass_h_msun:.6} Msun, h1_mass = {h1_mass:.6})"
+            );
+            eprintln!("{line}");
+            return Ending {
+                values,
+                lines: vec![line],
+                verdict: CheckVerdict::Failed,
+            };
+        }
+        let target = 2.0 * RTI_H1_LIMIT;
+        if h1_mass < target {
+            let lines = vec![
+                format!("h1_limit {RTI_H1_LIMIT:.6}"),
+                format!("max_mass_h {max_mass_h_msun:.6}"),
+                format!("h1_mass {h1_mass:.6}"),
+                format!(
+                    "Error: RTI mixing did not seem to work \
+                     (h1_mass = {h1_mass:.6} < 2 * h1_limit = {target:.6})"
+                ),
+            ];
+            for l in &lines {
+                eprintln!("{l}");
+            }
+            return Ending {
+                values,
+                lines,
+                verdict: CheckVerdict::Failed,
+            };
+        }
+        let line = format!(
+            "ccsn_IIp check_rti: PASS max_mass_h={max_mass_h_msun:.6} Msun \
+             h1_mass={h1_mass:.6} (limit >= {target:.6})"
+        );
+        eprintln!("{line}");
+        Ending {
+            values,
+            lines: vec![line],
+            verdict: CheckVerdict::Passed,
+        }
     }
 
     fn needs_model_edit(&self) -> bool {
@@ -506,6 +631,7 @@ impl StarHooks for CcsnIipHooks {
     }
 
     fn startup(&mut self, view: &StartView<'_>) -> Result<(), String> {
+        self.max_mass_h_g = None;
         if !(1..=5).contains(&self.part) {
             self.stop_m = 0.0;
             return Ok(());
@@ -602,10 +728,11 @@ impl StarHooks for CcsnIipHooks {
         if self.mass_below_surf > 0.0 && stop_m > 0.0 {
             stop_m = stop_m.min(m_star - self.mass_below_surf);
         }
-        if self.part == 4 {
+        if self.part == INLIST_SHOCK_PART4 {
+            let m_g = enclosed_masses(view.state);
             self.max_mass_h_g = (0..nz)
-                .find(|&k| view.state.x.get(i_h1, k) < 0.1)
-                .map(|k| m_msun[k] * M_SUN);
+                .find(|&k| view.state.x.get(i_h1, k) < RTI_H1_LIMIT)
+                .map(|k| m_g[k]);
         }
         self.stop_m = stop_m;
         Ok(())
@@ -664,22 +791,6 @@ impl StarHooks for CcsnIipHooks {
         if let Some(k) = shock_k {
             let shock_mass = m_msun[k];
             if shock_mass >= self.stop_m {
-                if self.part == 4 {
-                    if let Some(max_m_h) = self.max_mass_h_g {
-                        let h1_at = (0..(nz - 1))
-                            .find(|&k| {
-                                m_msun[k] * M_SUN >= max_m_h
-                                    && m_msun[k + 1] * M_SUN <= max_m_h
-                            })
-                            .map(|k| view.state.x.get(view.species.h1, k));
-                        eprintln!(
-                            "ccsn_IIp check_rti: max_mass_h={:.5}Msun \
-                             h1_mass={:?} limit=0.2000",
-                            max_m_h / M_SUN,
-                            h1_at
-                        );
-                    }
-                }
                 return Ok(StepAction::Terminate(format!(
                     "shock has reached target location {shock_mass:.5} >= {:.5}",
                     self.stop_m
@@ -687,6 +798,13 @@ impl StarHooks for CcsnIipHooks {
             }
         }
         Ok(StepAction::Continue)
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        Ok(Some(self.evaluate_check_rti(view)))
     }
 }
 
@@ -1042,5 +1160,261 @@ mod tests {
                 "m={tgt}: he4 got={got_he4:.4} mesa_part5={mesa_he4:.4}"
             );
         }
+    }
+
+    struct MapVals<'a>(&'a [(&'a str, &'a str)]);
+    impl CaseValues for MapVals<'_> {
+        fn value(&self, name: &str) -> Option<String> {
+            self.0
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        }
+    }
+
+    fn make_rti_state(
+        sp: &Species,
+        h1_profile: &[f64],
+        m_inner_msun: f64,
+        with_alpha_field: bool,
+    ) -> State {
+        use spyres_next_engine::state::{
+            InnerBoundary, RemapPolicy, SpeciesMajor, ZoneField,
+        };
+
+        let nz = h1_profile.len();
+        let dm = vec![M_SUN; nz];
+        let mut x = SpeciesMajor::zeros(sp.names().len(), nz);
+        for (k, &h1) in h1_profile.iter().enumerate() {
+            x.set(sp.h1, k, h1);
+            x.set(sp.he4, k, (1.0 - h1).max(0.0));
+        }
+        let fields = if with_alpha_field {
+            vec![ZoneField {
+                name: ALPHA_FIELD,
+                owner: "star-rti",
+                policy: RemapPolicy::Conserved,
+                values: vec![0.1; nz],
+            }]
+        } else {
+            Vec::new()
+        };
+        State {
+            dm,
+            ln_rho: vec![0.0; nz],
+            ln_t: vec![16.0; nz],
+            ln_r: vec![24.0; nz],
+            lum: vec![1.0e38; nz],
+            x,
+            inner: InnerBoundary {
+                m: m_inner_msun * M_SUN,
+                r: 1.0e10,
+                l: 0.0,
+            },
+            fields,
+            ..State::default()
+        }
+    }
+
+    fn ending_val(ending: &Ending, key: &str) -> f64 {
+        ending
+            .values
+            .iter()
+            .find(|(k, _)| *k == key)
+            .unwrap_or_else(|| panic!("missing ending value {key}"))
+            .1
+    }
+
+    #[test]
+    fn check_rti_passes_and_fails_on_shock_part4() {
+        use spyres_next_star::report::{Report, ReportControls};
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        // Startup enclosed masses (inner=1.34 Msun, 5 cells of 1 Msun):
+        // k=0: 6.34, k=1: 5.34, k=2: 4.34, k=3: 3.34 (first h1 < 0.1), k=4: 2.34.
+        // End states use inner=1.50 Msun -> m_g = [6.50, 5.50, 4.50, 3.50, 2.50],
+        // placing max_mass_h = 3.34 strictly inside cell k=3 (3.50 >= 3.34 >= 2.50).
+        let s_start =
+            make_rti_state(&sp, &[0.65, 0.65, 0.50, 0.05, 0.00], 1.34, true);
+
+        let run_case = |vals: &[(&str, &str)],
+                        s_init: &State,
+                        s_end: &State|
+         -> Ending {
+            let mut hook = CcsnIipHooks::from_values(&MapVals(vals)).unwrap();
+            let r_i = Report::new(s_init, &sp, &[], ReportControls::default());
+            hook.startup(&StartView {
+                state: s_init,
+                species: &sp,
+                report: &r_i,
+            })
+            .unwrap();
+            let r_e = Report::new(s_end, &sp, &[], ReportControls::default());
+            hook.after_evolve(&EndView {
+                state: s_end,
+                species: &sp,
+                report: &r_e,
+                stop: "case hook: shock has reached target location",
+                brunt_n2_comp: None,
+                end_diags: None,
+            })
+            .unwrap()
+            .expect("ending")
+        };
+
+        let p7_vals = [
+            ("x_integer_ctrl(1)", "4"),
+            ("change_initial_rti_flag", ".true."),
+            ("new_rti_flag", ".true."),
+        ];
+        // (a) Active & passing: RTI raises h1 at k=3 (3.34 Msun) to 0.33 >= 0.20.
+        let s_pass =
+            make_rti_state(&sp, &[0.65, 0.60, 0.48, 0.33, 0.10], 1.50, true);
+        let pass = run_case(&p7_vals, &s_start, &s_pass);
+        assert_eq!(pass.verdict, CheckVerdict::Passed);
+        assert!((ending_val(&pass, "max_mass_h_msun") - 3.34).abs() < 1.0e-12);
+        assert!((ending_val(&pass, "h1_mass") - 0.33).abs() < 1.0e-12);
+        assert!(pass.lines[0].contains("PASS"));
+
+        // Also active when rti_flag is inherited from state's alpha_RTI field.
+        let pass_field =
+            run_case(&[("x_integer_ctrl(1)", "4")], &s_start, &s_pass);
+        assert_eq!(pass_field.verdict, CheckVerdict::Passed);
+        assert!((ending_val(&pass_field, "h1_mass") - 0.33).abs() < 1.0e-12);
+
+        // (b1) Active & failing: k=3 has h1 = 0.15 < 0.20.
+        let s_low =
+            make_rti_state(&sp, &[0.65, 0.60, 0.48, 0.15, 0.05], 1.50, true);
+        let fail_low = run_case(&p7_vals, &s_start, &s_low);
+        assert_eq!(fail_low.verdict, CheckVerdict::Failed);
+        assert!((ending_val(&fail_low, "h1_mass") - 0.15).abs() < 1.0e-12);
+        assert!(fail_low.lines.iter().any(|l| l.contains("h1_limit")));
+        assert!(fail_low.lines.iter().any(|l| l.contains("max_mass_h")));
+        assert!(fail_low.lines.iter().any(|l| l.contains("h1_mass")));
+        assert!(fail_low
+            .lines
+            .iter()
+            .any(|l| l.contains("Error: RTI mixing did not seem to work")));
+
+        // (b2) Active & failing: k=3 has negative h1 = -0.05 (< 0).
+        let s_neg =
+            make_rti_state(&sp, &[0.65, 0.60, 0.48, -0.05, 0.05], 1.50, true);
+        let fail_neg = run_case(&p7_vals, &s_start, &s_neg);
+        assert_eq!(fail_neg.verdict, CheckVerdict::Failed);
+        assert!((ending_val(&fail_neg, "h1_mass") - (-0.05)).abs() < 1.0e-12);
+        assert!(fail_neg.lines[0].contains("Error: Could not find h1 limit"));
+
+        // (b3) Active & failing: max_mass_h not found at end (star mass < 3.34).
+        let s_short = make_rti_state(&sp, &[0.50, 0.50], 0.5, true);
+        let fail_oob = run_case(&p7_vals, &s_start, &s_short);
+        assert_eq!(fail_oob.verdict, CheckVerdict::Failed);
+        assert!((ending_val(&fail_oob, "h1_mass") - (-1.0)).abs() < 1.0e-12);
+        assert!(fail_oob.lines[0].contains("Error: Could not find h1 limit"));
+
+        // (b4) Active & failing: startup never found h1 < 0.1.
+        let s_no_core =
+            make_rti_state(&sp, &[0.70, 0.70, 0.70, 0.70, 0.70], 1.34, true);
+        let fail_start = run_case(&p7_vals, &s_no_core, &s_pass);
+        assert_eq!(fail_start.verdict, CheckVerdict::Failed);
+        assert!(fail_start.lines[0].contains("Error: Could not find h1 limit"));
+    }
+
+    #[test]
+    fn check_rti_inactive_when_rti_off_or_other_part_via_hooks_for() {
+        use spyres_next_star::report::{Report, ReportControls};
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let s_start =
+            make_rti_state(&sp, &[0.65, 0.65, 0.50, 0.05, 0.00], 1.34, false);
+        // End states shifted to inner=1.50 Msun so k=3 brackets max_mass_h=3.34;
+        // k=3 has h1=0.05 < 0.20 so any accidental activation would fail.
+        let s_low_no_rti =
+            make_rti_state(&sp, &[0.65, 0.60, 0.48, 0.05, 0.00], 1.50, false);
+        let s_low_with_rti =
+            make_rti_state(&sp, &[0.65, 0.60, 0.48, 0.05, 0.00], 1.50, true);
+
+        let eval = |vals: &[(&str, &str)], s_end: &State| -> Ending {
+            let mut hook = crate::hooks_for("ccsn_IIp", &MapVals(vals))
+                .unwrap()
+                .expect("ccsn_IIp registered");
+            let r_s =
+                Report::new(&s_start, &sp, &[], ReportControls::default());
+            hook.startup(&StartView {
+                state: &s_start,
+                species: &sp,
+                report: &r_s,
+            })
+            .unwrap();
+            let r_e = Report::new(s_end, &sp, &[], ReportControls::default());
+            hook.after_evolve(&EndView {
+                state: s_end,
+                species: &sp,
+                report: &r_e,
+                stop: "case hook: shock has reached target location",
+                brunt_n2_comp: None,
+                end_diags: None,
+            })
+            .unwrap()
+            .expect("ending")
+        };
+
+        // `p7` with `new_rti_flag = .false.` -> inactive (`CheckVerdict::None`).
+        assert_eq!(
+            eval(
+                &[
+                    ("x_integer_ctrl(1)", "4"),
+                    ("change_initial_rti_flag", ".true."),
+                    ("new_rti_flag", ".false."),
+                ],
+                &s_low_with_rti,
+            )
+            .verdict,
+            CheckVerdict::None
+        );
+        // `p7` without star_job RTI flag and without alpha_RTI field -> inactive.
+        assert_eq!(
+            eval(&[("x_integer_ctrl(1)", "4")], &s_low_no_rti).verdict,
+            CheckVerdict::None
+        );
+        // `p8` (`inlist_shock_part5`, `x_integer_ctrl(1) = 5`) -> inactive.
+        assert_eq!(
+            eval(
+                &[
+                    ("x_integer_ctrl(1)", "5"),
+                    ("change_initial_rti_flag", ".true."),
+                    ("new_rti_flag", ".true."),
+                ],
+                &s_low_with_rti,
+            )
+            .verdict,
+            CheckVerdict::None
+        );
+        // `p6` (`inlist_shock_part3`, `x_integer_ctrl(1) = 3`) -> inactive.
+        assert_eq!(
+            eval(
+                &[
+                    ("x_integer_ctrl(1)", "3"),
+                    ("change_initial_rti_flag", ".true."),
+                    ("new_rti_flag", ".true."),
+                ],
+                &s_low_with_rti,
+            )
+            .verdict,
+            CheckVerdict::None
+        );
+        // `p7` active via `hooks_for` -> fails on k=3 h1=0.05, passes on 0.33.
+        let p7_vals = [
+            ("x_integer_ctrl(1)", "4"),
+            ("change_initial_rti_flag", ".true."),
+            ("new_rti_flag", ".true."),
+        ];
+        let fail = eval(&p7_vals, &s_low_with_rti);
+        assert_eq!(fail.verdict, CheckVerdict::Failed);
+        assert!((ending_val(&fail, "h1_mass") - 0.05).abs() < 1.0e-12);
+        let s_pass =
+            make_rti_state(&sp, &[0.65, 0.60, 0.48, 0.33, 0.10], 1.50, true);
+        let pass = eval(&p7_vals, &s_pass);
+        assert_eq!(pass.verdict, CheckVerdict::Passed);
+        assert!((ending_val(&pass, "h1_mass") - 0.33).abs() < 1.0e-12);
     }
 }

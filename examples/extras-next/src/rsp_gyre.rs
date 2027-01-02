@@ -23,6 +23,7 @@ use crate::CaseValues;
 const MAX_MODES: usize = 3;
 const MAX_REL_RUN_E_ERR: f64 = 1.0e-5;
 const MAX_PERIOD_ERR_DAYS: f64 = 1.0e-2;
+const SEC_PER_DAY: f64 = 86_400.0;
 
 const RSP_GYRE_CONTROLS: &[ControlDecl] = &[
     ControlDecl {
@@ -81,6 +82,8 @@ pub struct GyreModeData {
     pub n_pg: i32,
     /// Real part of mode frequency (`Hz`).
     pub freq_re: f64,
+    /// Imaginary part of mode frequency (`Hz`; positive = unstable/growing).
+    pub freq_im: f64,
     /// Dimensionless radial coordinate `x = r / R`.
     pub x: Vec<f64>,
     /// Complex radial displacement `(re, im)` (`xi_r / R`).
@@ -89,6 +92,50 @@ pub struct GyreModeData {
     pub xi_h: Vec<(f64, f64)>,
     /// Differential work `dW / dx`.
     pub dw_dx: Vec<f64>,
+}
+
+/// Dimensionless linear growth rate per cycle (`4 * pi * freq_im / freq_re`),
+/// matching `star/test_suite/rsp_gyre/src/run_star_extras.f90:226` and LINA's
+/// `ETO` sign convention (positive = linearly unstable/growing).
+#[must_use]
+pub fn gyre_mode_growth_rate(freq_re: f64, freq_im: f64) -> f64 {
+    if freq_re.is_finite() && freq_re != 0.0 && freq_im.is_finite() {
+        4.0 * std::f64::consts::PI * freq_im / freq_re
+    } else {
+        f64::NAN
+    }
+}
+
+/// Formats solved `rsp_gyre` radial modes (up to `MAX_MODES`) as a
+/// deterministic TSV table (`gyre_modes.tsv`).
+#[must_use]
+pub fn format_rsp_gyre_modes_tsv(modes: &[GyreModeData]) -> String {
+    let mut out = String::from(
+        "n_pg\tfreq_hz\tfreq_im_hz\tperiod_s\tperiod_d\tgrowth_days\t\
+         growth_rate\n",
+    );
+    for md in modes.iter().take(MAX_MODES) {
+        let period_s = if md.freq_re.is_finite() && md.freq_re != 0.0 {
+            1.0 / md.freq_re
+        } else {
+            f64::NAN
+        };
+        let period_d = period_s / SEC_PER_DAY;
+        let growth_rate = gyre_mode_growth_rate(md.freq_re, md.freq_im);
+        let _ = write!(
+            out,
+            "{}\t{:.17e}\t{:.17e}\t{period_s:.17e}\t{period_d:.17e}\t",
+            md.n_pg, md.freq_re, md.freq_im,
+        );
+        if md.freq_im.is_finite() && md.freq_im > 0.0 {
+            let growth_days =
+                1.0 / (std::f64::consts::TAU * SEC_PER_DAY * md.freq_im);
+            let _ = writeln!(out, "{growth_days:.17e}\t{growth_rate:.17e}");
+        } else {
+            let _ = writeln!(out, "nan\t{growth_rate:.17e}");
+        }
+    }
+    out
 }
 
 /// Hook implementation for `rsp_gyre`.
@@ -192,6 +239,19 @@ impl StarHooks for RspGyre {
             &modes,
             req.out_dir,
         )?;
+        for md in modes.iter().take(MAX_MODES) {
+            let period_d = if md.freq_re.is_finite() && md.freq_re != 0.0 {
+                1.0 / (md.freq_re * SEC_PER_DAY)
+            } else {
+                f64::NAN
+            };
+            let growth_rate = gyre_mode_growth_rate(md.freq_re, md.freq_im);
+            println!(
+                "rsp_gyre_mode: n_pg={} freq_hz={:.16e} freq_im_hz={:.16e} \
+                 period_d={period_d:.16e} growth_rate={growth_rate:.16e}",
+                md.n_pg, md.freq_re, md.freq_im,
+            );
+        }
         Ok(Some(applied))
     }
 
@@ -304,6 +364,10 @@ pub fn apply_gyre_modes(
     out_dir: &Path,
 ) -> Result<(Vec<f64>, f64), String> {
     let collected = collect_modes(modes, out_dir)?;
+    let modes_path = out_dir.join("gyre_modes.tsv");
+    fs::write(&modes_path, format_rsp_gyre_modes_tsv(modes)).map_err(|e| {
+        format!("rsp_gyre: failed writing '{}': {e}", modes_path.display())
+    })?;
     if amix1 + amix2 > 1.0 {
         return Err(String::from(
             "rsp_gyre: x_ctrl(4) + x_ctrl(5) exceeds 1.0 in \
@@ -408,6 +472,7 @@ fn extract_mode(md: &Mode<'_>) -> Result<GyreModeData, GyreError> {
     Ok(GyreModeData {
         n_pg: md.n_pg,
         freq_re: freq.re,
+        freq_im: freq.im,
         x,
         xi_r,
         xi_h,

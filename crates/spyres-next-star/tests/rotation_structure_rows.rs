@@ -184,6 +184,9 @@ fn run(
             &mut phys, &start, &earlier, &products, trial.dt, &mut w,
         )
         .map_err(|e| e.to_string())?;
+        // A retry rolls back the abandoned try via `on_reject` before the
+        // next try's first `prepare_structure` (`engine.rs::roll_back`).
+        spyres_next_engine::Component::on_reject(&mut phys);
     }
     RowContributor::<Exact>::prepare_structure(
         &mut phys, &start, &trial, &products, trial.dt, &mut w,
@@ -685,9 +688,120 @@ fn the_held_factors_are_formed_on_the_trial_and_again_at_each_preparation() {
     // The trial's j_rot, not the start's.
     assert_eq!(on(&zero, &j, None), f, "formed from the trial's j_rot");
     assert_eq!(on(&j, &zero, None), off, "not from the start's");
-    // A second preparation (a retry) forms them again.
+    // A second preparation after a retry (`on_reject`) forms them again.
     assert_eq!(on(&zero, &zero, Some(&j)), off, "re-formed after j");
     assert_eq!(on(&j, &j, Some(&zero)), f, "re-formed after 0");
+}
+
+#[test]
+fn the_held_factors_stay_fixed_across_later_passes_of_the_same_try_and_reform_after_reject(
+) {
+    let (mut start, mut trial) = states();
+    let j = j_of(&trial, 0.3);
+    start.j_rot = Some(j.clone());
+    trial.j_rot = Some(j.clone());
+    let mut trial_pass2 = trial.clone();
+    // Simulate a contracting rotating star after pass 1 (smaller radii ->
+    // higher omega/omega_crit -> different fp_rot / ft_rot if renewed).
+    for v in &mut trial_pass2.ln_r {
+        *v -= 0.05;
+    }
+    let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+    let micro = Micro::new(&cfg).expect("micro");
+    let (d0, _) = micro.evaluate(&start).expect("start micro");
+    let (d, _) = micro.evaluate(&trial).expect("trial micro");
+    let mut phys =
+        StarStructure::new(cfg.conv, micro.net.clone(), micro.eos.clone());
+    phys.rotation = Some(rot(true, true));
+    let mut w = CostCounters::default();
+    Physics::<Exact>::prepare(&mut phys, &start, &d0, &mut w).expect("prepare");
+    let products = StepProducts::default();
+    let eval_f = |phys: &StarStructure| -> Vec<f64> {
+        let mut lb = LayoutBuilder::default();
+        RowContributor::<Exact>::declare(phys, &mut lb).expect("declare");
+        let layout: Layout = lb.build(|n| n);
+        let nz = trial.n_zones();
+        let nb = layout.block_size();
+        let mut x = vec![0.0; nz * nb];
+        layout.gather(&trial, &mut x).expect("gather");
+        let history = vec![x.clone()];
+        let stage = StageCoefficients::backward_euler();
+        let ctx = AssemblyCtx {
+            layout: &layout,
+            start: &start,
+            trial: &trial,
+            derived: &d,
+            stage: &stage,
+            history: &history,
+            low: &[],
+            dt: trial.dt,
+            extras: &NoExtras,
+            products: &products,
+            zones: 0..nz,
+        };
+        let mut scratch = StructureScratch::default();
+        let mut cw = CostCounters::default();
+        RowContributor::<Exact>::prepare_iterate(
+            phys,
+            &ctx,
+            &mut scratch,
+            &mut cw,
+        )
+        .expect("prepare_iterate");
+        let mut out = vec![0.0; nz * nb];
+        RowContributor::<Exact>::residual(
+            phys,
+            &ctx,
+            &x,
+            &mut out,
+            &mut scratch,
+            &mut cw,
+        )
+        .expect("residual");
+        out
+    };
+
+    // Pass 1 forms held fp_rot / gradr_factor from `trial`.
+    RowContributor::<Exact>::prepare_structure(
+        &mut phys, &start, &trial, &products, trial.dt, &mut w,
+    )
+    .expect("pass 1");
+    let f_pass1 = eval_f(&phys);
+
+    // Pass 2 of the SAME try (no `on_reject`) MUST keep pass 1's factors even
+    // though `trial_pass2.ln_r` moved (fails before `#2466` revert).
+    RowContributor::<Exact>::prepare_structure(
+        &mut phys,
+        &start,
+        &trial_pass2,
+        &products,
+        trial.dt,
+        &mut w,
+    )
+    .expect("pass 2");
+    let f_pass2 = eval_f(&phys);
+    assert_eq!(
+        f_pass2, f_pass1,
+        "pass 2 of the same try must hold pass 1's fp_rot/ft_rot fixed"
+    );
+
+    // After `on_reject` (a retry), pass 1 of the retry MUST re-form factors
+    // on the new try's state.
+    spyres_next_engine::Component::on_reject(&mut phys);
+    RowContributor::<Exact>::prepare_structure(
+        &mut phys,
+        &start,
+        &trial_pass2,
+        &products,
+        trial.dt,
+        &mut w,
+    )
+    .expect("retry pass 1");
+    let f_retry = eval_f(&phys);
+    assert_ne!(
+        f_retry, f_pass1,
+        "retry after on_reject must re-form fp_rot/ft_rot on the new try"
+    );
 }
 
 #[test]

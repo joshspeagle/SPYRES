@@ -782,6 +782,42 @@ impl SplitTry {
         }
         b
     }
+
+    /// Compact EOS/network batch of only the `zones` burned alone, at their
+    /// start `(ln_rho, ln_t)` and post-burn `x_burned` (matching MESA's
+    /// post-burn category evaluation at `struct_burn_mix.f90:1075-1125`).
+    #[must_use]
+    pub fn burned_batch_zones(
+        &self,
+        sp: &crate::species::Species,
+        zones: &[usize],
+    ) -> spyres_next_engine::micro::ThermoBatch {
+        let n = zones.len();
+        let ns = self.x_burned.n_species();
+        let mut x = SpeciesMajor::zeros(ns, n);
+        let mut ln_rho = Vec::with_capacity(n);
+        let mut ln_t = Vec::with_capacity(n);
+        for (i, &k) in zones.iter().enumerate() {
+            ln_rho.push(self.ln_rho[k]);
+            ln_t.push(self.ln_t[k]);
+            for s in 0..ns {
+                x.set(s, i, self.x_burned.get(s, k));
+            }
+        }
+        let mut b = spyres_next_engine::micro::ThermoBatch {
+            first_zone: 0,
+            ln_rho,
+            ln_t,
+            x,
+            ..Default::default()
+        };
+        b.abar.resize(n, 0.0);
+        b.zbar.resize(n, 0.0);
+        for i in 0..n {
+            (b.abar[i], b.zbar[i]) = crate::physics::abar_zbar(sp, &b.x, i);
+        }
+        b
+    }
 }
 
 fn poisoned() -> EngineError {
@@ -862,5 +898,43 @@ mod tests {
         let err = super::finalize_burned_sum(&x_in, 10.0, &mut bad, q_fn)
             .expect_err("drift > 1e-6 must refuse");
         assert!(err > super::OPSPLIT_SUM_DRIFT_LIMIT, "err={err:e}");
+    }
+
+    #[test]
+    fn burned_batch_zones_extracts_exact_subset_bit_for_bit() {
+        let sp = crate::species::Species::new(
+            vec!["h1".to_owned(), "he4".to_owned(), "si28".to_owned()],
+            vec![1.0, 4.0, 28.0],
+            vec![1.0, 2.0, 14.0],
+        )
+        .expect("species");
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(3, 4);
+        for k in 0..4 {
+            let a = 0.1 * f64::from(u32::try_from(k).expect("small k"));
+            x.set(0, k, a);
+            x.set(1, k, 0.5 - a);
+            x.set(2, k, 0.5);
+        }
+        let rec = SplitTry {
+            cells: vec![false, true, false, true],
+            x_burned: x,
+            ln_rho: vec![1.0, 2.0, 3.0, 4.0],
+            ln_t: vec![18.0, 21.0, 19.0, 22.0],
+            ..SplitTry::default()
+        };
+        let full = rec.burned_batch(&sp);
+        let sub = rec.burned_batch_zones(&sp, &[1, 3]);
+        assert_eq!(sub.ln_rho, vec![2.0, 4.0]);
+        assert_eq!(sub.ln_t, vec![21.0, 22.0]);
+        for (i, &k) in [1usize, 3].iter().enumerate() {
+            assert_eq!(sub.abar[i].to_bits(), full.abar[k].to_bits());
+            assert_eq!(sub.zbar[i].to_bits(), full.zbar[k].to_bits());
+            for s in 0..3 {
+                assert_eq!(
+                    sub.x.get(s, i).to_bits(),
+                    full.x.get(s, k).to_bits()
+                );
+            }
+        }
     }
 }

@@ -67,6 +67,17 @@ impl ConvCoreCpm {
         ))
     }
 
+    /// Whether this part sets a target convective-core mass range in
+    /// `x_ctrl(1)` / `x_ctrl(2)` (MESA defaults both to `0.0` in parts such
+    /// as `inlist_to_ZAMS` that do not set target limits).
+    #[must_use]
+    pub fn has_target_limits(&self) -> bool {
+        !self.min_mass_conv_core.is_finite()
+            || !self.max_mass_conv_core.is_finite()
+            || self.min_mass_conv_core > 0.0
+            || self.max_mass_conv_core > 0.0
+    }
+
     /// Evaluates the termination range check (`src/run_star_extras.f90:98-107`).
     #[must_use]
     pub fn evaluate_end(&self, stop: &str) -> Ending {
@@ -84,7 +95,19 @@ impl ConvCoreCpm {
                 verdict: CheckVerdict::None,
             };
         }
+        let limits_set = self.has_target_limits();
         let Some(val) = self.last_mass_conv_core else {
+            if !limits_set {
+                return Ending {
+                    values: Vec::new(),
+                    lines: vec![
+                        "conv_core_cpm: x_ctrl(1) and x_ctrl(2) unset \
+                         (<= 0); end check not judged"
+                            .to_owned(),
+                    ],
+                    verdict: CheckVerdict::None,
+                };
+            }
             return Ending {
                 values: Vec::new(),
                 lines: vec![
@@ -104,26 +127,39 @@ impl ConvCoreCpm {
             && self.max_mass_conv_core.is_finite()
             && val >= self.min_mass_conv_core
             && val <= self.max_mass_conv_core;
-        if ok {
-            Ending {
-                values,
-                lines: vec![format!(
-                    "Test passed: mass_conv_core within specified range \
-                     ({val:.6} in [{:.6}, {:.6}])",
-                    self.min_mass_conv_core, self.max_mass_conv_core
-                )],
-                verdict: CheckVerdict::Passed,
-            }
+        let mesa_line = if ok {
+            format!(
+                "Test passed: mass_conv_core within specified range \
+                 ({val:.6} in [{:.6}, {:.6}])",
+                self.min_mass_conv_core, self.max_mass_conv_core
+            )
         } else {
-            Ending {
+            format!(
+                "bad value for mass_conv_core at termination \
+                 (min {:.6}, val {val:.6}, max {:.6})",
+                self.min_mass_conv_core, self.max_mass_conv_core
+            )
+        };
+        if !limits_set {
+            return Ending {
                 values,
-                lines: vec![format!(
-                    "bad value for mass_conv_core at termination \
-                     (min {:.6}, val {val:.6}, max {:.6})",
-                    self.min_mass_conv_core, self.max_mass_conv_core
-                )],
-                verdict: CheckVerdict::Failed,
-            }
+                lines: vec![
+                    mesa_line,
+                    "conv_core_cpm: x_ctrl(1) and x_ctrl(2) unset (<= 0); \
+                     end check not judged"
+                        .to_owned(),
+                ],
+                verdict: CheckVerdict::None,
+            };
+        }
+        Ending {
+            values,
+            lines: vec![mesa_line],
+            verdict: if ok {
+                CheckVerdict::Passed
+            } else {
+                CheckVerdict::Failed
+            },
         }
     }
 }
@@ -187,5 +223,45 @@ mod tests {
             missing.evaluate_end("max_steps 10").verdict,
             CheckVerdict::None
         );
+    }
+
+    #[test]
+    fn unset_limits_keep_mesa_line_without_failing() {
+        use crate::CaseValues;
+
+        struct MapVals<'a>(&'a [(&'a str, &'a str)]);
+        impl CaseValues for MapVals<'_> {
+            fn value(&self, name: &str) -> Option<String> {
+                self.0
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        }
+
+        // `inlist_to_ZAMS` leaves x_ctrl(1) and x_ctrl(2) at MESA's 0.0 default.
+        let mut prep = ConvCoreCpm::from_values(&MapVals(&[
+            ("x_ctrl(1)", "0e0"),
+            ("x_ctrl(2)", "(default)"),
+        ]))
+        .unwrap();
+        assert!(!prep.has_target_limits());
+        prep.last_mass_conv_core = Some(0.091_974);
+        let end = prep.evaluate_end("Lnuc_div_L_zams_limit");
+        assert_eq!(end.verdict, CheckVerdict::None);
+        assert!(end.lines[0].contains("bad value for mass_conv_core"));
+        assert!(end.lines[1].contains("not judged"));
+
+        // `inlist_conv_core_cpm` sets x_ctrl(1..2) = [0.125, 0.135].
+        let mut judged = ConvCoreCpm::from_values(&MapVals(&[
+            ("x_ctrl(1)", "0.125"),
+            ("x_ctrl(2)", "0.135"),
+        ]))
+        .unwrap();
+        assert!(judged.has_target_limits());
+        judged.last_mass_conv_core = Some(0.091_974);
+        let bad = judged.evaluate_end("xa_central_lower_limit");
+        assert_eq!(bad.verdict, CheckVerdict::Failed);
+        assert!(bad.lines[0].contains("bad value for mass_conv_core"));
     }
 }

@@ -10404,8 +10404,8 @@ python_name = "controls.op_split_burn"
 status = "partial"
 transform = "identity"
 evidence = "case:star/12M_pre_ms_to_core_collapse case:star/20M_pre_ms_to_core_collapse case:star/adjust_net"
-issues = ["#2437"]
-notes = "Intentional conservation departure from MESA struct_burn_mix.f90:100-117, 302 (#2437): split-burn cells keep their true held, remapped, or post-adjust start energy instead of overwriting e_start with e(rho0, T0, X_burned), eliminating the dropped e(X_burned) - e(X_start) term. Burn heat (burn_avg_epsnuc) is unchanged."
+issues = ["#2437", "#2496"]
+notes = "Intentional conservation departure from MESA struct_burn_mix.f90:100-117, 302 (#2437): split-burn cells keep their true held, remapped, or post-adjust start energy instead of overwriting e_start with e(rho0, T0, X_burned), eliminating the dropped e(X_burned) - e(X_start) term. Burn heat (burn_avg_epsnuc) is unchanged. Departure from MESA 26.4.1 (#2496, output only, added column): history adds log_Lnuc_end_of_step recording end-of-step (T_end, rho_end, xa_end) nuclear luminosity while log_Lnuc, pp, cno, and tri_alpha book split-burned cells at (T_start, rho_start, xa_burned) as in struct_burn_mix.f90:1075-1125."
 
 [[rows]]
 kind = "control"

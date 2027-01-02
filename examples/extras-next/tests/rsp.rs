@@ -343,17 +343,19 @@ fn rsp_gyre_declaration_clears_intake_and_applies_modes() {
     let out_dir = std::env::temp_dir()
         .join(format!("spyres-rsp-gyre-test-{}", std::process::id()));
     std::fs::create_dir_all(&out_dir).unwrap();
-    let mode = |n_pg: i32, freq: f64, xi: Vec<f64>| GyreModeData {
-        n_pg,
-        freq_re: freq,
-        x: vec![0.25, 0.5, 0.75, 1.0],
-        xi_r: xi.into_iter().map(|v| (v, 0.0)).collect(),
-        xi_h: vec![(0.0, 0.0); 4],
-        dw_dx: vec![0.0; 4],
-    };
+    let mode =
+        |n_pg: i32, freq: f64, freq_im: f64, xi: Vec<f64>| GyreModeData {
+            n_pg,
+            freq_re: freq,
+            freq_im,
+            x: vec![0.25, 0.5, 0.75, 1.0],
+            xi_r: xi.into_iter().map(|v| (v, 0.0)).collect(),
+            xi_h: vec![(0.0, 0.0); 4],
+            dw_dx: vec![0.0; 4],
+        };
     let modes = [
-        mode(1, 0.5, vec![0.1, 0.2, 0.4, 1.0]),
-        mode(2, 1.0, vec![0.1, -0.1, 0.3, 1.0]),
+        mode(1, 0.5, 1.0e-3, vec![0.1, 0.2, 0.4, 1.0]),
+        mode(2, 1.0, -2.0e-3, vec![0.1, -0.1, 0.3, 1.0]),
     ];
     // `velkm = 0` keeps velocities strictly zero and picks `mode_idx = 1`.
     let (v0, p0) =
@@ -362,6 +364,30 @@ fn rsp_gyre_declaration_clears_intake_and_applies_modes() {
     assert!((p0 - 1.0).abs() < 1.0e-15);
     assert!(out_dir.join("eigfunc.1.dat").is_file());
     assert!(out_dir.join("eigfunc.2.dat").is_file());
+    let gyre_tsv = std::fs::read_to_string(out_dir.join("gyre_modes.tsv"))
+        .expect("gyre_modes.tsv written");
+    let tsv_lines: Vec<&str> = gyre_tsv.lines().collect();
+    assert_eq!(
+        tsv_lines[0],
+        "n_pg\tfreq_hz\tfreq_im_hz\tperiod_s\tperiod_d\tgrowth_days\tgrowth_rate"
+    );
+    assert_eq!(tsv_lines.len(), 3);
+    let r1: Vec<&str> = tsv_lines[1].split('\t').collect();
+    assert_eq!(r1[0], "1");
+    let p1_d: f64 = r1[4].parse().expect("period_d");
+    assert!((p1_d - 2.0 / 86_400.0).abs() < 1.0e-18);
+    let g1_days: f64 = r1[5].parse().expect("growth_days");
+    let want_g1_days = 1.0 / (std::f64::consts::TAU * 86_400.0 * 1.0e-3);
+    assert!((g1_days - want_g1_days).abs() <= 1.0e-12 * want_g1_days);
+    let g1_rate: f64 = r1[6].parse().expect("growth_rate");
+    let want_g1_rate = 4.0 * std::f64::consts::PI * 1.0e-3 / 0.5;
+    assert!((g1_rate - want_g1_rate).abs() <= 1.0e-14 * want_g1_rate);
+    let r2: Vec<&str> = tsv_lines[2].split('\t').collect();
+    assert_eq!(r2[0], "2");
+    assert_eq!(r2[5], "nan");
+    let g2_rate: f64 = r2[6].parse().expect("damped growth_rate");
+    let want_g2_rate = 4.0 * std::f64::consts::PI * (-2.0e-3) / 1.0;
+    assert!((g2_rate - want_g2_rate).abs() <= 1.0e-14 * want_g2_rate.abs());
 
     // Non-zero kick scales surface velocity to `1e5 * velkm` cm/s.
     let (v1, p1) =
@@ -371,7 +397,7 @@ fn rsp_gyre_declaration_clears_intake_and_applies_modes() {
     assert!((v1[1] - 2.0e5).abs() < 1.0e-9);
 
     // `n_pg < 1` fails cleanly (#169).
-    let bad = [mode(0, 0.5, vec![0.1, 0.2, 0.4, 1.0])];
+    let bad = [mode(0, 0.5, 0.0, vec![0.1, 0.2, 0.4, 1.0])];
     let err =
         apply_gyre_modes(5, 0, 0.0, 0.0, 0.0, &bad, &out_dir).unwrap_err();
     assert!(err.contains("n_pg=0"), "{err}");

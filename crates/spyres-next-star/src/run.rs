@@ -507,6 +507,40 @@ impl Micro {
         }))
     }
 
+    /// MESA's `eps_nuc_categories` under `op_split_burn`
+    /// (`struct_burn_mix.f90:1075-1125`, issue `#2496`): starts from
+    /// `end_eps_cats` and replaces split-burned cells (`r.cells[k]`) with
+    /// the network's category rates at `(T_start, rho_start, x_burned)`.
+    /// Returns `Ok(None)` when no cell was split-burned or lengths disagree.
+    ///
+    /// # Errors
+    /// On an EOS or network provider failure.
+    pub fn split_burn_tstart_eps_cats(
+        &self,
+        r: &crate::opsplit::SplitTry,
+        end_eps_cats: &[f64],
+        model: u64,
+    ) -> Result<Option<Vec<f64>>, StarError> {
+        let nz = r.cells.len();
+        if end_eps_cats.len() != NUM_EPS_CATEGORIES * nz {
+            return Ok(None);
+        }
+        let Some((hot, hot_cats)) =
+            eval_split_burn_tstart_hot_cats(&self.eos, &self.net, r, model)?
+        else {
+            return Ok(None);
+        };
+        let mut cats = end_eps_cats.to_vec();
+        for (i, &k) in hot.iter().enumerate() {
+            cats[k * NUM_EPS_CATEGORIES..(k + 1) * NUM_EPS_CATEGORIES]
+                .copy_from_slice(
+                    &hot_cats
+                        [i * NUM_EPS_CATEGORIES..(i + 1) * NUM_EPS_CATEGORIES],
+                );
+        }
+        Ok(Some(cats))
+    }
+
     /// [`Micro::energy_balance`] from fresh evaluations of both states
     /// already made ([`Micro::evaluate`]): `d_prev` of `prev`, `cur_eval` of
     /// `cur`. Only the energy at `prev`'s density and temperature with
@@ -1388,6 +1422,58 @@ pub fn accepted_burn_row_eps(
     .then_some(e_s)
 }
 
+/// Evaluates MESA's `(T_start, rho_start, x_burned)` burning categories
+/// (`struct_burn_mix.f90:1075-1125`) on only the cells burned alone in `r`,
+/// returning `(hot_zones, hot_eps_cats)` of length `hot.len() * N`, or
+/// `Ok(None)` when no cell was split-burned or the record's shapes disagree.
+///
+/// Leaves `eos`'s side table untouched (`OracleEos::fill_eta` evaluates
+/// only stale zones without writing back).
+///
+/// # Errors
+/// On an EOS or network provider failure.
+pub(crate) fn eval_split_burn_tstart_hot_cats(
+    eos: &OracleEos,
+    net: &StarNetwork,
+    r: &crate::opsplit::SplitTry,
+    model: u64,
+) -> Result<Option<(Vec<usize>, Vec<f64>)>, spyres_next_engine::error::MicroError>
+{
+    use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
+    use spyres_next_net::provider::EpsOnly;
+    let nz = r.cells.len();
+    if r.ln_rho.len() != nz || r.ln_t.len() != nz || r.x_burned.n_zones() != nz
+    {
+        return Ok(None);
+    }
+    let hot: Vec<usize> = r
+        .cells
+        .iter()
+        .enumerate()
+        .filter_map(|(k, &c)| c.then_some(k))
+        .collect();
+    if hot.is_empty() {
+        return Ok(None);
+    }
+    let mut b = r.burned_batch_zones(&net.species, &hot);
+    if net.network().reads_eta() && b.eta.is_empty() {
+        eos.fill_eta(&mut b)?;
+    }
+    let key = BatchKey::new(model, 11);
+    let mut w = CostCounters::default();
+    let mut net_out = NetOut::default();
+    eval_chunked::<Exact, EpsOnly>(
+        net.eps_network(),
+        key,
+        &b,
+        &mut net_out,
+        &mut Vec::new(),
+        &mut w,
+        DEFAULT_CHUNK,
+    )?;
+    Ok(Some((hot, net_out.eps_cats)))
+}
+
 /// MESA's history `log_Lnuc`: `safe_log10(power_nuc_burn - power_photo)`
 /// with both powers in Lsun (`history.f90:2298-2300`), from the step's
 /// nuclear heating per cell `eps` ([`step_eps_nuc`]) and the category
@@ -1397,6 +1483,46 @@ pub fn accepted_burn_row_eps(
 pub fn mesa_log_lnuc(dm: &[f64], eps: &[f64], eps_cats: &[f64]) -> f64 {
     crate::mesa_limits::BurnPowers::of(dm, eps, eps_cats)
         .map_or(f64::NAN, |p| Exact::log10((p.nuc - p.photo).max(1e-99)))
+}
+
+/// MESA's history category luminosity (`pp`, `cno`, `tri_alpha`,
+/// `history.f90:3055-3063`): `safe_log10(sum dm eps_cats[k, cat] / Lsun)`;
+/// `NaN` when lengths disagree or `cat` is out of range.
+#[must_use]
+pub fn category_log_l(dm: &[f64], eps_cats: &[f64], cat: usize) -> f64 {
+    let nz = dm.len();
+    if cat >= NUM_EPS_CATEGORIES || eps_cats.len() != NUM_EPS_CATEGORIES * nz {
+        return f64::NAN;
+    }
+    let l: f64 = (0..nz)
+        .map(|k| eps_cats[k * NUM_EPS_CATEGORIES + cat] * dm[k])
+        .sum();
+    Exact::log10((l / L_SUN).max(1e-99))
+}
+
+/// Applies `op_split_burn` history-only category booking to `row` (`#2496`):
+/// sets `row.log_lnuc_end_of_step` from end-of-step `end_eps_cats`, and when
+/// `tstart_eps_cats` is `Some(cats)` (split-burned cells evaluated at
+/// `(T_start, rho_start, x_burned)`, MESA `struct_burn_mix.f90:1075-1125`)
+/// books `row.log_lnuc`, `row.pp`, `row.cno`, and `row.tri_alpha` from
+/// `cats`; otherwise keeps `row.log_lnuc = row.log_lnuc_end_of_step`.
+pub fn apply_split_burn_history_booking(
+    row: &mut HistoryRow,
+    dm: &[f64],
+    eps_step: &[f64],
+    end_eps_cats: &[f64],
+    tstart_eps_cats: Option<&[f64]>,
+) {
+    let end_log_lnuc = mesa_log_lnuc(dm, eps_step, end_eps_cats);
+    row.log_lnuc_end_of_step = end_log_lnuc;
+    if let Some(cats) = tstart_eps_cats {
+        row.log_lnuc = mesa_log_lnuc(dm, eps_step, cats);
+        row.pp = category_log_l(dm, cats, 0);
+        row.cno = category_log_l(dm, cats, 1);
+        row.tri_alpha = category_log_l(dm, cats, 2);
+    } else {
+        row.log_lnuc = end_log_lnuc;
+    }
 }
 
 /// Thermal neutrino loss taken by both the luminosity row and the energy
@@ -1428,7 +1554,7 @@ pub fn mesa_log_lneu(dm: &[f64], eps_neu: &[f64], eps_neu_nuc: &[f64]) -> f64 {
 }
 
 /// History column names, in file order.
-pub const COLUMNS: [&str; 25] = [
+pub const COLUMNS: [&str; 26] = [
     "model_number",
     "star_age",
     "log_dt",
@@ -1438,6 +1564,7 @@ pub const COLUMNS: [&str; 25] = [
     "log_Teff",
     "log_R",
     "log_Lnuc",
+    "log_Lnuc_end_of_step",
     "log_Lneu",
     "center_h1",
     "center_he4",
@@ -1509,8 +1636,15 @@ pub struct HistoryRow {
     pub log_r: f64,
     /// MESA's `log_Lnuc` ([`mesa_log_lnuc`]): `safe_log10` of the nuclear
     /// heating less the photodisintegration category (Lsun); an accepted
-    /// step's row takes the split burn's average in the cells burned alone.
+    /// step's row takes the split burn's average heating and
+    /// `(T_start, rho_start, x_burned)` categories in cells burned alone
+    /// (`struct_burn_mix.f90:1075-1125`, `#2496`).
     pub log_lnuc: f64,
+    /// End-of-step `log_Lnuc` (`#2496`, output only, added column):
+    /// [`mesa_log_lnuc`] with `eps_nuc_categories` evaluated at
+    /// `(T_end, rho_end, x_end)`. Equal to [`Self::log_lnuc`] when no cell
+    /// was split-burned.
+    pub log_lnuc_end_of_step: f64,
     /// MESA's `log_Lneu`: `safe_log10(power_neutrinos)` (Lsun,
     /// `history.f90:1668-1669`), the neutrino losses of the reactions and
     /// the thermal losses summed over the cells (`report.f90:98,108-111`).
@@ -1967,18 +2101,8 @@ impl HistoryRow {
             }
         }
         let l10 = Exact::log10;
-        // MESA's category_L: safe_log10 of the category's luminosity.
-        let category_l = |cat: usize| {
-            if net.eps_cats.len() != NUM_EPS_CATEGORIES * nz {
-                return f64::NAN;
-            }
-            let l: f64 = (0..nz)
-                .map(|k| {
-                    net.eps_cats[k * NUM_EPS_CATEGORIES + cat] * state.dm[k]
-                })
-                .sum();
-            l10((l / L_SUN).max(1e-99))
-        };
+        let end_log_lnuc =
+            mesa_log_lnuc(&state.dm, &net.eps_nuc.val, &net.eps_cats);
         Ok(Self {
             model_number: state.model_number,
             star_age: state.age / YEAR,
@@ -1989,7 +2113,8 @@ impl HistoryRow {
             log_l: l10(lum / L_SUN),
             log_teff: 0.25 * l10(teff4),
             log_r: l10(r / R_SUN),
-            log_lnuc: mesa_log_lnuc(&state.dm, &net.eps_nuc.val, &net.eps_cats),
+            log_lnuc: end_log_lnuc,
+            log_lnuc_end_of_step: end_log_lnuc,
             log_lneu: mesa_log_lneu(
                 &state.dm,
                 &eval.0.neu.eps_neu.val,
@@ -2003,9 +2128,9 @@ impl HistoryRow {
             mass_conv_env: menv / M_SUN,
             num_iters: iters,
             num_retries: retries,
-            pp: category_l(0),
-            cno: category_l(1),
-            tri_alpha: category_l(2),
+            pp: category_log_l(&state.dm, &net.eps_cats, 0),
+            cno: category_log_l(&state.dm, &net.eps_cats, 1),
+            tri_alpha: category_log_l(&state.dm, &net.eps_cats, 2),
             fe_core_mass: 0.0,
             fe_core_infall: 0.0,
             // MESA's `dq = dm / xmstar` (`star_utils.f90:1210-1229`).
@@ -2087,6 +2212,7 @@ impl HistoryRow {
             f(self.log_teff),
             f(self.log_r),
             f(self.log_lnuc),
+            f(self.log_lnuc_end_of_step),
             f(self.log_lneu),
             f(self.center_h1),
             f(self.center_he4),
@@ -2416,22 +2542,27 @@ fn step_drag_energy_total(
 }
 
 /// Computes `grav_dark_{L,Teff}_{polar,equatorial}` (`Lsun, K, Lsun, K`) from
-/// the accepted rotation profile `info` and history row luminosity/`Teff`.
+/// the accepted rotation profile `info`, surface gravitational constant
+/// `cgrav_surf` (`s% cgrav(1)`, `history.f90:2903`), and history row
+/// luminosity/`Teff`.
 fn row_grav_dark(
     state: &State,
     info: &crate::rotation::RotationInfo,
+    cgrav_surf: f64,
     log_l: f64,
     log_teff: f64,
 ) -> Option<[f64; 4]> {
     let m0 = state.inner.m + state.dm.iter().sum::<f64>();
     let omega0 = *info.omega.first()?;
     let r_eq0 = *info.r_equatorial.first()?;
-    let g0 = spyres_next_micro::consts::STANDARD_CGRAV;
-    if !(g0 > 0.0 && m0 > 0.0 && r_eq0 >= 0.0) {
+    if !(cgrav_surf.is_finite() && cgrav_surf > 0.0 && m0 > 0.0 && r_eq0 >= 0.0)
+    {
         return None;
     }
-    let w_div_w_kep =
-        omega0 * ((r_eq0 * r_eq0 * r_eq0) / (g0 * m0)).max(0.0).sqrt();
+    let w_div_w_kep = omega0
+        * ((r_eq0 * r_eq0 * r_eq0) / (cgrav_surf * m0))
+            .max(0.0)
+            .sqrt();
     let out = crate::gravity_darkening::gravity_darkening_outputs(
         w_div_w_kep,
         Exact::exp10(log_l),
@@ -2802,6 +2933,14 @@ pub struct RunOutput {
     /// Why end-of-run `brunt_N2_composition_term` was skipped, when an
     /// error occurred; the finished run itself is preserved.
     pub brunt_n2_comp_err: Option<String>,
+    /// Nuclear energy generation rate `eps_nuc` (`erg g^-1 s^-1`) on the final
+    /// state, captured once at end-of-run for the end profile (`None` on relax
+    /// runs or when end-of-run microphysics evaluation failed).
+    pub end_eps_nuc: Option<Vec<f64>>,
+    /// Additional deterministic text files `(relative_path, contents)`
+    /// reported by [`crate::hooks::StarHooks::extra_output_files`] at
+    /// end-of-run.
+    pub hook_output_files: Vec<(String, String)>,
     /// Number of steps where `limit_for_rel_error_in_energy_conservation`
     /// capped the next step (`timestep.f90:2023-2043`).
     pub energy_limit_caps: u64,
@@ -2824,6 +2963,13 @@ pub struct RunOutput {
     /// Remesh plans that ran without an attached `mixed_faces` or `mesa_faces`
     /// map (`Ok(None)`), e.g. immediately after a structure/composition edit.
     pub plans_without_face_maps: u64,
+    /// Syntactically valid non-catalogue special rate handles
+    /// (`filename_of_special_rate` or local `rate_list.txt`) kept aside
+    /// because they are absent from the active network during evolution
+    /// (`rates/private/rates_initialize.f90:632-662`). Built-in catalogue
+    /// handles absent from the net pass to frozen `spyres-net` with no effect
+    /// and are not listed here.
+    pub unused_special_rates: Vec<String>,
     /// Solved-layer EOS health counter (`micro.f90:512-520` plus `logT` /
     /// `logRho` bounds): read-only, bit-identical.
     pub eos_health: EosHealthStats,
@@ -2998,6 +3144,8 @@ impl RunOutput {
             fast_eos_off_reason,
             brunt_n2_comp,
             brunt_n2_comp_err,
+            end_eps_nuc,
+            hook_output_files,
             energy_limit_caps,
             energy_limit_retries,
             amr_stalls,
@@ -3005,6 +3153,7 @@ impl RunOutput {
             rotation_omega_fallback_tries,
             dynamical_cap_steps,
             plans_without_face_maps,
+            unused_special_rates,
             eos_health,
             net_changes,
         } = next;
@@ -3052,6 +3201,10 @@ impl RunOutput {
         }
         self.brunt_n2_comp = brunt_n2_comp;
         self.brunt_n2_comp_err = brunt_n2_comp_err;
+        self.end_eps_nuc = end_eps_nuc;
+        if !hook_output_files.is_empty() {
+            self.hook_output_files = hook_output_files;
+        }
         self.energy_limit_caps += energy_limit_caps;
         self.energy_limit_retries += energy_limit_retries;
         self.amr_stalls.merge(amr_stalls);
@@ -3063,6 +3216,7 @@ impl RunOutput {
         self.rotation_omega_fallback_tries += rotation_omega_fallback_tries;
         self.dynamical_cap_steps.merge(dynamical_cap_steps);
         self.plans_without_face_maps += plans_without_face_maps;
+        self.unused_special_rates = unused_special_rates;
         self.eos_health.merge(eos_health);
         self
     }
@@ -6691,6 +6845,7 @@ pub(crate) fn evolve_core_stoppable(
                     r.grav_dark = row_grav_dark(
                         engine.state(),
                         &info,
+                        cfg.cgrav_surf(),
                         r.log_l,
                         r.log_teff,
                     );
@@ -7600,8 +7755,29 @@ pub(crate) fn evolve_core_stoppable(
                 );
             }
         }
-        row.log_lnuc =
-            mesa_log_lnuc(&engine.state().dm, &eps_step, &cur_eval.1.eps_cats);
+        let tstart_eps_cats = if let Some(o) = &mesh.op_split {
+            let r = o.record().map_err(|e| StarError::Model(e.to_string()))?;
+            if r.key == Some((prev.age, dt))
+                && r.cells.len() == engine.state().n_zones()
+            {
+                micro.split_burn_tstart_eps_cats(
+                    &r,
+                    &cur_eval.1.eps_cats,
+                    engine.state().model_number,
+                )?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        apply_split_burn_history_booking(
+            &mut row,
+            &engine.state().dm,
+            &eps_step,
+            &cur_eval.1.eps_cats,
+            tstart_eps_cats.as_deref(),
+        );
         if crate::diag::edge_probe() && rec.dt > 0.0 {
             let cur = engine.state();
             let k_edge = crate::diag::core_edge();
@@ -7686,6 +7862,7 @@ pub(crate) fn evolve_core_stoppable(
                     row.grav_dark = row_grav_dark(
                         engine.state(),
                         &info,
+                        cfg.cgrav_surf(),
                         row.log_l,
                         row.log_teff,
                     );
@@ -8578,26 +8755,31 @@ pub(crate) fn evolve_core_stoppable(
         }
     }
     let cfg = extended.as_ref().unwrap_or(cfg);
-    let (brunt_n2_comp, brunt_n2_comp_err) = if relax {
-        (None, None)
+    let (end_eps_nuc, brunt_n2_comp, brunt_n2_comp_err) = if relax {
+        (None, None, None)
     } else {
-        capture_end_brunt_n2(|| {
-            let eos_arc = ledoux_eos_arc(&micro)?;
-            let end_eval =
-                micro.evaluate(engine.state()).map_err(|e| e.to_string())?;
-            crate::ledoux_term::brunt_n2_composition_term::<Exact>(
-                engine.state(),
-                &end_eval.0,
-                &eos_arc,
-                cfg.brunt_b_smoothing,
-            )
-        })
+        match micro.evaluate(engine.state()) {
+            Ok((end_derived, end_net)) => {
+                let eps_nuc = end_net.eps_nuc.val;
+                let (n2, n2_err) = capture_end_brunt_n2(|| {
+                    let eos_arc = ledoux_eos_arc(&micro)?;
+                    crate::ledoux_term::brunt_n2_composition_term::<Exact>(
+                        engine.state(),
+                        &end_derived,
+                        &eos_arc,
+                        cfg.brunt_b_smoothing,
+                    )
+                });
+                (Some(eps_nuc), n2, n2_err)
+            }
+            Err(e) => (None, None, Some(e.to_string())),
+        }
     };
     // The run that stops for the near-ZAMS rotation start goes on after
     // the relax: MESA's `extras_after_evolve` comes once, at the end.
     // An externally stopped run (`SIGTERM`/`SIGINT`) or an engine error is
     // never judged by `extras_after_evolve`.
-    let ending = match hooks.filter(|_| {
+    let ending = match hooks.as_deref_mut().filter(|_| {
         stop_kind != StopKind::NearZamsRotation
             && stop_kind != StopKind::External
             && stop_kind != StopKind::EngineError
@@ -8734,6 +8916,12 @@ pub(crate) fn evolve_core_stoppable(
         }
         None => None,
     };
+    let hook_output_files = match hooks {
+        Some(h) if stop_kind != StopKind::NearZamsRotation => {
+            h.extra_output_files()
+        }
+        _ => Vec::new(),
+    };
     if !relax && stop_kind != StopKind::NearZamsRotation {
         if let Some(rc) = &cfg.receipts {
             if let Err(violations) = rc.verify_key_taken("use_other_torque") {
@@ -8810,6 +8998,8 @@ pub(crate) fn evolve_core_stoppable(
         fast_eos_off_reason: micro.eos.fast_eos_off_reason(),
         brunt_n2_comp,
         brunt_n2_comp_err,
+        end_eps_nuc,
+        hook_output_files,
         energy_limit_caps,
         energy_limit_retries,
         amr_stalls,
@@ -8822,6 +9012,11 @@ pub(crate) fn evolve_core_stoppable(
         plans_without_face_maps: mesh
             .plans_without_face_maps
             .load(std::sync::atomic::Ordering::Relaxed),
+        unused_special_rates: micro
+            .net
+            .network()
+            .unused_special_rates()
+            .to_vec(),
         eos_health,
     })
 }
@@ -10103,6 +10298,128 @@ mod mdot_redo_fix_tests {
     }
 
     #[test]
+    fn split_burn_history_booking_uses_tstart_for_log_lnuc_and_keeps_end_of_step(
+    ) {
+        use super::{
+            apply_split_burn_history_booking, category_log_l, mesa_log_lnuc,
+            HistoryRow, Micro,
+        };
+        use spyres_next_engine::micro::NUM_EPS_CATEGORIES as N;
+        use spyres_next_num::{Exact, MathPolicy as _};
+
+        let cfg = StarConfig::new("approx21.net", 0.02, 1.89);
+        let micro = Micro::new(&cfg).expect("micro");
+        let ns = micro.net.species.n();
+        let si28 = micro.net.species.index("si28").expect("si28");
+        let he4 = micro.net.species.index("he4").expect("he4");
+        let mut x = SpeciesMajor::zeros(ns, 2);
+        for k in 0..2 {
+            x.set(si28, k, 0.9);
+            x.set(he4, k, 0.1);
+        }
+        let dm = [1.0e32, 1.0e32];
+        let eps_step = [1.0e15, 1.0e15];
+
+        // Cell 0 is non-split at 3.5e9 K; cell 1 is split-burned at
+        // T_start = 3.5e9 K while end-of-step T_end = 3.7e9 K has a much
+        // larger endothermic photodisintegration rate.
+        let end_state = State {
+            dm: dm.to_vec(),
+            ln_rho: vec![Exact::ln(1.0e7), Exact::ln(1.0e7)],
+            ln_t: vec![Exact::ln(3.5e9), Exact::ln(3.7e9)],
+            ln_r: vec![18.0, 17.5],
+            lum: vec![1.0e38, 1.0e38],
+            x: x.clone(),
+            model_number: 2,
+            ..State::default()
+        };
+        let (_, end_net) = micro.evaluate(&end_state).expect("end eval");
+        let start_state = State {
+            ln_t: vec![Exact::ln(3.5e9), Exact::ln(3.5e9)],
+            ..end_state.clone()
+        };
+        let (_, start_net) = micro.evaluate(&start_state).expect("start eval");
+
+        // No split cells => None, and log_Lnuc == log_Lnuc_end_of_step.
+        let none_rec = crate::opsplit::SplitTry {
+            cells: vec![false, false],
+            x_burned: x.clone(),
+            ln_rho: start_state.ln_rho.clone(),
+            ln_t: start_state.ln_t.clone(),
+            ..crate::opsplit::SplitTry::default()
+        };
+        assert_eq!(
+            micro
+                .split_burn_tstart_eps_cats(&none_rec, &end_net.eps_cats, 2)
+                .expect("none ok"),
+            None
+        );
+        let mut row_none = HistoryRow::default();
+        apply_split_burn_history_booking(
+            &mut row_none,
+            &dm,
+            &eps_step,
+            &end_net.eps_cats,
+            None,
+        );
+        let log_end = mesa_log_lnuc(&dm, &eps_step, &end_net.eps_cats);
+        assert_eq!(row_none.log_lnuc.to_bits(), log_end.to_bits());
+        assert_eq!(row_none.log_lnuc_end_of_step.to_bits(), log_end.to_bits());
+
+        // Split cell 1 => log_Lnuc and categories use T_start on cell 1 while
+        // keeping T_end on cell 0 and recording T_end in log_Lnuc_end_of_step.
+        let split_rec = crate::opsplit::SplitTry {
+            cells: vec![false, true],
+            x_burned: x,
+            ln_rho: start_state.ln_rho,
+            ln_t: start_state.ln_t,
+            ..crate::opsplit::SplitTry::default()
+        };
+        let tstart_cats = micro
+            .split_burn_tstart_eps_cats(&split_rec, &end_net.eps_cats, 2)
+            .expect("split ok")
+            .expect("some cats");
+        let mut expected_cats = end_net.eps_cats.clone();
+        expected_cats[N..2 * N].copy_from_slice(&start_net.eps_cats[N..2 * N]);
+        assert_eq!(tstart_cats.len(), expected_cats.len());
+        for (idx, (&got, &want)) in
+            tstart_cats.iter().zip(&expected_cats).enumerate()
+        {
+            assert_eq!(got.to_bits(), want.to_bits(), "cat[{idx}] mismatch");
+        }
+
+        let mut row_split = HistoryRow::default();
+        apply_split_burn_history_booking(
+            &mut row_split,
+            &dm,
+            &eps_step,
+            &end_net.eps_cats,
+            Some(&tstart_cats),
+        );
+        let log_tstart = mesa_log_lnuc(&dm, &eps_step, &expected_cats);
+        assert_eq!(row_split.log_lnuc.to_bits(), log_tstart.to_bits());
+        assert_eq!(row_split.log_lnuc_end_of_step.to_bits(), log_end.to_bits());
+        assert_eq!(
+            row_split.pp.to_bits(),
+            category_log_l(&dm, &expected_cats, 0).to_bits()
+        );
+        assert_eq!(
+            row_split.cno.to_bits(),
+            category_log_l(&dm, &expected_cats, 1).to_bits()
+        );
+        assert_eq!(
+            row_split.tri_alpha.to_bits(),
+            category_log_l(&dm, &expected_cats, 2).to_bits()
+        );
+        assert!(
+            row_split.log_lnuc_end_of_step > row_split.log_lnuc + 1.0e-3,
+            "expected higher T_end photodisintegration: tstart={} end={}",
+            row_split.log_lnuc,
+            row_split.log_lnuc_end_of_step
+        );
+    }
+
+    #[test]
     fn eos_health_counts_all_nine_conditions_and_keeps_first() {
         use super::EosHealthStats;
         use spyres_next_engine::micro::{BatchOutput, EosOut};
@@ -10184,5 +10501,89 @@ mod mdot_redo_fix_tests {
             .expect_err("wrong-length rti_alpha must error")
             .to_string();
         assert!(err.contains("rti_alpha"), "{err}");
+    }
+
+    #[test]
+    fn row_grav_dark_respects_cgrav_surf() {
+        use spyres_next_engine::state::{InnerBoundary, SpeciesMajor, State};
+        use spyres_next_num::{Exact, MathPolicy as _};
+
+        let g_std = crate::consts::G;
+        let m0 = 10.0 * crate::consts::M_SUN;
+        let r_eq0 = 5.0 * crate::consts::R_SUN;
+        let w_std = 0.8_f64;
+        let omega0 = w_std * (g_std * m0 / (r_eq0 * r_eq0 * r_eq0)).sqrt();
+        let st = State {
+            dm: vec![m0],
+            ln_rho: vec![0.0],
+            ln_t: vec![spyres_math::log(1.0e6)],
+            ln_r: vec![spyres_math::log(r_eq0)],
+            lum: vec![1.0e3 * crate::consts::L_SUN],
+            vel: None,
+            u: None,
+            j_rot: None,
+            x: SpeciesMajor::zeros(1, 1),
+            age: 0.0,
+            dt: 1.0,
+            model_number: 1,
+            inner: InnerBoundary {
+                m: 0.0,
+                r: 0.0,
+                l: 0.0,
+            },
+            fields: Vec::new(),
+        };
+        let info = crate::rotation::RotationInfo {
+            w: vec![w_std],
+            i_rot: vec![1.0],
+            omega: vec![omega0],
+            fp: vec![1.0],
+            ft: vec![1.0],
+            r_polar: vec![r_eq0],
+            r_equatorial: vec![r_eq0],
+        };
+        let log_l = 3.0_f64;
+        let log_teff = 4.2_f64;
+        let l_lsun = Exact::exp10(log_l);
+        let teff_k = Exact::exp10(log_teff);
+
+        let gd_std = super::row_grav_dark(&st, &info, g_std, log_l, log_teff)
+            .expect("standard cgrav");
+        let want_std = crate::gravity_darkening::gravity_darkening_outputs(
+            w_std, l_lsun, teff_k,
+        );
+        for (got, want) in gd_std.iter().zip(want_std.iter()) {
+            assert!((got - want).abs() <= 1.0e-12 * want.abs().max(1.0));
+        }
+
+        // Quadrupling cgrav(1) halves w_div_w_Kep (`history.f90:2903`).
+        let g_4x = 4.0 * g_std;
+        let gd_4x = super::row_grav_dark(&st, &info, g_4x, log_l, log_teff)
+            .expect("4x cgrav");
+        let want_4x = crate::gravity_darkening::gravity_darkening_outputs(
+            0.5 * w_std,
+            l_lsun,
+            teff_k,
+        );
+        for (got, want) in gd_4x.iter().zip(want_4x.iter()) {
+            assert!((got - want).abs() <= 1.0e-12 * want.abs().max(1.0));
+        }
+        assert!(
+            (gd_std[0] - gd_4x[0]).abs() > 1.0e-2 * l_lsun,
+            "non-unit cgrav(1) must change polar L: std={gd_std:?}, 4x={gd_4x:?}"
+        );
+        assert!(
+            (gd_std[1] - gd_4x[1]).abs() > 1.0e-3 * teff_k,
+            "non-unit cgrav(1) must change polar Teff: std={gd_std:?}, 4x={gd_4x:?}"
+        );
+
+        assert!(
+            super::row_grav_dark(&st, &info, 0.0, log_l, log_teff).is_none()
+        );
+        assert!(
+            super::row_grav_dark(&st, &info, -g_std, log_l, log_teff).is_none()
+        );
+        assert!(super::row_grav_dark(&st, &info, f64::NAN, log_l, log_teff)
+            .is_none());
     }
 }

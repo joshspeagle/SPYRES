@@ -1379,6 +1379,13 @@ pub trait StarHooks {
         let _ = (case_dir, out_dir, build_one);
         Ok(None)
     }
+
+    /// Additional deterministic text files `(relative_path, contents)` to
+    /// write under the run's output directory at end-of-run (for example
+    /// per-call GYRE mode tables). Empty by default.
+    fn extra_output_files(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 /// Inputs handed to [`StarHooks::rsp_linear_analysis`] when a case supplies

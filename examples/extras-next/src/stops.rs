@@ -15,11 +15,27 @@ use crate::CaseValues;
 /// `hse_riemann`'s `extras_finish_step` and `extras_after_evolve`
 /// (`src/run_star_extras.f90:78-89, 197-215`): stop once a supersonic face
 /// lies outside `x_ctrl(9)` Rsun (when `x_ctrl(9) > 0`), and at the end of
-/// the run check `max_abs_v_div_cs <= 0.1` and `time >= 0.99e5 s`.
+/// the `1e5 s` HSE-hold part (`max_age_in_seconds >= 0.99e5` and
+/// `x_ctrl(9) <= 0`) check `max_abs_v_div_cs <= 0.1` and `time >= 0.99e5 s`.
 #[derive(Debug, Clone, Copy)]
 pub struct ShockStop {
     /// `x_ctrl(9)`, the target radius (Rsun).
     pub r_target: f64,
+    /// `&controls` `max_age_in_seconds` (`<= 0` when unset; `inlist_finish`
+    /// sets `1d5`).
+    pub max_age_in_seconds: f64,
+}
+
+impl ShockStop {
+    /// Whether this part runs `hse_riemann`'s `1e5 s` static HSE-hold test
+    /// (`inlist_finish:49` sets `max_age_in_seconds = 1d5` with
+    /// `x_ctrl(9) <= 0`).
+    #[must_use]
+    pub fn hse_hold_active(&self) -> bool {
+        self.r_target <= 0.0
+            && self.max_age_in_seconds.is_finite()
+            && self.max_age_in_seconds >= 0.99e5
+    }
 }
 
 const HSE_RIEMANN: Declaration = Declaration {
@@ -96,7 +112,7 @@ impl StarHooks for ShockStop {
                 verdict: CheckVerdict::None,
             }));
         };
-        let (verdict, msg) = if max_abs_v > 0.1 {
+        let (raw_verdict, msg) = if !max_abs_v.is_finite() || max_abs_v > 0.1 {
             (
                 CheckVerdict::Failed,
                 format!("max_abs_v_div_cs is too large {max_abs_v:.6e}"),
@@ -115,12 +131,25 @@ impl StarHooks for ShockStop {
                 format!("max_abs_v_div_cs is small enough {max_abs_v:.6e}"),
             )
         };
+        let (verdict, lines) = if self.hse_hold_active() {
+            (raw_verdict, vec![msg])
+        } else {
+            (
+                CheckVerdict::None,
+                vec![
+                    msg,
+                    "hse_riemann: max_age_in_seconds < 0.99e5 or \
+                     x_ctrl(9) > 0; 1e5 s HSE hold check not judged"
+                        .to_owned(),
+                ],
+            )
+        };
         Ok(Some(Ending {
             values: vec![
                 ("max_abs_v_div_cs", max_abs_v),
                 ("age_s", view.state.age),
             ],
-            lines: vec![msg],
+            lines,
             verdict,
         }))
     }
@@ -968,6 +997,7 @@ pub(crate) fn for_case(
     Ok(match case {
         "hse_riemann" => Some(Box::new(ShockStop {
             r_target: real(values, "x_ctrl(9)")?,
+            max_age_in_seconds: real(values, "max_age_in_seconds")?,
         })),
         "5M_cepheid_blue_loop" => {
             let mut edges = [0.0; 8];
@@ -1191,7 +1221,10 @@ mod rcrb_tests {
         use spyres_next_star::species::Species;
 
         let sp = Species::of_net_name("basic.net").expect("basic.net");
-        let run = |age: f64, mach: Option<f64>| {
+        let run = |r_target: f64,
+                   max_age_in_seconds: f64,
+                   age: f64,
+                   mach: Option<f64>| {
             let s = State {
                 dm: vec![1.0],
                 ln_r: vec![1.0],
@@ -1206,7 +1239,10 @@ mod rcrb_tests {
                 max_abs_v_div_cs: mach,
                 ..EndDiags::default()
             };
-            let mut hook = ShockStop { r_target: 0.0 };
+            let mut hook = ShockStop {
+                r_target,
+                max_age_in_seconds,
+            };
             hook.after_evolve(&EndView {
                 state: &s,
                 species: &sp,
@@ -1219,14 +1255,102 @@ mod rcrb_tests {
             .expect("ending")
         };
 
-        let ok = run(1.0e5, Some(0.05));
+        // Active `1e5 s` HSE-hold test (`inlist_finish:49`).
+        let ok = run(0.0, 1.0e5, 1.0e5, Some(0.05));
         assert_eq!(ok.verdict, CheckVerdict::Passed);
-        let high_mach = run(1.0e5, Some(0.15));
+        let high_mach = run(0.0, 1.0e5, 1.0e5, Some(0.15));
         assert_eq!(high_mach.verdict, CheckVerdict::Failed);
-        let early = run(5.0e4, Some(0.01));
+        let early = run(0.0, 1.0e5, 5.0e4, Some(0.01));
         assert_eq!(early.verdict, CheckVerdict::Failed);
-        let missing = run(1.0e5, None);
+        let missing = run(0.0, 1.0e5, 1.0e5, None);
         assert_eq!(missing.verdict, CheckVerdict::None);
+    }
+
+    #[test]
+    fn shock_stop_guards_on_max_age_in_seconds_and_r_target() {
+        use super::ShockStop;
+        use spyres_next_engine::state::State;
+        use spyres_next_star::hooks::{
+            CheckVerdict, EndDiags, EndView, StarHooks,
+        };
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::species::Species;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let s = State {
+            dm: vec![1.0],
+            ln_r: vec![1.0],
+            ln_t: vec![1.0],
+            ln_rho: vec![1.0],
+            lum: vec![1.0],
+            age: 1.0e3,
+            ..State::default()
+        };
+        let r = Report::new(&s, &sp, &[], ReportControls::default());
+        let ev_with = |mach: f64| EndDiags {
+            max_abs_v_div_cs: Some(mach),
+            ..EndDiags::default()
+        };
+
+        // Inactive: `max_age_in_seconds` unset (`-1` / `0`) or `< 0.99e5`.
+        let diags_low = ev_with(0.01);
+        let ev_low = EndView {
+            state: &s,
+            species: &sp,
+            report: &r,
+            stop: "max_age",
+            brunt_n2_comp: None,
+            end_diags: Some(&diags_low),
+        };
+        for max_age_s in [-1.0, 0.0, 5.0e4] {
+            let mut hook = ShockStop {
+                r_target: 0.0,
+                max_age_in_seconds: max_age_s,
+            };
+            let end = hook.after_evolve(&ev_low).unwrap().expect("ending");
+            assert_eq!(end.verdict, CheckVerdict::None);
+            assert!(end.lines[0].contains("stop time should be 1d5"));
+            assert!(end.lines[1].contains("not judged"));
+        }
+
+        // Inactive: shock-stop part (`x_ctrl(9) > 0`). MESA's line stays printed.
+        let diags_hi = ev_with(1.5);
+        let mut shock_hook = ShockStop {
+            r_target: 10.0,
+            max_age_in_seconds: 1.0e5,
+        };
+        let shock_end = shock_hook
+            .after_evolve(&EndView {
+                state: &s,
+                species: &sp,
+                report: &r,
+                stop: "case hook",
+                brunt_n2_comp: None,
+                end_diags: Some(&diags_hi),
+            })
+            .unwrap()
+            .expect("ending");
+        assert_eq!(shock_end.verdict, CheckVerdict::None);
+        assert!(shock_end.lines[0].contains("max_abs_v_div_cs is too large"));
+        assert!(shock_end.lines[1].contains("not judged"));
+
+        // `for_case` reads `max_age_in_seconds` from `&controls`.
+        let mut h_on =
+            for_case("hse_riemann", &One("max_age_in_seconds", "1d5"))
+                .unwrap()
+                .expect("hse_riemann hook");
+        assert_eq!(
+            h_on.after_evolve(&ev_low).unwrap().unwrap().verdict,
+            CheckVerdict::Failed
+        );
+        let mut h_off =
+            for_case("hse_riemann", &One("max_age_in_seconds", "-1"))
+                .unwrap()
+                .expect("hse_riemann hook");
+        assert_eq!(
+            h_off.after_evolve(&ev_low).unwrap().unwrap().verdict,
+            CheckVerdict::None
+        );
     }
 }
 

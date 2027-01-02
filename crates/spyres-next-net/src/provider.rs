@@ -30,7 +30,7 @@ use std::sync::Arc;
 use spyres_chem::{
     get_composition_info_from_props, NuclideCatalog, SpeciesProps,
 };
-use spyres_net::NetGeneralInfo;
+use spyres_net::{NetGeneralInfo, ParsedNetDef};
 use spyres_next_engine::error::MicroError;
 use spyres_next_engine::micro::{
     BatchKey, BatchOutput, NetOut, Provider, ProviderKind, ThermoBatch,
@@ -78,6 +78,12 @@ pub struct CompiledNetwork {
     /// MESA's `max_abar_for_burning`: a cell whose `abar` is above it is
     /// not burned ([`CompiledNetwork::set_max_abar_for_burning`]).
     max_abar: f64,
+    /// Syntactically valid non-catalogue special rate handles kept aside
+    /// before the frozen `spyres-net` constructor because they are absent
+    /// from the active network (`rates/private/rates_initialize.f90:632-662`).
+    /// Handles in the built-in catalogue that are absent from the net pass
+    /// straight to frozen `spyres-net` with no effect and are not listed here.
+    unused_special_rates: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -228,6 +234,49 @@ fn load_special_weak(
     }))
 }
 
+/// Parses `net_name` and keeps aside any supplied raw rate table whose handle
+/// is absent from both `parsed.active_reactions` and `RatesCatalog::builtin()`
+/// yet accepted by `spyres_net::reaction_synth::parse_reaction_handle`,
+/// matching MESA `rate_from_file` (`rates/private/rates_initialize.f90:632-662`)
+/// without editing the frozen crate.
+///
+/// Everything else — handles in the active net, handles in the built-in
+/// catalogue (including reverse-partner overrides), and invalid / unparseable
+/// handles — passes straight to frozen
+/// `NetGeneralInfo::from_parsed_with_rate_overrides` untouched (errors
+/// included). A handle in the built-in catalogue that is absent from the net
+/// is accepted by frozen `spyres-net` with no effect and is not named in
+/// `run.txt`.
+fn build_net_with_rate_tables(
+    net_name: &str,
+    search_dir: Option<&std::path::Path>,
+    tables: &[(String, Arc<RateTable1D>)],
+) -> Result<(NetGeneralInfo, Vec<String>), CompileError> {
+    let parsed = ParsedNetDef::parse_from_name_or_dir(net_name, search_dir)
+        .map_err(|e| CompileError(e.to_string()))?;
+    let cat = spyres_rates::RatesCatalog::builtin();
+    let mut passed = Vec::with_capacity(tables.len());
+    let mut kept_aside = Vec::new();
+    for (name, tbl) in tables {
+        let trimmed = name.trim();
+        if !trimmed.is_empty()
+            && !parsed.active_reactions.contains_key(trimmed)
+            && cat.reaction_id_by_name(trimmed).is_none()
+            && spyres_net::reaction_synth::parse_reaction_handle(trimmed)
+                .is_ok()
+        {
+            if !kept_aside.iter().any(|u: &String| u == trimmed) {
+                kept_aside.push(trimmed.to_owned());
+            }
+        } else {
+            passed.push((name.clone(), Arc::clone(tbl)));
+        }
+    }
+    let g = NetGeneralInfo::from_parsed_with_rate_overrides(parsed, &passed)
+        .map_err(|e| CompileError(e.to_string()))?;
+    Ok((g, kept_aside))
+}
+
 impl CompiledNetwork {
     /// As [`CompiledNetwork::from_name_with_table_files`], optionally
     /// attaching `special_weak_rates` (`do_ecapture`, `use_special_weak_rates`)
@@ -343,10 +392,8 @@ impl CompiledNetwork {
             );
         }
 
-        let mut g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
-            net_name, search_dir, &tables,
-        )
-        .map_err(|e| CompileError(e.to_string()))?;
+        let (mut g, unused) =
+            build_net_with_rate_tables(net_name, search_dir, &tables)?;
         if let Some(sw_spec) = special_weak {
             let sw = load_special_weak(sw_spec, search_dir)?;
             g.special_weak_rates = Some(sw);
@@ -365,7 +412,9 @@ impl CompiledNetwork {
                 weak_tables.into_iter().map(Arc::new).collect();
             g.set_local_weak_tables(&weak_tables);
         }
-        Self::new_with(Arc::new(g), balance)
+        let mut net = Self::new_with(Arc::new(g), balance)?;
+        net.unused_special_rates = unused;
+        Ok(net)
     }
 
     /// Loads the MESA network file `net_name` (for example `"basic.net"`)
@@ -453,7 +502,19 @@ impl CompiledNetwork {
             rate_factors,
             out_factors: [1.0, 1.0],
             max_abar: MAX_ABAR_DEFAULT,
+            unused_special_rates: Vec::new(),
         })
+    }
+
+    /// Syntactically valid non-catalogue special rate handles
+    /// (`filename_of_special_rate` or local `rate_list.txt`) kept aside
+    /// before the frozen `spyres-net` constructor because they are absent
+    /// from the active network (`rates/private/rates_initialize.f90:632-662`).
+    /// A handle in the built-in catalogue that is absent from the net passes
+    /// straight to frozen `spyres-net` with no effect and is not listed here.
+    #[must_use]
+    pub fn unused_special_rates(&self) -> &[String] {
+        &self.unused_special_rates
     }
 
     /// Whether weak rates come from the network's image (#2228).
@@ -761,11 +822,10 @@ impl CompiledNetwork {
         if tables.is_empty() {
             return Self::from_name_with(net_name, balance);
         }
-        let g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
-            net_name, None, tables,
-        )
-        .map_err(|e| CompileError(e.to_string()))?;
-        Self::new_with(Arc::new(g), balance)
+        let (g, unused) = build_net_with_rate_tables(net_name, None, tables)?;
+        let mut net = Self::new_with(Arc::new(g), balance)?;
+        net.unused_special_rates = unused;
+        Ok(net)
     }
 
     /// As [`CompiledNetwork::from_name_with_tables`], loading each table
@@ -833,13 +893,11 @@ impl CompiledNetwork {
                 return Self::new_with(Arc::clone(&im.g), balance);
             }
         }
-        let g = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
-            net_name,
-            Some(dir),
-            tables,
-        )
-        .map_err(|e| CompileError(e.to_string()))?;
-        Self::new_with(Arc::new(g), balance)
+        let (g, unused) =
+            build_net_with_rate_tables(net_name, Some(dir), tables)?;
+        let mut net = Self::new_with(Arc::new(g), balance)?;
+        net.unused_special_rates = unused;
+        Ok(net)
     }
 
     /// Sets MESA's special rate factors: `rate_factors` is `1` except at

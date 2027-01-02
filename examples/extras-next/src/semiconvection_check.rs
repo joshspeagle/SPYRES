@@ -3,12 +3,16 @@
 //! (`star/test_suite/semiconvection/src/run_star_extras.f90:86-107`).
 
 use spyres_next_star::consts::{LN10, M_SUN};
-use spyres_next_star::hooks::{Declaration, EndView, Ending, StarHooks};
+use spyres_next_star::hooks::{
+    CheckVerdict, Declaration, EndView, Ending, StarHooks,
+};
 use spyres_next_star::mlt::MixClass;
 
 use crate::own_check::{
-    enclosed_masses, evaluate_checks, mass_avg, mass_window, RangeCheck,
+    enclosed_masses, evaluate_checks, mass_avg, mass_window, parse_fortran_f64,
+    RangeCheck,
 };
+use crate::CaseValues;
 
 /// Declaration for `semiconvection` (`src/run_star_extras.f90`).
 pub const SEMICONVECTION_DECL: Declaration = Declaration {
@@ -36,8 +40,53 @@ fn mix_class_code(c: MixClass) -> f64 {
 }
 
 /// Hook implementing `semiconvection`'s `extras_after_evolve` range checks.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct SemiconvectionCheck;
+///
+/// MESA's check requires semiconvective mixing at `0.135 Msun`, which only
+/// exists when `&controls` enables both `use_Ledoux_criterion = .true.` and
+/// `alpha_semiconvection > 0`. When semiconvection is disabled (e.g.
+/// `inlist_to_ZAMS`), MESA's check lines are still printed but the verdict is
+/// [`CheckVerdict::None`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SemiconvectionCheck {
+    /// Whether `use_Ledoux_criterion = .true.` and
+    /// `alpha_semiconvection > 0` in the part's `&controls`.
+    pub semiconvection_enabled: bool,
+}
+
+impl SemiconvectionCheck {
+    /// Creates a new hook with explicit active/inactive guard state.
+    #[must_use]
+    pub const fn new(semiconvection_enabled: bool) -> Self {
+        Self {
+            semiconvection_enabled,
+        }
+    }
+
+    /// Builds [`SemiconvectionCheck`] from `&controls`: active only when
+    /// `use_Ledoux_criterion = .true.` and `alpha_semiconvection > 0`.
+    #[must_use]
+    pub fn from_values(values: &dyn CaseValues) -> Self {
+        let ledoux = values
+            .value("use_ledoux_criterion")
+            .or_else(|| values.value("use_Ledoux_criterion"))
+            .is_some_and(|raw| {
+                let t = raw.trim();
+                t.eq_ignore_ascii_case(".true.")
+                    || t.eq_ignore_ascii_case("true")
+                    || t.eq_ignore_ascii_case(".t.")
+                    || t.eq_ignore_ascii_case("t")
+            });
+        let alpha_sc = values
+            .value("alpha_semiconvection")
+            .and_then(|raw| parse_fortran_f64(&raw))
+            .unwrap_or(0.0);
+        Self {
+            semiconvection_enabled: ledoux
+                && alpha_sc.is_finite()
+                && alpha_sc > 0.0,
+        }
+    }
+}
 
 impl StarHooks for SemiconvectionCheck {
     fn declaration(&self) -> &Declaration {
@@ -101,6 +150,14 @@ impl StarHooks for SemiconvectionCheck {
         } else {
             missing.push("avg_window_0.135_0.145");
         }
-        Ok(Some(evaluate_checks("semiconvection", &checks, &missing)?))
+        let mut ending = evaluate_checks("semiconvection", &checks, &missing)?;
+        if !self.semiconvection_enabled {
+            let note = "semiconvection: use_Ledoux_criterion = .false. or \
+                        alpha_semiconvection <= 0; end check not judged";
+            eprintln!("{note}");
+            ending.lines.push(note.to_owned());
+            ending.verdict = CheckVerdict::None;
+        }
+        Ok(Some(ending))
     }
 }

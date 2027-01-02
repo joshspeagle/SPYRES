@@ -234,7 +234,7 @@ pub fn hooks_for(
         return Ok(Some(Box::new(Thermohaline1M)));
     }
     if case == "semiconvection" {
-        return Ok(Some(Box::new(SemiconvectionCheck)));
+        return Ok(Some(Box::new(SemiconvectionCheck::from_values(values))));
     }
     if case == "simplex_solar_calibration" {
         return Ok(Some(Box::new(SimplexSolarHooks::from_values(values)?)));

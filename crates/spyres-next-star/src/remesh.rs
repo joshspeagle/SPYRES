@@ -263,16 +263,19 @@ pub struct MeshControls {
     /// MESA's `min_dq_for_xa_convective` (default `1e-6`): smallest target
     /// from the composition function inside convective cells (`gradr > grada`,
     /// `mesh_plan.f90:643-649`), and also the uniform default floor in
-    /// [`StarMesh::targets`] when `min_dq_for_xa` is not explicitly set
-    /// (`mesa_min_dq_for_xa_active == false` and `min_dq_for_xa > 0`).
+    /// [`StarMesh::targets`] when `min_dq_for_xa` is at MESA's default
+    /// (`1e-14`, even if named in the inlist: `mesa_min_dq_for_xa_active ==
+    /// false` and `min_dq_for_xa > 0`).
     pub min_dq_for_xa: f64,
     /// MESA's `min_dq_for_xa` (default `1e-14`), the composition floor
     /// outside `gradr > grada` (and in all cells when
     /// `min_dq_for_xa_convective <= 0`, `mesh_plan.f90:643-649`).
     pub mesa_min_dq_for_xa: f64,
-    /// Whether `min_dq_for_xa` was explicitly named in the inlist (or enabled
-    /// by the caller) so [`StarMesh::targets`] applies `mesa_min_dq_for_xa`
-    /// outside `gradr > grada` even when smaller than `min_dq_for_xa`.
+    /// Whether `min_dq_for_xa` differs from MESA's default (`1e-14`) (or was
+    /// enabled by the caller) so [`StarMesh::targets`] applies
+    /// `mesa_min_dq_for_xa` outside `gradr > grada` even when smaller than
+    /// `min_dq_for_xa` (naming `1e-14` still leaves this `false` and keeps
+    /// `min_dq_for_xa`, default `1e-6`).
     pub mesa_min_dq_for_xa_active: bool,
     /// `max_delta_x_for_merge` of MESA's planner (default `0.1`,
     /// `mesh_plan.f90:790`).
@@ -9684,25 +9687,29 @@ mod tests {
         faces[7] = [true, true];
         mesh.mesa_faces = Some(Arc::new(Mutex::new(faces)));
 
-        // 1. Default (min_dq_for_xa not named): uniform 1e-6 floor everywhere.
+        // 1. Default (min_dq_for_xa at MESA's 1e-14 default, even if named):
+        //    uniform 1e-6 floor everywhere.
         let t_def = mesh.targets(&st, &ln_p, &eps, &cats).expect("default");
         assert_eq!(t_def[3].to_bits(), (1e-6 * mass).to_bits());
         assert_eq!(t_def[7].to_bits(), (1e-6 * mass).to_bits());
 
-        // 2. Named min_dq_for_xa = 1e-4: radiative cell 3 gets 1e-4, convective
-        //    cell 7 keeps min_dq_for_xa_convective = 1e-6 (mesh_plan.f90:643-649).
+        // 2. Non-default min_dq_for_xa = 1e-4: radiative cell 3 gets 1e-4,
+        //    convective cell 7 keeps min_dq_for_xa_convective = 1e-6
+        //    (mesh_plan.f90:643-649).
         mesh.controls.mesa_min_dq_for_xa = 1e-4;
         mesh.controls.mesa_min_dq_for_xa_active = true;
-        let t_named =
-            mesh.targets(&st, &ln_p, &eps, &cats).expect("named 1e-4");
+        let t_named = mesh
+            .targets(&st, &ln_p, &eps, &cats)
+            .expect("non-default 1e-4");
         assert_eq!(t_named[3].to_bits(), (1e-4 * mass).to_bits());
         assert_eq!(t_named[7].to_bits(), (1e-6 * mass).to_bits());
 
-        // 3. Explicit smaller min_dq_for_xa = 1e-7: radiative cell 3 drops to 1e-7,
-        //    convective cell 7 stays 1e-6.
+        // 3. Non-default smaller min_dq_for_xa = 1e-7: radiative cell 3 drops
+        //    to 1e-7, convective cell 7 stays 1e-6.
         mesh.controls.mesa_min_dq_for_xa = 1e-7;
-        let t_small =
-            mesh.targets(&st, &ln_p, &eps, &cats).expect("named 1e-7");
+        let t_small = mesh
+            .targets(&st, &ln_p, &eps, &cats)
+            .expect("non-default 1e-7");
         assert_eq!(t_small[3].to_bits(), (1e-7 * mass).to_bits());
         assert_eq!(t_small[7].to_bits(), (1e-6 * mass).to_bits());
 

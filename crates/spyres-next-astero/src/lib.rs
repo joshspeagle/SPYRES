@@ -39,10 +39,12 @@ pub use adipls::{
 };
 pub use controls_ext::{extract_constraints, extract_params, param_set_eq};
 pub use driver::{
-    astero_max_years_for_timestep, check_astero_intake, check_sigmas_limits,
+    append_astero_not_written_outputs, astero_max_years_for_timestep,
+    astero_not_written_outputs, check_astero_intake, check_sigmas_limits,
     evaluate_sample_with_radial_limit, evaluate_search_limits,
-    prepare_astero_trial_config, run_astero_case, run_astero_case_with_policy,
-    run_from_file_case, run_newuoa_case, run_scan_grid_case, run_simplex_case,
+    format_astero_not_written_outputs, prepare_astero_trial_config,
+    run_astero_case, run_astero_case_with_policy, run_from_file_case,
+    run_newuoa_case, run_scan_grid_case, run_simplex_case,
     run_use_first_values_case, validate_param_names,
     validate_supported_controls, verify_astero_extras, verify_expected_mode,
     write_astero_intake, write_astero_run_txt, AsteroExtrasDeclaration,

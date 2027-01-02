@@ -142,8 +142,11 @@ impl AccretedMaterialJ {
         };
         let use_other_adjust_mdot =
             values.value("use_other_adjust_mdot").is_some_and(|raw| {
-                let v = raw.trim().to_ascii_lowercase();
-                v == ".true." || v == "true" || v == ".t."
+                let v = raw.trim();
+                v.eq_ignore_ascii_case(".true.")
+                    || v.eq_ignore_ascii_case("true")
+                    || v.eq_ignore_ascii_case(".t.")
+                    || v.eq_ignore_ascii_case("t")
             });
         Ok(Self {
             f_kep: parse("x_ctrl(1)", 0.0)?,
@@ -229,6 +232,17 @@ impl StarHooks for AccretedMaterialJ {
         &mut self,
         view: &EndView<'_>,
     ) -> Result<Option<Ending>, String> {
+        if !self.use_other_adjust_mdot {
+            return Ok(Some(Ending {
+                values: vec![("accreted_j_checked", 0.0)],
+                lines: vec![
+                    "accreted_material_j: use_other_adjust_mdot = .false.; \
+                     0 accreting steps checked (end check not judged)"
+                        .to_owned(),
+                ],
+                verdict: CheckVerdict::None,
+            }));
+        }
         if self.checked == 0 {
             return Ok(Some(Ending {
                 values: vec![("accreted_j_checked", 0.0)],
@@ -390,5 +404,58 @@ mod tests {
 
         let bad = mk(3, 1.0e-4).after_evolve(&view).unwrap().expect("ending");
         assert_eq!(bad.verdict, CheckVerdict::Failed);
+    }
+
+    #[test]
+    fn from_values_guards_after_evolve_on_use_other_adjust_mdot() {
+        use super::AccretedMaterialJ;
+        use crate::CaseValues;
+        use spyres_next_engine::state::State;
+        use spyres_next_star::hooks::{CheckVerdict, EndView, StarHooks};
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::species::Species;
+
+        struct MapVals<'a>(&'a [(&'a str, &'a str)]);
+        impl CaseValues for MapVals<'_> {
+            fn value(&self, name: &str) -> Option<String> {
+                self.0
+                    .iter()
+                    .find(|(k, _)| *k == name)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        }
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let state = State::default();
+        let report = Report::new(&state, &sp, &[], ReportControls::default());
+        let view = EndView {
+            state: &state,
+            species: &sp,
+            report: &report,
+            stop: "Lnuc_div_L_zams_limit",
+            brunt_n2_comp: None,
+            end_diags: None,
+        };
+
+        // Inactive part (`inlist_zams`): `use_other_adjust_mdot` unset / `.false.`
+        for vals in [&[][..], &[("use_other_adjust_mdot", ".false.")][..]] {
+            let mut hook =
+                AccretedMaterialJ::from_values(&MapVals(vals)).unwrap();
+            assert!(hook.other_adjust_mdot().is_none());
+            let end = hook.after_evolve(&view).unwrap().expect("ending");
+            assert_eq!(end.verdict, CheckVerdict::None);
+            assert!(end.lines[0].contains("use_other_adjust_mdot = .false."));
+        }
+
+        // Active part (`inlist_accreted_material_j`): `use_other_adjust_mdot = .true.`
+        let mut active = AccretedMaterialJ::from_values(&MapVals(&[
+            ("use_other_adjust_mdot", ".true."),
+            ("x_ctrl(1)", "0.1d0"),
+            ("x_ctrl(2)", "-3d0"),
+        ]))
+        .unwrap();
+        assert!(active.other_adjust_mdot().is_some());
+        let end = active.after_evolve(&view).unwrap().expect("ending");
+        assert_eq!(end.verdict, CheckVerdict::Failed);
     }
 }

@@ -512,6 +512,110 @@ fn append_astero_star_switches(
     append_astero_star_switches_line(run_txt, &line)
 }
 
+/// Returns every requested `&astero_search_controls` output or trace flag that
+/// `spyres-next-astero` does not write (`#2432`), so `run.txt` names them
+/// explicitly instead of leaving them silently inactive.
+#[must_use]
+pub fn astero_not_written_outputs(
+    ctrl: &AsteroSearchControls,
+) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let flags: [(&'static str, bool); 16] = [
+        (
+            "write_best_model_data_for_each_sample",
+            ctrl.write_best_model_data_for_each_sample,
+        ),
+        (
+            "write_fgong_for_each_model",
+            ctrl.write_fgong_for_each_model,
+        ),
+        (
+            "write_fgong_for_best_model",
+            ctrl.write_fgong_for_best_model,
+        ),
+        ("write_gyre_for_each_model", ctrl.write_gyre_for_each_model),
+        ("write_gyre_for_best_model", ctrl.write_gyre_for_best_model),
+        (
+            "write_profile_for_best_model",
+            ctrl.write_profile_for_best_model,
+        ),
+        ("save_model_for_best_model", ctrl.save_model_for_best_model),
+        (
+            "save_next_best_at_higher_frequency",
+            ctrl.save_next_best_at_higher_frequency,
+        ),
+        (
+            "save_next_best_at_lower_frequency",
+            ctrl.save_next_best_at_lower_frequency,
+        ),
+        ("trace_limits", ctrl.trace_limits),
+        (
+            "trace_time_in_oscillation_code",
+            ctrl.trace_time_in_oscillation_code,
+        ),
+        (
+            "trace_chi2_seismo_delta_nu_info",
+            ctrl.trace_chi2_seismo_delta_nu_info,
+        ),
+        (
+            "trace_chi2_seismo_nu_max_info",
+            ctrl.trace_chi2_seismo_nu_max_info,
+        ),
+        (
+            "trace_chi2_seismo_ratios_info",
+            ctrl.trace_chi2_seismo_ratios_info,
+        ),
+        (
+            "trace_chi2_seismo_frequencies_info",
+            ctrl.trace_chi2_seismo_frequencies_info,
+        ),
+        ("trace_chi2_spectro_info", ctrl.trace_chi2_spectro_info),
+    ];
+    let any_file_out = flags[..7].iter().any(|(_, on)| *on);
+    let dir = ctrl.astero_results_directory.trim();
+    if !dir.is_empty() && (any_file_out || !dir.eq_ignore_ascii_case("outputs"))
+    {
+        out.push("astero_results_directory");
+    }
+    for (name, on) in flags {
+        if on {
+            out.push(name);
+        }
+    }
+    out
+}
+
+/// Formats the `run.txt` line naming requested `&astero_search_controls`
+/// output/trace flags that are not written (`#2432`).
+#[must_use]
+pub fn format_astero_not_written_outputs(
+    ctrl: &AsteroSearchControls,
+) -> String {
+    let keys = astero_not_written_outputs(ctrl);
+    if keys.is_empty() {
+        "astero_not_written_outputs: none".to_owned()
+    } else {
+        format!(
+            "astero_not_written_outputs: {} (not written)",
+            keys.join(", ")
+        )
+    }
+}
+
+/// Appends [`format_astero_not_written_outputs`] to `run_txt`.
+///
+/// # Errors
+/// Propagates file read/write errors on `run_txt`.
+pub fn append_astero_not_written_outputs(
+    run_txt: &Path,
+    ctrl: &AsteroSearchControls,
+) -> Result<(), String> {
+    append_astero_star_switches_line(
+        run_txt,
+        &format_astero_not_written_outputs(ctrl),
+    )
+}
+
 fn read_and_judge_star_config(
     opts: &AsteroRunOptions,
     ctrl: &AsteroSearchControls,
@@ -1071,6 +1175,26 @@ pub fn validate_supported_controls(
             return Err("unsupported astero_search_controls key: \
                  avg_model_number_sigma_limit < 9999"
                 .to_owned());
+        }
+        if ctrl.min_num_samples_for_avg != 2
+            && ctrl.min_num_samples_for_avg < 9999
+        {
+            return Err(format!(
+                "unsupported astero_search_controls key: \
+                 min_num_samples_for_avg = {} (only MESA default 2 or \
+                 disabled >= 9999 is supported)",
+                ctrl.min_num_samples_for_avg
+            ));
+        }
+        if ctrl.max_num_samples_for_avg != 10
+            && ctrl.max_num_samples_for_avg < 9999
+        {
+            return Err(format!(
+                "unsupported astero_search_controls key: \
+                 max_num_samples_for_avg = {} (only MESA default 10 or \
+                 disabled >= 9999 is supported)",
+                ctrl.max_num_samples_for_avg
+            ));
         }
     }
     if ctrl.save_info_for_last_model {
@@ -2772,6 +2896,7 @@ fn run_just_call_my_extras_case(
     println!("{own_line}");
     append_astero_line(&run_txt, &own_line);
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
+    append_astero_not_written_outputs(&run_txt, &ctrl)?;
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples: Vec::new(),
@@ -3227,6 +3352,7 @@ fn run_optimizer_case(
         append_astero_line(&run_txt, m);
     }
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
+    append_astero_not_written_outputs(&run_txt, &ctrl)?;
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples,
@@ -3586,6 +3712,7 @@ fn run_param_rows(
     println!("{own_line}");
     append_astero_line(&run_txt, &own_line);
     append_astero_decl_line(&run_txt, &resolve_header_path(opts));
+    append_astero_not_written_outputs(&run_txt, &ctrl)?;
     emit_intake_warnings_stderr(policy, &intake_warnings);
     Ok(AsteroRunReport {
         samples,

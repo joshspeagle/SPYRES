@@ -164,14 +164,6 @@ impl StStart {
     fn converged(&mut self, info: StInfo) {
         self.last = Some(info);
     }
-
-    /// `D_ST` and `nu_ST` of the converged try replaced (same mesh).
-    fn replace_last(&mut self, d_st: Vec<f64>, nu_st: Vec<f64>) {
-        if let Some(l) = self.last.as_mut() {
-            l.d_st = d_st;
-            l.nu_st = nu_st;
-        }
-    }
 }
 
 /// What the time smoothing reads: the previous step's start information,
@@ -334,6 +326,30 @@ fn hook_error(message: String) -> EngineError {
     EngineError::Component {
         component: "star-rotation-mixing",
         message,
+    }
+}
+
+/// Maps an error from [`crate::omega_step::solve_omega_mix_with_torque`] or
+/// [`crate::omega_step::solve_omega_mix_with_torque_and_species`] into an
+/// [`EngineError`].
+///
+/// Convergence and matrix-solve failures marked `"(retry)"` by
+/// [`crate::omega_mix`] (`solve_omega_mix.f90:194-198, 219-224, 248-252`:
+/// iteration caps and zero tridiagonal pivots) return recoverable
+/// [`spyres_next_engine::error::SolveError::Diverged`] so the engine retries at
+/// a shorter timestep, matching [`crate::omega_step::check_j`] and lab fault
+/// injection. All other errors (structural mismatches, missing `j_rot`,
+/// non-finite `omega`, invalid torque inputs) remain fatal
+/// [`EngineError::Component`].
+fn omega_mix_error(message: String) -> EngineError {
+    if message.contains("(retry)") {
+        crate::diag::set("omega_mix", format!("retry: {message}"));
+        EngineError::Solve(spyres_next_engine::error::SolveError::Diverged {
+            iteration: 0,
+            detail: Some(message),
+        })
+    } else {
+        hook_error(message)
     }
 }
 
@@ -505,8 +521,10 @@ impl RotationHook {
     /// `premix_omega`; after the try's mixing information.
     ///
     /// # Errors
-    /// As [`crate::omega_step::solve_omega_mix`], and the conservation
-    /// retry ([`crate::omega_step::check_j`]).
+    /// As [`crate::omega_step::solve_omega_mix`] (with `"(retry)"` convergence
+    /// failures returned as recoverable
+    /// [`spyres_next_engine::error::SolveError::Diverged`]), and the
+    /// conservation retry ([`crate::omega_step::check_j`]).
     pub fn first_half<P: MathPolicy>(
         &self,
         state: &mut State,
@@ -563,7 +581,7 @@ impl RotationHook {
                 surf,
                 record_d,
             )
-            .map_err(hook_error)?;
+            .map_err(omega_mix_error)?;
         // Matches MESA `solve_omega_mix.f90:293-305`: external torques
         // intentionally change `J_tot`.
         if self.other_torque.is_none() {
@@ -590,27 +608,8 @@ impl RotationHook {
         rot: &StructureRotation,
         dt: f64,
     ) -> Result<(), EngineError> {
-        if let Ok(mut done) = self.first_half.lock() {
-            *done = None;
-        }
         let p = self.products_for(state, dt)?;
         let kit = self.kit_for(state, dt);
-        // The structure converged: this try's `D_ST`, `nu_ST` become the
-        // step's start information, before the transport, as MESA stores
-        // them before `do_mix_omega` (`struct_burn_mix.f90:191-202`).
-        {
-            let xm: f64 = state.dm.iter().sum();
-            let mut st = self
-                .st_start
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            st.converged(StInfo {
-                step_age: p.key.0,
-                dq: state.dm.iter().map(|d| d / xm).collect(),
-                d_st: p.d_st.clone(),
-                nu_st: p.nu_st.clone(),
-            });
-        }
         let h = if self.premix_omega { 0.5 * dt } else { dt };
         let mstar_dot = f64::from_bits(
             self.mstar_dot.load(std::sync::atomic::Ordering::Acquire),
@@ -627,16 +626,7 @@ impl RotationHook {
                 mstar_dot,
                 surf,
             )
-            .map_err(hook_error)?;
-        // Following, the start information of the next step is the last
-        // substep's (#2394).
-        if let Some((d_st, nu_st)) = end {
-            let mut st = self
-                .st_start
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            st.replace_last(d_st, nu_st);
-        }
+            .map_err(omega_mix_error)?;
         if self.other_torque.is_none() {
             crate::omega_step::check_j(totals, self.j_limits)?;
         }
@@ -653,6 +643,29 @@ impl RotationHook {
                     detail: None,
                 },
             ));
+        }
+        if let Ok(mut done) = self.first_half.lock() {
+            *done = None;
+        }
+        // The try converged and angular-momentum transport succeeded: this
+        // try's `D_ST`, `nu_ST` (or the last substep's when following,
+        // `#2394`) become the step's start information (`struct_burn_mix.f90:
+        // 191-202`). Committed only after `solve_omega_mix`, `check_j`, and
+        // fault injection all succeed so a failed or retried try leaves
+        // `st_start` and `first_half` untouched.
+        let (d_st, nu_st) = end.unwrap_or((p.d_st, p.nu_st));
+        {
+            let xm: f64 = state.dm.iter().sum();
+            let mut st = self
+                .st_start
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            st.converged(StInfo {
+                step_age: p.key.0,
+                dq: state.dm.iter().map(|d| d / xm).collect(),
+                d_st,
+                nu_st,
+            });
         }
         Ok(())
     }
@@ -1087,5 +1100,98 @@ mod st_start_tests {
 
         assert!(resolve_brunt_b(&[1.0, 2.0], 3, || Ok(vec![0.0; 3])).is_err());
         assert!(resolve_brunt_b(&[], 3, || Ok(vec![0.0; 2])).is_err());
+    }
+
+    #[test]
+    fn omega_mix_retry_errors_become_recoverable_diverged_and_others_stay_fatal(
+    ) {
+        use spyres_next_engine::error::{EngineError, SolveError};
+
+        for msg in [
+            "omega mix: no convergence in the allowed number of iterations \
+             (retry)",
+            "omega mix: num_iters == max_iters_per_substep (retry)",
+        ] {
+            match super::omega_mix_error(msg.to_owned()) {
+                EngineError::Solve(se) => {
+                    assert!(se.is_recoverable(), "must be recoverable: {se}");
+                    assert_eq!(
+                        se,
+                        SolveError::Diverged {
+                            iteration: 0,
+                            detail: Some(msg.to_owned()),
+                        }
+                    );
+                }
+                other => panic!(
+                    "expected recoverable SolveError::Diverged for `{msg}`, \
+                     got {other:?}"
+                ),
+            }
+        }
+
+        for msg in [
+            "omega mix: the state carries no j_rot",
+            "omega mix: viscosities of 3 faces for 8",
+            "omega mix: omega(1) = NaN",
+        ] {
+            match super::omega_mix_error(msg.to_owned()) {
+                EngineError::Component {
+                    component: "star-rotation-mixing",
+                    message,
+                } => assert_eq!(message, msg),
+                other => panic!(
+                    "expected fatal EngineError::Component for `{msg}`, \
+                     got {other:?}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn thomas_zero_pivots_from_mix_omega_map_to_recoverable_diverged() {
+        use spyres_next_engine::error::{EngineError, SolveError};
+
+        use crate::omega_mix::mix_omega;
+
+        let errs = [
+            mix_omega(
+                &[2.0, 3.0],
+                &[1.0, 1.0],
+                &[2.0, 2.0],
+                &[-1.0, 0.0],
+                &[0.0, 0.0],
+                4.0,
+            )
+            .expect_err("interior zero pivot"),
+            mix_omega(
+                &[1.0, 2.0, 3.0],
+                &[1.0, 1.0, 1.0],
+                &[2.0, 2.0, 1.0],
+                &[0.0, -1.0, 0.0],
+                &[0.0, 0.0, 0.0],
+                4.0,
+            )
+            .expect_err("final-face zero pivot"),
+        ];
+        for msg in errs {
+            assert!(msg.contains("zero pivot"), "{msg}");
+            match super::omega_mix_error(msg.clone()) {
+                EngineError::Solve(se) => {
+                    assert!(se.is_recoverable(), "must be recoverable: {se}");
+                    assert_eq!(
+                        se,
+                        SolveError::Diverged {
+                            iteration: 0,
+                            detail: Some(msg),
+                        }
+                    );
+                }
+                other => panic!(
+                    "expected recoverable SolveError::Diverged for zero \
+                     pivot, got {other:?}"
+                ),
+            }
+        }
     }
 }

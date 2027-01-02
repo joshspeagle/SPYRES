@@ -2749,6 +2749,11 @@ pub struct StarStructure {
     /// the radiative gradient ([`FaceIn::gradr_factor`]); empty without
     /// rotation or with `mlt_use_rotation_correction` off.
     rot_gradr: Vec<f64>,
+    /// Whether `rot_fp` and `rot_gradr` were already formed on pass 1 of the
+    /// current try; cleared on `prepare`, `on_accept`, `on_reject`, and
+    /// `restore` so passes 2..N of the same try hold pass 1's factors fixed
+    /// (matching MESA `evolve.f90:590-655`, `solver_support.f90:832`).
+    rot_held_try: bool,
     /// With remeshing, the remesh plan's slot for the last iterate
     /// ([`crate::remesh::StarMesh::iterate`]): `ln P` and `eps_nuc` per cell,
     /// written after every network evaluation, so after a step it holds the
@@ -3433,6 +3438,7 @@ impl StarStructure {
             tidal: None,
             rot_fp: Vec::new(),
             rot_gradr: Vec::new(),
+            rot_held_try: false,
             plan_iterate: None,
             plan_iterate_cats: false,
             glc: Vec::new(),
@@ -5258,6 +5264,7 @@ impl Component for StarStructure {
 
     fn on_accept(&mut self, accepted: &State) {
         self.first_model_of_run = false;
+        self.rot_held_try = false;
         // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
@@ -5331,6 +5338,7 @@ impl Component for StarStructure {
     fn on_reject(&mut self) {
         self.clear_eps_mdot();
         self.try_mix_heat = None;
+        self.rot_held_try = false;
         if let Ok(mut g) = self.last_face_eval.lock() {
             *g = None;
         }
@@ -5363,6 +5371,7 @@ impl Component for StarStructure {
     }
 
     fn restore(&mut self, data: &[f64]) -> Result<(), String> {
+        self.rot_held_try = false;
         let data = if self.gradt_excess.is_some() {
             let Some(cut) = data.len().checked_sub(4) else {
                 return Err(format!(
@@ -6010,7 +6019,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 ),
             });
         }
-        (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
+        // MESA forms `fp_rot` and `ft_rot` once per try (after `adjust_mass`
+        // and `premix_omega` first-half spin mix, `evolve.f90:590-655`) and
+        // holds them fixed through the structure solve (`solver_support.f90:832`).
+        // Hold pass 1's factors across passes 2..N of the same try rather than
+        // renewing them on the solved `trial.ln_r` (reverts `#2466`).
+        if !self.rot_held_try {
+            (self.rot_fp, self.rot_gradr) = self.held_rotation::<P>(trial)?;
+            self.rot_held_try = true;
+        }
         self.dt_try = dt;
         self.r_center_start = start.inner.r;
         self.eval_eps_neu_start(trial, work)?;
@@ -6861,6 +6878,7 @@ impl<P: MathPolicy> Physics<P> for StarStructure {
         self.ln_t_start.clone_from(&state.ln_t);
         self.lum_start.clone_from(&state.lum);
         self.try_mix_heat = None;
+        self.rot_held_try = false;
         if let Ok(mut g) = self.last_face_eval.lock() {
             *g = None;
         }

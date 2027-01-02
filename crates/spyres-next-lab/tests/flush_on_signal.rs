@@ -17,6 +17,7 @@ fn sample_row(model_number: u64, star_age: f64) -> HistoryRow {
         log_teff: 3.76,
         log_r: 0.0,
         log_lnuc: 0.0,
+        log_lnuc_end_of_step: 0.0,
         log_lneu: -3.0,
         center_h1: 0.7,
         center_he4: 0.28,
@@ -118,18 +119,19 @@ fn history_stream_aligns_columns_when_later_row_adds_optional_fields() {
     let r1_cols: Vec<&str> = lines[7].split_whitespace().collect();
     let r2_cols: Vec<&str> = lines[8].split_whitespace().collect();
 
-    assert_eq!(idx_cols, 30);
-    assert_eq!(hdr_cols.len(), 30);
-    assert_eq!(r0_cols.len(), 30);
-    assert_eq!(r1_cols.len(), 30);
-    assert_eq!(r2_cols.len(), 30);
-    assert_eq!(hdr_cols[25], "mass_conv_core_end");
-    assert_eq!(hdr_cols[26], "conv_mx1_top");
-    assert_eq!(r0_cols[25], "NaN");
-    assert_eq!(r0_cols[26], "NaN");
-    assert_eq!(r1_cols[25], "NaN");
-    assert_eq!(r2_cols[25], format!("{:.16E}", 0.42_f64));
-    assert_eq!(r2_cols[26], "NaN");
+    let base = spyres_next_star::run::COLUMNS.len();
+    assert_eq!(idx_cols, base + 5);
+    assert_eq!(hdr_cols.len(), base + 5);
+    assert_eq!(r0_cols.len(), base + 5);
+    assert_eq!(r1_cols.len(), base + 5);
+    assert_eq!(r2_cols.len(), base + 5);
+    assert_eq!(hdr_cols[base], "mass_conv_core_end");
+    assert_eq!(hdr_cols[base + 1], "conv_mx1_top");
+    assert_eq!(r0_cols[base], "NaN");
+    assert_eq!(r0_cols[base + 1], "NaN");
+    assert_eq!(r1_cols[base], "NaN");
+    assert_eq!(r2_cols[base], format!("{:.16E}", 0.42_f64));
+    assert_eq!(r2_cols[base + 1], "NaN");
 }
 
 #[cfg(unix)]

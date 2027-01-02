@@ -61,6 +61,17 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
         text = text.replacen(&lneu, "", 1);
     }
     assert!(!text.contains("log_lneu"));
+    // End-of-step log_Lnuc (`#2496`, output only, added column): equal to
+    // `log_lnuc` without `op_split_burn`, taken out once per row so the old
+    // hash still covers every older field.
+    for r in &out.history {
+        assert_eq!(r.log_lnuc_end_of_step.to_bits(), r.log_lnuc.to_bits());
+        let eos_lnuc =
+            format!(", log_lnuc_end_of_step: {:?}", r.log_lnuc_end_of_step);
+        assert!(text.contains(&eos_lnuc), "{eos_lnuc}");
+        text = text.replacen(&eos_lnuc, "", 1);
+    }
+    assert!(!text.contains("log_lnuc_end_of_step"));
     // The central Ye, added later, taken out the same way.
     for r in &out.history {
         let ye = format!(", center_ye: {:?}", r.center_ye);

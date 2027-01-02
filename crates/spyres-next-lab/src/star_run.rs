@@ -2007,6 +2007,20 @@ fn run_rsp(
         }
     };
 
+    let lina_nmodes = runner
+        .lina()
+        .periods_sec
+        .len()
+        .min(runner.lina().growth_rates.len());
+    let lina_f0 = lina_fundamental_mode(runner.lina());
+    if let Some(lina_table) = format_lina_period_growth(runner.lina()) {
+        std::fs::write(out.join("LOGS/LINA_period_growth.data"), lina_table)?;
+    }
+    if let Some((lina_p0_d, lina_g0)) = lina_f0 {
+        println!("lina_period_d_f0 {lina_p0_d:.16e}");
+        println!("lina_growth_rate_f0 {lina_g0:.16e}");
+    }
+
     let max_steps = match (arg_max_steps, rsp.max_model_number) {
         (0, 0) => usize::MAX,
         (a, 0) => usize::try_from(a).unwrap_or(usize::MAX),
@@ -2191,6 +2205,15 @@ fn run_rsp(
     let _ = writeln!(run_txt, "num_periods: {}", st.num_periods);
     let _ = writeln!(run_txt, "period_d: {period_d:.12}");
     let _ = writeln!(run_txt, "growth: {:.12e}", st.grekm_avg_abs);
+    if let Some((lina_p0_d, lina_g0)) = lina_f0 {
+        let _ = writeln!(run_txt, "lina_nmodes: {lina_nmodes}");
+        let _ = writeln!(run_txt, "lina_period_d_f0: {lina_p0_d:.16e}");
+        let _ = writeln!(run_txt, "lina_growth_rate_f0: {lina_g0:.16e}");
+    }
+    if st.period_lin > 0.0 {
+        let period_lin_d = st.period_lin / SEC_PER_DAY;
+        let _ = writeln!(run_txt, "period_lin_d: {period_lin_d:.16e}");
+    }
     let _ = writeln!(run_txt, "delta_r: {:.12e}", st.delta_r);
     let _ = writeln!(run_txt, "delta_mag: {:.12e}", st.delta_mag);
     let _ = writeln!(run_txt, "rel_e_err: {:.12e}", st.rel_e_err);
@@ -4387,72 +4410,30 @@ fn run_inner(
     let mut live_steps_seen = 0_u64;
     let write_profile = |s: &spyres_next_engine::state::State,
                          force: bool,
-                         brunt_n2_comp: Option<&[f64]>|
+                         brunt_n2_comp: Option<&[f64]>,
+                         eps_nuc: Option<&[f64]>|
      -> std::io::Result<()> {
         if !force && profile_interval.is_none() {
             return Ok(());
         }
-        let m = spyres_next_star::rotation::enclosed_masses(s);
         let faces = face_log
             .as_ref()
             .and_then(|f| f.0.lock().ok().map(|v| v.clone()))
             .filter(|v| v.len() == s.n_zones());
-        let n2 = brunt_n2_comp.filter(|v| v.len() == s.n_zones());
-        // One column per species of the network the state is on, by name
-        // (the network may change during the run).
-        let mut t =
-            String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4");
-        for n in species_now.borrow().names() {
-            let _ = write!(t, "\tx_{n}");
-        }
-        if n2.is_some() {
-            t.push_str("\tbrunt_N2_composition_term");
-        }
-        if face_log.is_some() {
-            t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (last mixing call of step, nan if mesh changed)");
-        }
-        let j_rot = s.j_rot.as_deref().filter(|j| j.len() == s.n_zones());
-        if j_rot.is_some() {
-            t.push_str("\tj_rot (cm^2 s^-1, outer face)");
-        }
-        t.push('\n');
-        for k in 0..s.n_zones() {
-            let _ = writeln!(
-                t,
-                "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
-                m[k],
-                s.dm[k],
-                s.ln_r[k],
-                s.lum[k],
-                s.ln_t[k],
-                s.ln_rho[k],
-                s.x.get(species_now.borrow().h1, k),
-                s.x.get(species_now.borrow().he4, k)
-            );
-            t.pop();
-            for i in 0..s.x.n_species() {
-                let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
-            }
-            if let Some(n2_vals) = n2 {
-                let _ = write!(t, "\t{:.17e}", n2_vals[k]);
-            }
-            if face_log.is_some() {
-                let f = faces.as_ref().map_or([f64::NAN; 8], |v| v[k]);
-                for x in f {
-                    let _ = write!(t, "\t{x:.6e}");
-                }
-            }
-            if let Some(j) = j_rot {
-                let _ = write!(t, "\t{:.17e}", j[k]);
-            }
-            t.push('\n');
-        }
+        let t = format_profile_tsv(
+            s,
+            &species_now.borrow(),
+            brunt_n2_comp,
+            eps_nuc,
+            face_log.is_some(),
+            faces.as_deref(),
+        );
         std::fs::write(
             out.join(format!("profiles/profile_{}.tsv", s.model_number)),
             t,
         )
     };
-    write_profile(&start, false, None)?;
+    write_profile(&start, false, None, None)?;
     // The run record: arguments, the resolved settings and the `STAR_*`
     // environment as given, written to `run.txt` and (without blanks or
     // quotes, one header column each) into the history header.
@@ -4972,7 +4953,7 @@ fn run_inner(
             if profile_interval
                 .is_some_and(|n| st.model_number.is_multiple_of(n))
             {
-                let _ = write_profile(st, false, None);
+                let _ = write_profile(st, false, None, None);
             }
             let w = &rec.work;
             let _ = writeln!(
@@ -5461,7 +5442,13 @@ fn run_inner(
     if let Some(e) = net_err {
         return Err(e.into());
     }
-    write_profile(&res.final_state, true, res.brunt_n2_comp.as_deref())?;
+    write_profile(
+        &res.final_state,
+        true,
+        res.brunt_n2_comp.as_deref(),
+        res.end_eps_nuc.as_deref(),
+    )?;
+    write_hook_output_files(out, &res.hook_output_files)?;
     // The case's history columns this run does not write, by name in
     // `intake.txt` and as a count in the log: a missing output does not
     // change the star, so it is no refusal (`#2225`).
@@ -6552,6 +6539,15 @@ fn run_inner(
         "plans_without_face_maps: {}",
         res.plans_without_face_maps,
     );
+    let final_net = res
+        .net_changes
+        .last()
+        .map_or(cfg.net_name.as_str(), |c| c.to.as_str());
+    if let Some(line) =
+        format_unused_special_rates_line(final_net, &res.unused_special_rates)
+    {
+        let _ = writeln!(txt, "{line}");
+    }
     std::fs::write(out.join("run.txt"), &txt)?;
     print!("{txt}");
     if let Some(c) = &case {
@@ -8503,12 +8499,345 @@ fn resolve_net_change(
         })
 }
 
+/// Formats a zone-by-zone profile table (`profiles/profile_<model>.tsv`).
+///
+/// When `eps_nuc` is present and matches `s.n_zones()`, it is written in
+/// `erg g^-1 s^-1` (MESA `profile_columns.list` `eps_nuc` units) right after
+/// `brunt_N2_composition_term` (when present) and before face diagnostics and
+/// `j_rot`.
+fn format_profile_tsv(
+    s: &spyres_next_engine::state::State,
+    species: &spyres_next_star::species::Species,
+    brunt_n2_comp: Option<&[f64]>,
+    eps_nuc: Option<&[f64]>,
+    face_log_enabled: bool,
+    faces: Option<&[[f64; 8]]>,
+) -> String {
+    let m = spyres_next_star::rotation::enclosed_masses(s);
+    let n2 = brunt_n2_comp.filter(|v| v.len() == s.n_zones());
+    let eps = eps_nuc.filter(|v| v.len() == s.n_zones());
+    // One column per species of the network the state is on, by name
+    // (the network may change during the run).
+    let mut t =
+        String::from("k\tm_face_g\tdm_g\tln_r\tlum\tln_t\tln_rho\th1\the4");
+    for n in species.names() {
+        let _ = write!(t, "\tx_{n}");
+    }
+    if n2.is_some() {
+        t.push_str("\tbrunt_N2_composition_term");
+    }
+    if eps.is_some() {
+        t.push_str("\teps_nuc");
+    }
+    if face_log_enabled {
+        t.push_str("\tface: grad_rad grad_t d_mix a mixing_type D_mix grada_face gradL (last mixing call of step, nan if mesh changed)");
+    }
+    let j_rot = s.j_rot.as_deref().filter(|j| j.len() == s.n_zones());
+    if j_rot.is_some() {
+        t.push_str("\tj_rot (cm^2 s^-1, outer face)");
+    }
+    t.push('\n');
+    for k in 0..s.n_zones() {
+        let _ = writeln!(
+            t,
+            "{k}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}\t{:.17e}",
+            m[k],
+            s.dm[k],
+            s.ln_r[k],
+            s.lum[k],
+            s.ln_t[k],
+            s.ln_rho[k],
+            s.x.get(species.h1, k),
+            s.x.get(species.he4, k)
+        );
+        t.pop();
+        for i in 0..s.x.n_species() {
+            let _ = write!(t, "\t{:.17e}", s.x.get(i, k));
+        }
+        if let Some(n2_vals) = n2 {
+            let _ = write!(t, "\t{:.17e}", n2_vals[k]);
+        }
+        if let Some(eps_vals) = eps {
+            let _ = write!(t, "\t{:.17e}", eps_vals[k]);
+        }
+        if face_log_enabled {
+            let f = faces.map_or([f64::NAN; 8], |v| v[k]);
+            for x in f {
+                let _ = write!(t, "\t{x:.6e}");
+            }
+        }
+        if let Some(j) = j_rot {
+            let _ = write!(t, "\t{:.17e}", j[k]);
+        }
+        t.push('\n');
+    }
+    t
+}
+
+/// Writes hook-supplied relative text files under `out`, creating parent
+/// directories and rejecting empty, absolute, or parent-traversal (`..`)
+/// paths.
+fn write_hook_output_files(
+    out: &Path,
+    files: &[(String, String)],
+) -> std::io::Result<()> {
+    use std::path::Component;
+    for (rel, content) in files {
+        let rel_path = Path::new(rel);
+        if rel.is_empty()
+            || rel_path.is_absolute()
+            || rel_path.components().any(|c| {
+                matches!(
+                    c,
+                    Component::ParentDir
+                        | Component::RootDir
+                        | Component::Prefix(_)
+                )
+            })
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("invalid hook output relative path: {rel:?}"),
+            ));
+        }
+        let dest = out.join(rel_path);
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(dest, content)?;
+    }
+    Ok(())
+}
+
+/// Extracts the LINA fundamental-mode `(period_days, growth_rate)` pair from
+/// `lina`, matching MESA `rsp_build.f90:234-245` (`PERS(1)/86400`, `ETO(1)`).
+///
+/// `growth_rate` is the dimensionless fractional amplitude growth per cycle
+/// (`4 * pi * wr / wi`, positive for linearly unstable/growing modes). Returns
+/// `None` when LINA did not run (for example on `RspStartMode::Load` or
+/// `other_rsp_linear_analysis`).
+#[must_use]
+fn lina_fundamental_mode(
+    lina: &spyres_next_rsp::lina::LinaOutput,
+) -> Option<(f64, f64)> {
+    const SEC_PER_DAY: f64 = 86_400.0;
+    let period_sec = *lina.periods_sec.first()?;
+    let growth_rate = *lina.growth_rates.first()?;
+    Some((period_sec / SEC_PER_DAY, growth_rate))
+}
+
+/// Formats `LOGS/LINA_period_growth.data` in MESA's 3-column layout
+/// (`mode_idx  period_days  growth_rate`, `rsp_build.f90:234-245`) at full
+/// `f64` precision. Returns `None` when `lina` holds no modes.
+#[must_use]
+fn format_lina_period_growth(
+    lina: &spyres_next_rsp::lina::LinaOutput,
+) -> Option<String> {
+    const SEC_PER_DAY: f64 = 86_400.0;
+    let n = lina.periods_sec.len().min(lina.growth_rates.len());
+    if n == 0 {
+        return None;
+    }
+    let mut out = String::new();
+    for (j, (&period_sec, &growth_rate)) in
+        lina.periods_sec.iter().zip(&lina.growth_rates).enumerate()
+    {
+        let period_d = period_sec / SEC_PER_DAY;
+        let _ =
+            writeln!(out, "{j:>3}  {period_d:>24.16e}  {growth_rate:>24.16e}");
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_env, is_first_model_of_run, mass_change_binding, run_exit_error,
-        trace_history, Env,
+        apply_env, format_lina_period_growth, format_profile_tsv,
+        is_first_model_of_run, lina_fundamental_mode, mass_change_binding,
+        run_exit_error, trace_history, write_hook_output_files, Env,
     };
+
+    #[test]
+    fn lina_output_formats_mesa_table_and_extracts_fundamental_mode() {
+        const SEC_PER_DAY: f64 = 86_400.0;
+        let empty = spyres_next_rsp::lina::LinaOutput {
+            periods_sec: Vec::new(),
+            growth_rates: Vec::new(),
+            q_days: Vec::new(),
+            kinetic_energies: Vec::new(),
+            vel_modes: Vec::new(),
+        };
+        assert_eq!(lina_fundamental_mode(&empty), None);
+        assert_eq!(format_lina_period_growth(&empty), None);
+
+        // Modeled on MESA `rsp_BEP` (`f0 > 0`, overtones damped `< 0`).
+        let bep = spyres_next_rsp::lina::LinaOutput {
+            periods_sec: vec![
+                0.634_46 * SEC_PER_DAY,
+                0.454_53 * SEC_PER_DAY,
+                0.335_55 * SEC_PER_DAY,
+            ],
+            growth_rates: vec![1.594_5e-2, -5.473_6e-2, -4.134_8e-1],
+            q_days: vec![0.04, 0.03, 0.02],
+            kinetic_energies: vec![1.0, 1.0, 1.0],
+            vel_modes: Vec::new(),
+        };
+        let (p0_d, g0) = lina_fundamental_mode(&bep).expect("f0 mode");
+        assert!((p0_d - 0.634_46).abs() <= 1.0e-15);
+        assert!((g0 - 1.594_5e-2).abs() <= 1.0e-17);
+
+        let table = format_lina_period_growth(&bep).expect("LINA table");
+        let lines: Vec<&str> = table.lines().collect();
+        assert_eq!(lines.len(), 3);
+        let expected = [
+            (0_usize, 0.634_46, 1.594_5e-2),
+            (1_usize, 0.454_53, -5.473_6e-2),
+            (2_usize, 0.335_55, -4.134_8e-1),
+        ];
+        for (line, (want_idx, want_p, want_g)) in lines.iter().zip(expected) {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(cols.len(), 3, "{line}");
+            assert_eq!(cols[0].parse::<usize>().expect("mode idx"), want_idx);
+            let got_p: f64 = cols[1].parse().expect("period_d");
+            let got_g: f64 = cols[2].parse().expect("growth");
+            assert!((got_p - want_p).abs() <= 1.0e-14 * want_p.abs());
+            assert!((got_g - want_g).abs() <= 1.0e-14 * want_g.abs());
+        }
+
+        // Negative fundamental growth rate (damped) preserves sign cleanly.
+        let damped = spyres_next_rsp::lina::LinaOutput {
+            periods_sec: vec![0.056_644 * SEC_PER_DAY],
+            growth_rates: vec![-1.574_7e-2],
+            q_days: vec![0.04],
+            kinetic_energies: vec![1.0],
+            vel_modes: Vec::new(),
+        };
+        let (pd, gd) = lina_fundamental_mode(&damped).expect("damped f0");
+        assert!((pd - 0.056_644).abs() <= 1.0e-15);
+        assert!((gd + 1.574_7e-2).abs() <= 1.0e-17);
+    }
+
+    #[test]
+    fn format_profile_tsv_includes_eps_nuc_in_cgs_and_locates_max_burn() {
+        let species = spyres_next_star::species::Species::new(
+            vec!["h1".to_owned(), "he4".to_owned()],
+            vec![1.0, 4.0],
+            vec![1.0, 2.0],
+        )
+        .expect("species");
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(2, 3);
+        for k in 0..3 {
+            x.set(0, k, 0.0);
+            x.set(1, k, 1.0);
+        }
+        let state = spyres_next_engine::state::State {
+            model_number: 573,
+            dm: vec![1.0e28, 2.0e28, 3.0e28],
+            ln_r: vec![15.0, 14.9, 14.8],
+            lum: vec![1.0e38, 1.0e38, 1.0e37],
+            ln_t: vec![18.0, 19.5, 18.5],
+            ln_rho: vec![10.0, 13.8, 14.2],
+            x,
+            ..spyres_next_engine::state::State::default()
+        };
+        let n2 = [1.0e-6, 2.0e-6, 3.0e-6];
+        let eps = [1.25e8, 4.75e15, 3.5e11];
+        let tsv = format_profile_tsv(
+            &state,
+            &species,
+            Some(&n2),
+            Some(&eps),
+            false,
+            None,
+        );
+        let mut lines = tsv.lines();
+        let header: Vec<&str> =
+            lines.next().expect("header").split('\t').collect();
+        let n2_idx = header
+            .iter()
+            .position(|&c| c == "brunt_N2_composition_term")
+            .expect("brunt_N2_composition_term column");
+        let eps_idx = header
+            .iter()
+            .position(|&c| c == "eps_nuc")
+            .expect("eps_nuc column");
+        assert_eq!(eps_idx, n2_idx + 1);
+        let rows: Vec<Vec<&str>> =
+            lines.map(|l| l.split('\t').collect()).collect();
+        assert_eq!(rows.len(), 3);
+        let parsed_eps: Vec<f64> = rows
+            .iter()
+            .map(|r| r[eps_idx].parse::<f64>().expect("eps_nuc float"))
+            .collect();
+        assert_eq!(parsed_eps, eps);
+        let (k_max, _) = parsed_eps
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .expect("max burn");
+        assert_eq!(k_max, 1);
+
+        // When eps_nuc is absent or mismatched in length, the column is omitted.
+        let without =
+            format_profile_tsv(&state, &species, None, None, false, None);
+        assert!(!without.lines().next().expect("header").contains("eps_nuc"));
+        let wrong_len = format_profile_tsv(
+            &state,
+            &species,
+            None,
+            Some(&[1.0]),
+            false,
+            None,
+        );
+        assert!(!wrong_len
+            .lines()
+            .next()
+            .expect("header")
+            .contains("eps_nuc"));
+    }
+
+    #[test]
+    fn write_hook_output_files_writes_nested_and_rejects_traversal() {
+        let dir = std::env::temp_dir()
+            .join(format!("spyres_hook_out_files_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let files = vec![
+            (
+                "gyre_modes.tsv".to_owned(),
+                "model\tl\tn_pg\tfreq_hz\tperiod_s\tgrowth_hz\tgrowth_days\n"
+                    .to_owned(),
+            ),
+            (
+                "gyre_modes/model_1292.tsv".to_owned(),
+                "model\tl\tn_pg\tfreq_hz\tperiod_s\tgrowth_hz\tgrowth_days\n\
+                 1292\t1\t-9\t2.20000000000000000e-3\t4.54545454545454560e2\t\
+                 0.00000000000000000e0\tnan\n"
+                    .to_owned(),
+            ),
+        ];
+        write_hook_output_files(&dir, &files).expect("write hook files");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("gyre_modes.tsv"))
+                .expect("read combined"),
+            files[0].1
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("gyre_modes/model_1292.tsv"))
+                .expect("read per-model"),
+            files[1].1
+        );
+
+        for bad in ["", "../escape.tsv", "sub/../../escape.tsv", "/abs.tsv"] {
+            let err = write_hook_output_files(
+                &dir,
+                &[(bad.to_owned(), "x".to_owned())],
+            )
+            .expect_err("must reject invalid relative path");
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_step_without_burning_is_a_closed_two_step_sum_and_nan_is_open() {
@@ -10076,6 +10405,27 @@ fn format_accuracy_run_lines(
         );
     }
     out
+}
+
+/// Formats the `run.txt` line naming syntactically valid non-catalogue
+/// special rate handles (`filename_of_special_rate` or local `rate_list.txt`)
+/// that were kept aside because they are absent from the active network
+/// (`rates/private/rates_initialize.f90:632-662`). A handle in the built-in
+/// catalogue that is absent from the net passes to frozen `spyres-net` with
+/// no effect and is not named in `run.txt`. Returns `None` when `unused` is
+/// empty.
+#[must_use]
+pub fn format_unused_special_rates_line(
+    net_name: &str,
+    unused: &[String],
+) -> Option<String> {
+    if unused.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "unused_special_rates: {} (not in active net {net_name})",
+        unused.join(", ")
+    ))
 }
 
 pub fn scan_extra_namelists(

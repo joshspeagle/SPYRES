@@ -504,6 +504,7 @@ pub fn parse_initial_model_start_request(
     if !job_bool(report, "create_initial_model") {
         return Ok(None);
     }
+    validate_common_start_gates("create_initial_model", report)?;
     let use_other_builder = report.lines.iter().any(|l| {
         l.group == "controls"
             && l.name == "use_other_build_initial_model"
@@ -516,8 +517,7 @@ pub fn parse_initial_model_start_request(
         if let Some(l) = report.lines.iter().find(|l| {
             l.group == "eos"
                 && l.source != "default"
-                && !l.name.starts_with("read_extra_")
-                && !l.name.starts_with("extra_")
+                && !is_eos_include_line(&l.name)
         }) {
             return Err(format!(
                 "create_initial_model intake does not yet map non-default \
@@ -1153,6 +1153,13 @@ fn parse_sc_option(raw: &str) -> Result<SemiconvectionOption, String> {
     }
 }
 
+/// Returns `true` when `name` (with optional `(k)` array subscript) is an
+/// exact `&eos` include directive (`#2489`).
+fn is_eos_include_line(name: &str) -> bool {
+    let base = name.split('(').next().unwrap_or(name);
+    super::EOS_KAP_INCLUDE_KEYS.contains(&("eos", base))
+}
+
 /// Extracts [`PreMsStartRequest`] when
 /// `&star_job create_pre_main_sequence_model = .true.`, mapping every
 /// [`PreMsSpec`] field explicitly and failing closed on unsupported values.
@@ -1161,7 +1168,8 @@ fn parse_sc_option(raw: &str) -> Result<SemiconvectionOption, String> {
 /// # Errors
 /// Returns a message naming any offending control (missing required scalar,
 /// non-finite/malformed value, custom `initial_zfracs = 0`, non-default `&eos`
-/// setting, unsupported MLT/semiconvection option, or blank `new_net_name`).
+/// setting, unsupported MLT/semiconvection option, blank `new_net_name`, or an
+/// unsupported start-only relax/composition/rotation gate).
 #[allow(clippy::too_many_lines)]
 pub fn parse_pre_ms_start_request(
     report: &Report,
@@ -1170,13 +1178,14 @@ pub fn parse_pre_ms_start_request(
     if !job_bool(report, "create_pre_main_sequence_model") {
         return Ok(None);
     }
+    validate_common_start_gates("pre-MS start", report)?;
     // The blend's component switches reach the build through
     // `cfg.eos_config()` (`StarConfig::eos_components`); `use_PC` and
     // `use_CMS` are accepted at MESA's `.false.` only.
     let mapped = |l: &super::Line| match l.name.as_str() {
         "use_skye" | "use_freeeos" | "use_opal_scvh" => true,
         "use_pc" | "use_cms" => l.value.trim().eq_ignore_ascii_case(".false."),
-        n => n.starts_with("read_extra_") || n.starts_with("extra_"),
+        n => is_eos_include_line(n),
     };
     if let Some(l) = report
         .lines
@@ -2021,8 +2030,14 @@ fn validate_common_start_gates(
             );
         if (l.name.starts_with("relax_initial_")
             || l.name.starts_with("near_zams_relax_")
-            || l.name == "relax_core"
-            || l.name == "relax_mass")
+            || matches!(
+                l.name.as_str(),
+                "relax_core"
+                    | "relax_mass"
+                    | "relax_mass_scale"
+                    | "relax_z"
+                    | "relax_y"
+            ))
             && l.value.trim().eq_ignore_ascii_case(".true.")
             && !allowed_mod
             && !allowed_profile
@@ -2668,8 +2683,9 @@ pub struct RspSpec {
 ///
 /// # Errors
 /// Returns an error if mutually exclusive start switches are set, required
-/// `create_RSP_model` settings are missing or invalid, or any `RSP_*` / `&kap`
-/// / `initial_zfracs` / reset override cannot be parsed.
+/// `create_RSP_model` settings are missing or invalid, an unsupported
+/// start-only relax/composition/rotation gate is enabled, or any `RSP_*` /
+/// `&kap` / `initial_zfracs` / reset override cannot be parsed.
 #[allow(clippy::too_many_lines)]
 pub fn parse_rsp_start(
     report: &Report,
@@ -2725,6 +2741,7 @@ pub fn parse_rsp_start(
     } else {
         return Ok(None);
     };
+    validate_common_start_gates("RSP start", report)?;
 
     let mut params = RspParams::mesa_defaults();
     let mut sources = RspParamSources::default();

@@ -4730,7 +4730,7 @@ fn step_floor_defaults_apply_when_unset_and_inlist_values_override_back_to_mesa(
     let mc = &c.config.mesa_controls;
     assert_eq!(mc.min_timestep_factor, 0.5);
     assert_eq!(mc.delta_lg_xh_cntr_min, -6.0);
-    assert_eq!(mc.dx_div_x_limit_min_x[0], 3e-3);
+    assert_eq!(mc.dx_div_x_limit_min_x[0], 1e-3);
     assert_eq!(mc.dx_div_x_limit_min_x[1], 1e-3);
     assert_eq!(mc.dx_div_x_limit_min_x[2], 1e99);
     for key in ["min_timestep_factor", "dx_div_x_limit_min_x"] {
@@ -4739,22 +4739,22 @@ fn step_floor_defaults_apply_when_unset_and_inlist_values_override_back_to_mesa(
 
     let s = scratch_case(
         "step_floor_mesa",
-        "  min_timestep_factor = 0.8d0\n  dX_div_X_limit_min_X(1) = 1d-3\n",
+        "  min_timestep_factor = 0.8d0\n  dX_div_X_limit_min_X(1) = 3d-3\n",
     );
     let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
     let mc = &c.config.mesa_controls;
     assert_eq!(mc.min_timestep_factor, 0.8);
     assert_eq!(mc.delta_lg_xh_cntr_min, -6.0);
-    assert_eq!(mc.dx_div_x_limit_min_x[0], 1e-3);
+    assert_eq!(mc.dx_div_x_limit_min_x[0], 3e-3);
     assert_eq!(mc.dx_div_x_limit_min_x[1], 1e-3);
     for key in ["min_timestep_factor", "dx_div_x_limit_min_x"] {
         assert!(!c.report.refused_keys().contains(key), "{key}");
     }
     let notes = mc.default_departures_note();
-    assert_eq!(notes.len(), 2);
+    assert_eq!(notes.len(), 1);
     assert!(notes[0].contains("min_timestep_factor = 0.8"), "{notes:?}");
     assert!(
-        notes[1].contains("dX_div_X_limit_min_X(1) = 1e-3"),
+        !notes.iter().any(|n| n.contains("dX_div_X_limit_min_X")),
         "{notes:?}"
     );
 }
@@ -5148,8 +5148,9 @@ fn min_dq_for_xa_is_honoured_by_default_smooth_planner_and_attaches_mesa_faces()
         "smooth planner must attach mesa_faces to distinguish gradr > grada"
     );
 
-    // Unset default must leave smooth-planner activation off (bit-identical
-    // on all ~100 cases that do not name min_dq_for_xa).
+    // At MESA's 1e-14 default (both unset and when explicitly naming 1e-14),
+    // smooth-planner activation stays off so the smooth planner keeps our 1e-6
+    // floor (bit-identical on all cases at MESA's default).
     let s_def = Scratch::new(
         "min_dq_for_xa_default",
         &[(
@@ -5163,4 +5164,33 @@ fn min_dq_for_xa_is_honoured_by_default_smooth_planner_and_attaches_mesa_faces()
     let comps_def = c_def.config.components(m_def.eos, m_def.kap, m_def.net);
     assert!(!comps_def.mesh.controls.uses_non_convective_xa_floor());
     assert!(comps_def.mesh.mesa_faces.is_none());
+
+    let s_at_def = Scratch::new(
+        "min_dq_for_xa_named_default",
+        &[(
+            "head",
+            "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n\
+             \x20 min_dq_for_xa = 1d-14\n/\n",
+        )],
+    );
+    let c_at_def = CaseConfig::read(&s_at_def.path("head"), &inputs()).unwrap();
+    match class(&c_at_def, "min_dq_for_xa") {
+        Class::Shortcut(msg) => {
+            assert!(
+                msg.contains("1e-14") && msg.contains("1e-6"),
+                "shortcut note must state 1e-14 keeps 1e-6: {msg}"
+            );
+        }
+        other => {
+            panic!("expected Shortcut at MESA default 1e-14, got {other:?}")
+        }
+    }
+    assert!(!c_at_def.config.mesh_mesa_min_dq_for_xa_active);
+    let m_at_def = Micro::new(&c_at_def.config).expect("Micro::new at default");
+    let comps_at_def =
+        c_at_def
+            .config
+            .components(m_at_def.eos, m_at_def.kap, m_at_def.net);
+    assert!(!comps_at_def.mesh.controls.uses_non_convective_xa_floor());
+    assert!(comps_at_def.mesh.mesa_faces.is_none());
 }

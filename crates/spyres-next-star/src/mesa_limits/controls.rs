@@ -330,7 +330,7 @@ controls! {
     dx_limit: [f64; MAX_DX] = [1e99; MAX_DX];
     dx_hard_limit: [f64; MAX_DX] = [1e99; MAX_DX];
     dx_decreases_only: [bool; MAX_DX] = [true; MAX_DX];
-    dx_div_x_limit_min_x: [f64; MAX_DX] = dx_min_x(); // (1) MESA: 1e-3 (#2236)
+    dx_div_x_limit_min_x: [f64; MAX_DX] = dx_min_x(); // (1) MESA: 1e-3
     dx_div_x_limit: [f64; MAX_DX] = first_two(0.9, 1e99);
     dx_div_x_hard_limit: [f64; MAX_DX] = [1e99; MAX_DX];
     dx_div_x_at_high_t_limit: [f64; MAX_DX] = [1e99; MAX_DX];
@@ -847,54 +847,33 @@ impl MesaLimitControls {
         }
     }
 
-    /// Notes for `run.txt` naming the two engine timestep defaults that
-    /// differ from MESA `26.4.1` (`#2236`), with the active value in this run.
+    /// Notes for `run.txt` naming the engine timestep default that differs
+    /// from MESA `26.4.1` (`#2236`), with the active value in this run.
     ///
     /// A case or user inlist value always replaces the engine default.
     #[must_use]
     pub fn default_departures_note(&self) -> Vec<String> {
-        let entry = |name: &str,
-                     val: f64,
-                     engine: f64,
-                     mesa: &str,
-                     val_s: String,
-                     engine_s: &str| {
-            let extra = if val.to_bits() == engine.to_bits() {
-                String::new()
-            } else {
-                format!("; engine default {engine_s}")
-            };
-            format!(
-                "timestep default differs from MESA (#2236): \
-                 {name} = {val_s} (MESA {mesa}{extra})"
-            )
+        let extra = if self.min_timestep_factor.to_bits()
+            == ENGINE_MIN_TIMESTEP_FACTOR.to_bits()
+        {
+            String::new()
+        } else {
+            "; engine default 0.5".to_owned()
         };
-        vec![
-            entry(
-                "min_timestep_factor",
-                self.min_timestep_factor,
-                ENGINE_MIN_TIMESTEP_FACTOR,
-                "0.8",
-                format!("{}", self.min_timestep_factor),
-                "0.5",
-            ),
-            entry(
-                "dX_div_X_limit_min_X(1)",
-                self.dx_div_x_limit_min_x[0],
-                ENGINE_DX_DIV_X_LIMIT_MIN_X1,
-                "1e-3",
-                format!("{:e}", self.dx_div_x_limit_min_x[0]),
-                "3e-3",
-            ),
-        ]
+        vec![format!(
+            "timestep default differs from MESA (#2236): \
+             min_timestep_factor = {} (MESA 0.8{extra})",
+            self.min_timestep_factor,
+        )]
     }
 }
 
 /// Engine default for `min_timestep_factor` (`#2236`; MESA `26.4.1`: `0.8`).
 pub const ENGINE_MIN_TIMESTEP_FACTOR: f64 = 0.5;
-/// Engine default for `dX_div_X_limit_min_X(1)` (`#2236`; MESA `26.4.1`:
-/// `1e-3`). Element `(2)` (`he4`) stays `1e-3` and `(3:)` stay `1e99`.
-pub const ENGINE_DX_DIV_X_LIMIT_MIN_X1: f64 = 3e-3;
+/// Engine default for `dX_div_X_limit_min_X(1)` (reverted from `3e-3` back to
+/// MESA `26.4.1`: `1e-3`). Element `(2)` (`he4`) stays `1e-3` and `(3:)` stay
+/// `1e99`.
+pub const ENGINE_DX_DIV_X_LIMIT_MIN_X1: f64 = 1e-3;
 
 fn dx_min_x() -> [f64; MAX_DX] {
     let mut v = [1e99; MAX_DX];
@@ -1322,7 +1301,7 @@ mod tests {
         let mut c = MesaLimitControls::default();
         assert_eq!(c.min_timestep_factor, 0.5);
         assert_eq!(c.delta_lg_xh_cntr_min, -6.0);
-        assert_eq!(c.dx_div_x_limit_min_x[0], 3e-3);
+        assert_eq!(c.dx_div_x_limit_min_x[0], 1e-3);
         assert_eq!(c.dx_div_x_limit_min_x[1], 1e-3);
         assert_eq!(c.dx_div_x_limit_min_x[2], 1e99);
         assert_eq!(
@@ -1330,24 +1309,20 @@ mod tests {
             vec![
                 "timestep default differs from MESA (#2236): \
                  min_timestep_factor = 0.5 (MESA 0.8)",
-                "timestep default differs from MESA (#2236): \
-                 dX_div_X_limit_min_X(1) = 3e-3 (MESA 1e-3)",
             ]
         );
-        // Explicit values override each one cleanly back to MESA's default.
+        // Explicit values override cleanly (0.8 back to MESA; 3e-3 custom).
         c.set_text("min_timestep_factor", "0.8d0").unwrap();
-        c.set_text("dX_div_X_limit_min_X(1)", "1d-3").unwrap();
+        c.set_text("dX_div_X_limit_min_X(1)", "3d-3").unwrap();
         assert_eq!(c.min_timestep_factor, 0.8);
         assert_eq!(c.delta_lg_xh_cntr_min, -6.0);
-        assert_eq!(c.dx_div_x_limit_min_x[0], 1e-3);
+        assert_eq!(c.dx_div_x_limit_min_x[0], 3e-3);
         assert_eq!(c.dx_div_x_limit_min_x[1], 1e-3);
         assert_eq!(
             c.default_departures_note(),
             vec![
                 "timestep default differs from MESA (#2236): \
                  min_timestep_factor = 0.8 (MESA 0.8; engine default 0.5)",
-                "timestep default differs from MESA (#2236): \
-                 dX_div_X_limit_min_X(1) = 1e-3 (MESA 1e-3; engine default 3e-3)",
             ]
         );
     }

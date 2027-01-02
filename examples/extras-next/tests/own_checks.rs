@@ -244,12 +244,66 @@ fn unconfigured_wd_acc_and_wd_diffusion_and_dynamo_return_bad() {
     assert_eq!(err_th.verdict, CheckVerdict::Failed);
     assert!(err_th.lines.last().unwrap().contains("BAD"));
 
-    let err_sc = SemiconvectionCheck
+    let sc_active = MapValues(&[
+        ("use_ledoux_criterion", ".true."),
+        ("alpha_semiconvection", "1d-1"),
+    ]);
+    let err_sc = SemiconvectionCheck::from_values(&sc_active)
         .after_evolve(&view)
         .unwrap()
         .expect("ending");
     assert_eq!(err_sc.verdict, CheckVerdict::Failed);
     assert!(err_sc.lines.last().unwrap().contains("BAD"));
+}
+
+#[test]
+fn semiconvection_guard_skips_verdict_when_disabled() {
+    let sp = Species::of_net_name("basic.net").expect("basic.net");
+    let mut s20 = minimal_state(20, 0.2, 5);
+    s20.ln_t.fill(7.2 * spyres_next_star::consts::LN10);
+    s20.ln_rho.fill(1.77 * spyres_next_star::consts::LN10);
+    let r20 = Report::new(&s20, &sp, &[], ReportControls::default());
+    let mut mt20 = vec![MixClass::None; 20];
+    mt20[7] = MixClass::Convective;
+    mt20[6] = MixClass::Convective; // bad for semiconvection
+    let diags_bad = EndDiags {
+        mixing_type: Some(mt20),
+        ..EndDiags::default()
+    };
+    let view = EndView {
+        state: &s20,
+        species: &sp,
+        report: &r20,
+        stop: "Lnuc_div_L_zams_limit",
+        brunt_n2_comp: None,
+        end_diags: Some(&diags_bad),
+    };
+
+    // When semiconvection is disabled (`inlist_to_ZAMS`), MESA's check lines
+    // stay printed while the ending verdict is `CheckVerdict::None`.
+    for inactive in [
+        MapValues(&[]),
+        MapValues(&[
+            ("use_ledoux_criterion", ".false."),
+            ("alpha_semiconvection", "0"),
+        ]),
+        MapValues(&[
+            ("use_ledoux_criterion", ".true."),
+            ("alpha_semiconvection", "0"),
+        ]),
+        MapValues(&[
+            ("use_ledoux_criterion", ".false."),
+            ("alpha_semiconvection", "1d-1"),
+        ]),
+    ] {
+        let prep_sc = SemiconvectionCheck::from_values(&inactive)
+            .after_evolve(&view)
+            .unwrap()
+            .expect("ending");
+        assert_eq!(prep_sc.verdict, CheckVerdict::None);
+        assert!(prep_sc.lines.iter().any(|l| l.contains("BAD")));
+        assert!(prep_sc.lines.last().unwrap().contains("not judged"));
+    }
 }
 
 #[test]
@@ -270,7 +324,11 @@ fn end_diags_wire_wd_diffusion_and_semiconvection_honestly() {
         core_e_over_amu_g: Some(2.0),
         ..EndDiags::default()
     };
-    let sc_ok = SemiconvectionCheck
+    let sc_vals = MapValues(&[
+        ("use_Ledoux_criterion", ".true."),
+        ("alpha_semiconvection", "1d-1"),
+    ]);
+    let sc_ok = SemiconvectionCheck::from_values(&sc_vals)
         .after_evolve(&EndView {
             state: &s20,
             species: &sp,
@@ -294,7 +352,7 @@ fn end_diags_wire_wd_diffusion_and_semiconvection_honestly() {
         core_e_over_amu_g: Some(2.5),
         ..EndDiags::default()
     };
-    let sc_bad = SemiconvectionCheck
+    let sc_bad = SemiconvectionCheck::from_values(&sc_vals)
         .after_evolve(&EndView {
             state: &s20,
             species: &sp,
