@@ -22,7 +22,7 @@ issue #2205 (`v0.3.0`, departures under #2206), and deferred issues #169 and
 3. **Parity first, no option flags, for the `mesa-26.4.1` engine.** The
    engine as it stands at the v0.2.0 tag reproduces the reference exactly,
    including its bugs, and keeps doing so permanently as the `mesa-26.4.1`
-   physics setting (#804). An upstream bug, or a clear improvement over
+   engine setting (#804). An upstream bug, or a clear improvement over
    upstream, is recorded as a deferred issue under the post-parity backlog
    (#169) and is never implemented in that engine; from v0.3.0 it may be
    implemented in the `spyres` engine as an approved departure, and the
@@ -161,6 +161,7 @@ Each later release has one focus (`#804`):
 | v0.3.0 | A clean-slate `spyres` engine beside the frozen `mesa-26.4.1` engine, running everything ported by v0.2.0 within its science targets and faster at equal accuracy (see v0.3.0 below). Departures from upstream are tracked in the map and kept only when the project lead approves them. In the `spyres` engine only, the glibc emulation of `#198` and the recycled-buffer exception of `#83` are not reproduced; both stay in the `mesa-26.4.1` engine, whose bit-identity depends on them. |
 | v0.4.0 | Python front end: a modular Python/PyO3 interface for MESA-style experiments from a notebook or script that reads and writes the configuration schema, the public API, UI/UX, full plotting and inspection, and documentation. |
 | v0.5.0 | JAX: vectorization and automatic differentiation across the codebase. |
+| v0.6.0 (optional) | Speed up the `mesa-26.4.1` engine with its output unchanged; all 106 cases still bit-identical, and measurably faster (`#2235`). |
 
 ## v0.3.0
 
@@ -168,9 +169,101 @@ Decided by the project lead on 2026-12-24 (#804, #2205). The design and
 evaluation method are in
 [`docs/design/spyres-engine-v030.md`](../docs/design/spyres-engine-v030.md).
 
+### Purpose
+
+*Project lead, 2027-01-02.* The `spyres` engine is for **all of the physics we
+want out of MESA, but better**.
+
+- The physics is the end. Numerical methods are a means to implement it.
+- MESA's specific choice or form of a piece of physics is a means too. It is
+  the default and the yardstick. Where there are strong reasons for a superior
+  option, we should build it.
+- Physics that MESA offers is included by and large, whether or not a test
+  case uses it. Leaving an effect out needs a specific reason, recorded and
+  approved by name.
+- Departing from MESA needs a justification. The numerics may depart more
+  freely; the physics needs stronger reasons.
+
+The goals below serve this purpose, and it decides where they leave a choice
+open.
+
+### Goals
+
+*Long term: what v0.3.0 is for.*
+
+1. The physics of MESA, at least as correct as in MESA, with every speedup we
+   can find, in an engine that is also more robust and less sensitive to its
+   settings than MESA.
+2. Controlled, graded ways to give up physics for still more speed, for quick
+   tests and preliminary screening. Full physics is always the default.
+3. MESA 26.4.1 is the default, not the limit. Unless we choose otherwise, the
+   engine matches MESA within a stated tolerance. We may choose otherwise to
+   fix a bug (known ones are tracked under #727), or because another choice is
+   more accurate, faster at equal or better accuracy, or more robust. Such a
+   change no longer matches MESA by design, so it is judged by measures that
+   do not need MESA (Accuracy, below).
+
+*Medium term: how we get there, in this order.*
+
+1. End-to-end test cases drive the work. Start with the easy ones, move to
+   harder ones, work on a range at once, and get as many running as possible.
+   All 106 cases are open for development.
+2. Learn from them which methods and speedups carry over to other stars.
+3. Apply those to the rest of the codebase.
+4. Calibrate the speed presets on the cases that run.
+
+*Phases: the order of the work (project lead, 2026-12-31).* They may overlap,
+and one change may serve all three, but an earlier phase has the first claim.
+
+1. **Complete.** Every test-suite case runs to its end and is judged. The
+   clear errors that these runs show, ours or MESA's, are fixed, and missing
+   physics is added.
+2. **Fast.** More speed at a given accuracy. The speedup counts against the
+   full-fidelity, fully accurate solution, and never comes from giving up
+   accuracy.
+3. **Steady.** The accuracy and fidelity settings give a user more speed for
+   less accuracy, for example in a pilot study. Turning them down makes the
+   answer gradually worse. A star that ran must not fail, and its result must
+   not become a different one. This takes both the right settings and an
+   engine built so that they work, which may mean leaving MESA where MESA
+   itself is unstable. Each step down must also save real time.
+
+*The from-scratch track.* MESA solves stellar evolution through a few
+fundamental choices, such as layers, time steps and the way the equations are
+solved, and its physics is built on them. Beside the `spyres` engine, a
+separate solver tries very different choices: what a star is made of (smooth
+zones, moving points, particles), what it is marched in (fuel burned or
+energy instead of time), and how its physics is coupled. It is meant as a
+foundation that all of `SPYRES` could be built on, not as solutions for
+single stars. One unchanged program must show on unlike stars that it is
+accurate at full fidelity, faster there, and gradually worse when given less.
+If it does, development moves to it. Until then the `spyres` engine carries
+all cases.
+
+*Finish lines (project lead, 2026-12-31).*
+
+| Phase | Done when |
+| :--- | :--- |
+| Complete | All 106 cases run and are judged. Clear errors that change a result or stop a star are fixed; the rest are listed with a reason. |
+| Fast | The median speedup over MESA at equal accuracy is at least 10 on the set of test stars. |
+| Steady | No star that runs at the normal setting fails at a coarser one, the answer never jumps, and the coarse setting is at least 5 times cheaper than the normal one. |
+| Move to the from-scratch solver | One unchanged program on at least six unlike stars is as accurate as the `spyres` engine, cheaper, and gradually worse when given less. |
+
+- *Judged* does not have to mean *passes*. A case may end as "neither code
+  gives a settled answer", with the evidence. It then does not count as a
+  pass. `15M_dynamo` is listed beside the count.
+- For a few stars, tiny changes lead to different answers. There the engine
+  warns and gives a range in place of a single answer, and that meets the
+  *Steady* line.
+
+Short-term goals are the open sub-issues of #2205 and the maintainers' local
+plan. They serve a goal listed here, or they are not started.
+
+### Two engines and how they are judged
+
 **Two engines.** The `mesa-26.4.1` engine is the physics and numerics crates
-as of the v0.2.0 tag, frozen: they change only by crash and build fixes that
-pass every v0.1.0 and v0.2.0 gate, and the engine is measured from outside
+as of the v0.2.0 tag, frozen: they change only by crash, build and small
+correctness fixes with checks sized to what they can affect, and the engine is measured from outside
 only. The shared crates (Python bridge, runner, schema, testing, benchmarks)
 keep changing while the frozen engine's gates hold. The `spyres` engine is
 written clean-slate (new data layout and methods) on a long-lived lab branch
@@ -181,15 +274,43 @@ fallbacks.
 ADIPLS, STELLA, all 106 test-suite cases) runs in the `spyres` engine at
 `full` fidelity within its science targets, or outside them only under a
 departure the project lead has approved. Declared failures do not count
-toward coverage. The 32 `star/dev_cases_*` are out of scope for v0.3.0
+toward coverage. Physics that MESA offers and no test case uses is built too,
+after the cases are scored and the speed is first measured; until then a run
+that asks for it stops with a clear error. An effect is left out only for a
+specific reason that the project lead has approved. The 32 `star/dev_cases_*` are out of scope for v0.3.0
 because v0.2.0 did not port them.
 
+**Settings.** No setting may be lost silently (`#2432`), so the release also
+requires proof that settings are used:
+
+1. Every setting that chooses the physics is confirmed during the run as used
+   with the value the user gave, and has a test that fails when it is ignored.
+2. The same holds for every setting that any of the 106 test-suite cases sets.
+   Any other setting that a user sets and the engine cannot confirm gives a
+   warning that names it.
+
 **Accuracy.** Each case is scored on tier-1 observables chosen from what its
-upstream test is for. The baseline band is about 2 to 3 times MESA 26.4.1's
-own resolution spread, measured on the frozen engine and confirmed against
-Fortran MESA 26.4.1 at a few off-default resolutions. Any departure beyond
-the band is justified with evidence and approved by the project lead in
-per-phase batches.
+upstream test is for, in one of two ways.
+
+- *Where the engine follows MESA*, against MESA. The band is 2
+  times MESA 26.4.1's own resolution spread for the quantities a case is meant
+  to test and 3 times for the rest, and a miss stays within about 5 % in plain
+  units (project lead, 2027-01-02). The spread is measured on the frozen engine
+  and confirmed against Fortran MESA 26.4.1 at a few off-default resolutions.
+  Which quantities a case is meant to test is fixed without sight of the scores.
+  Until the project lead has chosen the reference for the 5 %, a miss is shown
+  against MESA's normal run and its half-step run, and flagged if either exceeds
+  it.
+- *Where it departs on purpose*, without MESA: the error against the engine's
+  own converged answer (finer mesh and shorter steps), conservation of energy,
+  species and angular momentum, exact solutions where they exist, and
+  retries and completion on perturbed inputs. The shift from MESA is measured
+  by switching the change off, and reported with its explanation. It is not
+  scored, and it does not have to fall inside the band.
+
+A converged answer shows that the equations are solved well, not that they
+are the right equations, so a change of physics also needs a physics
+argument. The project lead approves departures in per-phase batches.
 
 **Speed.** The target is a median speedup of at least 10x over the canary
 set at `full` fidelity, measured as cost at equal accuracy against the
@@ -202,21 +323,23 @@ separately and not counted.
 each canary has a coarse card (cost and band at accuracy 2, 4 and 8), coarse
 runs report a per-phase confidence estimate whose low-confidence flags
 catch the phases that leave the band, and the completion rate over
-perturbed inlists and held-out cases is no worse than the frozen engine's.
+perturbed inlists is no worse than the frozen engine's.
 
 **Canaries.** Work is judged first on a canary set of increasing difficulty:
 `star/timing`, `star/1.3M_ms_high_Z`, `star/1.5M_with_diffusion`,
 `star/16M_predictive_mix`, `star/c13_pocket`, `star/20M_z2m2_high_rotation`,
 late-burning windows of the core-collapse cases, and
-`binary/evolve_both_stars`, plus a rotating held-out set of other cases.
+`binary/evolve_both_stars`. To guard against tuning to these stars, the mass
+and composition of cases that run are varied.
 
 **Departures.** Every behaviour that differs from MESA 26.4.1 is recorded in
-the migration map with its evidence and approved by the project lead in
-per-phase batches. Temporary experiment flags exist during development
+the migration map with its kind (`physics` or `numerics`) and its evidence, and
+approved by the project lead in per-phase batches. A physics departure needs a
+physics argument; being close to MESA is no evidence for it. Temporary experiment flags exist during development
 only; none is live at a release tag.
 
 **Optional v0.2.x preview.** Before v0.3.0, a v0.2.x release may ship the
-`spyres` engine on the canary cases as the opt-in physics setting
+`spyres` engine on the canary cases as the opt-in engine setting
 `spyres-preview`. The default stays `mesa-26.4.1` until v0.3.0.
 
 ## Run settings from v0.3.0
@@ -227,10 +350,13 @@ with the reason for any automatic choice (`#804`, `#2207`):
 
 | Setting | Choices | Default before v0.3.0 | Default from v0.3.0 |
 | :-- | :-- | :-- | :-- |
-| Physics | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash and build fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
+| Engine | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash, build and small correctness fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
 | Arithmetic | `exact` (correctly rounded, bit-identical on all machines; the `v0.3.0` name for today's `strict` mode, neither renamed yet) or `fast` (platform arithmetic, validated against `exact` within tolerances stated for each release) | `exact` (`strict` today) | `fast` |
 | Backend | `rust`, `jax`, or `auto` | `rust` | `auto` |
-| Speed preset (`spyres` engine) | `full`, `balanced`, `fast`, `sketch`; each maps to an accuracy and a fidelity value, both recorded and settable separately by experts | not available | `full` |
+| Speed preset (`spyres` engine) | `full`, `balanced`, `approximate`, `sketch`; each maps to an accuracy and a fidelity value, both recorded and settable separately by experts | not available | `full` |
+
+The `Engine` setting is written `engine` from v0.3.0. The configuration files of
+v0.2.0 write it `run.physics`; that key changes with the schema (`#2207`).
 
 `auto` never changes the physics. It chooses JAX only when the configuration
 benefits (derivatives or batches of models) and JAX supports every feature
