@@ -158,6 +158,13 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/ci/test_lab_round_plan.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+provenance = "Plan step of the hosted lab round: every part present, chains in order, unknown names refused (#2205)."
+
+[[tests]]
 path = "tests/unit/test_ci_merge_baseline.py"
 language = "python"
 module = "tooling"
