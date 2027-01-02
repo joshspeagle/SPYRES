@@ -570,11 +570,6 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
-        if let Some(c) = &self.mixing.composer {
-            if c.trigger_skips(state, dt)? {
-                return Ok(());
-            }
-        }
         if self.diffusion.is_none() {
             return <ConvectiveMixing as Transport<P>>::split_step(
                 &mut self.mixing,
@@ -584,6 +579,11 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 dt,
                 work,
             );
+        }
+        if let Some(c) = &self.mixing.composer {
+            if c.trigger_skips(state, dt)? {
+                return Ok(());
+            }
         }
         self.mixing.choose_burn_scheme(state, products, dt);
         let mut formed = self.mixing.form::<P>(state, derived, dt, work)?;

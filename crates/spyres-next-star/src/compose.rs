@@ -3798,11 +3798,12 @@ impl Composer {
         Ok(())
     }
 
-    /// Whether the transport pass of `state` over `dt` (s) is a second pass
-    /// that the swing trigger does not run. It is then marked skipped
+    /// Whether the transport pass of `state` over `dt` (s) is a later pass
+    /// that does not run (`!t.go` when `response`, `mismatch_gate`, or
+    /// `pass_trigger` is active). It is then marked skipped
     /// ([`Composer::take_skipped`]), and the transport must leave
-    /// everything as the first pass did: the mixing it would form again
-    /// (convective boundaries, face coefficients) sets the next mesh.
+    /// everything as the last solved pass did: `edge`, convective boundaries,
+    /// face coefficients, and rotation's half step.
     ///
     /// # Errors
     ///
@@ -3812,7 +3813,11 @@ impl Composer {
         state: &State,
         dt: f64,
     ) -> Result<bool, EngineError> {
-        if self.pass_trigger.is_none() || !self.later_pass(state, dt) {
+        if (self.response.is_none()
+            && self.mismatch_gate.is_none()
+            && self.pass_trigger.is_none())
+            || !self.later_pass(state, dt)
+        {
             return Ok(false);
         }
         let mut t = self
@@ -3824,7 +3829,13 @@ impl Composer {
         }
         t.skipped = true;
         if let Ok(mut se) = self.split_error.lock() {
-            *se = 0.0; // no splitting estimate for a skipped pass
+            // The gate and swing trigger have no splitting estimate for a
+            // skipped pass; keep `t.estimate` for the response corrector.
+            *se = if self.response.is_some() {
+                t.estimate
+            } else {
+                0.0
+            };
         }
         self.safeguards.record(|s| s.response_skipped += 1);
         Ok(true)
@@ -6383,6 +6394,140 @@ mod tests {
             e.after_structure::<Exact>(&mut trial).expect("sweep 1");
             assert_eq!(e.response_try.lock().expect("lock").go, edge);
         }
+    }
+
+    #[test]
+    fn trigger_skips_later_pass_when_burn_row_converged_without_pass_trigger() {
+        let dt = 1.0e5;
+        let trial = zone(1.0e13, &[1.0e-2], &[comp(0.7)]);
+        let mut c = composer();
+        c.corrector = true;
+        c.pass_trigger = None;
+        c.response = Some(ResponseCorrector {
+            second_pass_above: f64::INFINITY,
+            reject_est_above: f64::INFINITY,
+            reject_clip_above: f64::INFINITY,
+            regrow_factor: 0.0,
+            ..ResponseCorrector::default()
+        });
+        c.burn_row_compose = true;
+        *c.passes.lock().expect("lock") =
+            Some((trial.age, dt, Vec::new(), Vec::new(), 1));
+        {
+            let mut t = c.response_try.lock().expect("lock");
+            t.go = true;
+            t.estimate = 2.5e-4;
+        }
+        assert!(
+            !c.trigger_skips(&trial, dt).expect("go=true runs"),
+            "go=true must not skip"
+        );
+        assert!(!c.take_skipped());
+
+        // Once converged (go=false) with pass_trigger=None, later passes skip
+        // and preserve response's t.estimate.
+        c.response_try.lock().expect("lock").go = false;
+        assert!(
+            c.trigger_skips(&trial, dt).expect("go=false skips"),
+            "converged later pass without pass_trigger must skip"
+        );
+        assert!(c.take_skipped());
+        assert_eq!(*c.split_error.lock().expect("lock"), 2.5e-4);
+        assert_eq!(c.safeguards.tally().response_skipped, 1);
+
+        // With mismatch_gate only (response=None, pass_trigger=None), a
+        // converged later pass also skips and zeros split_error.
+        let mut g = composer();
+        g.corrector = true;
+        g.pass_trigger = None;
+        g.response = None;
+        g.mismatch_gate = Some(1.0e-3);
+        *g.passes.lock().expect("lock") =
+            Some((trial.age, dt, Vec::new(), Vec::new(), 1));
+        {
+            let mut t = g.response_try.lock().expect("lock");
+            t.go = false;
+            t.estimate = 9.0e-4;
+        }
+        assert!(g.trigger_skips(&trial, dt).expect("gate skip"));
+        assert!(g.take_skipped());
+        assert_eq!(*g.split_error.lock().expect("lock"), 0.0);
+        assert_eq!(g.safeguards.tally().response_skipped, 1);
+
+        // Verify through `ConvectiveMixing::split_step` with an `EdgeMem`
+        // seeded at pass 2's solved edge mass: a skipped later pass must NOT
+        // enter `form()` (which would error on unwired `species`/EOS or
+        // overwrite `edge.now.m1`), and `on_accept()` must persist pass 2's
+        // solved `m1`.
+        let mut ce = composer();
+        ce.corrector = true;
+        ce.pass_trigger = None;
+        ce.response = Some(ResponseCorrector {
+            second_pass_above: f64::INFINITY,
+            reject_est_above: f64::INFINITY,
+            reject_clip_above: f64::INFINITY,
+            regrow_factor: 0.0,
+            ..ResponseCorrector::default()
+        });
+        ce.burn_row_compose = true;
+        let last_solved_m1 = 3.525_406e35_f64;
+        *ce.passes.lock().expect("lock") =
+            Some((trial.age, dt, Vec::new(), Vec::new(), 1));
+        ce.response_try.lock().expect("lock").go = false;
+
+        let mut edge = crate::edge::EdgeMem::default();
+        let mut w = Writer::default();
+        w.tag(false); // past = None
+        w.tag(true); // now = Some
+        w.num(trial.age)
+            .num(dt)
+            .vec(&[0.5, 0.5])
+            .num(3.525_181e35)
+            .count(2)
+            .num(last_solved_m1)
+            .num(0.144)
+            .vec(&[1.0, 0.0])
+            .vec(&[-1.0, 1.0])
+            .count(0)
+            .count(0);
+        let mut r = Reader::new(&w.0);
+        edge.restore(&mut r).expect("seed edge.now");
+
+        let conv = crate::mlt::Convection {
+            alpha: 2.0,
+            criterion: crate::mlt::Criterion::Schwarzschild,
+            schwarzschild_small_d_limit: None,
+            henyey_y: crate::mlt::HENYEY_Y,
+            henyey_nu: crate::mlt::HENYEY_NU,
+            option: crate::mlt::MltOption::Henyey,
+            zeta_form: crate::mlt::ZetaForm::Identity,
+        };
+        let mut mix = crate::mixing::ConvectiveMixing::new(conv);
+        mix.composer = Some(ce);
+        mix.edge = Some(edge);
+        let mut st = trial.clone();
+        let d = spyres_next_engine::state::Derived::default();
+        let mut work = CostCounters::default();
+        <crate::mixing::ConvectiveMixing as spyres_next_engine::transport::Transport<Exact>>::split_step(
+            &mut mix,
+            &mut st,
+            &d,
+            &spyres_next_engine::products::StepProducts::default(),
+            dt,
+            &mut work,
+        )
+        .expect("skipped later pass must return early before form()");
+        assert!(
+            <crate::mixing::ConvectiveMixing as spyres_next_engine::transport::Transport<Exact>>::skip_structure(&mut mix),
+            "skip_structure must report skipped pass"
+        );
+        <crate::mixing::ConvectiveMixing as spyres_next_engine::recipe::Component>::on_accept(&mut mix, &st);
+        let accepted_m = mix
+            .edge
+            .as_ref()
+            .and_then(crate::edge::EdgeMem::core_mass_mid)
+            .expect("accepted past edge mass");
+        assert_eq!(accepted_m.to_bits(), last_solved_m1.to_bits());
     }
 
     #[test]

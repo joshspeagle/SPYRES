@@ -2130,6 +2130,11 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
+        if let Some(c) = &self.composer {
+            if c.trigger_skips(state, dt)? {
+                return Ok(());
+            }
+        }
         self.choose_burn_scheme(state, products, dt);
         let mut formed = self.form::<P>(state, derived, dt, work)?;
         if let Some((mean_d_mix, _mean_d_rot)) =
