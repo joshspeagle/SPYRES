@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 import unittest
+import unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / ".github" / "lab-round" / "manifest.json"
@@ -22,6 +23,26 @@ import lab_round_runner as lrr  # noqa: E402
 
 class TestLabRoundPlan(unittest.TestCase):
     """Verify matrix planning over all 138 parts and 106 cases."""
+
+    def test_run_makes_relative_paths_absolute(self) -> None:
+        argv = ["run", "--group-id", "g", "--parts", "p"]
+        for name in (
+            "manifest",
+            "bins-dir",
+            "repl-root",
+            "mesa-dir",
+            "data-dir",
+            "cache-dir",
+            "out-dir",
+        ):
+            argv += [f"--{name}", f"some/{name}"]
+        with unittest.mock.patch.object(lrr, "cmd_run", return_value=0) as run:
+            self.assertEqual(lrr.main(argv), 0)
+        args = run.call_args.args[0]
+        self.assertEqual(args.repl_root, pathlib.Path.cwd() / "some/repl-root")
+        for value in vars(args).values():
+            if isinstance(value, pathlib.Path):
+                self.assertTrue(value.is_absolute(), value)
 
     def test_all_covers_138_parts_106_cases_and_marks_not_counted(self) -> None:
         entries = lrr.load_manifest(MANIFEST)
