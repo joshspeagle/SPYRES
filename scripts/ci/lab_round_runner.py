@@ -749,6 +749,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "plan":
         return cmd_plan(args)
     if args.cmd == "run":
+        # Each part runs in its own work directory, so a relative path
+        # would not be found there.
+        for name, value in vars(args).items():
+            if isinstance(value, pathlib.Path):
+                setattr(args, name, value.resolve())
         return cmd_run(args)
     raise AssertionError(f"Unhandled subcommand: {args.cmd}")
 
