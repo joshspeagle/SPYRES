@@ -2691,9 +2691,12 @@ impl Composer {
                     }
                 }
                 let eps_fac = self.net.network().output_factors()[0];
-                let eps_bind: Option<Vec<f64>> = if self.burn_row_compose {
+                let (eps_bind, eps_neu_lin): (
+                    Option<Vec<f64>>,
+                    Option<Vec<f64>>,
+                ) = if self.burn_row_compose {
                     if eps_fac == 0.0 {
-                        Some(vec![0.0; nz])
+                        (Some(vec![0.0; nz]), None)
                     } else {
                         if self.q_per_mol.len() != n {
                             return Err(err(
@@ -2716,16 +2719,26 @@ impl Composer {
                             &step,
                             &alone,
                         )?;
+                        let mut en = rate_eps_neu_lin(
+                            n,
+                            &m.eps,
+                            &m.d_eps_neu_dy,
+                            &step,
+                            &alone,
+                        )?;
                         #[allow(clippy::float_cmp)]
                         if eps_fac != 1.0 {
                             for v in &mut eb {
                                 *v *= eps_fac;
                             }
+                            for v in &mut en {
+                                *v *= eps_fac;
+                            }
                         }
-                        Some(eb)
+                        (Some(eb), Some(en))
                     }
                 } else {
-                    None
+                    (None, None)
                 };
                 let share = match (prev, eps_bind.as_deref()) {
                     (Some((w, _)), Some(eb)) if self.bdf2_fuel_heat => {
@@ -2883,6 +2896,7 @@ impl Composer {
                         &ln_rho,
                         &ln_t,
                         eps_bind.as_deref(),
+                        eps_neu_lin.as_deref(),
                         &alone,
                         share,
                     )?;
@@ -3565,6 +3579,7 @@ impl Composer {
         ln_rho: &[f64],
         ln_t: &[f64],
         eps_bind_in: Option<&[f64]>,
+        eps_neu_in: Option<&[f64]>,
         alone: &[bool],
         share: Option<Vec<f64>>,
     ) -> Result<(), EngineError> {
@@ -3597,7 +3612,15 @@ impl Composer {
                          heat"
                         .into())
                 })?;
-                let eps_neu: Vec<f64> = (0..nz).map(|k| m.eps[k][3]).collect();
+                // Include the linearized `d_eps_neu_dy * step` correction so
+                // `burn_row_eps_neu` matches `rate_eps_bind` (`#2475`).
+                let eps_neu: Vec<f64> = eps_neu_in
+                    .ok_or_else(|| {
+                        err("STAR_BURN_ROW=compose: missing step-corrected \
+                             neutrino rate"
+                            .into())
+                    })?
+                    .to_vec();
                 let mut diff = 0.0_f64;
                 let mut cells = 0_usize;
                 for k in 0..nz {
@@ -4719,6 +4742,46 @@ pub(crate) fn rate_eps_bind(
                 0.0
             };
             b_rate - (eps_neu[k][3] + neu_corr)
+        })
+        .collect())
+}
+
+/// Step-corrected neutrino loss rate (`erg g^-1 s^-1`) matching
+/// [`rate_eps_bind`]: `eps_neu[k][3] + sum_j d_eps_neu_dy[k, j] * step[k, j]`
+/// on jointly burning cells, `eps_neu[k][3]` on `alone` cells (`#2475`).
+pub(crate) fn rate_eps_neu_lin(
+    n: usize,
+    eps_neu: &[[f64; 4]],
+    d_eps_neu_dy: &[f64],
+    step: &[f64],
+    alone: &[bool],
+) -> Result<Vec<f64>, EngineError> {
+    let nz = alone.len();
+    if eps_neu.len() != nz || step.len() != nz * n {
+        return Err(err(format!(
+            "rate_eps_neu_lin: eps_neu/step len {}/{} != {nz}/{}",
+            eps_neu.len(),
+            step.len(),
+            nz * n
+        )));
+    }
+    if !d_eps_neu_dy.is_empty() && d_eps_neu_dy.len() != nz * n {
+        return Err(err(format!(
+            "rate_eps_neu_lin: d_eps_neu_dy len {} != {} (or empty)",
+            d_eps_neu_dy.len(),
+            nz * n
+        )));
+    }
+    let has_dneu = !d_eps_neu_dy.is_empty();
+    Ok((0..nz)
+        .map(|k| {
+            if alone[k] || !has_dneu {
+                return eps_neu[k][3];
+            }
+            let off = k * n;
+            let neu_corr: f64 =
+                (0..n).map(|j| d_eps_neu_dy[off + j] * step[off + j]).sum();
+            eps_neu[k][3] + neu_corr
         })
         .collect())
 }
@@ -7310,6 +7373,36 @@ mod tests {
             };
             assert_eq!(bind[k].to_bits(), expected.to_bits(), "zone {k}");
         }
+    }
+
+    #[test]
+    fn rate_eps_neu_lin_applies_step_correction_matching_rate_eps_bind() {
+        let n = 2usize;
+        let q = [1.0e18_f64, 2.0e18];
+        let dydt = [0.0_f64; 4];
+        let jac = [0.0_f64; 8];
+        let step = [0.25_f64, -0.5, 1.0, 2.0];
+        let eps_neu = [[0.0, 0.0, 0.0, 1.0e10], [0.0, 0.0, 0.0, 3.0e10]];
+        let d_eps_neu_dy = [-4.0e10_f64, 2.0e10, 5.0e10, 6.0e10];
+        let alone = [false, true];
+        let en = rate_eps_neu_lin(n, &eps_neu, &d_eps_neu_dy, &step, &alone)
+            .unwrap();
+        let eb = rate_eps_bind(
+            n,
+            &q,
+            &dydt,
+            &jac,
+            &eps_neu,
+            &d_eps_neu_dy,
+            &step,
+            &alone,
+        )
+        .unwrap();
+        // Zone 0: 1e10 + (-4e10*0.25 + 2e10*-0.5) = -1e10 (differs from raw 1e10!).
+        assert_eq!(en[0].to_bits(), (-1.0e10_f64).to_bits());
+        assert_eq!(eb[0].to_bits(), (-en[0]).to_bits());
+        // Zone 1 (`alone`): raw eps_neu unchanged.
+        assert_eq!(en[1].to_bits(), (3.0e10_f64).to_bits());
     }
 
     #[test]
