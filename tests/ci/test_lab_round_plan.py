@@ -19,10 +19,11 @@ TABLE = SCRIPTS / "lab_round_table.py"
 
 sys.path.insert(0, str(SCRIPTS))
 import lab_round_runner as lrr  # noqa: E402
+import lab_round_table as lrt  # noqa: E402
 
 
 class TestLabRoundPlan(unittest.TestCase):
-    """Verify matrix planning over all 138 parts and 106 cases."""
+    """Verify planning of default parts, optional chains and the full list."""
 
     def test_run_makes_relative_paths_absolute(self) -> None:
         argv = ["run", "--group-id", "g", "--parts", "p"]
@@ -44,9 +45,9 @@ class TestLabRoundPlan(unittest.TestCase):
             if isinstance(value, pathlib.Path):
                 self.assertTrue(value.is_absolute(), value)
 
-    def test_all_covers_138_parts_106_cases_and_marks_not_counted(self) -> None:
+    def test_all_covers_143_parts_106_cases_incl_pisn_p1_to_p7(self) -> None:
         entries = lrr.load_manifest(MANIFEST)
-        self.assertEqual(len(entries), 138)
+        self.assertEqual(len(entries), 219)
         cases = {str(e["case"]) for e in entries}
         self.assertEqual(len(cases), 106)
 
@@ -60,10 +61,16 @@ class TestLabRoundPlan(unittest.TestCase):
         )
 
         groups = lrr.resolve_selected_groups(entries, "all")
-        self.assertEqual(len(groups), 109)
+        self.assertEqual(len(groups), 108)
         flat = [p for g in groups for p in g["parts"]]
-        self.assertEqual(len(flat), 138)
-        self.assertEqual(set(flat), {str(e["run_id"]) for e in entries})
+        self.assertEqual(len(flat), 143)
+
+        # pisn p1..p7 must be ONE 7-part chain in every whole round `all`.
+        pisn_g = [
+            g for g in groups if any(p.startswith("pisn") for p in g["parts"])
+        ]
+        self.assertEqual(len(pisn_g), 1)
+        self.assertEqual(len(pisn_g[0]["parts"]), 7)
 
         seen_gids: set[str] = set()
         for g in groups:
@@ -72,7 +79,71 @@ class TestLabRoundPlan(unittest.TestCase):
             self.assertNotIn(gid, seen_gids)
             seen_gids.add(gid)
             self.assertGreaterEqual(int(g["timeout_minutes"]), 15)
-            self.assertLessEqual(int(g["timeout_minutes"]), 180)
+            self.assertLessEqual(int(g["timeout_minutes"]), 350)
+
+    def test_optional_and_all_plus_optional_presets_are_one_job_per_case(
+        self,
+    ) -> None:
+        entries = lrr.load_manifest(MANIFEST)
+
+        opt_groups = lrr.resolve_selected_groups(entries, "optional")
+        self.assertEqual(len(opt_groups), 42)
+        self.assertEqual(sum(len(g["parts"]) for g in opt_groups), 134)
+        # 1.4M_ms_op_mono branching p1 -> p2, p3 must sit in ONE job in order.
+        op_g = [
+            g for g in opt_groups if g["group_id"].startswith("1.4M_ms_op_mono")
+        ]
+        self.assertEqual(len(op_g), 1)
+        self.assertEqual(len(op_g[0]["parts"]), 3)
+        self.assertEqual(
+            op_g[0]["parts"][0], "1.4M_ms_op_mono_p1_1.4M_ms_initial_model"
+        )
+        self.assertEqual(op_g[0]["parts"][1], "1.4M_ms_op_mono")
+        self.assertEqual(
+            op_g[0]["parts"][2], "1.4M_ms_op_mono_p3_1.4M_ms_op_mono_alt"
+        )
+
+        fast_groups = lrr.resolve_selected_groups(entries, "optional_fast")
+        self.assertEqual(len(fast_groups), 39)
+
+        full_groups = lrr.resolve_selected_groups(entries, "all+optional")
+        self.assertEqual(
+            len(full_groups), 107
+        )  # 106 cases + 7M_prems_to_AGB_half
+        self.assertEqual(sum(len(g["parts"]) for g in full_groups), 219)
+
+    def test_parse_mesa_mod_and_compare_extracts_mass_L_Teff_and_center_x(
+        self,
+    ) -> None:
+        import tempfile
+
+        mod_text = "\n".join(
+            [
+                "! synthetic MESA .mod fixture",
+                "  36 -- model for mesa/star",
+                "  M/Msun      1.3000000000000000D+00",
+                "  model_number 165",
+                "  star_age    2.0865000933931500D+07",
+                "  n_shells    2",
+                "  Teff        6.0066965669723486D+03",
+                "  lnd lnT lnR L dq h1 he4 c12 o16",
+                "  1 -16.1 8.7 25.2 7.6004817658860837D+33 1.0D-12 0.64D0 0.32D0 6.89D-3 1.88D-2",  # noqa: E501
+                "  2  4.0 16.5 18.4 2.1805605291454077D+28 7.8D-08 6.39542260D-01 3.20149533D-01 5.28D-3 1.87D-2",  # noqa: E501
+                "  previous model",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as td:
+            p = pathlib.Path(td) / "sample.mod"
+            p.write_text(mod_text, encoding="utf-8")
+            m = lrt.parse_mesa_mod(p)
+        self.assertAlmostEqual(m["star_mass"], 1.3, places=12)
+        self.assertAlmostEqual(m["log_Teff"], 3.7786357, places=5)
+        self.assertGreater(m["log_L"], 0.29)
+        self.assertAlmostEqual(m["center_h1"], 0.63954226, places=6)
+        self.assertAlmostEqual(m["center_he4"], 0.32014953, places=6)
+        cmp = lrt.compare_end_vs_mesa_mod(m, m)
+        self.assertEqual(cmp["diff_star_mass"], 0.0)
+        self.assertEqual(cmp["max_center_x_abs_diff"], 0.0)
 
     def test_every_chain_is_in_one_group_and_in_dependency_order(self) -> None:
         entries = lrr.load_manifest(MANIFEST)
@@ -89,10 +160,12 @@ class TestLabRoundPlan(unittest.TestCase):
                 owner[pid] = str(g["group_id"])
                 pos[pid] = idx
 
-        self.assertEqual(chain_count, 15)
+        self.assertEqual(chain_count, 16)
         for pid, entry in by_id.items():
+            if not entry.get("in_default_all", True):
+                continue
             parent = entry.get("depends_on")
-            if parent is not None:
+            if parent is not None and parent in owner:
                 self.assertEqual(owner[pid], owner[str(parent)])
                 self.assertLess(pos[str(parent)], pos[pid])
 

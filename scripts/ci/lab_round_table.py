@@ -24,6 +24,115 @@ from typing import Any
 
 csv.field_size_limit(10**9)
 
+L_SUN_ERG_S = 3.828e33
+SIGMA_SB = 5.670374419e-5
+FOUR_PI = 12.566370614359172
+CENTER_ISOS = ("h1", "he4", "c12", "o16", "ne20", "si28", "fe56")
+
+
+def parse_mesa_mod(path: pathlib.Path | None) -> dict[str, float]:
+    """Extract M/Msun, log_L, log_Teff, and center abundances from MESA .mod."""
+    if path is None or not path.is_file():
+        return {}
+    lines = path.read_text(errors="replace").splitlines()
+    hdr: dict[str, str] = {}
+    col_names: list[str] = []
+    first_row: list[str] = []
+    last_row: list[str] = []
+    in_table = False
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("!"):
+            continue
+        if s.startswith("previous model"):
+            break
+        if not in_table:
+            if s.startswith("lnd") and "lnT" in s and "dq" in s:
+                col_names = s.split()
+                in_table = True
+                continue
+            parts = s.split()
+            if len(parts) >= 2 and parts[0] in (
+                "M/Msun",
+                "model_number",
+                "star_age",
+                "n_shells",
+                "Teff",
+            ):
+                hdr[parts[0]] = parts[1]
+        else:
+            toks = s.split()
+            if toks and toks[0].isdigit() and len(toks) == len(col_names) + 1:
+                if not first_row:
+                    first_row = toks[1:]
+                last_row = toks[1:]
+
+    def pf(raw: str | None) -> float | None:
+        if not raw:
+            return None
+        try:
+            return float(raw.replace("D", "e").replace("d", "e"))
+        except ValueError:
+            return None
+
+    out: dict[str, float] = {}
+    mass = pf(hdr.get("M/Msun"))
+    if mass is not None:
+        out["star_mass"] = mass
+    age = pf(hdr.get("star_age"))
+    if age is not None:
+        out["star_age"] = age
+    if col_names and first_row:
+        surf = dict(zip(col_names, first_row, strict=True))
+        lum = pf(surf.get("L"))
+        if lum is not None and lum > 0.0:
+            out["log_L"] = math.log10(lum / L_SUN_ERG_S)
+        teff = pf(hdr.get("Teff"))
+        if teff is not None and teff > 0.0:
+            out["log_Teff"] = math.log10(teff)
+        else:
+            lnr = pf(surf.get("lnR"))
+            if lum is not None and lum > 0.0 and lnr is not None:
+                r = math.exp(lnr)
+                t_eff = (lum / (FOUR_PI * r * r * SIGMA_SB)) ** 0.25
+                if t_eff > 0.0:
+                    out["log_Teff"] = math.log10(t_eff)
+    if col_names and last_row:
+        ctr = dict(zip(col_names, last_row, strict=True))
+        for iso in CENTER_ISOS:
+            v = pf(ctr.get(iso))
+            if v is not None:
+                out[f"center_{iso}"] = v
+    return out
+
+
+def compare_end_vs_mesa_mod(
+    ours: dict[str, float], mesa_mod: dict[str, float]
+) -> dict[str, Any]:
+    """Compare end model (mass, log_L, log_Teff, center abundances) vs MESA .mod."""  # noqa: E501
+    res: dict[str, Any] = {}
+    for k in ("star_mass", "log_L", "log_Teff"):
+        ov, mv = ours.get(k), mesa_mod.get(k)
+        res[f"our_{k}"] = ov
+        res[f"mesa_{k}"] = mv
+        res[f"diff_{k}"] = (
+            (ov - mv) if (ov is not None and mv is not None) else None
+        )
+    ab_diffs: list[str] = []
+    max_ab_diff: float | None = None
+    for iso in CENTER_ISOS:
+        k = f"center_{iso}"
+        ov, mv = ours.get(k), mesa_mod.get(k)
+        if ov is not None and mv is not None:
+            d = ov - mv
+            if max_ab_diff is None or abs(d) > max_ab_diff:
+                max_ab_diff = abs(d)
+            if abs(mv) >= 1e-4 or abs(ov) >= 1e-4:
+                ab_diffs.append(f"{iso}:{ov:.4f}/{mv:.4f}({d:+.4f})")
+    res["max_center_x_abs_diff"] = max_ab_diff
+    res["center_x_summary"] = "; ".join(ab_diffs) if ab_diffs else "-"
+    return res
+
 # Stage-specific history paths inside `<histories_dir>/runs`.
 MESA_STAGE_OVERRIDE: dict[str, str | None] = {
     "make_o_ne_wd_p1": (
@@ -272,6 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--manifest", type=pathlib.Path, required=True)
     ap.add_argument("--artifacts-dir", type=pathlib.Path, required=True)
     ap.add_argument("--mesa-runs-dir", type=pathlib.Path, required=True)
+    ap.add_argument("--mesa-dir", type=pathlib.Path, default=None)
     ap.add_argument("--out-dir", type=pathlib.Path, required=True)
     ap.add_argument("--engine-commit", default="unknown")
     ap.add_argument("--ref2-dir", type=pathlib.Path, default=None)
@@ -327,8 +437,10 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     out_rows: list[dict[str, Any]] = []
+    mod_cmp_rows: list[dict[str, Any]] = []
     for e in sorted(
-        entries, key=lambda x: (x["runner"], x["case"], x["run_id"])
+        entries,
+        key=lambda x: (x["runner"], x["case"], int(x.get("part_idx", 0)), x["run_id"]),  # noqa: E501
     ):
         rid = str(e["run_id"])
         case = str(e["case"])
@@ -446,6 +558,36 @@ def main(argv: list[str] | None = None) -> int:
         pct = lin_rel_pct(metric, val, vm)
         pm2 = lin_rel_pct(metric, val, vm2) if vm2 is not None else None
         scored = scores_map.get(rid, "unscored")
+        # Optional/checkpoint end-model comparison against MESA's stored .mod
+        cmp_mod_name = e.get("compare_mod")
+        if args.mesa_dir is not None and cmp_mod_name and rec_opt is not None:
+            cmp_path = (
+                args.mesa_dir
+                / str(e.get("suite", "star"))
+                / "test_suite"
+                / case
+                / str(cmp_mod_name)
+            )
+            mesa_mod = parse_mesa_mod(cmp_path)
+            if mesa_mod:
+                ours_end: dict[str, float] = {}
+                ours_end.update(rec_opt.get("end") or {})
+                ours_end.update(rec_opt.get("end_mod") or {})
+                mc = compare_end_vs_mesa_mod(ours_end, mesa_mod)
+                mod_cmp_rows.append(
+                    {
+                        "case": case,
+                        "run_id": rid,
+                        "compare_mod": cmp_mod_name,
+                        "start_source_used": rec_opt.get(
+                            "start_source_used", start_model
+                        ),
+                        "fallback_reason": rec_opt.get("fallback_reason", ""),
+                        "rc": rc,
+                        "stop": own_stop,
+                        **mc,
+                    }
+                )
         out_rows.append(
             {
                 "case": case,
@@ -604,6 +746,34 @@ def main(argv: list[str] | None = None) -> int:
         tsv_lines.append("\t".join(str(r[c]) for c in cols))
     out_tsv.write_text("\n".join(tsv_lines) + "\n", encoding="utf-8")
 
+    if mod_cmp_rows:
+        mod_cols = (
+            "case",
+            "run_id",
+            "compare_mod",
+            "start_source_used",
+            "fallback_reason",
+            "rc",
+            "our_star_mass",
+            "mesa_star_mass",
+            "diff_star_mass",
+            "our_log_L",
+            "mesa_log_L",
+            "diff_log_L",
+            "our_log_Teff",
+            "mesa_log_Teff",
+            "diff_log_Teff",
+            "max_center_x_abs_diff",
+            "center_x_summary",
+            "stop",
+        )
+        m_lines = ["\t".join(mod_cols)]
+        for mr in mod_cmp_rows:
+            m_lines.append("\t".join(str(mr.get(c, "")) for c in mod_cols))
+        (args.out_dir / "end_model_vs_mesa_mod.tsv").write_text(
+            "\n".join(m_lines) + "\n", encoding="utf-8"
+        )
+
     md_lines = [
         f"## Hosted Lab Round (`{args.engine_commit[:9]}`)",
         "",
@@ -666,6 +836,26 @@ def main(argv: list[str] | None = None) -> int:
             f"{fmt(r['val'])} | {fmt(r['vm'])} | {fp(r['pct'])} | "
             f"{r['scored']} |"
         )
+    if mod_cmp_rows:
+        md_lines.extend(
+            [
+                "",
+                "### End Model vs MESA Stored `.mod` (`mass`, `log_L`, `log_Teff`, center abundances)",  # noqa: E501
+                "",
+                "| case | part | start_used | rc | dM | dlog_L | dlog_Teff | max|dX_c| | center X (ours/MESA) |",  # noqa: E501
+                "| :-- | :-- | :-- | --: | --: | --: | --: | --: | :-- |",
+            ]
+        )
+        for mr in mod_cmp_rows:
+            md_lines.append(
+                f"| `{mr['case']}` | `{mr['run_id']}` | "
+                f"{mr['start_source_used']} | {mr['rc']} | "
+                f"{fmt(mr['diff_star_mass'])} | {fmt(mr['diff_log_L'])} | "
+                f"{fmt(mr['diff_log_Teff'])} | "
+                f"{fmt(mr['max_center_x_abs_diff'])} | "
+                f"{mr['center_x_summary']} |"
+            )
+
     out_md.write_text("\n".join(md_lines) + "\n", encoding="utf-8")
     print(
         f"CLOSING_TABLE parts={have}/{len(manifest)} "
