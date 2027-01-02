@@ -624,7 +624,157 @@ pub struct Formed {
     pub held_first_pass: bool,
 }
 
+/// Inputs needed to compute `[convective, gradr > grada]` faces for a start
+/// state before step 1 remesh ([`compute_mesa_faces_with`]).
+pub(crate) struct StartFaceInputs<'a> {
+    pub conv: Convection,
+    pub cgrav_rule: Option<&'a crate::cgrav::Cgrav>,
+    pub ledoux:
+        Option<(&'a Arc<spyres_next_eos::FastEos>, crate::ledoux::Smoothing)>,
+    pub ledoux_unavailable: Option<&'a str>,
+    pub calculate_brunt_b: bool,
+    pub rotation: Option<&'a crate::rotation::StructureRotation>,
+    pub t_tau_gradr: Option<&'a crate::photosphere::TTauGradr>,
+    pub no_mixing_faces: &'a [i8],
+}
+
+/// Computes `[convective, gradr > grada]` (`nz` entries, face 0
+/// `[false, false]`) for `state` and its EOS/opacity `derived`, matching
+/// [`ConvectiveMixing::form`] without mutating mixing state or running
+/// mixing-table/diffusion side effects.
+///
+/// # Errors
+/// Propagates `cgrav`, Ledoux, rotation, `t_tau_gradr`, or MLT face errors.
+pub(crate) fn compute_mesa_faces_with<P: MathPolicy>(
+    state: &State,
+    derived: &Derived,
+    inp: &StartFaceInputs<'_>,
+) -> Result<Vec<[bool; 2]>, EngineError> {
+    let nz = state.n_zones();
+    if nz < 2 {
+        return Ok(vec![[false, false]; nz]);
+    }
+    let mix_err = |message: String| EngineError::Component {
+        component: "star-convective-mixing",
+        message,
+    };
+    if !inp.no_mixing_faces.is_empty() && inp.no_mixing_faces.len() != nz {
+        return Err(mix_err(format!(
+            "the no-mixing mask has {} faces, the state {nz}",
+            inp.no_mixing_faces.len()
+        )));
+    }
+    let cgrav_face = match inp.cgrav_rule {
+        None => Vec::new(),
+        Some(rule) => rule
+            .evaluate(state, &derived.eos.ln_p.val)
+            .map_err(mix_err)?,
+    };
+    let glc = match (&inp.conv.criterion, inp.ledoux, inp.calculate_brunt_b) {
+        (Criterion::Schwarzschild, None, _)
+        | (Criterion::Ledoux(_), _, false) => Vec::new(),
+        (Criterion::Ledoux(_), Some((eos, smoothing)), true) => {
+            crate::ledoux_term::composition_term_cgrav::<P>(
+                state,
+                derived,
+                eos,
+                (smoothing, &cgrav_face),
+            )
+            .map_err(mix_err)?
+        }
+        (Criterion::Ledoux(_), None, true) => {
+            return Err(mix_err(format!(
+                "the Ledoux criterion needs its composition term{}",
+                inp.ledoux_unavailable
+                    .map_or_else(String::new, |e| format!(": {e}"))
+            )));
+        }
+        (Criterion::Schwarzschild, Some(_), _) => {
+            return Err(mix_err(
+                "a Ledoux composition term under the Schwarzschild criterion"
+                    .into(),
+            ));
+        }
+    };
+    let mut gradr_face =
+        crate::rotation::gradr_factors::<P>(inp.rotation, state)
+            .map_err(mix_err)?;
+    if let Some(tg) = inp.t_tau_gradr {
+        let (relation, tau_factor) = tg.now();
+        let g = crate::photosphere::phot_profile::<P>(
+            state,
+            &derived.kap.kap.val,
+            relation,
+            (tau_factor, tg.tau_base),
+            true,
+        )
+        .map_err(mix_err)?
+        .gradr;
+        if gradr_face.is_empty() {
+            gradr_face = g;
+        } else {
+            for (a, b) in gradr_face.iter_mut().zip(&g) {
+                *a *= b;
+            }
+        }
+    }
+    // Under `MltOption::Tdc`, empty `steps` evaluates Cox at every face,
+    // giving the start state's `grad_rad` and convective class without
+    // requiring prior-step TDC speeds.
+    let prof = face_profile_cgrav::<P>(
+        state,
+        derived,
+        inp.conv,
+        &glc,
+        Vec::new(),
+        (&gradr_face, inp.no_mixing_faces, &[], &cgrav_face),
+    )?;
+    let grada = &derived.eos.grad_ad.val;
+    if grada.len() != nz {
+        return Err(mix_err(format!(
+            "EOS grad_ad has {} entries for {nz} zones",
+            grada.len()
+        )));
+    }
+    Ok((0..nz)
+        .map(|k| {
+            [
+                k > 0 && prof[k].2 == MixClass::Convective,
+                k > 0 && prof[k].1.grad_rad.val() > grada[k],
+            ]
+        })
+        .collect())
+}
+
 impl ConvectiveMixing {
+    /// Computes `[convective, gradr > grada]` (`nz` entries, face 0
+    /// `[false, false]`) for `state` and its EOS/opacity `derived`, matching
+    /// [`Self::form`] without mutating `self` or running mixing-table side
+    /// effects. Used to seed [`Self::mesa_faces`] on a start model before the
+    /// first remesh (matching MESA's `set_vars` / `do_mix_info` on model
+    /// load).
+    ///
+    /// # Errors
+    /// Propagates `cgrav`, Ledoux, rotation, `t_tau_gradr`, or MLT face
+    /// errors.
+    pub fn compute_mesa_faces<P: MathPolicy>(
+        &self,
+        state: &State,
+        derived: &Derived,
+    ) -> Result<Vec<[bool; 2]>, EngineError> {
+        let inp = StartFaceInputs {
+            conv: self.conv,
+            cgrav_rule: self.cgrav_rule.as_ref(),
+            ledoux: self.ledoux.as_ref().map(|l| (&l.eos, l.smoothing)),
+            ledoux_unavailable: self.ledoux_unavailable.as_deref(),
+            calculate_brunt_b: self.calculate_brunt_b,
+            rotation: self.rotation.as_ref(),
+            t_tau_gradr: self.t_tau_gradr.as_ref(),
+            no_mixing_faces: &self.no_mixing_faces,
+        };
+        compute_mesa_faces_with::<P>(state, derived, &inp)
+    }
+
     /// MESA's convective premixing of the trial `state` (microphysics
     /// `derived`, step `dt`), when it is on: the faces start classed with
     /// the composition term of `state` itself (MESA's `set_vars` before

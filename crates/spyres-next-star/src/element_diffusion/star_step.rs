@@ -272,14 +272,19 @@ fn region(
 }
 
 /// MESA's face limit coefficients over faces `lo + 1..=hi`
-/// (`get_limit_coeffs`, `diffusion_procs.f90`): the last face with a
-/// positive coefficient and the coefficients (entry `k - lo`).
+/// (`get_limit_coeffs`, `diffusion_procs.f90:985-1039`): the last cell
+/// `k_max` with positive diffusion above the cutoff and the face
+/// coefficients (entry `k - lo`, truncated to `k_max - lo + 1`), combining
+/// plasma coupling `gam`, temperature `t`, and each cell's frozen phase
+/// fraction `phase` (`lim = gamma_term * T_term * (1 - phase[k])`) via
+/// MESA's cosine blend `0.5 * (1 - cospi(lim))`.
 fn limit_coeffs(
     s: &DiffusionSetup,
     lo: usize,
     hi: usize,
     gam: &[f64],
     t: &[f64],
+    phase: &[f64],
 ) -> Result<(usize, Vec<f64>), String> {
     let (g_on, g_off) = s.gamma_full;
     let (t_on, t_off) = s.t_full;
@@ -302,18 +307,39 @@ fn limit_coeffs(
         } else {
             (t_off - tm) / (t_off - t_on)
         };
-        let lim = g_term * t_term;
+        let ph = phase[k];
+        if !gam[k].is_finite()
+            || !gam[k - 1].is_finite()
+            || !t[k].is_finite()
+            || !t[k - 1].is_finite()
+            || !ph.is_finite()
+        {
+            return Err(format!(
+                "diffusion limit_coeffs: non-finite input at face {k} \
+                 (gam=({:e},{:e}), t=({:e},{:e}), phase={ph:e})",
+                gam[k - 1],
+                gam[k],
+                t[k - 1],
+                t[k]
+            ));
+        }
+        let lim = g_term * t_term * (1.0 - ph);
+        if !lim.is_finite() {
+            return Err(format!(
+                "diffusion limit_coeffs: non-finite limit at face {k} \
+                 (g_term={g_term:e}, t_term={t_term:e}, phase={ph:e})"
+            ));
+        }
         if lim <= 0.0 {
+            out[k - lo] = 0.0;
             k_max = k - 1;
         } else if lim >= 1.0 {
             out[k - lo] = 1.0;
         } else {
-            return Err(format!(
-                "face {k} is between the full-on and full-off limits of diffusion \
-                 (coefficient {lim}), where MESA blends with a cosine the engine does not have"
-            ));
+            out[k - lo] = 0.5 * (1.0 - spyres_math::cospi(lim));
         }
     }
+    out.truncate(k_max - lo + 1);
     Ok((k_max, out))
 }
 
@@ -347,10 +373,10 @@ impl std::error::Error for DiffuseError {}
 /// # Errors
 ///
 /// When the region has exactly two cells (too few for MESA's smoothing
-/// of the typical charges; MESA does not check), a face needs a blended
-/// limit, the EOS fails, or the operator does not finish. Empty,
-/// inverted, or single-cell regions (`hi <= lo`) skip cleanly, matching
-/// MESA's `if (n <= 1) return` (`diffusion.f90:246-254`).
+/// of the typical charges; MESA does not check), the EOS fails, an input
+/// to `limit_coeffs` is non-finite, or the operator does not finish.
+/// Empty, inverted, or single-cell regions (`hi <= lo`) skip cleanly,
+/// matching MESA's `if (n <= 1) return` (`diffusion.f90:246-254`).
 // `dlnp_dm`, `dlnt_dm`: the operator's own field names.
 #[allow(
     clippy::too_many_lines,
@@ -497,20 +523,15 @@ pub fn diffuse_with_op_mono<M: MathPolicy>(
             * M::pow(4.0 / 3.0 * PI * AVO * rho[k] * zbar / abar[k], 1.0 / 3.0)
             / (BOLTZM * t[k]);
     }
-    let (hi, limit) =
-        limit_coeffs(s, lo, hi0, &gam, &t).map_err(DiffuseError::Other)?;
-    if hi < hi0 {
-        return Err(DiffuseError::Other(format!(
-            "diffusion's limit coefficients end the region at cell {hi} above {hi0}, \
-             which the engine does not handle yet"
-        )));
-    }
-    let n = hi - lo + 1;
-    // EOS for eta and free_e over the region's cells.
+    // EOS for eta, free_e, and frozen phase fraction over the candidate
+    // region `lo..=hi0` (start-of-step pre-solve state, matching MESA's
+    // `evolve.f90:626,634-636`, `micro.f90:485`, `diffusion.f90:241-248`).
     let t_eos = std::time::Instant::now();
-    let mut eta = vec![0.0; n];
-    let mut free_e = vec![0.0; n];
-    for k in lo..=hi {
+    let n0 = hi0 - lo + 1;
+    let mut eta = vec![0.0; n0];
+    let mut free_e = vec![0.0; n0];
+    let mut phase = vec![0.0; nz];
+    for k in lo..=hi0 {
         let x = &xa[k * ns..(k + 1) * ns];
         let z = eos
             .eval_zone(state.ln_rho[k], state.ln_t[k], x, k)
@@ -527,8 +548,27 @@ pub fn diffuse_with_op_mono<M: MathPolicy>(
         );
         eta[k - lo] = side.eta[0];
         free_e[k - lo] = M::exp(side.lnfree_e[0]);
+        phase[k] = z.res[spyres_eos::I_PHASE];
     }
     let eos_s = t_eos.elapsed().as_secs_f64();
+    let (hi, limit) = limit_coeffs(s, lo, hi0, &gam, &t, &phase)
+        .map_err(DiffuseError::Other)?;
+    // If `limit_coeffs` truncates the region above a convective core boundary,
+    // the column ends at the diffusion cutoff face rather than the core.
+    let merge_bottom = merge_bottom && hi == hi0;
+    if !check_region(lo, hi).map_err(DiffuseError::Other)? {
+        return Ok(DiffusionCall {
+            region: Some((lo, hi)),
+            stepped: None,
+            eos_s,
+            wall_s: t_call.elapsed().as_secs_f64(),
+            eps_wd_sedimentation: Vec::new(),
+            core_e_over_amu_g: None,
+        });
+    }
+    let n = hi - lo + 1;
+    eta.truncate(n);
+    free_e.truncate(n);
     // Classes.
     let class = class_map(species_a, &s.class_a_max, nc, s.full_net);
     let class_z: Vec<usize> = rep
@@ -1738,5 +1778,395 @@ mod tests {
             .fold(0.0_f64, f64::max);
         assert!(max_diff <= 1.0e-15, "max_diff={max_diff:e}");
         eprintln!("TEST3 positive_cell max_abs_diff={max_diff:.3e}");
+    }
+
+    fn test_diffusion_setup(
+        gamma_full: (f64, f64),
+        t_full: (f64, f64),
+    ) -> super::DiffusionSetup {
+        use super::{DiffusionSetup, FaceControls, StepControls};
+        DiffusionSetup {
+            class_rep: Vec::new(),
+            full_net: false,
+            class_a_max: Vec::new(),
+            d_mix_ignore: 1.0e99,
+            dt_limit: 0.0,
+            t_full,
+            gamma_full,
+            min_t_at_surface: 0.0,
+            min_dq_ratio_at_surface: 0.0,
+            min_dq_at_surface: 0.0,
+            nsmooth_charge: 0,
+            face: FaceControls::mesa_default(3),
+            step: StepControls::default_controls(),
+            heating: false,
+            sedimentation: None,
+            ad_dm_full_on: -1.0,
+            ad_dm_full_off: -1.0,
+            ad_boost_factor: 0.0,
+            upwind_abs_v_limit: 1.0e99,
+            radaccel: None,
+        }
+    }
+
+    /// Verifies MESA `get_limit_coeffs` (`diffusion_procs.f90:985-1039`):
+    /// `lim = gamma_term * T_term * (1 - phase)` with cosine blend
+    /// `0.5 * (1 - cospi(lim))`, cutoff truncation `k_max`, all-frozen skip,
+    /// and loud failure on non-finite phase.
+    #[test]
+    fn limit_coeffs_phase_gamma_t_and_cosine_blend_match_mesa() {
+        use super::limit_coeffs;
+
+        let setup = test_diffusion_setup((1.0e99, 1.0e99), (1.0e3, 1.0e3));
+        let gam = vec![50.0; 7];
+        let t = vec![1.0e7; 7];
+        let phase = [0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0];
+
+        let (k_max, lim) =
+            limit_coeffs(&setup, 0, 6, &gam, &t, &phase).expect("limit_coeffs");
+        assert_eq!(k_max, 4, "frozen cells 5..=6 must truncate k_max to 4");
+        assert_eq!(lim.len(), 5);
+        assert!((lim[1] - 1.0).abs() <= 1.0e-15);
+        let want_q = 0.5 * (1.0 + 0.5_f64.sqrt());
+        let want_3q = 0.5 * (1.0 - 0.5_f64.sqrt());
+        assert!(
+            (lim[2] - want_q).abs() <= 1.0e-15,
+            "phase=0.25: got {}, want {want_q}",
+            lim[2]
+        );
+        assert!(
+            (lim[3] - 0.5).abs() <= 1.0e-15,
+            "phase=0.5: got {}, want 0.5",
+            lim[3]
+        );
+        assert!(
+            (lim[4] - want_3q).abs() <= 1.0e-15,
+            "phase=0.75: got {}, want {want_3q}",
+            lim[4]
+        );
+
+        // Combined gamma_term (0.5) * T_term (0.5) * (1 - 0) = 0.25 -> cosine blend.
+        let setup_gt = test_diffusion_setup((100.0, 200.0), (2.0e6, 1.0e6));
+        let gam_gt = [50.0, 150.0, 250.0, 50.0];
+        let t_gt = [3.0e6, 1.5e6, 3.0e6, 3.0e6];
+        let phase_gt = [0.0; 4];
+        let (k_gt, lim_gt) =
+            limit_coeffs(&setup_gt, 0, 3, &gam_gt, &t_gt, &phase_gt)
+                .expect("gamma*T blend");
+        assert_eq!(k_gt, 1, "gamma >= g_off at face 2 cuts k_max to 1");
+        assert!((lim_gt[1] - want_3q).abs() <= 1.0e-15);
+
+        // All-frozen column truncates to `k_max == lo`, skipping cleanly.
+        let all_solid = [1.0; 7];
+        let (k_solid, lim_solid) =
+            limit_coeffs(&setup, 2, 6, &gam, &t, &all_solid)
+                .expect("all solid");
+        assert_eq!(k_solid, 2);
+        assert_eq!(lim_solid, vec![0.0]);
+        assert_eq!(check_region(2, k_solid), Ok(false));
+
+        // Non-finite phase fails loudly.
+        let bad_phase = [0.0, 0.0, f64::NAN, 0.0];
+        assert!(
+            limit_coeffs(&setup, 0, 3, &gam[..4], &t[..4], &bad_phase).is_err()
+        );
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn wd_column(
+        n: usize,
+        limit_coeff: Vec<f64>,
+        dt: f64,
+    ) -> (Column, Vec<f64>) {
+        use super::{AMU, M_ELECTRON};
+        let nc = 3;
+        let dm = vec![1.0e30_f64; n];
+        let mut dm_bar = vec![0.0_f64; n];
+        let mut alfa = vec![1.0_f64; n];
+        let mut xm = vec![0.0_f64; n];
+        for k in 1..n {
+            dm_bar[k] = 0.5 * (dm[k - 1] + dm[k]);
+            alfa[k] = dm[k - 1] / (dm[k] + dm[k - 1]);
+            xm[k] = xm[k - 1] + dm[k - 1];
+        }
+        let r_face: Vec<f64> = (0..n)
+            .map(|k| 8.0e8 - 3.0e8 * (k as f64) / ((n - 1).max(1) as f64))
+            .collect();
+        let r_mid: Vec<f64> = (0..n)
+            .map(|k| {
+                let r_in = if k + 1 < n {
+                    r_face[k + 1]
+                } else {
+                    0.9 * r_face[k]
+                };
+                0.5 * (r_face[k] + r_in)
+            })
+            .collect();
+        let rho = vec![1.0e5_f64; n];
+        let t = vec![1.0e7_f64; n];
+        let grav = vec![1.0e8_f64; n];
+        let mut dlnp_dm = vec![0.0_f64; n];
+        let mut dlnrho_dm = vec![0.0_f64; n];
+        for k in 1..n {
+            let area = 4.0 * PI * r_face[k] * r_face[k];
+            dlnp_dm[k] = -grav[k] / (area * 1.0e22);
+            dlnrho_dm[k] = 0.6 * dlnp_dm[k];
+        }
+        let charge: Vec<f64> =
+            (0..n).flat_map(|_| [6.0_f64, 8.0, 10.0]).collect();
+        let x: Vec<f64> = (0..n)
+            .flat_map(|k| {
+                let f = (k as f64) / ((n - 1).max(1) as f64);
+                let c12 = 0.45 - 0.10 * f;
+                let ne22 = 0.02 + 0.01 * f;
+                let o16 = 1.0 - c12 - ne22;
+                [c12, o16, ne22]
+            })
+            .collect();
+        let col = Column {
+            a: vec![12.0, 16.0, 22.0, M_ELECTRON / AMU],
+            dm,
+            dm_bar,
+            alfa,
+            t,
+            rho,
+            eta: vec![20.0; n],
+            gam: vec![50.0; n],
+            r_face,
+            r_mid,
+            dlnp_dm,
+            dlnt_dm: vec![0.0; n],
+            dlnrho_dm,
+            grav,
+            limit_coeff,
+            xm,
+            charge,
+            star_dt: dt,
+            ad_dm_full_on: -1.0,
+            ad_dm_full_off: -1.0,
+            ad_boost_factor: 0.0,
+            upwind_abs_v_limit: 1.0e99,
+            rad_accel: Vec::new(),
+        };
+        assert_eq!(x.len(), n * nc);
+        (col, x)
+    }
+
+    /// Exact physics checks on the diffusion face operator (`#2486`):
+    /// (a) frozen layer (`phase = 1`): exact zero velocity, diffusion matrix,
+    ///     and species flux across the face;
+    /// (b) halfway frozen (`phase = 0.5`): exact `0.5x` velocity, diffusion
+    ///     matrix, and species flux across the face;
+    /// (c) quarter frozen (`phase = 0.25`): exact `0.5 * (1 - cospi(0.75))`
+    ///     cosine-blend scaling.
+    #[test]
+    fn frozen_face_has_zero_flow_and_halfway_phase_has_exact_half_flow() {
+        use std::sync::Arc;
+
+        use spyres_next_num::Exact;
+
+        use super::{limit_coeffs, FaceControls, Paquette};
+        use crate::element_diffusion::operator::face_coefficients;
+
+        let n = 6_usize;
+        let face_k = 3_usize;
+        let dt = 1.0e12_f64;
+        let setup = test_diffusion_setup((1.0e99, 1.0e99), (1.0e3, 1.0e3));
+        let gam = vec![50.0; n];
+        let t = vec![1.0e7; n];
+        let ctl = Arc::new(FaceControls {
+            v_max: 1.0e10,
+            vlimit: 0.0,
+            ..FaceControls::mesa_default(3)
+        });
+        let pairs = Paquette::<Exact>::new();
+
+        let eval_flux = |phase_k: f64| -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+            let mut phase = vec![0.0_f64; n];
+            phase[face_k] = phase_k;
+            let (k_max, mut lim) =
+                limit_coeffs(&setup, 0, n - 1, &gam, &t, &phase)
+                    .expect("limit_coeffs");
+            if k_max < n - 1 {
+                lim.resize(n, 0.0);
+            }
+            let (col, x) = wd_column(n, lim, dt);
+            let col = Arc::new(col);
+            let fc = face_coefficients::<Exact, Paquette<Exact>>(
+                &col, &x, &ctl, &pairs,
+            )
+            .expect("face_coefficients");
+            let lin = assemble(&col, &fc, &x);
+            let (v, sig) = fc.parts();
+            (
+                v[face_k * 3..(face_k + 1) * 3].to_vec(),
+                sig[face_k * 9..(face_k + 1) * 9].to_vec(),
+                lin.flux(&x, face_k),
+            )
+        };
+
+        let (vel_full, sig_full, flux_full) = eval_flux(0.0);
+        let flux_scale =
+            flux_full.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+        assert!(flux_scale > 0.0, "expected non-zero liquid diffusive flux");
+
+        // (a) Frozen layer (`phase = 1.0`): exact zero flow.
+        let (vel_solid, sig_solid, flux_solid) = eval_flux(1.0);
+        assert!(
+            vel_solid.iter().all(|&v| v == 0.0)
+                && sig_solid.iter().all(|&s| s == 0.0)
+                && flux_solid.iter().all(|&f| f == 0.0),
+            "frozen face must carry exact zero flow: v={vel_solid:?} f={flux_solid:?}"
+        );
+
+        // (b) Halfway (`phase = 0.5`): exact 0.5x flow.
+        let (vel_half, sig_half, flux_half) = eval_flux(0.5);
+        for i in 0..3 {
+            let err_vel = (vel_half[i] - 0.5 * vel_full[i]).abs()
+                / vel_full[i].abs().max(1.0e-30);
+            let err_flux =
+                (flux_half[i] - 0.5 * flux_full[i]).abs() / flux_scale;
+            assert!(
+                err_vel <= 1.0e-14 && err_flux <= 1.0e-14,
+                "class {i} phase=0.5 not 0.5x: err_vel={err_vel:e} err_flux={err_flux:e}"
+            );
+        }
+        for m in 0..9 {
+            let err_sigma = (sig_half[m] - 0.5 * sig_full[m]).abs()
+                / sig_full[m].abs().max(1.0e-30);
+            assert!(
+                err_sigma <= 1.0e-14,
+                "sigma[{m}] phase=0.5 err={err_sigma:e}"
+            );
+        }
+
+        // (c) Cosine blend at `phase = 0.25` (`lim = 0.75`).
+        let w = 0.5 * (1.0 - spyres_math::cospi(0.75));
+        let (_, _, flux_q) = eval_flux(0.25);
+        for i in 0..3 {
+            let err_flux = (flux_q[i] - w * flux_full[i]).abs() / flux_scale;
+            assert!(
+                err_flux <= 1.0e-14,
+                "class {i} phase=0.25 cosine blend err={err_flux:e}"
+            );
+        }
+    }
+
+    fn truncate_column(c: &Column, n: usize, limit_coeff: Vec<f64>) -> Column {
+        let nc = c.a.len() - 1;
+        Column {
+            a: c.a.clone(),
+            dm: c.dm[..n].to_vec(),
+            dm_bar: c.dm_bar[..n].to_vec(),
+            alfa: c.alfa[..n].to_vec(),
+            t: c.t[..n].to_vec(),
+            rho: c.rho[..n].to_vec(),
+            eta: c.eta[..n].to_vec(),
+            gam: c.gam[..n].to_vec(),
+            r_face: c.r_face[..n].to_vec(),
+            r_mid: c.r_mid[..n].to_vec(),
+            dlnp_dm: c.dlnp_dm[..n].to_vec(),
+            dlnt_dm: c.dlnt_dm[..n].to_vec(),
+            dlnrho_dm: c.dlnrho_dm[..n].to_vec(),
+            grav: c.grav[..n].to_vec(),
+            limit_coeff,
+            xm: c.xm[..n].to_vec(),
+            charge: c.charge[..n * nc].to_vec(),
+            star_dt: c.star_dt,
+            ad_dm_full_on: c.ad_dm_full_on,
+            ad_dm_full_off: c.ad_dm_full_off,
+            ad_boost_factor: c.ad_boost_factor,
+            upwind_abs_v_limit: c.upwind_abs_v_limit,
+            rad_accel: Vec::new(),
+        }
+    }
+
+    /// Full multi-zone step with a crystallizing core (`phase = 0` liquid
+    /// envelope, `0.25 / 0.5 / 0.75` transition, `1.0` frozen core):
+    /// verifies `limit_coeffs` truncation (`hi < hi0`), zero composition
+    /// change in frozen core cells, active diffusion in liquid/blended cells,
+    /// per-element mass conservation `<= 1e-12`, and per-cell `sum X = 1`
+    /// `<= 1e-12`.
+    #[test]
+    fn phase_truncated_column_freezes_solid_core_and_conserves_every_element_to_1e_minus_12(
+    ) {
+        use std::sync::Arc;
+
+        use spyres_next_num::Exact;
+
+        use super::{
+            limit_coeffs, set_new_xa_conserving, step, FaceControls, Paquette,
+            StepControls,
+        };
+
+        let (nz, ns, dt) = (10_usize, 3_usize, 1.0e13_f64);
+        let setup = test_diffusion_setup((1.0e99, 1.0e99), (1.0e3, 1.0e3));
+        let gam = vec![50.0; nz];
+        let t = vec![1.0e7; nz];
+        let phase = [0.0, 0.0, 0.0, 0.0, 0.0, 0.25, 0.5, 0.75, 1.0, 1.0];
+
+        let (hi, limit) = limit_coeffs(&setup, 0, nz - 1, &gam, &t, &phase)
+            .expect("limit_coeffs");
+        assert_eq!(hi, 7);
+        assert_eq!(limit.len(), 8);
+
+        let (full_col, xa0) = wd_column(nz, vec![1.0; nz], dt);
+        let dm_full = full_col.dm.clone();
+        let m0 = class_masses(&dm_full, &xa0, ns);
+        let n = hi + 1;
+        let col = Arc::new(truncate_column(&full_col, n, limit));
+        let ctl = Arc::new(FaceControls {
+            v_max: 1.0e10,
+            vlimit: 0.0,
+            ..FaceControls::mesa_default(ns)
+        });
+        let mut x = xa0[..n * ns].to_vec();
+        step::<Exact, Paquette<Exact>>(
+            &col,
+            &mut x,
+            dt,
+            &ctl,
+            &Paquette::<Exact>::new(),
+            &StepControls::default_controls(),
+        )
+        .expect("phase-truncated diffusion step");
+
+        let mut xa1 = xa0.clone();
+        set_new_xa_conserving(0, hi, ns, ns, &[0, 1, 2], &col.dm, &x, &mut xa1)
+            .expect("conserving writeback");
+
+        // Frozen core cells `8..=9` must stay bit-for-bit untouched.
+        for k in (hi + 1)..nz {
+            for j in 0..ns {
+                assert_eq!(
+                    xa1[k * ns + j].to_bits(),
+                    xa0[k * ns + j].to_bits(),
+                    "frozen cell {k} species {j} changed"
+                );
+            }
+        }
+        // Liquid/blended cells must have diffused noticeably.
+        let max_dx = xa1[..n * ns]
+            .iter()
+            .zip(&xa0[..n * ns])
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_dx > 1.0e-7,
+            "expected measurable diffusion in liquid cells, max_dx={max_dx:e}"
+        );
+        // Full-star per-element mass conservation `<= 1e-12` and per-cell `sum X = 1`.
+        let m1 = class_masses(&dm_full, &xa1, ns);
+        for j in 0..ns {
+            let rel = (m1[j] - m0[j]).abs() / m0[j];
+            assert!(
+                rel <= 1.0e-12,
+                "species {j} full-star rel mass err {rel:e}"
+            );
+        }
+        for k in 0..nz {
+            let sum_x: f64 = (0..ns).map(|j| xa1[k * ns + j]).sum();
+            assert!((sum_x - 1.0).abs() <= 1.0e-12, "cell {k} sum_x={sum_x}");
+        }
     }
 }

@@ -1116,6 +1116,25 @@ pub fn relax_live<P: MathPolicy>(
     let out_dt = out.final_state.dt;
     let mut final_state =
         driver.pending.state.take().unwrap_or(out.final_state);
+    // If an end-of-relax remesh (`run.rs:8629`) or op finish edit changed
+    // `nz` without a following mixing solve, clear any stale shared face
+    // tables so the next relax starts cleanly instead of failing a length
+    // check (`prems_relax.rs:170`).
+    let final_nz = final_state.n_zones();
+    if let Some(mf) = &cfg.mesa_faces {
+        if let Ok(mut v) = mf.0.lock() {
+            if !v.is_empty() && v.len() != final_nz {
+                v.clear();
+            }
+        }
+    }
+    if let Some(mx) = &cfg.mixed_faces {
+        if let Ok(mut v) = mx.0.lock() {
+            if !v.is_empty() && v.len() != final_nz + 1 {
+                v.clear();
+            }
+        }
+    }
     if ctl.restore_at_end {
         final_state.age = age;
         final_state.model_number = model;

@@ -7,7 +7,7 @@ use spyres_next_star::hooks::{
 };
 
 use spyres_next_num::{Exact, MathPolicy};
-use spyres_next_star::consts::{L_SUN, M_SUN, R_SUN};
+use spyres_next_star::consts::{L_SUN, M_SUN, R_SUN, YEAR};
 use spyres_next_star::physics::face_masses;
 
 use crate::CaseValues;
@@ -446,6 +446,19 @@ pub struct CburnInward {
     pub ign_co_core_mass: f64,
     /// `flame_mass` (g).
     pub flame_mass: f64,
+    /// Age (`yr`) at first carbon ignition (`-1.0` before ignition).
+    pub ign_age_yr: f64,
+    /// Age (`yr`) when flame reached `< 0.5 * ign_mass` (`-1.0` before stop).
+    pub half_age_yr: f64,
+}
+
+/// Domain-safe base-10 log matching `math_lib_crmath.f90:146-161`
+/// (`log10(max(1e-99, x))`, `-99.0` for non-finite inputs).
+fn safe_log10(x: f64) -> f64 {
+    if !x.is_finite() {
+        return -99.0;
+    }
+    <Exact as MathPolicy>::log10(x.max(1.0e-99))
 }
 
 const CBURN_INWARD: Declaration = Declaration {
@@ -453,20 +466,16 @@ const CBURN_INWARD: Declaration = Declaration {
         "f6e6a02db96374ca6c723f84c48240b7a6d374a2ab95f913399863d81e64f664",
     controls: &[ControlDecl {
         name: "x_integer_ctrl(1)",
-        usage: ControlUse::Hook("finish_step"),
+        usage: ControlUse::Hook(
+            "finish_step, extra_history_columns, after_evolve",
+        ),
         reads: "src/run_star_extras.f90:90, 194, 266, 282",
     }],
     redo_or_retry: &[],
     redo: &[],
     other_hooks: &[],
-    not_written: &[
-        "history columns ign_mass, log(ign_den), ign_co_core_mass, \
-         flame_mass (src/run_star_extras.f90:122-150)",
-        "the ignition record in the photo, for a restart \
-         (src/run_star_extras.f90:257-287)",
-        "end-of-run testhub values ign_mass, log(ign_den), ign_co_core_mass \
-         (src/run_star_extras.f90:80-107)",
-    ],
+    not_written: &["the ignition record in the photo, for a restart \
+         (src/run_star_extras.f90:257-287)"],
 };
 
 impl CburnInward {
@@ -479,6 +488,8 @@ impl CburnInward {
             ign_density: -1.0,
             ign_co_core_mass: -1.0,
             flame_mass: -1.0,
+            ign_age_yr: -1.0,
+            half_age_yr: -1.0,
         }
     }
 
@@ -577,16 +588,62 @@ impl StarHooks for CburnInward {
         let eps_nuc = &view.net.eps_nuc.val;
         let neu = &view.derived.neu.eps_neu.val;
         let sp = view.species;
+        let was_unignited = self.ign_mass < 0.0;
         let stop = self.step(&m, &rho, co, |k| {
             has_ignited(co, m[k], eps_nuc[k] - neu[k], |n| {
                 sp.index(n).map(|j| s.x.get(j, k))
             })
         })?;
+        let age_yr = s.age / YEAR;
+        if was_unignited && self.ign_mass >= 0.0 {
+            self.ign_age_yr = age_yr;
+        }
+        if stop && self.half_age_yr < 0.0 {
+            self.half_age_yr = age_yr;
+        }
         Ok(if stop {
             StepAction::Terminate("flame reached half way".into())
         } else {
             StepAction::Continue
         })
+    }
+
+    fn extra_history_columns(&self) -> Vec<(&'static str, f64)> {
+        if self.part != 2 {
+            return Vec::new();
+        }
+        vec![
+            ("ign_mass", self.ign_mass / M_SUN),
+            ("log(ign_den)", safe_log10(self.ign_density)),
+            ("ign_co_core_mass", self.ign_co_core_mass),
+            ("flame_mass", self.flame_mass / M_SUN),
+        ]
+    }
+
+    fn after_evolve(
+        &mut self,
+        _view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        if self.part != 2 {
+            return Ok(None);
+        }
+        let mut values = vec![
+            ("ign_mass", self.ign_mass / M_SUN),
+            ("ign_log_density", safe_log10(self.ign_density)),
+            ("ign_co_core_mass", self.ign_co_core_mass),
+            ("flame_mass", self.flame_mass / M_SUN),
+        ];
+        if self.ign_age_yr >= 0.0 && self.half_age_yr >= self.ign_age_yr {
+            values.push((
+                "ign_to_half_flame_yr",
+                self.half_age_yr - self.ign_age_yr,
+            ));
+        }
+        Ok(Some(Ending {
+            values,
+            lines: Vec::new(),
+            verdict: CheckVerdict::None,
+        }))
     }
 }
 
@@ -967,6 +1024,9 @@ pub(crate) fn for_case(
                     }
                     Some(_) => real(values, "fe_core_infall_limit")?,
                 };
+            let split_part = (case == "split_burn_big_net")
+                .then(|| int(values, "x_integer_ctrl(1)"))
+                .transpose()?;
             crate::alpha::HydrogenAlpha::for_case(
                 case,
                 [
@@ -976,10 +1036,13 @@ pub(crate) fn for_case(
                 ],
             )
             .map(|h| {
-                Box::new(
-                    h.with_custom_mass_change(custom_mdot)
-                        .with_fe_core_check(part, fe_core_infall_limit),
-                ) as Box<dyn StarHooks>
+                let mut h = h
+                    .with_custom_mass_change(custom_mdot)
+                    .with_fe_core_check(part, fe_core_infall_limit);
+                if let Some(sp) = split_part {
+                    h = h.with_split_part(sp);
+                }
+                Box::new(h) as Box<dyn StarHooks>
             })
         }
         "make_o_ne_wd" => Some(Box::new(InertPartStop {
@@ -1192,5 +1255,72 @@ mod nova_tests {
         assert!(!e.test(1e4));
         assert_eq!(e.num_bursts, 0);
         assert!(!e.test(1e3));
+    }
+}
+
+#[cfg(test)]
+mod cburn_inward_output_tests {
+    use super::CburnInward;
+    use spyres_next_engine::state::State;
+    use spyres_next_star::consts::M_SUN;
+    use spyres_next_star::hooks::{EndView, StarHooks};
+    use spyres_next_star::report::{Report, ReportControls};
+    use spyres_next_star::species::Species;
+
+    #[test]
+    fn cburn_inward_emits_exact_history_and_ending_names() {
+        let mut h = CburnInward::new(2);
+        let pre = h.extra_history_columns();
+        let names: Vec<&str> = pre.iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            names,
+            vec!["ign_mass", "log(ign_den)", "ign_co_core_mass", "flame_mass"]
+        );
+        assert!((pre[1].1 - (-99.0)).abs() <= 1.0e-12);
+        assert!(CburnInward::new(1).extra_history_columns().is_empty());
+
+        let stop1 =
+            h.step(&[1.0 * M_SUN, 0.8 * M_SUN], &[1e6, 1e7], 1.2, |k| {
+                Ok(k == 1)
+            });
+        assert!(!stop1.unwrap());
+        h.ign_age_yr = 100.0;
+        let stop2 =
+            h.step(&[1.0 * M_SUN, 0.3 * M_SUN], &[1e6, 1e7], 1.2, |k| {
+                Ok(k == 1)
+            });
+        assert!(stop2.unwrap());
+        h.half_age_yr = 250.0;
+
+        let cols = h.extra_history_columns();
+        assert!((cols[0].1 - 0.8).abs() <= 1.0e-15);
+        assert!((cols[1].1 - 7.0).abs() <= 1.0e-12);
+        assert!((cols[2].1 - 1.2).abs() <= 1.0e-15);
+        assert!((cols[3].1 - 0.3).abs() <= 1.0e-15);
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let st = State::default();
+        let rep = Report::new(&st, &sp, &[], ReportControls::default());
+        let ev = EndView {
+            state: &st,
+            species: &sp,
+            report: &rep,
+            stop: "case hook: flame reached half way",
+            brunt_n2_comp: None,
+            end_diags: None,
+        };
+        let ending = h.after_evolve(&ev).unwrap().expect("part 2 ending");
+        assert_eq!(
+            ending.values.iter().map(|(k, _)| *k).collect::<Vec<_>>(),
+            vec![
+                "ign_mass",
+                "ign_log_density",
+                "ign_co_core_mass",
+                "flame_mass",
+                "ign_to_half_flame_yr",
+            ]
+        );
+        assert!((ending.values[1].1 - 7.0).abs() <= 1.0e-12);
+        assert!((ending.values[4].1 - 150.0).abs() <= 1.0e-15);
     }
 }

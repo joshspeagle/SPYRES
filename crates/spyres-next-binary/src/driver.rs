@@ -168,6 +168,12 @@ pub struct BinaryControls {
     /// Post-MS `varcontrol_target` (`varcontrol_post_ms`,
     /// default `-1.0`, parsed and carried).
     pub varcontrol_post_ms: f64,
+    /// Effective stellar `varcontrol_target` of `[star 1, star 2]`
+    /// (defaults to MESA's `[1e-3, 1e-3]`, `controls.defaults:9758`).
+    /// Used to refuse `varcontrol_{case_a,case_b,ms,post_ms} > 0` when they
+    /// differ from a live star's own target until dynamic per-phase
+    /// switching (`binary_timestep.f90:291-318`) is wired.
+    pub star_varcontrol_targets: [f64; 2],
     /// Convective tidal damping exponent (`tidal_reduction`, default `2.0`).
     pub tidal_reduction: f64,
     /// Apply magnetic braking to the accretor as well as the donor
@@ -294,6 +300,7 @@ impl Default for BinaryControls {
             varcontrol_case_b: -1.0,
             varcontrol_ms: -1.0,
             varcontrol_post_ms: -1.0,
+            star_varcontrol_targets: [1.0e-3, 1.0e-3],
             tidal_reduction: 2.0,
             include_accretor_mb: false,
             magnetic_braking_gamma: 3.0,
@@ -1107,6 +1114,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 "donor_index must be 0 or 1".to_owned(),
             ));
         }
+        check_binary_step_controls(&controls, 0)?;
         let m = [star_mass_g(star1.state()), star_mass_g(star2.state())];
         let r = [star_radius_cm(star1.state()), star_radius_cm(star2.state())];
         let mut state = BinaryState::from_period(m, r, period_s, eccentricity)?;
@@ -3133,6 +3141,7 @@ impl<E: Extras> PointMassDriver<E> {
                 "point-mass m2 must be finite and positive".to_owned(),
             ));
         }
+        check_point_mass_step_controls(&controls)?;
         controls.is_point_mass_companion = true;
         controls.donor_index = 0;
         let m1_g = star_mass_g(star1.state());
@@ -3398,12 +3407,7 @@ impl<E: Extras> PointMassDriver<E> {
         external_dt_cap: Option<f64>,
     ) -> Result<BinaryOutcome, BinaryDriverError> {
         let t0 = Instant::now();
-        if self.controls.use_tidal_deformation {
-            return Err(BinaryDriverError::Config(
-                "use_tidal_deformation is not yet wired into PointMassDriver"
-                    .to_owned(),
-            ));
-        }
+        check_point_mass_step_controls(&self.controls)?;
         let limits = &self.controls.jdot_mb_limits;
         let (qc1, qe1) = conv_core_and_env_q(
             self.star1.state(),
@@ -5142,6 +5146,199 @@ mod do_j_accretion_tests {
         assert!(super::check_binary_step_controls(&c, 0).is_err());
         assert!(super::check_binary_step_controls(&c, 1).is_ok());
     }
+
+    #[test]
+    fn binary_driver_refuses_silently_ignored_point_mass_and_explicit_controls()
+    {
+        // Default and two-star controls pass.
+        let base = BinaryControls::default();
+        assert!(super::check_binary_step_controls(&base, 0).is_ok());
+        assert!(super::check_binary_step_controls(&base, 1).is_ok());
+
+        // do_wind_mass_transfer_1 is wired only in PointMassDriver.
+        let mut c_wind = BinaryControls {
+            do_wind_mass_transfer_1: true,
+            ..BinaryControls::default()
+        };
+        let err = super::check_binary_step_controls(&c_wind, 0)
+            .expect_err("BinaryDriver must refuse do_wind_mass_transfer_1");
+        assert!(err.to_string().contains("do_wind_mass_transfer_1"), "{err}");
+        assert!(super::check_binary_step_controls(&c_wind, 1).is_err());
+        c_wind.do_wind_mass_transfer_1 = false;
+        assert!(super::check_binary_step_controls(&c_wind, 0).is_ok());
+
+        // Other point-mass-only controls must fail loudly on BinaryDriver.
+        let c_rad = BinaryControls {
+            use_radiation_corrected_transfer_rate: true,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_binary_step_controls(&c_rad, 0)
+            .expect_err("radiation corrected")
+            .to_string()
+            .contains("use_radiation_corrected_transfer_rate"));
+
+        let c_eta = BinaryControls {
+            use_this_for_mdot_edd_eta: 0.1,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_binary_step_controls(&c_eta, 0)
+            .expect_err("edd eta")
+            .to_string()
+            .contains("use_this_for_mdot_edd_eta"));
+
+        let c_edd = BinaryControls {
+            use_this_for_mdot_edd_msun_yr: 1.0e-8,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_binary_step_controls(&c_edd, 0)
+            .expect_err("edd mdot")
+            .to_string()
+            .contains("use_this_for_mdot_edd"));
+
+        let c_bh = BinaryControls {
+            initial_bh_spin: 0.5,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_binary_step_controls(&c_bh, 0)
+            .expect_err("bh spin")
+            .to_string()
+            .contains("initial_bh_spin"));
+
+        // Explicit RLOF mode (max_tries_to_achieve == 0) is PointMassDriver-only.
+        let mut c_exp = BinaryControls {
+            do_rlof: true,
+            ..BinaryControls::default()
+        };
+        c_exp.rlof.max_tries_to_achieve = 0;
+        assert!(super::check_binary_step_controls(&c_exp, 0)
+            .expect_err("explicit rlof")
+            .to_string()
+            .contains("max_tries_to_achieve"));
+        c_exp.ignore_rlof_flag = true;
+        assert!(super::check_binary_step_controls(&c_exp, 0).is_ok());
+
+        // varcontrol_{case_a,case_b,ms,post_ms} equal to the stars' own 1e-3
+        // target (as in double_bh) pass, while any differing positive value
+        // fails loudly.
+        let c_dbh = BinaryControls {
+            varcontrol_case_a: 1.0e-3,
+            varcontrol_case_b: 1.0e-3,
+            varcontrol_ms: 1.0e-3,
+            varcontrol_post_ms: 1.0e-3,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_binary_step_controls(&c_dbh, 0).is_ok());
+        for (label, mutate) in [
+            (
+                "varcontrol_case_a",
+                (|c: &mut BinaryControls| c.varcontrol_case_a = 4.0e-4)
+                    as fn(&mut BinaryControls),
+            ),
+            (
+                "varcontrol_case_b",
+                (|c: &mut BinaryControls| c.varcontrol_case_b = 5.0e-4)
+                    as fn(&mut BinaryControls),
+            ),
+            (
+                "varcontrol_ms",
+                (|c: &mut BinaryControls| c.varcontrol_ms = 4.0e-4)
+                    as fn(&mut BinaryControls),
+            ),
+            (
+                "varcontrol_post_ms",
+                (|c: &mut BinaryControls| c.varcontrol_post_ms = 5.0e-4)
+                    as fn(&mut BinaryControls),
+            ),
+        ] {
+            let mut c = BinaryControls::default();
+            mutate(&mut c);
+            let msg = super::check_binary_step_controls(&c, 0)
+                .expect_err(label)
+                .to_string();
+            assert!(msg.contains(label), "{msg}");
+        }
+        // Star-specific mismatch: star 1 target differs, star 2 matches ->
+        // refused when both live, allowed once star 1 is a point mass.
+        let c_mismatch = BinaryControls {
+            varcontrol_ms: 1.0e-3,
+            star_varcontrol_targets: [5.0e-4, 1.0e-3],
+            ..BinaryControls::default()
+        };
+        assert!(super::check_binary_step_controls(&c_mismatch, 0).is_err());
+        assert!(super::check_binary_step_controls(&c_mismatch, 1).is_ok());
+    }
+
+    #[test]
+    fn point_mass_driver_refuses_unsupported_two_star_and_explicit_controls() {
+        // wind_fed_bhhmxb-like and explicit-Ritter point-mass controls pass.
+        let mut pm_wind = BinaryControls {
+            do_wind_mass_transfer_1: true,
+            limit_retention_by_mdot_edd: true,
+            use_radiation_corrected_transfer_rate: true,
+            initial_bh_spin: 2.0,
+            do_rlof: true,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_point_mass_step_controls(&pm_wind).is_ok());
+        pm_wind.rlof.max_tries_to_achieve = 0;
+        pm_wind.rlof.mdot_scheme = crate::rlof::MdotScheme::Ritter;
+        assert!(super::check_point_mass_step_controls(&pm_wind).is_ok());
+
+        // use_tidal_deformation and do_initial_orbit_sync_2 must fail loudly.
+        let c_td = BinaryControls {
+            use_tidal_deformation: true,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_point_mass_step_controls(&c_td)
+            .expect_err("tidal def")
+            .to_string()
+            .contains("use_tidal_deformation"));
+
+        let c_sync2 = BinaryControls {
+            do_initial_orbit_sync_2: true,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_point_mass_step_controls(&c_sync2)
+            .expect_err("sync2")
+            .to_string()
+            .contains("do_initial_orbit_sync_2"));
+
+        // Explicit non-Ritter scheme must fail loudly on PointMassDriver.
+        for scheme in [
+            crate::rlof::MdotScheme::Kolb,
+            crate::rlof::MdotScheme::RocheLobe,
+            crate::rlof::MdotScheme::Contact,
+        ] {
+            let mut c = BinaryControls {
+                do_rlof: true,
+                ..BinaryControls::default()
+            };
+            c.rlof.max_tries_to_achieve = 0;
+            c.rlof.mdot_scheme = scheme;
+            assert!(super::check_point_mass_step_controls(&c)
+                .expect_err("explicit non-ritter")
+                .to_string()
+                .contains("Ritter"));
+        }
+
+        // varcontrol_* > 0 differing from star 1's target fails loudly.
+        let c_vc = BinaryControls {
+            varcontrol_case_a: 4.0e-4,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_point_mass_step_controls(&c_vc)
+            .expect_err("pm varcontrol_case_a")
+            .to_string()
+            .contains("varcontrol_case_a"));
+        let c_vc_same = BinaryControls {
+            varcontrol_case_a: 1.0e-3,
+            varcontrol_case_b: 1.0e-3,
+            varcontrol_ms: 1.0e-3,
+            varcontrol_post_ms: 1.0e-3,
+            ..BinaryControls::default()
+        };
+        assert!(super::check_point_mass_step_controls(&c_vc_same).is_ok());
+    }
 }
 
 /// Computes the accretor's net mass-change rate (`g s^-1`) using MESA's
@@ -5192,7 +5389,47 @@ fn check_initial_overflow_termination(
     None
 }
 
-/// Validates binary controls unsupported in the active configuration.
+/// Refuses `varcontrol_{case_a,case_b,ms,post_ms} > 0` (or non-finite)
+/// whenever a value differs from a live star's own `varcontrol_target`.
+///
+/// Dynamic per-phase `varcontrol_target` switching
+/// (`binary_timestep.f90:291-318`) is not yet wired into `Engine`, while
+/// cases whose phase targets equal the star's own target (e.g. `double_bh`
+/// at `1e-3`) continue cleanly without silently diverging from MESA.
+fn check_binary_varcontrol_overrides(
+    controls: &BinaryControls,
+    live_stars: &[usize],
+) -> Result<(), BinaryDriverError> {
+    for (name, val) in [
+        ("varcontrol_case_a", controls.varcontrol_case_a),
+        ("varcontrol_case_b", controls.varcontrol_case_b),
+        ("varcontrol_ms", controls.varcontrol_ms),
+        ("varcontrol_post_ms", controls.varcontrol_post_ms),
+    ] {
+        if !val.is_finite() {
+            return Err(BinaryDriverError::Config(format!(
+                "{name} = {val} must be finite"
+            )));
+        }
+        if val > 0.0 {
+            for &star_idx in live_stars {
+                let target = controls.star_varcontrol_targets[star_idx];
+                if !target.is_finite()
+                    || (val - target).abs()
+                        > 1.0e-12 * target.abs().max(1.0e-30)
+                {
+                    return Err(BinaryDriverError::Config(format!(
+                        "{name} = {val:e} differs from star {}                          varcontrol_target = {target:e}; dynamic per-phase                          varcontrol switching (binary_timestep.f90:291-318)                          is not yet wired",
+                        star_idx + 1
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Validates binary controls unsupported in [`BinaryDriver`].
 fn check_binary_step_controls(
     controls: &BinaryControls,
     point_mass_i: usize,
@@ -5204,5 +5441,93 @@ fn check_binary_step_controls(
                 .to_owned(),
         ));
     }
+    if controls.do_wind_mass_transfer_1 {
+        return Err(BinaryDriverError::Config(
+            "do_wind_mass_transfer_1 is not yet wired into BinaryDriver \
+             (supported on PointMassDriver only)"
+                .to_owned(),
+        ));
+    }
+    if controls.use_radiation_corrected_transfer_rate {
+        return Err(BinaryDriverError::Config(
+            "use_radiation_corrected_transfer_rate is not yet wired into \
+             BinaryDriver (supported on PointMassDriver only)"
+                .to_owned(),
+        ));
+    }
+    if !controls.use_this_for_mdot_edd_eta.is_finite()
+        || controls.use_this_for_mdot_edd_eta > 0.0
+    {
+        return Err(BinaryDriverError::Config(
+            "use_this_for_mdot_edd_eta is not yet wired into BinaryDriver \
+             (supported on PointMassDriver only)"
+                .to_owned(),
+        ));
+    }
+    if !controls.use_this_for_mdot_edd_msun_yr.is_finite()
+        || controls.use_this_for_mdot_edd_msun_yr > 0.0
+    {
+        return Err(BinaryDriverError::Config(
+            "use_this_for_mdot_edd is not yet wired into BinaryDriver \
+             (supported on PointMassDriver only)"
+                .to_owned(),
+        ));
+    }
+    if controls.initial_bh_spin != 0.0 {
+        return Err(BinaryDriverError::Config(
+            "initial_bh_spin is not yet wired into BinaryDriver (supported \
+             on PointMassDriver only)"
+                .to_owned(),
+        ));
+    }
+    if controls.do_rlof
+        && !controls.ignore_rlof_flag
+        && controls.rlof.max_tries_to_achieve == 0
+    {
+        return Err(BinaryDriverError::Config(
+            "explicit RLOF mode (max_tries_to_achieve == 0, cur_mdot_frac, \
+             max_explicit_abs_mdot) is not yet wired into BinaryDriver \
+             (supported on PointMassDriver only)"
+                .to_owned(),
+        ));
+    }
+    let live_stars: &[usize] = match point_mass_i {
+        1 => &[1],
+        2 => &[0],
+        _ => &[0, 1],
+    };
+    check_binary_varcontrol_overrides(controls, live_stars)?;
+    Ok(())
+}
+
+/// Validates binary controls unsupported in [`PointMassDriver`].
+fn check_point_mass_step_controls(
+    controls: &BinaryControls,
+) -> Result<(), BinaryDriverError> {
+    if controls.use_tidal_deformation {
+        return Err(BinaryDriverError::Config(
+            "use_tidal_deformation is not yet wired into PointMassDriver"
+                .to_owned(),
+        ));
+    }
+    if controls.do_initial_orbit_sync_2 {
+        return Err(BinaryDriverError::Config(
+            "do_initial_orbit_sync_2 is not supported on PointMassDriver \
+             (star 2 is a point mass)"
+                .to_owned(),
+        ));
+    }
+    if controls.do_rlof
+        && !controls.ignore_rlof_flag
+        && controls.rlof.max_tries_to_achieve == 0
+        && controls.rlof.mdot_scheme != MdotScheme::Ritter
+    {
+        return Err(BinaryDriverError::Config(
+            "explicit RLOF mode (max_tries_to_achieve == 0) on \
+             PointMassDriver only supports mdot_scheme = 'Ritter'"
+                .to_owned(),
+        ));
+    }
+    check_binary_varcontrol_overrides(controls, &[0])?;
     Ok(())
 }

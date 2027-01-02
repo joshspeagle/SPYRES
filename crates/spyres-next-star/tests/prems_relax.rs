@@ -73,10 +73,11 @@ fn the_pre_ms_relaxes_heat_the_centre_and_end_on_a_radiative_core() {
 /// (`mesh_plan.f90:643-649, 785-797`). The built star is the first model
 /// of the run, which MESA does not remesh (`evolve.f90:1883`,
 /// `init.f90:921`), and its later relaxes remesh at their first step with
-/// the faces the relax before left (`s% mixing_type` is kept). So the
-/// relaxes run under MESA's planner to the radiative core, while a relax
-/// that starts mid-run with no faces of its own is refused at its first
-/// plan (`#2225`).
+/// the faces the relax before left (`s% mixing_type` is kept). A relax
+/// that starts mid-run seeds `mesa_faces` from the start state's gas law
+/// and opacity before its first plan (`seed_start_mesa_faces`), so both
+/// standalone mid-run relaxes and `relax_after_pre_ms` run cleanly under
+/// MESA's planner (`#2225`).
 #[test]
 fn mesas_planner_runs_the_relaxes_on_the_faces_of_the_relax_before() {
     let (mut cfg, s, dt) = built(4.0);
@@ -85,9 +86,9 @@ fn mesas_planner_runs_the_relaxes_on_the_faces_of_the_relax_before() {
     cfg.mesh_cell_limits = (Some(1e-12), Some(1e-7));
     cfg.min_dt_s = 1e-6;
     let mut op = RelaxNumSteps { n: 3, max_dt: dt };
-    let err = relax::<Exact>(&cfg, s.clone(), &mut op)
-        .expect_err("no faces at the first plan");
-    assert!(err.to_string().contains("no faces"), "{err}");
+    let (mid, _) = relax::<Exact>(&cfg, s.clone(), &mut op)
+        .expect("mid-run relax seeds start faces before its first plan");
+    assert_eq!(mid.steps, 3, "{}", mid.stop);
     let out = relax_after_pre_ms::<Exact>(&cfg, s, &PreMsRelax::mesa(4.0, dt))
         .expect("relaxes under MESA's planner");
     assert_eq!(out.relaxes.len(), 2);

@@ -21,13 +21,15 @@ use spyres_binary::physics::orbit as ref_orbit;
 use spyres_const::{CLIGHT, MSUN, RSUN, SECYER, STANDARD_CGRAV};
 use spyres_math::{exp10, pow, pow3, pow4, pow5};
 use spyres_next_binary::driver::{
-    advance_detached_orbit_step, BinaryControls, BinaryDriver, BinaryOutcome,
-    BinaryState, DetachedOrbitInputs, DetachedOrbitStep,
+    advance_detached_orbit_step, BinaryControls, BinaryDriver,
+    BinaryDriverError, BinaryOutcome, BinaryState, DetachedOrbitInputs,
+    DetachedOrbitStep, PointMassDriver,
 };
 use spyres_next_binary::jdot::{
     check_jdot_mb_conditions, eval_jdot_mb, MagneticBrakingLimits,
     MagneticBrakingParams,
 };
+use spyres_next_binary::rlof::MdotScheme;
 use spyres_next_binary::timestep::BinaryTimestepReason;
 use spyres_next_engine::extras::NoExtras;
 use spyres_next_engine::state::State;
@@ -1736,5 +1738,132 @@ fn evolve_both_stars_mesa_limits_mb_follows_core_rule() {
         h1.1 - s1m["log_Teff"],
         h2.0 - s2m["log_L"],
         h2.1 - s2m["log_Teff"],
+    );
+}
+
+#[test]
+fn binary_driver_new_refuses_do_wind_mass_transfer_1_and_varcontrol_mismatch_loudly(
+) {
+    let (e1, cfg1, sp1) = make_toy_star(1.5, 5.0e5, None);
+    let (e2, cfg2, sp2) = make_toy_star(1.2, 5.0e5, None);
+    let ctrl = BinaryControls {
+        do_wind_mass_transfer_1: true,
+        ..fm_detached_controls()
+    };
+    let err = match BinaryDriver::new(
+        e1,
+        e2,
+        [cfg1.conv, cfg2.conv],
+        [sp1, sp2],
+        10.0 * DAY_S,
+        0.0,
+        ctrl,
+    ) {
+        Ok(_) => panic!(
+            "BinaryDriver::new must refuse do_wind_mass_transfer_1 = true"
+        ),
+        Err(e) => e,
+    };
+    assert!(
+        matches!(err, BinaryDriverError::Config(ref msg) if msg.contains("do_wind_mass_transfer_1")),
+        "expected Config error naming do_wind_mass_transfer_1, got {err}"
+    );
+
+    // Fail-before check: varcontrol_case_a differing from 1e-3 is refused on
+    // BinaryDriver::new, while matching 1e-3 (double_bh) is accepted.
+    let (ve1, vcfg1, vsp1) = make_toy_star(1.5, 5.0e5, None);
+    let (ve2, vcfg2, vsp2) = make_toy_star(1.2, 5.0e5, None);
+    let vc_err_ctrl = BinaryControls {
+        varcontrol_case_a: 4.0e-4,
+        ..fm_detached_controls()
+    };
+    let vc_err = match BinaryDriver::new(
+        ve1,
+        ve2,
+        [vcfg1.conv, vcfg2.conv],
+        [vsp1, vsp2],
+        10.0 * DAY_S,
+        0.0,
+        vc_err_ctrl,
+    ) {
+        Ok(_) => panic!(
+            "BinaryDriver::new must refuse varcontrol_case_a != varcontrol_target"
+        ),
+        Err(e) => e,
+    };
+    assert!(
+        matches!(vc_err, BinaryDriverError::Config(ref msg) if msg.contains("varcontrol_case_a")),
+        "expected Config error naming varcontrol_case_a, got {vc_err}"
+    );
+
+    let (ok1, okc1, oks1) = make_toy_star(1.5, 5.0e5, None);
+    let (ok2, okc2, oks2) = make_toy_star(1.2, 5.0e5, None);
+    let vc_ok_ctrl = BinaryControls {
+        varcontrol_case_a: 1.0e-3,
+        varcontrol_case_b: 1.0e-3,
+        varcontrol_ms: 1.0e-3,
+        varcontrol_post_ms: 1.0e-3,
+        ..fm_detached_controls()
+    };
+    assert!(BinaryDriver::new(
+        ok1,
+        ok2,
+        [okc1.conv, okc2.conv],
+        [oks1, oks2],
+        10.0 * DAY_S,
+        0.0,
+        vc_ok_ctrl,
+    )
+    .is_ok());
+
+    let (pe1, pcfg1, psp1) = make_toy_star(1.5, 5.0e5, None);
+    let mut pm_ctrl = BinaryControls {
+        do_rlof: true,
+        ..fm_detached_controls()
+    };
+    pm_ctrl.rlof.max_tries_to_achieve = 0;
+    pm_ctrl.rlof.mdot_scheme = MdotScheme::Kolb;
+    let pm_err = match PointMassDriver::new(
+        pe1,
+        pcfg1.conv,
+        psp1,
+        1.0 * MSUN,
+        Some(10.0 * DAY_S),
+        None,
+        0.0,
+        pm_ctrl,
+    ) {
+        Ok(_) => panic!(
+            "PointMassDriver::new must refuse explicit non-Ritter mdot_scheme"
+        ),
+        Err(e) => e,
+    };
+    assert!(
+        matches!(pm_err, BinaryDriverError::Config(ref msg) if msg.contains("Ritter")),
+        "expected Config error naming Ritter, got {pm_err}"
+    );
+
+    let (pve1, pvcfg1, pvsp1) = make_toy_star(1.5, 5.0e5, None);
+    let pm_vc_err = match PointMassDriver::new(
+        pve1,
+        pvcfg1.conv,
+        pvsp1,
+        1.0 * MSUN,
+        Some(10.0 * DAY_S),
+        None,
+        0.0,
+        BinaryControls {
+            varcontrol_ms: 4.0e-4,
+            ..fm_detached_controls()
+        },
+    ) {
+        Ok(_) => panic!(
+            "PointMassDriver::new must refuse varcontrol_ms != varcontrol_target"
+        ),
+        Err(e) => e,
+    };
+    assert!(
+        matches!(pm_vc_err, BinaryDriverError::Config(ref msg) if msg.contains("varcontrol_ms")),
+        "expected Config error naming varcontrol_ms, got {pm_vc_err}"
     );
 }

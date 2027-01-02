@@ -133,6 +133,7 @@ fn ours(s: &State, part: i64) -> Option<String> {
         report: &report,
         pulse: None,
         gyre_aux: None,
+        drag_energy_total: None,
     };
     let mut hook = WdAic::new(part);
     match hook.check_model(&view).expect("hook") {
@@ -294,6 +295,7 @@ fn wd_aic_central_means_match_the_frozen_center_avg_x() {
         report: &report,
         pulse: None,
         gyre_aux: None,
+        drag_energy_total: None,
     };
     let got = WdAic::centre(&view).unwrap();
     let m = frozen(&s, 1);

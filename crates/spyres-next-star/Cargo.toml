@@ -20,6 +20,7 @@ spyres-atm = { path = "../spyres-atm" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
+spyres-interp2d = { path = "../spyres-interp2d" }
 spyres-kap = { path = "../spyres-kap" }
 spyres-math = { path = "../spyres-math" }
 spyres-num = { path = "../spyres-num" }

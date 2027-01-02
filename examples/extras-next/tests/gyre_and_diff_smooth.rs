@@ -259,6 +259,7 @@ fn gyre_in_mesa_refuses_missing_gyre_aux() {
         report: &report,
         pulse: None,
         gyre_aux: None,
+        drag_energy_total: None,
     };
     let err = build_gyre_model(&view).expect_err("must refuse missing aux");
     assert!(err.contains("gyre_aux"), "unexpected error: {err}");
@@ -288,6 +289,7 @@ fn gyre_in_mesa_builds_schema_120_reusing_astero_with_real_columns() {
             eps_grav: Some(&eps_grav),
             omega_rot: Some(&omega_rot),
         }),
+        drag_energy_total: None,
     };
     let model = build_gyre_model(&view).expect("schema-120 model");
     assert_eq!(model.version, 120);

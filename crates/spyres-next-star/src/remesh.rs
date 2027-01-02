@@ -260,18 +260,20 @@ pub struct MeshControls {
     /// `controls.defaults:6270-6277`). See [`xa_functions`] for which
     /// entries make a function and with what weight.
     pub xa: Vec<XaFunction>,
-    /// Smallest target from the composition function, as a fraction of
-    /// the star. **Lab choice, not MESA's**: MESA floors it at
-    /// `min_dq_for_xa_convective = 1e-6` in convective cells and
-    /// `min_dq_for_xa = 1e-14` elsewhere (`mesh_plan.f90:644`); this mesh
-    /// does not know which cells are convective and applies one floor
-    /// everywhere. Without a floor, a composition step two cells wide
-    /// halves its neighbours every step without end.
+    /// MESA's `min_dq_for_xa_convective` (default `1e-6`): smallest target
+    /// from the composition function inside convective cells (`gradr > grada`,
+    /// `mesh_plan.f90:643-649`), and also the uniform default floor in
+    /// [`StarMesh::targets`] when `min_dq_for_xa` is not explicitly set
+    /// (`mesa_min_dq_for_xa_active == false` and `min_dq_for_xa > 0`).
     pub min_dq_for_xa: f64,
     /// MESA's `min_dq_for_xa` (default `1e-14`), the composition floor
-    /// outside `gradr > grada`, read by MESA's planner
-    /// ([`StarMesh::mesa_planner`]; `mesh_plan.f90:643-649`).
+    /// outside `gradr > grada` (and in all cells when
+    /// `min_dq_for_xa_convective <= 0`, `mesh_plan.f90:643-649`).
     pub mesa_min_dq_for_xa: f64,
+    /// Whether `min_dq_for_xa` was explicitly named in the inlist (or enabled
+    /// by the caller) so [`StarMesh::targets`] applies `mesa_min_dq_for_xa`
+    /// outside `gradr > grada` even when smaller than `min_dq_for_xa`.
+    pub mesa_min_dq_for_xa_active: bool,
     /// `max_delta_x_for_merge` of MESA's planner (default `0.1`,
     /// `mesh_plan.f90:790`).
     pub max_delta_x_for_merge: f64,
@@ -486,6 +488,17 @@ impl MeshControls {
             let beta = 1.0 - alfa;
             alfa * h.coeff + beta * self.delta_coeff
         }
+    }
+
+    /// Whether the smooth/targets planner must apply MESA's `min_dq_for_xa`
+    /// (`mesa_min_dq_for_xa`) outside `gradr > grada` (and in all cells when
+    /// `min_dq_for_xa_convective <= 0`, `mesh_plan.f90:643-649`), rather than
+    /// keeping the uniform default `min_dq_for_xa` (`1e-6`) floor.
+    #[must_use]
+    pub fn uses_non_convective_xa_floor(&self) -> bool {
+        self.mesa_min_dq_for_xa_active
+            || self.min_dq_for_xa <= 0.0
+            || self.mesa_min_dq_for_xa > self.min_dq_for_xa
     }
 }
 
@@ -825,6 +838,7 @@ impl Default for MeshControls {
             }],
             min_dq_for_xa: 1e-6,
             mesa_min_dq_for_xa: 1e-14,
+            mesa_min_dq_for_xa_active: false,
             max_delta_x_for_merge: 0.1,
             min_dlnr: 1e-9,
             merge_if_dlnr_too_small: false,
@@ -1614,6 +1628,20 @@ impl StarMesh {
         let cap = c.max_dq * c.delta_coeff * mass;
         let floor = c.min_dq * mass;
         let gval_coeff = c.gval_delta_coeff(state.ln_t[nz - 1]);
+        enum XaFloor {
+            Uniform(f64),
+            ByGrad(Vec<bool>),
+        }
+        let use_non_conv_xa = c.uses_non_convective_xa_floor();
+        let xa_floor = if !use_non_conv_xa {
+            XaFloor::Uniform(c.min_dq_for_xa)
+        } else if c.min_dq_for_xa <= 0.0 {
+            // `min_dq_for_xa_convective <= 0`: all cells use `min_dq_for_xa`
+            // (`mesh_plan.f90:644-649`).
+            XaFloor::Uniform(c.mesa_min_dq_for_xa)
+        } else {
+            XaFloor::ByGrad(self.mesa_gradr_above_grada(nz)?)
+        };
         let mut t: Vec<f64> = (0..nz)
             .map(|k| {
                 let (a, b) = (k.saturating_sub(1), (k + 1).min(nz - 1));
@@ -1625,6 +1653,11 @@ impl StarMesh {
                         + 0.5 * state.dm[b]
                 };
                 let dk = delta[k] * gval_coeff;
+                let xa_floor_dq = match &xa_floor {
+                    XaFloor::Uniform(dq) => *dq,
+                    XaFloor::ByGrad(g) if g[k] => c.min_dq_for_xa,
+                    XaFloor::ByGrad(_) => c.mesa_min_dq_for_xa,
+                };
                 let mut tk = cap;
                 if dmc > 0.0 {
                     for (i, g) in funcs.iter().enumerate() {
@@ -1632,7 +1665,7 @@ impl StarMesh {
                         if slope > 0.0 {
                             let mut ti = dk / slope;
                             if i >= first_xa {
-                                ti = ti.max(c.min_dq_for_xa * mass);
+                                ti = ti.max(xa_floor_dq * mass);
                             }
                             tk = tk.min(ti.max(floor));
                         }
@@ -1915,6 +1948,35 @@ impl StarMesh {
             Ok(Some(f.iter().map(|p| p[0]).collect()))
         } else if f.is_empty() && self.accepted_mesa_faces.is_none() {
             Ok(None)
+        } else {
+            Err(err(format!(
+                "mesa_faces has {} entries for {nz} zones (expected {nz})",
+                f.len()
+            )))
+        }
+    }
+
+    /// The `gradr > grada` face flags (`mesa_faces`, `nz` entries, column 1 =
+    /// `gradr > grada`), matching MESA's `mesh_plan.f90:643-649`
+    /// convective/non-convective selector for `min_dq_for_xa`.
+    ///
+    /// A missing, empty, poisoned, or wrong-length `mesa_faces` buffer is
+    /// always an error — never silently treated as radiative (`false`).
+    fn mesa_gradr_above_grada(
+        &self,
+        nz: usize,
+    ) -> Result<Vec<bool>, EngineError> {
+        let Some(slot) = &self.mesa_faces else {
+            return Err(err(
+                "mesa_faces unset when min_dq_for_xa requires gradr > grada"
+                    .to_owned(),
+            ));
+        };
+        let f = slot
+            .lock()
+            .map_err(|_| err("mesa_faces lock poisoned".to_owned()))?;
+        if f.len() == nz {
+            Ok(f.iter().map(|p| p[1]).collect())
         } else {
             Err(err(format!(
                 "mesa_faces has {} entries for {nz} zones (expected {nz})",
@@ -3188,18 +3250,18 @@ fn split_counters(
     Ok((vals, &data[SNAP_COUNTERS..]))
 }
 
-/// Clears the serialized face and convective-boundary caches
-/// (`mixed_faces`, `mesa_faces`, and `accepted_bdys`) inside a `"star-remesh"`
-/// component snapshot produced by [`StarMesh::snapshot`], leaving any held
-/// iterate values intact. Applying the modified snapshot via
-/// `Engine::restore` atomically clears both the live mutexes and the
-/// `accepted_*` fields instead of overwriting a prior in-place `g.clear()`.
-pub(crate) fn clear_face_caches_in_snapshot(
+/// Clears `mixed_faces` and `accepted_bdys` inside a `"star-remesh"` snapshot
+/// produced by [`StarMesh::snapshot`] and replaces `mesa_faces` with
+/// `mesa_faces` (empty slice to clear, non-empty slice to seed freshly
+/// computed start faces, `None` when `mesa_faces` is unattached), leaving any
+/// held iterate values intact.
+pub(crate) fn replace_face_caches_in_snapshot(
     data: &mut Vec<f64>,
     has_mixed: bool,
-    has_mesa: bool,
+    mesa_faces: Option<&[[bool; 2]]>,
     has_conv_bdy: bool,
 ) -> Result<(), String> {
+    let has_mesa = mesa_faces.is_some();
     let slice: &[f64] = data;
     let slice = if has_mixed {
         let (rest, _) = split_mixed_faces(slice)?;
@@ -3224,13 +3286,40 @@ pub(crate) fn clear_face_caches_in_snapshot(
     if has_conv_bdy {
         data.push(0.0);
     }
-    if has_mesa {
-        data.push(0.0);
+    if let Some(faces) = mesa_faces {
+        data.reserve(faces.len() + 1);
+        for f in faces {
+            let bits = u8::from(f[0]) | (u8::from(f[1]) << 1);
+            data.push(f64::from(bits));
+        }
+        #[allow(clippy::cast_precision_loss)]
+        data.push(faces.len() as f64);
     }
     if has_mixed {
         data.push(0.0);
     }
     Ok(())
+}
+
+/// Clears the serialized face and convective-boundary caches
+/// (`mixed_faces`, `mesa_faces`, and `accepted_bdys`) inside a `"star-remesh"`
+/// component snapshot produced by [`StarMesh::snapshot`], leaving any held
+/// iterate values intact. Applying the modified snapshot via
+/// `Engine::restore` atomically clears both the live mutexes and the
+/// `accepted_*` fields instead of overwriting a prior in-place `g.clear()`.
+#[cfg(test)]
+pub(crate) fn clear_face_caches_in_snapshot(
+    data: &mut Vec<f64>,
+    has_mixed: bool,
+    has_mesa: bool,
+    has_conv_bdy: bool,
+) -> Result<(), String> {
+    replace_face_caches_in_snapshot(
+        data,
+        has_mixed,
+        has_mesa.then_some(&[][..]),
+        has_conv_bdy,
+    )
 }
 
 /// Splits the boundary part off the end of a mesh snapshot (see
@@ -9557,5 +9646,277 @@ mod tests {
                 out_mix.ln_t[j + 1]
             );
         }
+    }
+
+    #[test]
+    fn smooth_targets_honors_min_dq_for_xa_outside_convective_cells() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.controls.max_ratio = 1.0e9;
+        mesh.controls.delta_coeff = 1.0;
+        mesh.controls.min_dq = 1e-14;
+        mesh.controls.max_dq = 1e-2;
+        mesh.controls.min_dq_for_xa = 1e-6;
+        mesh.controls.mesa_min_dq_for_xa = 1e-14;
+        mesh.controls.mesa_min_dq_for_xa_active = false;
+
+        let nz = 12usize;
+        let mut st = minimal_state(nz);
+        st.dm = vec![
+            1.0e28, 1.0e28, 1.0e23, 1.0e23, 1.0e23, 1.0e28, 1.0e23, 1.0e23,
+            1.0e23, 1.0e28, 1.0e28, 1.0e28,
+        ];
+        let mass: f64 = super::face_masses(&st.dm)[0];
+        let ns = mesh.net.species.n();
+        let he4 = mesh.net.species.index("he4").expect("he4 in approx21");
+        let h1 = mesh.net.species.index("h1").expect("h1 in approx21");
+        st.x = SpeciesMajor::zeros(ns, nz);
+        for k in 0..nz {
+            let y = if (3..=6).contains(&k) { 1.0 } else { 0.0 };
+            st.x.set(he4, k, y);
+            st.x.set(h1, k, 1.0 - y);
+        }
+        let ln_p = vec![20.0; nz];
+        let eps = vec![0.0; nz];
+        let cats = Vec::new();
+        // Cell 3 is radiative (gradr <= grada), cell 7 is convective (gradr > grada).
+        let mut faces = vec![[false, false]; nz];
+        faces[7] = [true, true];
+        mesh.mesa_faces = Some(Arc::new(Mutex::new(faces)));
+
+        // 1. Default (min_dq_for_xa not named): uniform 1e-6 floor everywhere.
+        let t_def = mesh.targets(&st, &ln_p, &eps, &cats).expect("default");
+        assert_eq!(t_def[3].to_bits(), (1e-6 * mass).to_bits());
+        assert_eq!(t_def[7].to_bits(), (1e-6 * mass).to_bits());
+
+        // 2. Named min_dq_for_xa = 1e-4: radiative cell 3 gets 1e-4, convective
+        //    cell 7 keeps min_dq_for_xa_convective = 1e-6 (mesh_plan.f90:643-649).
+        mesh.controls.mesa_min_dq_for_xa = 1e-4;
+        mesh.controls.mesa_min_dq_for_xa_active = true;
+        let t_named =
+            mesh.targets(&st, &ln_p, &eps, &cats).expect("named 1e-4");
+        assert_eq!(t_named[3].to_bits(), (1e-4 * mass).to_bits());
+        assert_eq!(t_named[7].to_bits(), (1e-6 * mass).to_bits());
+
+        // 3. Explicit smaller min_dq_for_xa = 1e-7: radiative cell 3 drops to 1e-7,
+        //    convective cell 7 stays 1e-6.
+        mesh.controls.mesa_min_dq_for_xa = 1e-7;
+        let t_small =
+            mesh.targets(&st, &ln_p, &eps, &cats).expect("named 1e-7");
+        assert_eq!(t_small[3].to_bits(), (1e-7 * mass).to_bits());
+        assert_eq!(t_small[7].to_bits(), (1e-6 * mass).to_bits());
+
+        // 4. min_dq_for_xa_convective <= 0 (e.g. -1 as in tzo): all cells use
+        //    min_dq_for_xa (mesh_plan.f90:644-649).
+        mesh.controls.min_dq_for_xa = -1.0;
+        mesh.controls.mesa_min_dq_for_xa = 1e-4;
+        let t_neg_conv =
+            mesh.targets(&st, &ln_p, &eps, &cats).expect("conv <= 0");
+        assert_eq!(t_neg_conv[3].to_bits(), (1e-4 * mass).to_bits());
+        assert_eq!(t_neg_conv[7].to_bits(), (1e-4 * mass).to_bits());
+    }
+
+    #[test]
+    fn smooth_targets_errors_when_gradr_above_grada_missing_or_empty() {
+        let mut mesh = test_mesh();
+        mesh.smooth_planner = true;
+        mesh.controls.max_ratio = 1.0e9;
+        mesh.controls.delta_coeff = 1.0;
+        mesh.controls.min_dq = 1e-14;
+        mesh.controls.max_dq = 1e-2;
+        mesh.controls.min_dq_for_xa = 1e-6;
+        mesh.controls.mesa_min_dq_for_xa = 1e-4;
+        mesh.controls.mesa_min_dq_for_xa_active = true;
+
+        let nz = 12usize;
+        let mut st = minimal_state(nz);
+        st.x = SpeciesMajor::zeros(mesh.net.species.n(), nz);
+        let ln_p = vec![20.0; nz];
+        let eps = vec![0.0; nz];
+        let cats = Vec::new();
+
+        // 1. Unset mesa_faces must return Err (never silently false).
+        mesh.mesa_faces = None;
+        let e = mesh
+            .targets(&st, &ln_p, &eps, &cats)
+            .expect_err("unset mesa_faces must error");
+        assert!(e.to_string().contains("mesa_faces unset"), "{e}");
+
+        // 2. Empty mesa_faces before step 1 must return Err (never silently false).
+        mesh.mesa_faces = Some(Arc::new(Mutex::new(Vec::new())));
+        let e = mesh
+            .targets(&st, &ln_p, &eps, &cats)
+            .expect_err("empty mesa_faces must error");
+        assert!(e.to_string().contains("0 entries"), "{e}");
+
+        // 3. Wrong length must return Err.
+        mesh.mesa_faces = Some(Arc::new(Mutex::new(vec![[false, false]; 3])));
+        let e = mesh
+            .targets(&st, &ln_p, &eps, &cats)
+            .expect_err("wrong-length mesa_faces must error");
+        assert!(e.to_string().contains("3 entries"), "{e}");
+
+        // 4. Poisoned lock must return Err.
+        let slot = Arc::new(Mutex::new(vec![[false, false]; nz]));
+        let poison = Arc::clone(&slot);
+        let _ = std::thread::spawn(move || {
+            let _guard = poison.lock().expect("lock");
+            panic!("poison mesa_faces");
+        })
+        .join();
+        mesh.mesa_faces = Some(slot);
+        let e = mesh
+            .targets(&st, &ln_p, &eps, &cats)
+            .expect_err("poisoned mesa_faces must error");
+        assert!(e.to_string().contains("poisoned"), "{e}");
+
+        // 5. min_dq_for_xa_convective <= 0 uses min_dq_for_xa in all cells
+        //    without needing gradr > grada (mesh_plan.f90:644-649).
+        mesh.mesa_faces = None;
+        mesh.controls.min_dq_for_xa = -1.0;
+        mesh.targets(&st, &ln_p, &eps, &cats)
+            .expect("conv <= 0 uses uniform min_dq_for_xa");
+    }
+
+    #[test]
+    fn seeded_convective_core_model_keeps_narrow_floor_in_core_and_wide_floor_outside_at_first_remesh(
+    ) {
+        use crate::recipe::StarConfig;
+        use crate::remesh::{MesaFaces, XaFunction};
+        use crate::run::{seed_start_mesa_faces, Micro};
+        use spyres_next_toy::model::zams_model;
+        use spyres_next_toy::recipe::ToyConfig;
+
+        let toy = ToyConfig::baseline(5.0).with_resolution(2.0, 1.0);
+        let start = zams_model::<Exact>(&toy).expect("5 Msun ZAMS").state;
+        let nz = start.n_zones();
+
+        let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
+        cfg.remesh = true;
+        cfg.mesh_smooth_planner = true;
+        cfg.first_model_of_run = false;
+        cfg.mesh_min_dq_for_xa = 1e-6;
+        cfg.mesh_mesa_min_dq_for_xa = 1e-4;
+        cfg.mesh_mesa_min_dq_for_xa_active = true;
+        // Mirrors star_run: fresh empty shared mesa_faces before step 1.
+        cfg.mesa_faces = Some(MesaFaces::default());
+
+        let micro = Micro::new(&cfg).expect("microphysics");
+        let mut comps = cfg.components(
+            micro.eos.clone(),
+            micro.kap.clone(),
+            Arc::clone(&micro.net),
+        );
+        let ln_p = vec![20.0; nz];
+        let eps = vec![0.0; nz];
+
+        // Before seeding, targets() must fail loudly instead of silently
+        // applying the wide radiative floor to convective core cells.
+        assert!(
+            comps.mesh.targets(&start, &ln_p, &eps, &[]).is_err(),
+            "unseeded mesa_faces must return Err on first remesh"
+        );
+
+        seed_start_mesa_faces(&mut comps, &micro, &start)
+            .expect("seed start mesa_faces from EOS + opacity");
+
+        let faces = comps
+            .mesh
+            .mesa_faces
+            .as_ref()
+            .expect("mesa_faces attached")
+            .lock()
+            .expect("lock")
+            .clone();
+        assert_eq!(faces.len(), nz);
+        assert_eq!(faces[0], [false, false]);
+        assert!(
+            comps.mesh.accepted_mesa_faces.is_some(),
+            "accepted_mesa_faces must be initialized from seeded start faces"
+        );
+        // Step-1 retry (on_reject) must preserve seeded faces, not clear them.
+        comps.mesh.on_reject();
+        assert_eq!(
+            comps
+                .mesh
+                .mesa_faces
+                .as_ref()
+                .expect("mesa_faces")
+                .lock()
+                .expect("lock")
+                .len(),
+            nz
+        );
+
+        let k_core = (2..nz - 2)
+            .rev()
+            .find(|&k| faces[k][0] && faces[k][1])
+            .expect("5 Msun ZAMS model must have an interior convective core");
+        let k_rad = (2..k_core.saturating_sub(2))
+            .find(|&k| !faces[k][1])
+            .expect("5 Msun ZAMS model must have an interior radiative zone");
+
+        // Isolate the composition floor at k_core (convective) and k_rad
+        // (radiative) on the very first remesh before any step has run.
+        let mut st = start.clone();
+        let he4 = micro.net.species.index("he4").expect("he4");
+        let h1 = micro.net.species.index("h1").expect("h1");
+        let ns = st.x.n_species();
+        for k in [k_core - 1, k_core, k_core + 1, k_rad - 1, k_rad, k_rad + 1] {
+            for s in 0..ns {
+                st.x.set(s, k, 0.0);
+            }
+        }
+        st.x.set(he4, k_core - 1, 0.0);
+        st.x.set(h1, k_core - 1, 1.0);
+        st.x.set(he4, k_core, 0.5);
+        st.x.set(h1, k_core, 0.5);
+        st.x.set(he4, k_core + 1, 1.0);
+        st.x.set(h1, k_core + 1, 0.0);
+        st.x.set(he4, k_rad - 1, 0.0);
+        st.x.set(h1, k_rad - 1, 1.0);
+        st.x.set(he4, k_rad, 0.5);
+        st.x.set(h1, k_rad, 0.5);
+        st.x.set(he4, k_rad + 1, 1.0);
+        st.x.set(h1, k_rad + 1, 0.0);
+
+        comps.mesh.controls.p_weight = 0.0;
+        comps.mesh.controls.t_weight = 0.0;
+        comps.mesh.controls.max_ratio = 1.0e20;
+        comps.mesh.controls.delta_coeff = 1.0;
+        comps.mesh.controls.min_dq = 1e-14;
+        comps.mesh.controls.max_dq = 1e-2;
+        comps.mesh.controls.max_surface_cell_dq = None;
+        comps.mesh.controls.max_center_cell_dq = None;
+        comps.mesh.controls.boundary_dq = 0.0;
+        comps.mesh.controls.burn = None;
+        comps.mesh.controls.logx.clear();
+        comps.mesh.controls.high_t = None;
+        comps.mesh.controls.conv_bdy = None;
+        comps.mesh.controls.xa = vec![XaFunction {
+            species: "he4".to_owned(),
+            weight: 1.0e16,
+            param: 1.0e-3,
+        }];
+        let mass = super::face_masses(&st.dm)[0];
+
+        // Wide non-convective floor (1e-4, e.g. pisn_p5): core keeps narrow
+        // 1e-6 floor, radiative envelope gets wide 1e-4 floor.
+        let t_wide = comps
+            .mesh
+            .targets(&st, &ln_p, &eps, &[])
+            .expect("first remesh with min_dq_for_xa = 1e-4");
+        assert_eq!(t_wide[k_core].to_bits(), (1e-6 * mass).to_bits());
+        assert_eq!(t_wide[k_rad].to_bits(), (1e-4 * mass).to_bits());
+
+        // Narrow non-convective floor (1e-14, MESA default when explicitly
+        // active): core still keeps 1e-6, radiative envelope gets 1e-14.
+        comps.mesh.controls.mesa_min_dq_for_xa = 1e-14;
+        let t_small = comps
+            .mesh
+            .targets(&st, &ln_p, &eps, &[])
+            .expect("first remesh with min_dq_for_xa = 1e-14");
+        assert_eq!(t_small[k_core].to_bits(), (1e-6 * mass).to_bits());
+        assert_eq!(t_small[k_rad].to_bits(), (1e-14 * mass).to_bits());
     }
 }

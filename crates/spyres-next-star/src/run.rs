@@ -23,7 +23,9 @@ use spyres_next_micro::{
 };
 use spyres_next_num::{CostCounters, Exact, MathPolicy, Real};
 
-use crate::consts::{FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR};
+use crate::consts::{
+    AMU, BOLTZM, FOUR_PI, L_SUN, M_SUN, R_SUN, SIGMA_SB, YEAR,
+};
 use crate::error::ToyError as StarError;
 use crate::ledoux_term::WindowedTerm;
 use crate::mixing::face_profile_with;
@@ -1048,6 +1050,44 @@ impl Micro {
         )
     }
 
+    /// Evaluates only EOS and opacity (gas law + opacity, skipping neutrinos
+    /// and nuclear burning) for `state` on the star's thread pool.
+    ///
+    /// # Errors
+    /// On an EOS or opacity provider failure.
+    pub fn evaluate_eos_kap(
+        &self,
+        state: &State,
+    ) -> Result<Derived, StarError> {
+        use spyres_next_micro::chunked::{eval_chunked, DEFAULT_CHUNK};
+        let b = thermo_batch(&self.net.species, state);
+        let key = BatchKey::new(state.model_number, 7);
+        let mut w = CostCounters::default();
+        let mut d = Derived::default();
+        Provider::<Exact>::eval_batch(
+            &self.eos,
+            key,
+            &b,
+            &mut d.eos,
+            &mut (),
+            &mut w,
+        )?;
+        eval_chunked::<Exact, _>(
+            &Arc::new(self.kap.clone()),
+            key,
+            &b,
+            &mut d.kap,
+            &mut Vec::new(),
+            &mut w,
+            DEFAULT_CHUNK,
+        )?;
+        let nz = state.n_zones();
+        d.neu.eps_neu.val = vec![0.0; nz];
+        d.neu.eps_neu.d_ln_rho = vec![0.0; nz];
+        d.neu.eps_neu.d_ln_t = vec![0.0; nz];
+        Ok(d)
+    }
+
     /// [`Micro::evaluate`] of the zones in batch `b`, for model `model`.
     /// Each zone is evaluated on its own, so a zone's values do not depend
     /// on which other zones the batch holds.
@@ -1550,6 +1590,52 @@ pub struct HistoryRow {
     /// `sqrt(2 * cgrav * m / r)` (Msun), written as `M_below_vesc`; equals
     /// total mass when no cell is unbound; `None` (no column) without `u`.
     pub m_below_vesc: Option<f64>,
+    /// Elapsed simulated time (`s`, MESA `star_age_sec`).
+    pub star_age_sec: Option<f64>,
+    /// Carbon-oxygen core mass (`Msun`, MESA `co_core_mass`); `None` when
+    /// `c12`/`o16` are absent from the network under default boundaries.
+    pub co_core_mass: Option<f64>,
+    /// Neutron-rich core mass (`Msun`, MESA `neutron_rich_core_mass`,
+    /// `ye <= 0.48`); `None` when the state has no zones or species.
+    pub neutron_rich_core_mass: Option<f64>,
+    /// Central `c12` mass fraction (MESA `center_c12`); `None` if absent.
+    pub center_c12: Option<f64>,
+    /// Central `n14` mass fraction (MESA `center_n14`); `None` if absent.
+    pub center_n14: Option<f64>,
+    /// Central `o16` mass fraction (MESA `center_o16`); `None` if absent.
+    pub center_o16: Option<f64>,
+    /// Surface-averaged `c12` mass fraction (MESA `surface_c12`); `None` if
+    /// absent.
+    pub surface_c12: Option<f64>,
+    /// Surface-averaged `o16` mass fraction (MESA `surface_o16`); `None` if
+    /// absent.
+    pub surface_o16: Option<f64>,
+    /// Central specific entropy (`k_B` per baryon, MESA `center_entropy`);
+    /// `None` when EOS entropy is unavailable or non-finite.
+    pub center_entropy: Option<f64>,
+    /// Surface-averaged equatorial rotational velocity (`km s^-1`, MESA
+    /// `surf_avg_v_rot`); `None` without rotation and a `T_tau` boundary.
+    pub surf_avg_v_rot: Option<f64>,
+    /// Gravity-darkening outputs `[grav_dark_L_polar, grav_dark_Teff_polar,
+    /// grav_dark_L_equatorial, grav_dark_Teff_equatorial]` (`Lsun, K, Lsun,
+    /// K`); `None` without rotation and a `T_tau` boundary.
+    pub grav_dark: Option<[f64; 4]>,
+    /// Total stellar energy `IE + PE + KE` (`erg`, MESA `total_energy`);
+    /// `None` when internal energy is unavailable or non-finite.
+    pub total_energy: Option<f64>,
+    /// Total radial kinetic energy (`erg`, MESA `total_radial_kinetic_energy`);
+    /// `None` without `vel` or `u`.
+    pub total_radial_kinetic_energy: Option<f64>,
+    /// Cumulative relative energy error `cum_e_err / total_energy` (MESA
+    /// `rel_run_E_err`); `None` when `energy_check` is off or `total_energy`
+    /// is zero/non-finite.
+    pub rel_run_e_err: Option<f64>,
+    /// Kinetic energy of layers at and above the innermost unbound cell
+    /// (`erg`, `ppisn` `T_ejecta`); `None` without `vel` or `u`.
+    pub t_ejecta: Option<f64>,
+    /// Total mass of cells with radial velocity `< -1e8 cm s^-1` (`Msun`,
+    /// `ccsn_IIp_p1` infall helper); `None` without `vel` or `u`.
+    pub m_infall_1e8: Option<f64>,
 }
 
 /// Under [`MltOption::Tdc`], the speeds of `state` (cm s^-1, one per face,
@@ -1930,6 +2016,22 @@ impl HistoryRow {
             conv_mx: None,
             surf_avg_omega_div_omega_crit: None,
             m_below_vesc: None,
+            star_age_sec: None,
+            co_core_mass: None,
+            neutron_rich_core_mass: None,
+            center_c12: None,
+            center_n14: None,
+            center_o16: None,
+            surface_c12: None,
+            surface_o16: None,
+            center_entropy: None,
+            surf_avg_v_rot: None,
+            grav_dark: None,
+            total_energy: None,
+            total_radial_kinetic_energy: None,
+            rel_run_e_err: None,
+            t_ejecta: None,
+            m_infall_1e8: None,
         })
     }
 
@@ -2008,6 +2110,22 @@ impl HistoryRow {
         .chain(self.conv_mx.into_iter().flatten().map(f))
         .chain(self.surf_avg_omega_div_omega_crit.map(f))
         .chain(self.m_below_vesc.map(f))
+        .chain(self.star_age_sec.map(f))
+        .chain(self.co_core_mass.map(f))
+        .chain(self.neutron_rich_core_mass.map(f))
+        .chain(self.center_c12.map(f))
+        .chain(self.center_n14.map(f))
+        .chain(self.center_o16.map(f))
+        .chain(self.surface_c12.map(f))
+        .chain(self.surface_o16.map(f))
+        .chain(self.center_entropy.map(f))
+        .chain(self.surf_avg_v_rot.map(f))
+        .chain(self.grav_dark.into_iter().flatten().map(f))
+        .chain(self.total_energy.map(f))
+        .chain(self.total_radial_kinetic_energy.map(f))
+        .chain(self.rel_run_e_err.map(f))
+        .chain(self.t_ejecta.map(f))
+        .chain(self.m_infall_1e8.map(f))
         .collect()
     }
 }
@@ -2096,6 +2214,14 @@ pub fn history_columns(first: Option<&HistoryRow>) -> Vec<&'static str> {
         .and_then(|r| r.surf_avg_omega_div_omega_crit)
         .map(|_| "surf_avg_omega_div_omega_crit");
     let vesc_col = first.and_then(|r| r.m_below_vesc).map(|_| "M_below_vesc");
+    let grav_dark_cols = first.and_then(|r| r.grav_dark).map(|_| {
+        [
+            "grav_dark_L_polar",
+            "grav_dark_Teff_polar",
+            "grav_dark_L_equatorial",
+            "grav_dark_Teff_equatorial",
+        ]
+    });
     COLUMNS
         .iter()
         .copied()
@@ -2103,7 +2229,251 @@ pub fn history_columns(first: Option<&HistoryRow>) -> Vec<&'static str> {
         .chain(conv_mx.into_iter().flatten())
         .chain(rot_col)
         .chain(vesc_col)
+        .chain(first.and_then(|r| r.star_age_sec).map(|_| "star_age_sec"))
+        .chain(first.and_then(|r| r.co_core_mass).map(|_| "co_core_mass"))
+        .chain(
+            first
+                .and_then(|r| r.neutron_rich_core_mass)
+                .map(|_| "neutron_rich_core_mass"),
+        )
+        .chain(first.and_then(|r| r.center_c12).map(|_| "center_c12"))
+        .chain(first.and_then(|r| r.center_n14).map(|_| "center_n14"))
+        .chain(first.and_then(|r| r.center_o16).map(|_| "center_o16"))
+        .chain(first.and_then(|r| r.surface_c12).map(|_| "surface_c12"))
+        .chain(first.and_then(|r| r.surface_o16).map(|_| "surface_o16"))
+        .chain(
+            first
+                .and_then(|r| r.center_entropy)
+                .map(|_| "center_entropy"),
+        )
+        .chain(
+            first
+                .and_then(|r| r.surf_avg_v_rot)
+                .map(|_| "surf_avg_v_rot"),
+        )
+        .chain(grav_dark_cols.into_iter().flatten())
+        .chain(first.and_then(|r| r.total_energy).map(|_| "total_energy"))
+        .chain(
+            first
+                .and_then(|r| r.total_radial_kinetic_energy)
+                .map(|_| "total_radial_kinetic_energy"),
+        )
+        .chain(first.and_then(|r| r.rel_run_e_err).map(|_| "rel_run_E_err"))
+        .chain(first.and_then(|r| r.t_ejecta).map(|_| "T_ejecta"))
+        .chain(first.and_then(|r| r.m_infall_1e8).map(|_| "m_infall_1e8"))
         .collect()
+}
+
+/// Computes `IE + PE + KE` (`erg`) matching `measure`'s `total_energy`
+/// formula without mutating solver state; returns `None` when `e` length
+/// disagrees with `state.n_zones()` or the sum is non-finite.
+fn row_total_energy(state: &State, e: &[f64], cgrav: &[f64]) -> Option<f64> {
+    if e.len() != state.n_zones() || state.n_zones() == 0 {
+        return None;
+    }
+    let mut tot = state.dm.iter().zip(e).map(|(dm, ek)| dm * ek).sum::<f64>()
+        + crate::physics::grav_energy_cgrav(
+            &state.dm,
+            &state.ln_r,
+            state.inner.m,
+            cgrav,
+        );
+    if let Some(v) = state.vel.as_deref() {
+        tot += crate::velocity::kinetic_energy(&state.dm, v);
+    }
+    if let Some(u) = state.u.as_deref() {
+        tot += cell_kinetic_energy(&state.dm, u);
+    }
+    tot.is_finite().then_some(tot)
+}
+
+/// Computes `(total_radial_kinetic_energy, T_ejecta, m_infall_1e8)` when
+/// cell (`u`) or face (`vel`) velocities are present; returns `(None, None,
+/// None)` otherwise.
+fn row_hydro_outputs(
+    state: &State,
+    cgrav: &[f64],
+) -> (Option<f64>, Option<f64>, Option<f64>) {
+    let nz = state.n_zones();
+    if nz == 0 {
+        return (None, None, None);
+    }
+    if let Some(u) = state.u.as_deref() {
+        if u.len() != nz {
+            return (None, None, None);
+        }
+        let ke = cell_kinetic_energy(&state.dm, u);
+        let m_face = crate::physics::face_masses(&state.dm);
+        let mut k_vesc = None;
+        for k in (0..nz).rev() {
+            let m_k = state.inner.m + m_face[k];
+            let r_k = Exact::exp(state.ln_r[k]);
+            let g_k = crate::cgrav::at(cgrav, k);
+            if r_k > 0.0 && m_k >= 0.0 {
+                let v_esc = (2.0 * g_k * m_k / r_k).sqrt();
+                if u[k] > v_esc {
+                    k_vesc = Some(k);
+                    break;
+                }
+            }
+        }
+        let t_ej = k_vesc.map_or(0.0, |k_end| {
+            (0..=k_end).map(|k| 0.5 * state.dm[k] * u[k] * u[k]).sum()
+        });
+        let m_infall: f64 = (0..nz)
+            .filter(|&k| u[k] < -1.0e8)
+            .map(|k| state.dm[k])
+            .sum::<f64>()
+            / M_SUN;
+        return (Some(ke), Some(t_ej), Some(m_infall));
+    }
+    if let Some(v) = state.vel.as_deref() {
+        if v.len() != nz {
+            return (None, None, None);
+        }
+        let ke = crate::velocity::kinetic_energy(&state.dm, v);
+        let m_face = crate::physics::face_masses(&state.dm);
+        let mut k_vesc = None;
+        for k in (0..nz).rev() {
+            let m_k = state.inner.m + m_face[k];
+            let r_k = Exact::exp(state.ln_r[k]);
+            let g_k = crate::cgrav::at(cgrav, k);
+            if r_k > 0.0 && m_k >= 0.0 {
+                let v_esc = (2.0 * g_k * m_k / r_k).sqrt();
+                if v[k] > v_esc {
+                    k_vesc = Some(k);
+                    break;
+                }
+            }
+        }
+        let t_ej = k_vesc.map_or(0.0, |k_end| {
+            (0..=k_end)
+                .map(|k| state.dm[k] * crate::velocity::cell_specific_ke(v, k))
+                .sum()
+        });
+        let m_infall: f64 = (0..nz)
+            .filter(|&k| v[k] < -1.0e8)
+            .map(|k| state.dm[k])
+            .sum::<f64>()
+            / M_SUN;
+        return (Some(ke), Some(t_ej), Some(m_infall));
+    }
+    (None, None, None)
+}
+
+/// Computes total drag dissipation rate (`erg s^-1`) matching
+/// `make_pre_ccsn_13bvn/src/run_star_extras.f90:150-162`, returning `None`
+/// when face velocities or drag are inactive.
+fn step_drag_energy_total(
+    state: &State,
+    cfg: &StarConfig,
+    dt: f64,
+) -> Option<f64> {
+    let vel = state.vel.as_deref()?;
+    let nz = state.n_zones();
+    if cfg.drag_coefficient <= 0.0
+        || !cfg.use_drag_energy
+        || !dt.is_finite()
+        || dt <= 0.0
+        || vel.len() != nz
+        || nz == 0
+    {
+        return None;
+    }
+    let drag = crate::velocity::DragConfig {
+        coefficient: cfg.drag_coefficient,
+        min_q: cfg.min_q_for_drag,
+        use_energy: cfg.use_drag_energy,
+    };
+    let m_face = crate::physics::face_masses(&state.dm);
+    let xmstar = m_face[0];
+    if !xmstar.is_finite() || xmstar <= 0.0 {
+        return None;
+    }
+    let mut sum = 0.0_f64;
+    for k in 0..nz {
+        let q_out = m_face[k] / xmstar;
+        if q_out >= drag.min_q {
+            let has_inner = k + 1 < nz;
+            let q_in = if has_inner {
+                m_face[k + 1] / xmstar
+            } else {
+                0.0
+            };
+            let v_in = if has_inner { vel[k + 1] } else { 0.0 };
+            let e = crate::velocity::drag_energy(
+                (spyres_next_num::Plain::<Exact>::cst(vel[k]), q_out),
+                (spyres_next_num::Plain::<Exact>::cst(v_in), q_in),
+                has_inner,
+                dt,
+                drag,
+            )
+            .val();
+            sum += e * state.dm[k];
+        }
+    }
+    sum.is_finite().then_some(sum)
+}
+
+/// Computes `grav_dark_{L,Teff}_{polar,equatorial}` (`Lsun, K, Lsun, K`) from
+/// the accepted rotation profile `info` and history row luminosity/`Teff`.
+fn row_grav_dark(
+    state: &State,
+    info: &crate::rotation::RotationInfo,
+    log_l: f64,
+    log_teff: f64,
+) -> Option<[f64; 4]> {
+    let m0 = state.inner.m + state.dm.iter().sum::<f64>();
+    let omega0 = *info.omega.first()?;
+    let r_eq0 = *info.r_equatorial.first()?;
+    let g0 = spyres_next_micro::consts::STANDARD_CGRAV;
+    if !(g0 > 0.0 && m0 > 0.0 && r_eq0 >= 0.0) {
+        return None;
+    }
+    let w_div_w_kep =
+        omega0 * ((r_eq0 * r_eq0 * r_eq0) / (g0 * m0)).max(0.0).sqrt();
+    let out = crate::gravity_darkening::gravity_darkening_outputs(
+        w_div_w_kep,
+        Exact::exp10(log_l),
+        Exact::exp10(log_teff),
+    );
+    out.iter().all(|v| v.is_finite()).then_some(out)
+}
+
+/// Populates output-only optional history fields derived from `state`,
+/// `species`, `eval`, `report`, and `cgrav` (absent when unavailable, never
+/// zero-filled).
+fn fill_output_only_row_fields(
+    row: &mut HistoryRow,
+    state: &State,
+    species: &Species,
+    eval: &(Derived, NetOut),
+    report: &crate::report::Report<'_>,
+    cfg: &StarConfig,
+    cgrav: &[f64],
+) -> Result<(), StarError> {
+    let nz = state.n_zones();
+    row.star_age_sec = Some(state.age);
+    row.co_core_mass = (cfg.report.co_core_boundary_he4_fraction < 0.0
+        || (species.c12.is_some() && species.o16.is_some()))
+    .then(|| report.co_core_mass())
+    .transpose()?;
+    row.neutron_rich_core_mass =
+        (nz > 0 && species.n() > 0).then(|| report.neutron_rich_core_mass());
+    row.center_c12 = species.c12.map(|j| report.center_avg_x(Some(j)));
+    row.center_n14 = species.index("n14").map(|j| report.center_avg_x(Some(j)));
+    row.center_o16 = species.o16.map(|j| report.center_avg_x(Some(j)));
+    row.surface_c12 = species.c12.map(|j| report.surface_avg_x(Some(j)));
+    row.surface_o16 = species.o16.map(|j| report.surface_avg_x(Some(j)));
+    row.center_entropy = (nz > 0 && eval.0.eos.s.val.len() == nz)
+        .then(|| report.center_value(&eval.0.eos.s.val) * AMU / BOLTZM)
+        .filter(|v| v.is_finite());
+    row.total_energy = row_total_energy(state, &eval.0.eos.e.val, cgrav);
+    let (ke, t_ej, m_infall) = row_hydro_outputs(state, cgrav);
+    row.total_radial_kinetic_energy = ke;
+    row.t_ejecta = t_ej;
+    row.m_infall_1e8 = m_infall;
+    Ok(())
 }
 
 /// Mass enclosed inside the innermost cell whose outward speed exceeds the
@@ -2224,6 +2594,9 @@ pub struct StepRecord {
     /// (`do_relax_to_star_cut`), so callers re-anchor cumulative energy books
     /// to the post-job state rather than treating the mass cut as burning.
     pub after_start_job: bool,
+    /// Extra history columns returned by [`crate::hooks::StarHooks::extra_history_columns`]
+    /// on this accepted step (empty when no hook writes extra columns).
+    pub extra_history: Vec<(&'static str, f64)>,
 }
 
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
@@ -3327,6 +3700,20 @@ fn start_surf_avg_rotation(
     s: &State,
     kap: &[f64],
 ) -> Result<crate::rotation_surface::SurfAvgRotation, StarError> {
+    start_surf_avg_rotation_with_info(cfg, s, kap).map(|(avg, _)| avg)
+}
+
+fn start_surf_avg_rotation_with_info(
+    cfg: &StarConfig,
+    s: &State,
+    kap: &[f64],
+) -> Result<
+    (
+        crate::rotation_surface::SurfAvgRotation,
+        crate::rotation::RotationInfo,
+    ),
+    StarError,
+> {
     let crate::surface::Surface::TTau(t) = &cfg.surface else {
         return Err(StarError::Model(format!(
             "v_div_v_crit_avg_surf (rotational wind boost) is formed for \
@@ -3355,7 +3742,7 @@ fn start_surf_avg_rotation(
             "crates/spyres-next-star/src/run.rs:2938",
         );
     }
-    let (avg, _) = crate::rotation_relax::relax_surface_averages::<Exact>(
+    let (avg, info) = crate::rotation_relax::relax_surface_averages::<Exact>(
         s,
         kap.get(..nz).unwrap_or(kap),
         t.tau_surf(),
@@ -3364,7 +3751,7 @@ fn start_surf_avg_rotation(
         win,
     )
     .map_err(StarError::Model)?;
-    Ok(avg)
+    Ok((avg, info))
 }
 
 /// MESA's `prev_Ledd` of state `s` with cell opacities `kap`
@@ -3470,6 +3857,24 @@ fn start_rows(
     row.fe_core_mass = report.fe_core_mass()?;
     row.he_core_mass = report.he_core_mass()?;
     row.fe_core_infall = report.fe_core_infall()? * 1e-5;
+    fill_output_only_row_fields(
+        &mut row,
+        start,
+        &micro.net.species,
+        &start_eval,
+        &report,
+        cfg,
+        &micro.cgrav_held(),
+    )?;
+    if cfg.energy_check {
+        let carried_err =
+            cfg.continued.unwrap_or_default().cumulative_energy_error;
+        if let Some(e0) =
+            row.total_energy.filter(|&v| v.is_finite() && v != 0.0)
+        {
+            row.rel_run_e_err = Some(carried_err / e0);
+        }
+    }
     let history = vec![row];
     Ok((
         history,
@@ -4854,6 +5259,87 @@ struct HookRules {
     other_kap: Option<crate::hooks::OtherKapRule>,
 }
 
+/// Populates `comps.mesh.mesa_faces` (and `accepted_mesa_faces`) from
+/// `state`'s gas law and opacity before the first remesh whenever `mesa_faces`
+/// is attached and empty or mismatched with `state.n_zones()`.
+///
+/// A no-op when `comps.mesh.mesa_faces` is `None` or already holds
+/// `state.n_zones()` entries (e.g. carried across a relax or network rebuild).
+///
+/// # Errors
+/// On an EOS/opacity failure, poisoned `mesa_faces` lock, or MLT/Ledoux face
+/// evaluation error.
+pub fn seed_start_mesa_faces(
+    comps: &mut spyres_next_engine::Components<Exact, StarRecipe>,
+    micro: &Micro,
+    state: &State,
+) -> Result<(), StarError> {
+    let Some(slot) = &comps.mesh.mesa_faces else {
+        return Ok(());
+    };
+    let nz = state.n_zones();
+    let needs_seed = {
+        let g = slot.lock().map_err(|_| {
+            StarError::Model("mesa_faces lock poisoned".to_owned())
+        })?;
+        g.len() != nz
+    };
+    if !needs_seed {
+        return Ok(());
+    }
+    let derived = micro.evaluate_eos_kap(state)?;
+    let faces = comps
+        .transport
+        .mixing
+        .compute_mesa_faces::<Exact>(state, &derived)?;
+    {
+        let mut g = slot.lock().map_err(|_| {
+            StarError::Model("mesa_faces lock poisoned".to_owned())
+        })?;
+        *g = faces;
+    }
+    comps.mesh.init_accepted_mesa_faces();
+    Ok(())
+}
+
+/// Computes start-state `[convective, gradr > grada]` faces directly from
+/// `(cfg, micro, state)` when a hook edits cell masses or composition in place
+/// (`Engine::restore`) without rebuilding the engine.
+fn compute_mesa_faces_for_config(
+    cfg: &StarConfig,
+    micro: &Micro,
+    state: &State,
+) -> Result<Vec<[bool; 2]>, StarError> {
+    let derived = micro.evaluate_eos_kap(state)?;
+    let t_tau_gradr = match (cfg.t_tau_gradr_factor, &cfg.surface) {
+        (true, crate::surface::Surface::TTau(s)) => {
+            Some(crate::photosphere::TTauGradr {
+                relation: s.relation,
+                tau_factor: s.tau_factor,
+                tau_base: s.tau_base,
+                live: cfg.live.clone(),
+            })
+        }
+        _ => None,
+    };
+    let inp = crate::mixing::StartFaceInputs {
+        conv: cfg.conv,
+        cgrav_rule: cfg.cgrav.as_ref(),
+        ledoux: micro
+            .ledoux
+            .as_ref()
+            .map(|(eos, smoothing)| (eos, *smoothing)),
+        ledoux_unavailable: None,
+        calculate_brunt_b: cfg.calculate_brunt_b,
+        rotation: cfg.rotation.as_ref().map(|(rot, _)| rot),
+        t_tau_gradr: t_tau_gradr.as_ref(),
+        no_mixing_faces: &[],
+    };
+    Ok(crate::mixing::compute_mesa_faces_with::<Exact>(
+        state, &derived, &inp,
+    )?)
+}
+
 fn star_engine(
     cfg: &StarConfig,
     micro: &Micro,
@@ -5275,6 +5761,7 @@ fn star_engine(
         .filter(|(_, share)| *share > 0.0)
         .map(|(s, _)| *s)
         .collect();
+    seed_start_mesa_faces(&mut comps, micro, &start)?;
     let mut engine = Engine::new(comps, NoExtras, start, settings)?;
     engine.set_composition_sensitivity(cfg.composition_sensitivity()?)?;
     engine.set_remesh_refresh(cfg.remesh_refresh);
@@ -5459,6 +5946,7 @@ fn adjust_net_state(
     let dt_next = state.dt;
     let change = crate::extend_net::NetChange {
         after_model: state.model_number,
+        star_age_yr: state.age / YEAR,
         from: cfg.net_name.clone(),
         to: new_cfg.net_name.clone(),
         max_group_change,
@@ -5472,8 +5960,8 @@ fn adjust_net_state(
 #[must_use]
 pub fn format_net_change(c: &crate::extend_net::NetChange) -> String {
     format!(
-        "network: {} -> {} after model {} (auto_extend_net, run_star_support.f90:1804-1886); next step {:e} s -> {:e} s (dt_next / 5); largest change of an element group's mass fraction in a cell {:e}; change wall {:.3} s",
-        c.from, c.to, c.after_model, c.dt_next.0, c.dt_next.1, c.max_group_change, c.wall_s
+        "network: {} -> {} after model {} at star_age {:.6e} yr (auto_extend_net, run_star_support.f90:1804-1886); next step {:e} s -> {:e} s (dt_next / 5); largest change of an element group's mass fraction in a cell {:e}; change wall {:.3} s",
+        c.from, c.to, c.after_model, c.star_age_yr, c.dt_next.0, c.dt_next.1, c.max_group_change, c.wall_s
     )
 }
 
@@ -5519,6 +6007,7 @@ pub fn extend_net_state(
     st.dt = dt_next / 5.0;
     let change = crate::extend_net::NetChange {
         after_model: state.model_number,
+        star_age_yr: state.age / YEAR,
         from: cfg.net_name.clone(),
         to: new_cfg.net_name.clone(),
         max_group_change,
@@ -6192,12 +6681,19 @@ pub(crate) fn evolve_core_stoppable(
             if let Ok(d0) = micro.evaluate(engine.state()) {
                 let nz = engine.state().n_zones();
                 let kap = &d0.0.kap.kap.val;
-                if let Ok(avg) = start_surf_avg_rotation(
+                if let Ok((avg, info)) = start_surf_avg_rotation_with_info(
                     cfg,
                     engine.state(),
                     kap.get(..nz).unwrap_or(kap),
                 ) {
                     r.surf_avg_omega_div_omega_crit = Some(avg.w_div_w_crit);
+                    r.surf_avg_v_rot = Some(avg.v_rot * 1.0e-5);
+                    r.grav_dark = row_grav_dark(
+                        engine.state(),
+                        &info,
+                        r.log_l,
+                        r.log_teff,
+                    );
                 } else {
                     r.surf_avg_omega_div_omega_crit = Some(f64::NAN);
                 }
@@ -6219,6 +6715,7 @@ pub(crate) fn evolve_core_stoppable(
     };
     let carried = cfg.continued.unwrap_or_default();
     let mut cum_e_err = carried.cumulative_energy_error;
+    let mut last_burn_solver_steps: Option<u64> = None;
     let mut redos = Redos::default();
     let mut mdot_redo_steps = 0_u64;
     let mut steps = Vec::new();
@@ -6745,6 +7242,7 @@ pub(crate) fn evolve_core_stoppable(
             eps_mdot_ms: 0.0,
             eval_backoffs: engine.eval_backoffs() - backoffs0,
             after_start_job: std::mem::take(&mut pending_after_start_job),
+            extra_history: Vec::new(),
             angular_momentum: mesh.j_ledger.as_ref().zip(j_start).map(
                 |(l, j0)| {
                     (
@@ -6804,6 +7302,20 @@ pub(crate) fn evolve_core_stoppable(
             engine.state(),
             (prev.age, dt),
         )?;
+        if let Some(o) = mesh.op_split.as_ref() {
+            if let Ok(r) = o.record() {
+                if r.cells.len() == engine.state().n_zones()
+                    && r.key == Some((prev.age, dt))
+                {
+                    let sum: u64 = r
+                        .num_iters
+                        .iter()
+                        .map(|&n| u64::try_from(n).unwrap_or(u64::MAX))
+                        .sum();
+                    last_burn_solver_steps = Some(sum);
+                }
+            }
+        }
         let burn_eps =
             accepted_burn_row_eps(mesh.burn_record.as_ref(), engine.state());
         let (cur_eval, exact) = measure(
@@ -7170,6 +7682,13 @@ pub(crate) fn evolve_core_stoppable(
             ) {
                 Ok((avg, info)) => {
                     row.surf_avg_omega_div_omega_crit = Some(avg.w_div_w_crit);
+                    row.surf_avg_v_rot = Some(avg.v_rot * 1.0e-5);
+                    row.grav_dark = row_grav_dark(
+                        engine.state(),
+                        &info,
+                        row.log_l,
+                        row.log_teff,
+                    );
                     if rot.controls.w_div_wc_flag {
                         eprintln!(
                             "rot_step m={} surf_avg_omega_div_omega_crit={:.6} \
@@ -7215,6 +7734,21 @@ pub(crate) fn evolve_core_stoppable(
         row.fe_core_mass = report.fe_core_mass()?;
         row.he_core_mass = report.he_core_mass()?;
         row.fe_core_infall = report.fe_core_infall()? * 1e-5;
+        fill_output_only_row_fields(
+            &mut row,
+            engine.state(),
+            &micro.net.species,
+            &cur_eval,
+            &report,
+            cfg,
+            &micro.cgrav_held(),
+        )?;
+        if cfg.energy_check
+            && rec.total_energy.is_finite()
+            && rec.total_energy != 0.0
+        {
+            row.rel_run_e_err = Some(cum_e_err / rec.total_energy);
+        }
         rec.post_s = t_post.elapsed().as_secs_f64();
         run_retries += row.num_retries;
         if row.num_retries > 0 {
@@ -7394,10 +7928,13 @@ pub(crate) fn evolve_core_stoppable(
             hook_retries_model = u64::MAX;
         }
         prev_dt = rec.dt;
-        on_step(&row, &rec, engine.state());
-        history.push(row);
-        steps.push(rec);
         if stop_flag.is_some_and(|f| f.load(Ordering::Relaxed)) {
+            if let Some(h) = hooks.as_deref() {
+                rec.extra_history = h.extra_history_columns();
+            }
+            on_step(&row, &rec, engine.state());
+            history.push(row);
+            steps.push(rec);
             stop_kind = StopKind::External;
             stop = format!(
                 "stopped from outside at model {}",
@@ -7410,6 +7947,12 @@ pub(crate) fn evolve_core_stoppable(
             .iter()
             .find_map(|g| g.met_on(&row, engine.state()).map(|at| (g, at)))
         {
+            if let Some(h) = hooks.as_deref() {
+                rec.extra_history = h.extra_history_columns();
+            }
+            on_step(&row, &rec, engine.state());
+            history.push(row);
+            steps.push(rec);
             stop_kind = StopKind::NotReached;
             stop = format!(
                 "not reached: {} acts from here ({:?}{at}); {}",
@@ -7421,7 +7964,7 @@ pub(crate) fn evolve_core_stoppable(
         // MESA's built-in stops (do_check_limits) first, then the
         // lab's step limits.
         let built_in = verdict_stop(verdict)
-            .or_else(|| stop_reason(cfg, steps.len(), max_steps));
+            .or_else(|| stop_reason(cfg, steps.len() + 1, max_steps));
         let mut edit = crate::hooks::StepEdit::default();
         if let Some(h) = hooks.as_deref_mut() {
             let gyre_inputs = if h.wants_gyre_step(engine.state().model_number)
@@ -7526,6 +8069,8 @@ pub(crate) fn evolve_core_stoppable(
                     }
                 },
             );
+            let drag_energy_total =
+                step_drag_energy_total(engine.state(), cfg, dt);
             let view = crate::hooks::FinishView {
                 state: engine.state(),
                 species: &micro.net.species,
@@ -7535,6 +8080,7 @@ pub(crate) fn evolve_core_stoppable(
                 report: &report,
                 pulse: Some(crate::pulse_atm::PulseSource(&pulse_fn)),
                 gyre_aux,
+                drag_energy_total,
             };
             let checked = if built_in.is_none() {
                 h.check_model(&view).map_err(StarError::Hook)?
@@ -7545,6 +8091,10 @@ pub(crate) fn evolve_core_stoppable(
                 || matches!(checked, crate::hooks::StepAction::Terminate(_));
             let finished =
                 h.finish_step(&view, stopping).map_err(StarError::Hook)?;
+            rec.extra_history = h.extra_history_columns();
+            on_step(&row, &rec, engine.state());
+            history.push(row);
+            steps.push(rec);
             if built_in.is_none() {
                 if let crate::hooks::StepAction::Terminate(why) =
                     if stopping { checked } else { finished }
@@ -7560,6 +8110,10 @@ pub(crate) fn evolve_core_stoppable(
                         Some(edit.max_dt.map_or(cap, |cur| cur.min(cap)));
                 }
             }
+        } else {
+            on_step(&row, &rec, engine.state());
+            history.push(row);
+            steps.push(rec);
         }
         if let Some((kind, why)) = built_in {
             stop_kind = kind;
@@ -7859,20 +8413,29 @@ pub(crate) fn evolve_core_stoppable(
                 snap.state.dt = snap.state.dt.min(cap);
             }
             if structure_edited {
-                // Clear face and boundary caches inside the snapshot itself so
-                // `StarMesh::restore` clears both the live mutexes and
-                // `accepted_*` atomically instead of overwriting a prior
-                // in-place `g.clear()` from `snap`, without resetting
+                // Clear `mixed_faces` and `accepted_bdys` inside the snapshot
+                // itself and re-seed `mesa_faces` from the edited state's
+                // EOS + opacity so `StarMesh::restore` updates both the live
+                // mutexes and `accepted_*` atomically without resetting
                 // `skip_first_plan` on consecutive relax steps.
+                let seeded_mesa = if mesh.mesa_faces.is_some() {
+                    Some(compute_mesa_faces_for_config(
+                        cfg,
+                        &micro,
+                        &snap.state,
+                    )?)
+                } else {
+                    None
+                };
                 if let Some((_, data)) = snap
                     .components
                     .iter_mut()
                     .find(|(name, _)| *name == crate::remesh::NAME)
                 {
-                    crate::remesh::clear_face_caches_in_snapshot(
+                    crate::remesh::replace_face_caches_in_snapshot(
                         data,
                         mesh.mixed_faces.is_some(),
-                        mesh.mesa_faces.is_some(),
+                        seeded_mesa.as_deref(),
                         cfg.mesh_conv_bdy.is_some(),
                     )
                     .map_err(|message| {
@@ -8047,7 +8610,10 @@ pub(crate) fn evolve_core_stoppable(
                 cfg.report,
             )
             .with_cgrav_surf(cfg.cgrav_surf());
-            let mut diags = crate::hooks::EndDiags::default();
+            let mut diags = crate::hooks::EndDiags {
+                total_burn_solver_steps: last_burn_solver_steps,
+                ..crate::hooks::EndDiags::default()
+            };
             if let Some(rp) = &mesh.rot_products {
                 if let Ok(guard) = rp.lock() {
                     if let Some(p) = guard.as_ref() {
@@ -8968,6 +9534,172 @@ fn record_alpha_mlt_receipt(
             "evolve_core",
             at,
         );
+    }
+}
+
+#[cfg(test)]
+mod output_only_history_tests {
+    use spyres_next_engine::state::State;
+
+    use crate::recipe::StarConfig;
+    use crate::species::Species;
+
+    #[test]
+    fn output_only_history_columns_are_absent_until_filled_and_match_formulas()
+    {
+        let plain = super::HistoryRow::default();
+        let plain_cols = super::history_columns(Some(&plain));
+        assert_eq!(plain_cols.len(), super::COLUMNS.len());
+        for absent in [
+            "star_age_sec",
+            "co_core_mass",
+            "neutron_rich_core_mass",
+            "center_c12",
+            "center_n14",
+            "center_o16",
+            "surface_c12",
+            "surface_o16",
+            "center_entropy",
+            "surf_avg_v_rot",
+            "grav_dark_L_polar",
+            "grav_dark_Teff_polar",
+            "grav_dark_L_equatorial",
+            "grav_dark_Teff_equatorial",
+            "total_energy",
+            "total_radial_kinetic_energy",
+            "rel_run_E_err",
+            "T_ejecta",
+            "m_infall_1e8",
+        ] {
+            assert!(!plain_cols.contains(&absent), "{absent} must be absent");
+        }
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let nz = 3;
+        let mut x = spyres_next_engine::state::SpeciesMajor::zeros(sp.n(), nz);
+        let ic12 = sp.c12.expect("c12");
+        let io16 = sp.o16.expect("o16");
+        for k in 0..nz {
+            let xc = [0.2, 0.3, 0.4][k];
+            let xo = [0.5, 0.4, 0.3][k];
+            x.set(ic12, k, xc);
+            x.set(io16, k, xo);
+            x.set(sp.he4, k, 1.0 - xc - xo);
+        }
+        let g = crate::consts::G;
+        let m_sun = crate::consts::M_SUN;
+        let v_esc_k1 = (2.0 * g * 5.0 * m_sun / 1.0e12).sqrt();
+        let st = State {
+            dm: vec![1.0 * m_sun, 2.0 * m_sun, 3.0 * m_sun],
+            ln_r: vec![spyres_math::log(1.0e12); nz],
+            ln_rho: vec![0.0; nz],
+            ln_t: vec![spyres_math::log(1.0e7); nz],
+            lum: vec![crate::consts::L_SUN; nz],
+            vel: None,
+            u: Some(vec![2.0 * v_esc_k1, 1.1 * v_esc_k1, -2.0e8]),
+            j_rot: None,
+            x,
+            age: 1234.5,
+            dt: 10.0,
+            model_number: 7,
+            inner: spyres_next_engine::state::InnerBoundary::default(),
+            fields: Vec::new(),
+        };
+        let mut eval = (
+            spyres_next_engine::state::Derived::default(),
+            spyres_next_engine::micro::NetOut::default(),
+        );
+        eval.0.eos.s.val = vec![1.0e8, 2.0e8, 3.0e8];
+        eval.0.eos.e.val = vec![1.0e14; nz];
+        let cfg = StarConfig::new("basic.net", 0.02, 2.0);
+        let rep = crate::report::Report::new(&st, &sp, &[], cfg.report);
+        let mut row = super::HistoryRow::default();
+        super::fill_output_only_row_fields(
+            &mut row,
+            &st,
+            &sp,
+            &eval,
+            &rep,
+            &cfg,
+            &[],
+        )
+        .expect("fill");
+        assert_eq!(row.star_age_sec, Some(1234.5));
+        assert!((row.surface_c12.unwrap() - 0.2).abs() <= 1.0e-14);
+        assert!((row.surface_o16.unwrap() - 0.5).abs() <= 1.0e-14);
+        assert!((row.center_c12.unwrap() - 0.4).abs() <= 1.0e-14);
+        assert!((row.center_o16.unwrap() - 0.3).abs() <= 1.0e-14);
+        assert_eq!(row.center_n14, Some(0.0));
+        let want_s = 3.0e8 * crate::consts::AMU / crate::consts::BOLTZM;
+        assert!((row.center_entropy.unwrap() - want_s).abs() <= 1.0e-12);
+        assert!((row.neutron_rich_core_mass.unwrap() - 0.0).abs() <= 1.0e-15);
+        assert!(row.total_energy.is_some());
+        let want_t_ej = 0.5 * m_sun * (2.0 * v_esc_k1) * (2.0 * v_esc_k1)
+            + 0.5 * 2.0 * m_sun * (1.1 * v_esc_k1) * (1.1 * v_esc_k1);
+        assert!(
+            (row.t_ejecta.unwrap() - want_t_ej).abs() / want_t_ej <= 1.0e-14
+        );
+        assert!((row.m_infall_1e8.unwrap() - 3.0).abs() <= 1.0e-14);
+
+        let cols = super::history_columns(Some(&row));
+        assert_eq!(cols.len(), row.values().len());
+        assert!(cols.contains(&"center_n14"));
+        assert!(!cols.contains(&"surf_avg_v_rot"));
+        assert!(!cols.contains(&"grav_dark_L_polar"));
+        assert!(cols.contains(&"T_ejecta"));
+        assert!(!cols.contains(&"rel_run_E_err"));
+
+        // Without n14 in the network, center_n14 must be absent (never zero).
+        let sp_no_n14 = Species::new(
+            vec!["h1".into(), "he4".into(), "c12".into(), "o16".into()],
+            vec![1.0, 4.0, 12.0, 16.0],
+            vec![1.0, 2.0, 6.0, 8.0],
+        )
+        .expect("4-iso species");
+        let mut x4 =
+            spyres_next_engine::state::SpeciesMajor::zeros(sp_no_n14.n(), nz);
+        for k in 0..nz {
+            x4.set(sp_no_n14.he4, k, 1.0);
+        }
+        let mut st4 = st.clone();
+        st4.x = x4;
+        let rep4 =
+            crate::report::Report::new(&st4, &sp_no_n14, &[], cfg.report);
+        let mut row4 = super::HistoryRow::default();
+        super::fill_output_only_row_fields(
+            &mut row4,
+            &st4,
+            &sp_no_n14,
+            &eval,
+            &rep4,
+            &cfg,
+            &[],
+        )
+        .expect("fill no n14");
+        assert!(row4.center_n14.is_none());
+        assert!(!super::history_columns(Some(&row4)).contains(&"center_n14"));
+
+        // Drag energy helper returns None when inactive and matches exact sum
+        // when face velocities and drag are active.
+        assert!(super::step_drag_energy_total(&st, &cfg, 10.0).is_none());
+        let mut st_v = st;
+        st_v.u = None;
+        st_v.vel = Some(vec![1.0e6, 2.0e6, 0.0]);
+        let drag_cfg = StarConfig {
+            drag_coefficient: 0.5,
+            min_q_for_drag: 0.2,
+            use_drag_energy: true,
+            ..cfg
+        };
+        let got_drag = super::step_drag_energy_total(&st_v, &drag_cfg, 10.0)
+            .expect("active drag");
+        // q faces: 1.0 (k=0), 5/6 (k=1), 3/6 (k=2); all >= 0.2.
+        // Cell 0 (inner=true): 0.5*(0.5/10)*(1e12 + 4e12) * 1*Msun
+        // Cell 1 (inner=true): 0.5*(0.5/10)*(4e12 + 0) * 2*Msun
+        // Cell 2 (inner=false): 0.0
+        let want_drag =
+            (0.5 * 0.05 * 5.0e12 * 1.0 + 0.5 * 0.05 * 4.0e12 * 2.0) * m_sun;
+        assert!((got_drag - want_drag).abs() / want_drag <= 1.0e-14);
     }
 }
 

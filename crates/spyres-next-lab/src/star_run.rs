@@ -4919,7 +4919,7 @@ fn run_inner(
             };
             if history_stream
                 .borrow_mut()
-                .write_row_with_extra(row, &extra_buf)
+                .write_row_with_extras(row, &extra_buf, &rec.extra_history)
                 .is_err()
             {
                 run_stop.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -5468,10 +5468,9 @@ fn run_inner(
     if let (Some(c), Some(header)) = (&case, &inlists) {
         let mut written =
             spyres_next_star::run::history_columns(res.history.first());
-        let color_owned: Vec<String> = colors_writer
-            .as_ref()
-            .map_or_else(Vec::new, |cw| cw.column_names().to_vec());
-        for col in &color_owned {
+        let stream_extra_owned: Vec<String> =
+            history_stream.borrow().all_extra_column_names();
+        for col in &stream_extra_owned {
             written.push(col.as_str());
         }
         let missing = crate::intake::history_columns_not_written(
@@ -6356,11 +6355,8 @@ fn run_inner(
         }
     );
     for c in &res.net_changes {
-        let _ = writeln!(
-            txt,
-            "network: {} -> {} after model {} (auto_extend_net, run_star_support.f90:1804-1886); next step {:e} s -> {:e} s (dt_next / 5); largest change of an element group's mass fraction in a cell {:e}; change wall {:.3} s",
-            c.from, c.to, c.after_model, c.dt_next.0, c.dt_next.1, c.max_group_change, c.wall_s
-        );
+        let _ =
+            writeln!(txt, "{}", spyres_next_star::run::format_net_change(c));
     }
     if let Some(rc) = &cfg.receipts {
         for line in rc.summary_lines() {
@@ -6772,52 +6768,266 @@ pub(crate) fn install_stop_handler(
     Arc::clone(flag)
 }
 
+/// Optional trailing schema flags matching the exact order of
+/// [`spyres_next_star::run::history_columns`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)]
+struct HistorySchema {
+    mass_conv_core_end: bool,
+    mass_conv_env_end: bool,
+    conv_mx: bool,
+    surf_avg_omega_div_omega_crit: bool,
+    m_below_vesc: bool,
+    star_age_sec: bool,
+    co_core_mass: bool,
+    neutron_rich_core_mass: bool,
+    center_c12: bool,
+    center_n14: bool,
+    center_o16: bool,
+    surface_c12: bool,
+    surface_o16: bool,
+    center_entropy: bool,
+    surf_avg_v_rot: bool,
+    grav_dark: bool,
+    total_energy: bool,
+    total_radial_kinetic_energy: bool,
+    rel_run_e_err: bool,
+    t_ejecta: bool,
+    m_infall_1e8: bool,
+}
+
+impl HistorySchema {
+    fn of_row(row: &spyres_next_star::run::HistoryRow) -> Self {
+        Self {
+            mass_conv_core_end: row.mass_conv_core_end.is_some(),
+            mass_conv_env_end: row.mass_conv_env_end.is_some(),
+            conv_mx: row.conv_mx.is_some(),
+            surf_avg_omega_div_omega_crit: row
+                .surf_avg_omega_div_omega_crit
+                .is_some(),
+            m_below_vesc: row.m_below_vesc.is_some(),
+            star_age_sec: row.star_age_sec.is_some(),
+            co_core_mass: row.co_core_mass.is_some(),
+            neutron_rich_core_mass: row.neutron_rich_core_mass.is_some(),
+            center_c12: row.center_c12.is_some(),
+            center_n14: row.center_n14.is_some(),
+            center_o16: row.center_o16.is_some(),
+            surface_c12: row.surface_c12.is_some(),
+            surface_o16: row.surface_o16.is_some(),
+            center_entropy: row.center_entropy.is_some(),
+            surf_avg_v_rot: row.surf_avg_v_rot.is_some(),
+            grav_dark: row.grav_dark.is_some(),
+            total_energy: row.total_energy.is_some(),
+            total_radial_kinetic_energy: row
+                .total_radial_kinetic_energy
+                .is_some(),
+            rel_run_e_err: row.rel_run_e_err.is_some(),
+            t_ejecta: row.t_ejecta.is_some(),
+            m_infall_1e8: row.m_infall_1e8.is_some(),
+        }
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            mass_conv_core_end: self.mass_conv_core_end
+                || other.mass_conv_core_end,
+            mass_conv_env_end: self.mass_conv_env_end
+                || other.mass_conv_env_end,
+            conv_mx: self.conv_mx || other.conv_mx,
+            surf_avg_omega_div_omega_crit: self.surf_avg_omega_div_omega_crit
+                || other.surf_avg_omega_div_omega_crit,
+            m_below_vesc: self.m_below_vesc || other.m_below_vesc,
+            star_age_sec: self.star_age_sec || other.star_age_sec,
+            co_core_mass: self.co_core_mass || other.co_core_mass,
+            neutron_rich_core_mass: self.neutron_rich_core_mass
+                || other.neutron_rich_core_mass,
+            center_c12: self.center_c12 || other.center_c12,
+            center_n14: self.center_n14 || other.center_n14,
+            center_o16: self.center_o16 || other.center_o16,
+            surface_c12: self.surface_c12 || other.surface_c12,
+            surface_o16: self.surface_o16 || other.surface_o16,
+            center_entropy: self.center_entropy || other.center_entropy,
+            surf_avg_v_rot: self.surf_avg_v_rot || other.surf_avg_v_rot,
+            grav_dark: self.grav_dark || other.grav_dark,
+            total_energy: self.total_energy || other.total_energy,
+            total_radial_kinetic_energy: self.total_radial_kinetic_energy
+                || other.total_radial_kinetic_energy,
+            rel_run_e_err: self.rel_run_e_err || other.rel_run_e_err,
+            t_ejecta: self.t_ejecta || other.t_ejecta,
+            m_infall_1e8: self.m_infall_1e8 || other.m_infall_1e8,
+        }
+    }
+
+    fn optional_width(self) -> usize {
+        usize::from(self.mass_conv_core_end)
+            + usize::from(self.mass_conv_env_end)
+            + 4 * usize::from(self.conv_mx)
+            + usize::from(self.surf_avg_omega_div_omega_crit)
+            + usize::from(self.m_below_vesc)
+            + usize::from(self.star_age_sec)
+            + usize::from(self.co_core_mass)
+            + usize::from(self.neutron_rich_core_mass)
+            + usize::from(self.center_c12)
+            + usize::from(self.center_n14)
+            + usize::from(self.center_o16)
+            + usize::from(self.surface_c12)
+            + usize::from(self.surface_o16)
+            + usize::from(self.center_entropy)
+            + usize::from(self.surf_avg_v_rot)
+            + 4 * usize::from(self.grav_dark)
+            + usize::from(self.total_energy)
+            + usize::from(self.total_radial_kinetic_energy)
+            + usize::from(self.rel_run_e_err)
+            + usize::from(self.t_ejecta)
+            + usize::from(self.m_infall_1e8)
+    }
+
+    fn copy_slots(
+        old: Self,
+        new: Self,
+        toks: &[&str],
+        idx: &mut usize,
+        out: &mut String,
+    ) {
+        let copy_one = |had: bool,
+                        want: bool,
+                        toks: &[&str],
+                        idx: &mut usize,
+                        out: &mut String| {
+            if want {
+                let cell = if had {
+                    let c = toks[*idx];
+                    *idx += 1;
+                    c
+                } else {
+                    "NaN"
+                };
+                push_history_cell(out, cell);
+            }
+        };
+        let copy_four = |had: bool,
+                         want: bool,
+                         toks: &[&str],
+                         idx: &mut usize,
+                         out: &mut String| {
+            if want {
+                if had {
+                    for tok in &toks[*idx..*idx + 4] {
+                        push_history_cell(out, tok);
+                    }
+                    *idx += 4;
+                } else {
+                    for _ in 0..4 {
+                        push_history_cell(out, "NaN");
+                    }
+                }
+            }
+        };
+        copy_one(
+            old.mass_conv_core_end,
+            new.mass_conv_core_end,
+            toks,
+            idx,
+            out,
+        );
+        copy_one(old.mass_conv_env_end, new.mass_conv_env_end, toks, idx, out);
+        copy_four(old.conv_mx, new.conv_mx, toks, idx, out);
+        copy_one(
+            old.surf_avg_omega_div_omega_crit,
+            new.surf_avg_omega_div_omega_crit,
+            toks,
+            idx,
+            out,
+        );
+        copy_one(old.m_below_vesc, new.m_below_vesc, toks, idx, out);
+        copy_one(old.star_age_sec, new.star_age_sec, toks, idx, out);
+        copy_one(old.co_core_mass, new.co_core_mass, toks, idx, out);
+        copy_one(
+            old.neutron_rich_core_mass,
+            new.neutron_rich_core_mass,
+            toks,
+            idx,
+            out,
+        );
+        copy_one(old.center_c12, new.center_c12, toks, idx, out);
+        copy_one(old.center_n14, new.center_n14, toks, idx, out);
+        copy_one(old.center_o16, new.center_o16, toks, idx, out);
+        copy_one(old.surface_c12, new.surface_c12, toks, idx, out);
+        copy_one(old.surface_o16, new.surface_o16, toks, idx, out);
+        copy_one(old.center_entropy, new.center_entropy, toks, idx, out);
+        copy_one(old.surf_avg_v_rot, new.surf_avg_v_rot, toks, idx, out);
+        copy_four(old.grav_dark, new.grav_dark, toks, idx, out);
+        copy_one(old.total_energy, new.total_energy, toks, idx, out);
+        copy_one(
+            old.total_radial_kinetic_energy,
+            new.total_radial_kinetic_energy,
+            toks,
+            idx,
+            out,
+        );
+        copy_one(old.rel_run_e_err, new.rel_run_e_err, toks, idx, out);
+        copy_one(old.t_ejecta, new.t_ejecta, toks, idx, out);
+        copy_one(old.m_infall_1e8, new.m_infall_1e8, toks, idx, out);
+    }
+}
+
 /// Streams `LOGS/history.data` row-by-row with periodic flushing (immediately
 /// on rows 0 and 1, then at least every `flush_interval`, and on `finish()`).
 pub struct HistoryStream {
     path: std::path::PathBuf,
     header: Vec<(String, String)>,
     writer: Option<std::io::BufWriter<std::fs::File>>,
-    schema: (bool, bool, bool, bool, bool),
+    schema: HistorySchema,
     extra_cols: Vec<String>,
+    hook_cols: Vec<&'static str>,
     last_flush: std::time::Instant,
     flush_interval: std::time::Duration,
     rows: u64,
     err: Option<String>,
 }
 
-fn history_row_schema(
-    row: &spyres_next_star::run::HistoryRow,
-) -> (bool, bool, bool, bool, bool) {
-    (
-        row.mass_conv_core_end.is_some(),
-        row.mass_conv_env_end.is_some(),
-        row.conv_mx.is_some(),
-        row.surf_avg_omega_div_omega_crit.is_some(),
-        row.m_below_vesc.is_some(),
-    )
-}
-
 fn normalize_history_row(
     row: &spyres_next_star::run::HistoryRow,
-    schema: (bool, bool, bool, bool, bool),
+    schema: HistorySchema,
 ) -> spyres_next_star::run::HistoryRow {
     let mut r = *row;
-    if schema.0 && r.mass_conv_core_end.is_none() {
-        r.mass_conv_core_end = Some(f64::NAN);
-    }
-    if schema.1 && r.mass_conv_env_end.is_none() {
-        r.mass_conv_env_end = Some(f64::NAN);
-    }
-    if schema.2 && r.conv_mx.is_none() {
-        r.conv_mx = Some([f64::NAN; 4]);
-    }
-    if schema.3 && r.surf_avg_omega_div_omega_crit.is_none() {
-        r.surf_avg_omega_div_omega_crit = Some(f64::NAN);
-    }
-    if schema.4 && r.m_below_vesc.is_none() {
-        r.m_below_vesc = Some(f64::NAN);
-    }
+    let fill = |slot: &mut Option<f64>, want: bool| {
+        if want && slot.is_none() {
+            *slot = Some(f64::NAN);
+        }
+    };
+    let fill4 = |slot: &mut Option<[f64; 4]>, want: bool| {
+        if want && slot.is_none() {
+            *slot = Some([f64::NAN; 4]);
+        }
+    };
+    fill(&mut r.mass_conv_core_end, schema.mass_conv_core_end);
+    fill(&mut r.mass_conv_env_end, schema.mass_conv_env_end);
+    fill4(&mut r.conv_mx, schema.conv_mx);
+    fill(
+        &mut r.surf_avg_omega_div_omega_crit,
+        schema.surf_avg_omega_div_omega_crit,
+    );
+    fill(&mut r.m_below_vesc, schema.m_below_vesc);
+    fill(&mut r.star_age_sec, schema.star_age_sec);
+    fill(&mut r.co_core_mass, schema.co_core_mass);
+    fill(&mut r.neutron_rich_core_mass, schema.neutron_rich_core_mass);
+    fill(&mut r.center_c12, schema.center_c12);
+    fill(&mut r.center_n14, schema.center_n14);
+    fill(&mut r.center_o16, schema.center_o16);
+    fill(&mut r.surface_c12, schema.surface_c12);
+    fill(&mut r.surface_o16, schema.surface_o16);
+    fill(&mut r.center_entropy, schema.center_entropy);
+    fill(&mut r.surf_avg_v_rot, schema.surf_avg_v_rot);
+    fill4(&mut r.grav_dark, schema.grav_dark);
+    fill(&mut r.total_energy, schema.total_energy);
+    fill(
+        &mut r.total_radial_kinetic_energy,
+        schema.total_radial_kinetic_energy,
+    );
+    fill(&mut r.rel_run_e_err, schema.rel_run_e_err);
+    fill(&mut r.t_ejecta, schema.t_ejecta);
+    fill(&mut r.m_infall_1e8, schema.m_infall_1e8);
     r
 }
 
@@ -6841,8 +7051,9 @@ impl HistoryStream {
             path,
             header,
             writer: None,
-            schema: (false, false, false, false, false),
+            schema: HistorySchema::default(),
             extra_cols: Vec::new(),
+            hook_cols: Vec::new(),
             last_flush: std::time::Instant::now(),
             flush_interval,
             rows: 0,
@@ -6856,14 +7067,30 @@ impl HistoryStream {
         self.extra_cols = names;
     }
 
+    /// Returns all trailing column names written (static extra columns
+    /// followed by hook-supplied extra columns).
+    #[must_use]
+    pub fn all_extra_column_names(&self) -> Vec<String> {
+        let mut names = self.extra_cols.clone();
+        names.extend(self.hook_cols.iter().map(|&s| s.to_owned()));
+        names
+    }
+
     fn append_extra_header(&self, mut hdr: String) -> String {
-        if self.extra_cols.is_empty() {
+        let total = self.extra_cols.len() + self.hook_cols.len();
+        if total == 0 {
             return hdr;
         }
         let mut lines: Vec<String> = hdr.lines().map(str::to_owned).collect();
         if lines.len() >= 6 {
             let base = lines[4].split_whitespace().count();
-            for (i, name) in self.extra_cols.iter().enumerate() {
+            for (i, name) in self
+                .extra_cols
+                .iter()
+                .map(String::as_str)
+                .chain(self.hook_cols.iter().copied())
+                .enumerate()
+            {
                 push_history_cell(&mut lines[4], &(base + i + 1).to_string());
                 push_history_cell(&mut lines[5], name);
             }
@@ -6875,7 +7102,8 @@ impl HistoryStream {
 
     fn rewrite_with_schema(
         &mut self,
-        new_schema: (bool, bool, bool, bool, bool),
+        new_schema: HistorySchema,
+        old_hook_n: usize,
         sample: &spyres_next_star::run::HistoryRow,
     ) -> Result<(), String> {
         use std::io::Write as _;
@@ -6896,19 +7124,14 @@ impl HistoryStream {
         ));
         let base_n = spyres_next_star::run::COLUMNS.len();
         let old = self.schema;
-        let extra_n = self.extra_cols.len();
+        let old_extra_n = self.extra_cols.len() + old_hook_n;
+        let new_hook_pad = self.hook_cols.len().saturating_sub(old_hook_n);
         for line in existing.lines().skip(6) {
             if line.trim().is_empty() {
                 continue;
             }
             let toks: Vec<&str> = line.split_whitespace().collect();
-            let need = base_n
-                + usize::from(old.0)
-                + usize::from(old.1)
-                + 4 * usize::from(old.2)
-                + usize::from(old.3)
-                + usize::from(old.4)
-                + extra_n;
+            let need = base_n + old.optional_width() + old_extra_n;
             if toks.len() != need {
                 return Err(format!(
                     "rewrite {}: expected {need} columns, got {}",
@@ -6921,56 +7144,16 @@ impl HistoryStream {
                 push_history_cell(&mut out, tok);
                 idx += 1;
             }
-            if new_schema.0 {
-                let cell = if old.0 {
-                    let c = toks[idx];
-                    idx += 1;
-                    c
-                } else {
-                    "NaN"
-                };
-                push_history_cell(&mut out, cell);
-            }
-            if new_schema.1 {
-                let cell = if old.1 {
-                    let c = toks[idx];
-                    idx += 1;
-                    c
-                } else {
-                    "NaN"
-                };
-                push_history_cell(&mut out, cell);
-            }
-            if new_schema.2 {
-                if old.2 {
-                    for tok in &toks[idx..idx + 4] {
-                        push_history_cell(&mut out, tok);
-                    }
-                    idx += 4;
-                } else {
-                    for _ in 0..4 {
-                        push_history_cell(&mut out, "NaN");
-                    }
-                }
-            }
-            if new_schema.3 {
-                let cell = if old.3 {
-                    let c = toks[idx];
-                    idx += 1;
-                    c
-                } else {
-                    "NaN"
-                };
-                push_history_cell(&mut out, cell);
-            }
-            if new_schema.4 {
-                let cell = if old.4 { toks[idx] } else { "NaN" };
-                push_history_cell(&mut out, cell);
-            }
-            if extra_n > 0 {
-                for tok in &toks[toks.len() - extra_n..] {
+            HistorySchema::copy_slots(
+                old, new_schema, &toks, &mut idx, &mut out,
+            );
+            if old_extra_n > 0 {
+                for tok in &toks[toks.len() - old_extra_n..] {
                     push_history_cell(&mut out, tok);
                 }
+            }
+            for _ in 0..new_hook_pad {
+                push_history_cell(&mut out, "NaN");
             }
             out.push('\n');
         }
@@ -7015,11 +7198,33 @@ impl HistoryStream {
         row: &spyres_next_star::run::HistoryRow,
         extra: &[f64],
     ) -> Result<(), String> {
+        self.write_row_with_extras(row, extra, &[])
+    }
+
+    /// As [`Self::write_row_with_extra`], also appending hook-supplied
+    /// `(name, value)` pairs; newly appearing names rewrite the header and
+    /// pad earlier rows with `NaN`.
+    ///
+    /// # Errors
+    /// Returns the I/O error immediately on the first failed create, write,
+    /// rewrite, or flush so callers can abort without running on a full disk.
+    pub fn write_row_with_extras(
+        &mut self,
+        row: &spyres_next_star::run::HistoryRow,
+        extra: &[f64],
+        hook_extra: &[(&'static str, f64)],
+    ) -> Result<(), String> {
         use std::io::Write as _;
         if let Some(e) = &self.err {
             return Err(e.clone());
         }
-        let rs = history_row_schema(row);
+        let rs = HistorySchema::of_row(row);
+        let old_hook_n = self.hook_cols.len();
+        for &(name, _) in hook_extra {
+            if !self.hook_cols.contains(&name) {
+                self.hook_cols.push(name);
+            }
+        }
         if self.writer.is_none() {
             match std::fs::File::create(&self.path) {
                 Ok(file) => {
@@ -7048,26 +7253,29 @@ impl HistoryStream {
                 }
             }
         }
-        let new_schema = (
-            self.schema.0 || rs.0,
-            self.schema.1 || rs.1,
-            self.schema.2 || rs.2,
-            self.schema.3 || rs.3,
-            self.schema.4 || rs.4,
-        );
+        let new_schema = self.schema.union(rs);
         let row_norm = normalize_history_row(row, new_schema);
-        if new_schema != self.schema {
-            if let Err(e) = self.rewrite_with_schema(new_schema, &row_norm) {
+        if new_schema != self.schema || self.hook_cols.len() != old_hook_n {
+            if let Err(e) =
+                self.rewrite_with_schema(new_schema, old_hook_n, &row_norm)
+            {
                 self.err = Some(e.clone());
                 return Err(e);
             }
         }
         if let Some(w) = self.writer.as_mut() {
             let mut line = render_history_row(&row_norm);
-            if !self.extra_cols.is_empty() {
+            if !self.extra_cols.is_empty() || !self.hook_cols.is_empty() {
                 line.pop();
                 for i in 0..self.extra_cols.len() {
                     let v = extra.get(i).copied().unwrap_or(f64::NAN);
+                    push_history_cell(&mut line, &format!("{v:.16e}"));
+                }
+                for &name in &self.hook_cols {
+                    let v = hook_extra
+                        .iter()
+                        .find_map(|&(k, val)| (k == name).then_some(val))
+                        .unwrap_or(f64::NAN);
                     push_history_cell(&mut line, &format!("{v:.16e}"));
                 }
                 line.push('\n');

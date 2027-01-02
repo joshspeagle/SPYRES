@@ -157,6 +157,8 @@ pub struct ConductiveFlame {
     constant_pt: Arc<Mutex<Option<(f64, f64)>>>,
     flame_r0: f64,
     flame_t0: f64,
+    last_pos: Option<f64>,
+    last_width: Option<f64>,
     last_eps_nuc: Vec<f64>,
 }
 
@@ -215,6 +217,8 @@ impl ConductiveFlame {
             constant_pt: Arc::new(Mutex::new(None)),
             flame_r0: -1.0,
             flame_t0: -1.0,
+            last_pos: None,
+            last_width: None,
             last_eps_nuc: Vec::new(),
         })
     }
@@ -399,7 +403,9 @@ impl StarHooks for ConductiveFlame {
     ) -> Result<StepAction, String> {
         let r: Vec<f64> = view.state.ln_r.iter().map(|v| v.exp()).collect();
         self.last_eps_nuc.clone_from(&view.net.eps_nuc.val);
-        let (pos, _) = flame_properties(&r, &self.last_eps_nuc);
+        let (pos, width) = flame_properties(&r, &self.last_eps_nuc);
+        self.last_pos = Some(pos);
+        self.last_width = Some(width);
         let r_surf = r.first().copied().unwrap_or(0.0);
         if self.flame_r0 < 0.0 && pos > 0.3 * r_surf {
             self.flame_r0 = pos;
@@ -411,6 +417,15 @@ impl StarHooks for ConductiveFlame {
             ));
         }
         Ok(StepAction::Continue)
+    }
+
+    fn extra_history_columns(&self) -> Vec<(&'static str, f64)> {
+        match (self.last_pos, self.last_width) {
+            (Some(r_flame), Some(l_flame)) => {
+                vec![("r_flame", r_flame), ("l_flame", l_flame)]
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn after_evolve(

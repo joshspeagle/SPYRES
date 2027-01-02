@@ -98,6 +98,8 @@ pub struct Pisn {
     pub part: i64,
     /// `Gamma1(nz) - 4/3` when `integral_gamma1` first drops below `0`.
     pub gamma1_cntr_pulse_start: f64,
+    /// Last accepted total energy (`IE + KE + PE`, `erg`).
+    pub last_total_energy: Option<f64>,
 }
 
 impl Pisn {
@@ -115,6 +117,7 @@ impl Pisn {
         Ok(Self {
             part,
             gamma1_cntr_pulse_start: f64::MAX,
+            last_total_energy: None,
         })
     }
 }
@@ -142,7 +145,9 @@ impl StarHooks for Pisn {
                     eos.gamma1.val[eos.gamma1.val.len() - 1] - 4.0 / 3.0;
             }
         }
-        if total_energy_erg(view)? > 0.0 {
+        let total_e = total_energy_erg(view)?;
+        self.last_total_energy = Some(total_e);
+        if total_e > 0.0 {
             return Ok(StepAction::Terminate("Star is unbound".to_owned()));
         }
         Ok(StepAction::Continue)
@@ -155,15 +160,28 @@ impl StarHooks for Pisn {
         if self.part != 7 {
             return Ok(None);
         }
-        Ok(Some(Ending {
-            values: vec![(
+        let mut values = Vec::new();
+        let mut lines = Vec::new();
+        if self.gamma1_cntr_pulse_start < 1.0e50 {
+            values.push((
                 "gamma1_cntr_pulse_start",
                 self.gamma1_cntr_pulse_start,
-            )],
-            lines: vec![format!(
+            ));
+            lines.push(format!(
                 "gamma1_cntr_pulse_start = {:.6e}",
                 self.gamma1_cntr_pulse_start
-            )],
+            ));
+        }
+        if let Some(e) = self.last_total_energy {
+            values.push(("total_energy", e));
+            lines.push(format!("total_energy = {e:.6e}"));
+        }
+        if values.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Ending {
+            values,
+            lines,
             verdict: CheckVerdict::None,
         }))
     }

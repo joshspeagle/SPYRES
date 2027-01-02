@@ -643,11 +643,12 @@ fn load_star(
         .dt_next
         .ok_or("ZAMS model missing dt_next for first step")?;
     let micro = Micro::new(&cfg)?;
-    let comps = cfg.components(
+    let mut comps = cfg.components(
         micro.eos.clone(),
         micro.kap.clone(),
         Arc::clone(&micro.net),
     );
+    spyres_next_star::run::seed_start_mesa_faces(&mut comps, &micro, &state)?;
     let nucls = nuclides(&species_of_net(&cfg.net_name)?);
     let mut eng =
         Engine::new(comps, NoExtras, state, cfg.engine_settings(nucls)?)?;
@@ -670,6 +671,18 @@ fn hr(eng: &StarEngine) -> (f64, f64) {
 
 fn center_h1(eng: &StarEngine, sp: &Species, ctl: ReportControls) -> f64 {
     Report::new(eng.state(), sp, &[], ctl).center_avg_x(sp.index("h1"))
+}
+
+fn center_he4(eng: &StarEngine, sp: &Species, ctl: ReportControls) -> f64 {
+    Report::new(eng.state(), sp, &[], ctl).center_avg_x(sp.index("he4"))
+}
+
+fn spin_chi(j: f64, m: f64) -> f64 {
+    if m > 0.0 {
+        CLIGHT * j / (spyres_next_star::consts::G * m * m)
+    } else {
+        f64::NAN
+    }
 }
 
 fn star_summary(
@@ -1370,6 +1383,14 @@ fn build_binary_tidal_torque(
 
 /// Enables `use_accreted_material_j` on a binary star when `do_j_accretion` is
 /// set (`binary/private/run_binary_support.f90:261-263`).
+fn effective_varcontrol_target(cfg: &StarConfig) -> f64 {
+    if cfg.mesa_limits {
+        cfg.mesa_controls.varcontrol_target
+    } else {
+        cfg.varcontrol_target
+    }
+}
+
 fn apply_binary_j_accretion(cfg: &mut StarConfig, do_j_accretion: bool) {
     if do_j_accretion {
         cfg.use_accreted_material_j = true;
@@ -1572,6 +1593,7 @@ fn build_binary_star_engine(
             );
         }
     }
+    spyres_next_star::run::seed_start_mesa_faces(&mut comps, micro, &state)?;
     let nucls = nuclides(&species_of_net(&cfg.net_name)?);
     let mut eng =
         Engine::new(comps, NoExtras, state, cfg.engine_settings(nucls)?)?;
@@ -2147,6 +2169,8 @@ pub fn run_from_inlist_with_hooks_and_extras(
     if opts.accretor_overflow_terminate != 0.0 {
         ctrl.accretor_overflow_terminate = opts.accretor_overflow_terminate;
     }
+    let vc1 = effective_varcontrol_target(&cfg1);
+    ctrl.star_varcontrol_targets = [vc1, vc1];
 
     fs::create_dir_all(&opts.out_dir)?;
 
@@ -2210,6 +2234,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let wind2_present = wind2.is_some();
         let tidal_orbit1_keep = tidal_orbit.clone();
         let tidal_orbit2_keep = tidal_orbit_2.clone();
+        ctrl.star_varcontrol_targets[1] = effective_varcontrol_target(&cfg2);
         let mut drv = BinaryDriver::new(
             eng1,
             eng2,
@@ -2261,7 +2286,14 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let mut hist_file = BufWriter::new(fs::File::create(
             opts.out_dir.join("binary_history.tsv"),
         )?);
-        hist_file.write_all(TRACE_HEADER.as_bytes())?;
+        if j_tot_0_opt.is_some() {
+            hist_file.write_all(TRACE_HEADER.trim_end().as_bytes())?;
+            hist_file.write_all(
+                b"\ts1_center_he4\ts2_center_he4\tJ_total\ts1_J\ts2_J\ts1_chi\ts2_chi\n",
+            )?;
+        } else {
+            hist_file.write_all(TRACE_HEADER.as_bytes())?;
+        }
         hist_file.flush()?;
         let mut last_flush = Instant::now();
         let mut row_buf = String::with_capacity(256);
@@ -2272,6 +2304,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let mut outcome = "max_models";
         let mut reason = None;
         let mut net_change_lines: Vec<String> = Vec::new();
+        let mut collapse_lines: Vec<String> = Vec::new();
         let t0 = Instant::now();
 
         for _ in 0..max_models {
@@ -2511,9 +2544,9 @@ pub fn run_from_inlist_with_hooks_and_extras(
             let s2_hr = hr(&drv.star2);
             let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
             row_buf.clear();
-            let _ = writeln!(
+            let _ = write!(
                 row_buf,
-                "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}\t{}",
+                "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6e}\t{:.12e}\t{:.12e}\t{:.6}\t{}\t{}\t{:.6e}\t{:.6e}\t{:?}\t{:.9}\t{:.9}\t{:.9}\t{:.9}\t{:.12e}\t{}",
                 rec.model_number,
                 rec.age / SECYER,
                 rec.dt / SECYER,
@@ -2538,6 +2571,28 @@ pub fn run_from_inlist_with_hooks_and_extras(
                 s1_xc,
                 rec.donor_index + 1,
             );
+            if j_tot_0_opt.is_some() {
+                let s1_y = center_he4(&drv.star1, &sp1_chk, cfg1.report);
+                let s2_y = center_he4(&drv.star2, &sp2_chk, cfg2.report);
+                let s1_j = if drv.point_mass_i() == 1 {
+                    frozen_s1.unwrap_or(f64::NAN)
+                } else {
+                    total_spin_j(drv.star1.state())?.unwrap_or(f64::NAN)
+                };
+                let s2_j = if drv.point_mass_i() == 2 {
+                    frozen_s2.unwrap_or(f64::NAN)
+                } else {
+                    total_spin_j(drv.star2.state())?.unwrap_or(f64::NAN)
+                };
+                let j_tot = rec.j_orb + s1_j + s2_j;
+                let _ = write!(
+                    row_buf,
+                    "\t{s1_y:.12e}\t{s2_y:.12e}\t{j_tot:.12e}\t{s1_j:.12e}\t{s2_j:.12e}\t{:.12e}\t{:.12e}",
+                    spin_chi(s1_j, m1),
+                    spin_chi(s2_j, m2),
+                );
+            }
+            row_buf.push('\n');
             hist_file.write_all(row_buf.as_bytes())?;
             streamed_rows += 1;
             if streamed_rows == 1 || last_flush.elapsed() >= flush_interval {
@@ -2589,8 +2644,32 @@ pub fn run_from_inlist_with_hooks_and_extras(
                 let pm_after = drv.point_mass_i();
                 if pm_before == 0 && pm_after == 1 {
                     frozen_s1 = s1_before;
+                    let s1_j = s1_before.unwrap_or(f64::NAN);
+                    let s2_j = s2_before.unwrap_or(f64::NAN);
+                    collapse_lines.push(format!(
+                        "collapse_star_1: model={} age_yr={:.12e} m1={:.12e} m2={:.12e} P_days={:.12e} s1_J={s1_j:.12e} s1_chi={:.12e} s2_J={s2_j:.12e} s2_chi={:.12e}",
+                        rec.model_number,
+                        rec.age / SECYER,
+                        m1 / MSUN,
+                        m2 / MSUN,
+                        rec.period / DAY_S,
+                        spin_chi(s1_j, m1),
+                        spin_chi(s2_j, m2),
+                    ));
                 } else if pm_before == 0 && pm_after == 2 {
                     frozen_s2 = s2_before;
+                    let s1_j = s1_before.unwrap_or(f64::NAN);
+                    let s2_j = s2_before.unwrap_or(f64::NAN);
+                    collapse_lines.push(format!(
+                        "collapse_star_2: model={} age_yr={:.12e} m1={:.12e} m2={:.12e} P_days={:.12e} s1_J={s1_j:.12e} s1_chi={:.12e} s2_J={s2_j:.12e} s2_chi={:.12e}",
+                        rec.model_number,
+                        rec.age / SECYER,
+                        m1 / MSUN,
+                        m2 / MSUN,
+                        rec.period / DAY_S,
+                        spin_chi(s1_j, m1),
+                        spin_chi(s2_j, m2),
+                    ));
                 }
                 if let BinaryExtrasAction::Terminate(why) = ex_action {
                     outcome = "terminated";
@@ -2650,6 +2729,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
             .flatten();
         let mut j_cons_lines = Vec::new();
         j_cons_lines.extend(net_change_lines);
+        j_cons_lines.extend(collapse_lines);
         j_cons_lines.push(format!(
             "rotation_omega_fallback_tries: star1={}, star2={}",
             omega_fallback_tries1
@@ -2676,6 +2756,27 @@ pub fn run_from_inlist_with_hooks_and_extras(
             };
             let j_tot_0 = j_orb_0 + s1_start + s2_start;
             let j_tot_end = drv.state.angular_momentum_j + s1_end + s2_end;
+            let delta_j_tot = j_tot_end - j_tot_0;
+            let delta_j_tot_rel = if j_tot_0 != 0.0 {
+                delta_j_tot / j_tot_0
+            } else {
+                f64::NAN
+            };
+            j_cons_lines.push(format!(
+                "j_tot_0={j_tot_0:.16e} j_tot_end={j_tot_end:.16e} \
+                 delta_j_tot={delta_j_tot:+.16e} \
+                 delta_j_tot_rel={delta_j_tot_rel:+.16e}"
+            ));
+            j_cons_lines.push(format!(
+                "final_spin: m1={:.12e} m2={:.12e} P_days={:.12e} \
+                 s1_J={s1_end:.12e} s1_chi={:.12e} s2_J={s2_end:.12e} \
+                 s2_chi={:.12e}",
+                drv.state.m[0] / MSUN,
+                drv.state.m[1] / MSUN,
+                drv.state.period / DAY_S,
+                spin_chi(s1_end, drv.state.m[0]),
+                spin_chi(s2_end, drv.state.m[1]),
+            ));
             if let Some((j1, Some(s1_1), Some(s2_1))) = step1_j {
                 let j_tot_1 = j1 + s1_1 + s2_1;
                 let post1_rel = (j_tot_end - j_tot_1 + cum_wind_am_loss_post1
@@ -2802,7 +2903,12 @@ pub fn run_from_inlist_with_hooks_and_extras(
     let trace = binary_trace_enabled();
     let mut hist_file =
         fs::File::create(opts.out_dir.join("binary_history.tsv"))?;
-    hist_file.write_all(PM_HEADER.as_bytes())?;
+    if check_wind_edd {
+        hist_file.write_all(PM_HEADER.trim_end().as_bytes())?;
+        hist_file.write_all(b"\tlg_mstar_dot_2\n")?;
+    } else {
+        hist_file.write_all(PM_HEADER.as_bytes())?;
+    }
     hist_file.flush()?;
     let mut row_buf = String::with_capacity(256);
     let mut total_retries = 0_u64;
@@ -2926,7 +3032,7 @@ pub fn run_from_inlist_with_hooks_and_extras(
         let s1_hr = hr(&drv.star1);
         let s1_xc = center_h1(&drv.star1, &sp1_chk, cfg1.report);
         row_buf.clear();
-        let _ = writeln!(
+        let _ = write!(
             row_buf,
             "{}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.12e}\t{:.6}\t{:.12e}\t{:.6e}\t{:.6e}\t{:.6e}\t{:.6e}\t{:.6e}\t{}\t{}\t{:?}\t{:.9}\t{:.9}\t{:.12e}\t{:.12e}",
             rec.model_number,
@@ -2951,6 +3057,16 @@ pub fn run_from_inlist_with_hooks_and_extras(
             rec.rl_relative_gap[0],
             s1_xc,
         );
+        if check_wind_edd {
+            let lg_mstar_dot_2 = rec.wind_edd.map_or(f64::NAN, |w| {
+                log10(
+                    (w.component_mdot_accretor.abs() * SECYER / MSUN)
+                        .max(1.0e-99),
+                )
+            });
+            let _ = write!(row_buf, "\t{lg_mstar_dot_2:.6}");
+        }
+        row_buf.push('\n');
         hist_file.write_all(row_buf.as_bytes())?;
         hist_file.flush()?;
         if trace {
@@ -3074,6 +3190,17 @@ pub fn run_from_inlist_with_hooks_and_extras(
     if let (Some(s0), Some(s_end)) = (s1_0, total_spin_j(drv.star1.state())?) {
         let j_tot_0 = j_orb_0 + s0;
         let j_tot_end = drv.state.angular_momentum_j + s_end;
+        let delta_j_tot = j_tot_end - j_tot_0;
+        let delta_j_tot_rel = if j_tot_0 != 0.0 {
+            delta_j_tot / j_tot_0
+        } else {
+            f64::NAN
+        };
+        j_cons_lines.push(format!(
+            "j_tot_0={j_tot_0:.16e} j_tot_end={j_tot_end:.16e} \
+             delta_j_tot={delta_j_tot:+.16e} \
+             delta_j_tot_rel={delta_j_tot_rel:+.16e}"
+        ));
         let int_gr_all =
             step1_j.map_or(0.0, |(_, _, g1)| g1) + int_jdot_gr_post1;
         let whole_rel = ((j_tot_end - j_tot_0) - int_gr_all) / j_tot_0;

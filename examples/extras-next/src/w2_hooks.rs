@@ -881,6 +881,7 @@ mod tests {
                 ),
                 pulse: None,
                 gyre_aux: None,
+                drag_energy_total: None,
             },
             false,
         );

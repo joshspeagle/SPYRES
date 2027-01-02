@@ -1069,6 +1069,7 @@ dependencies = [
  "spyres-const",
  "spyres-eos",
  "spyres-interp1d",
+ "spyres-interp2d",
  "spyres-ionization",
  "spyres-kap",
  "spyres-math",

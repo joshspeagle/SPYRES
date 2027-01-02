@@ -5762,8 +5762,18 @@ pub fn classify(
         }
         "min_dq_for_xa_convective" => {
             let c = real(get(name))?;
+            if !c.is_finite() {
+                return Some(refused(name, "must be finite"));
+            }
             cfg.mesh_min_dq_for_xa = c;
-            Class::Honoured(format!("composition floor {c} in mixed cells"))
+            Class::Honoured(if c > 0.0 {
+                format!(
+                    "composition floor {c:e} in gradr > grada cells (mesh_plan.f90:643-649)"
+                )
+            } else {
+                "off at <= 0; all cells use min_dq_for_xa (mesh_plan.f90:643-649)"
+                    .to_owned()
+            })
         }
         "mesh_ok_to_merge" => {
             cfg.mesh_ops.1 = flag(get(name)) != Some(false);
@@ -6484,10 +6494,23 @@ pub fn classify(
         }
         "min_dq_for_xa" => {
             let c = real(get(name))?;
+            if !c.is_finite() {
+                return Some(refused(name, "must be finite"));
+            }
             cfg.mesh_mesa_min_dq_for_xa = c;
-            Class::Shortcut(format!(
-                "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c} outside gradr > grada (mesh_plan.f90:643-649); the default planner keeps one floor, min_dq_for_xa_convective, in every cell unless MESA's merge rules are on"
-            ))
+            let active = !v.at_default("controls", name, 1);
+            cfg.mesh_mesa_min_dq_for_xa_active = active;
+            let conv_off = real(get("min_dq_for_xa_convective"))
+                .is_some_and(|mc| mc <= 0.0);
+            if active || conv_off {
+                Class::Honoured(format!(
+                    "composition floor {c:e} outside gradr > grada (and in all cells when min_dq_for_xa_convective <= 0) in both the smooth and MESA planners (mesh_plan.f90:643-649)"
+                ))
+            } else {
+                Class::Shortcut(format!(
+                    "honoured by MESA's planner (STAR_MESH_PLANNER=mesa) as {c} outside gradr > grada (mesh_plan.f90:643-649); at MESA's default the smooth planner keeps min_dq_for_xa_convective everywhere unless min_dq_for_xa is set or min_dq_for_xa_convective <= 0"
+                ))
+            }
         }
         "remesh_max_allowed_logt" => {
             let t = real(get(name))?;

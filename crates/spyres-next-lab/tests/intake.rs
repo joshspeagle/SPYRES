@@ -5104,3 +5104,63 @@ fn relax_to_star_cut_and_relax_max_number_retries_are_honoured() {
     ));
     assert_eq!(cb.config.relax_max_number_retries, None);
 }
+
+#[test]
+#[allow(clippy::float_cmp)]
+fn min_dq_for_xa_is_honoured_by_default_smooth_planner_and_attaches_mesa_faces()
+{
+    use spyres_next_lab::intake::Class;
+    use spyres_next_star::run::Micro;
+
+    fn class<'a>(c: &'a CaseConfig, name: &str) -> &'a Class {
+        &c.report
+            .lines
+            .iter()
+            .find(|l| l.name == name)
+            .unwrap_or_else(|| panic!("missing intake line for {name}"))
+            .class
+    }
+
+    let s = Scratch::new(
+        "min_dq_for_xa_smooth",
+        &[(
+            "head",
+            "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n\
+             \x20 min_dq_for_xa = 1d-4\n/\n",
+        )],
+    );
+    let c = CaseConfig::read(&s.path("head"), &inputs()).unwrap();
+    assert!(
+        matches!(class(&c, "min_dq_for_xa"), Class::Honoured(_)),
+        "expected Honoured, got {:?}",
+        class(&c, "min_dq_for_xa")
+    );
+    assert_eq!(c.config.mesh_mesa_min_dq_for_xa, 1.0e-4);
+    assert!(c.config.mesh_mesa_min_dq_for_xa_active);
+    let micro = Micro::new(&c.config).expect("Micro::new");
+    let comps = c.config.components(micro.eos, micro.kap, micro.net);
+    assert!(
+        comps.mesh.controls.uses_non_convective_xa_floor(),
+        "smooth planner must enable non-convective min_dq_for_xa floor"
+    );
+    assert!(
+        comps.mesh.mesa_faces.is_some(),
+        "smooth planner must attach mesa_faces to distinguish gradr > grada"
+    );
+
+    // Unset default must leave smooth-planner activation off (bit-identical
+    // on all ~100 cases that do not name min_dq_for_xa).
+    let s_def = Scratch::new(
+        "min_dq_for_xa_default",
+        &[(
+            "head",
+            "&star_job\n/\n&eos\n/\n&kap\n  Zbase = 0.02\n/\n&controls\n/\n",
+        )],
+    );
+    let c_def = CaseConfig::read(&s_def.path("head"), &inputs()).unwrap();
+    assert!(!c_def.config.mesh_mesa_min_dq_for_xa_active);
+    let m_def = Micro::new(&c_def.config).expect("Micro::new default");
+    let comps_def = c_def.config.components(m_def.eos, m_def.kap, m_def.net);
+    assert!(!comps_def.mesh.controls.uses_non_convective_xa_floor());
+    assert!(comps_def.mesh.mesa_faces.is_none());
+}

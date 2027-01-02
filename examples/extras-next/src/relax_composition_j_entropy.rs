@@ -16,9 +16,11 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use spyres_next_star::consts::M_SUN;
+use spyres_next_num::{Exact, MathPolicy};
+use spyres_next_star::consts::{L_SUN, M_SUN, PI, SIGMA_SB};
 use spyres_next_star::hooks::{
-    ControlDecl, ControlUse, Declaration, FinishView, StarHooks, StepAction,
+    CheckVerdict, ControlDecl, ControlUse, Declaration, EndView, Ending,
+    FinishView, StarHooks, StepAction,
 };
 
 use crate::CaseValues;
@@ -220,6 +222,48 @@ fn read_two_f64(path: &Path) -> Result<(f64, f64), String> {
     Ok((parse_fortran_f64(a, path)?, parse_fortran_f64(b, path)?))
 }
 
+fn read_target_j_total(dir: &Path, initial_mass_msun: f64) -> Option<f64> {
+    let text =
+        std::fs::read_to_string(dir.join("angular_momentum.dat")).ok()?;
+    let mut lines = text.lines();
+    let nz: usize = lines.next()?.trim().parse().ok()?;
+    if nz == 0 {
+        return None;
+    }
+    let mut pts = Vec::with_capacity(nz);
+    for line in lines.take(nz) {
+        let mut toks = line.split_whitespace();
+        let q =
+            parse_fortran_f64(toks.next()?, Path::new("angular_momentum.dat"))
+                .ok()?;
+        let j =
+            parse_fortran_f64(toks.next()?, Path::new("angular_momentum.dat"))
+                .ok()?;
+        pts.push((q, j));
+    }
+    if pts.len() != nz {
+        return None;
+    }
+    // `q` is face-from-center ascending from 0 (surface) to 1 (center),
+    // written by `write_relax_inputs`: integrate `j_rot * dm_bar` over `dm`.
+    let m_tot = initial_mass_msun * M_SUN;
+    let mut dm = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let q_next = pts.get(k + 1).map_or(1.0, |p| p.0);
+        dm.push((q_next - pts[k].0) * m_tot);
+    }
+    let mut j_tot = 0.0_f64;
+    for k in 0..nz {
+        let dm_bar = if k == 0 {
+            0.5 * dm[0]
+        } else {
+            f64::midpoint(dm[k - 1], dm[k])
+        };
+        j_tot += dm_bar * pts[k].1;
+    }
+    j_tot.is_finite().then_some(j_tot)
+}
+
 impl StarHooks for RelaxCompositionJEntropy {
     fn declaration(&self) -> &Declaration {
         &DECL
@@ -264,6 +308,64 @@ impl StarHooks for RelaxCompositionJEntropy {
             ));
         }
         Ok(StepAction::Continue)
+    }
+
+    fn after_evolve(
+        &mut self,
+        view: &EndView<'_>,
+    ) -> Result<Option<Ending>, String> {
+        if self.mode != 2 {
+            return Ok(None);
+        }
+        let target_teff = self.target_teff.ok_or_else(|| {
+            "relax_composition_j_entropy (mode 2): target_Teff unset".to_owned()
+        })?;
+        let target_l = self.target_l.ok_or_else(|| {
+            "relax_composition_j_entropy (mode 2): target_L unset".to_owned()
+        })?;
+        let lum = view.state.lum[0];
+        let r = <Exact as MathPolicy>::exp(view.state.ln_r[0]);
+        let teff = <Exact as MathPolicy>::pow(
+            (lum / (4.0 * PI * r * r * SIGMA_SB)).max(0.0),
+            0.25,
+        );
+        let log_l = <Exact as MathPolicy>::log10((lum / L_SUN).max(1.0e-99));
+        let target_log_l =
+            <Exact as MathPolicy>::log10((target_l / L_SUN).max(1.0e-99));
+        let log_teff = <Exact as MathPolicy>::log10(teff.max(1.0e-99));
+        let target_log_teff =
+            <Exact as MathPolicy>::log10(target_teff.max(1.0e-99));
+        let mut values = vec![
+            ("log_L", log_l),
+            ("target_log_L", target_log_l),
+            ("log_Teff", log_teff),
+            ("target_log_Teff", target_log_teff),
+        ];
+        if view.state.j_rot.is_some() {
+            let j_tot =
+                spyres_next_star::rotation::total_angular_momentum(view.state);
+            values.push(("j_total", j_tot));
+            if let (Some(dir), Some(m0)) =
+                (self.case_dir.as_deref(), self.initial_mass_msun)
+            {
+                if let Some(tj) = read_target_j_total(dir, m0) {
+                    values.push(("target_j_total", tj));
+                }
+            }
+        }
+        let teff_ok =
+            teff >= target_teff * MATCH_LO && teff <= target_teff * MATCH_HI;
+        let lum_ok = lum >= target_l * MATCH_LO && lum <= target_l * MATCH_HI;
+        let verdict = if teff_ok && lum_ok {
+            CheckVerdict::Passed
+        } else {
+            CheckVerdict::Failed
+        };
+        Ok(Some(Ending {
+            values,
+            lines: Vec::new(),
+            verdict,
+        }))
     }
 }
 
@@ -350,6 +452,7 @@ mod tests {
             report: &report,
             pulse: None,
             gyre_aux: None,
+            drag_energy_total: None,
         };
         assert_eq!(
             hook.finish_step(&v_hot, false).expect("hot"),

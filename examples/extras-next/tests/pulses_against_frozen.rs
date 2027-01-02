@@ -198,6 +198,7 @@ fn run(part: i64) -> Vec<(usize, String)> {
             report: &report,
             pulse: None,
             gyre_aux: None,
+            drag_energy_total: None,
         };
         let o = match hook.finish_step(&view, false).expect("hook") {
             StepAction::Continue => None,

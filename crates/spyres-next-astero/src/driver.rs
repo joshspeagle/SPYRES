@@ -3914,6 +3914,7 @@ mod own_check_tests {
 
         let changes = [spyres_next_star::extend_net::NetChange {
             after_model: 42,
+            star_age_yr: 0.0,
             from: "basic.net".to_owned(),
             to: "co_burn.net".to_owned(),
             max_group_change: 0.0,

@@ -226,6 +226,11 @@ pub struct FinishView<'a> {
     /// Opt-in GYRE pulsation inputs computed only when
     /// [`StarHooks::wants_gyre_step`] returns `true` for the accepted model.
     pub gyre_aux: Option<GyreAux<'a>>,
+    /// Total drag dissipation rate `sum_{q >= min_q_for_drag}
+    /// FdotV_drag_energy(k) * dm(k)` (`erg s^-1`) on the accepted step when
+    /// face velocities, positive `drag_coefficient`, and `use_drag_energy` are
+    /// active; `None` otherwise.
+    pub drag_energy_total: Option<f64>,
 }
 
 /// What [`StarHooks::startup`] sees: the model the run starts from.
@@ -293,6 +298,9 @@ pub struct EndDiags {
     /// End-of-run adiabatic sound speed per cell (`cm s^-1`, surface first),
     /// populated only when [`StarHooks::wants_csound`] is `true`.
     pub csound: Option<Vec<f64>>,
+    /// Sum of `burn_num_iters` over the last accepted step's `op_split_burn`
+    /// cells; `None` when `op_split_burn` is inactive.
+    pub total_burn_solver_steps: Option<u64>,
 }
 
 /// A namelist control override supplied by a case's extras before intake
@@ -1052,6 +1060,14 @@ pub trait StarHooks {
     ) -> Result<Option<Ending>, String> {
         let _ = view;
         Ok(None)
+    }
+
+    /// Extra history columns appended after [`crate::run::history_columns`]
+    /// on each accepted step, mirroring MESA's
+    /// `data_for_extra_history_columns`. Empty by default so runs without
+    /// custom columns emit none.
+    fn extra_history_columns(&self) -> Vec<(&'static str, f64)> {
+        Vec::new()
     }
 
     /// The rule for MESA's `other_alpha_mlt`, asked once before the first

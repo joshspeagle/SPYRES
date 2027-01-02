@@ -38,6 +38,7 @@ fn sample_row(model_number: u64, star_age: f64) -> HistoryRow {
         tri_alpha: -99.0,
         fe_core_mass: 0.0,
         fe_core_infall: 0.0,
+        ..HistoryRow::default()
     }
 }
 
@@ -234,5 +235,58 @@ fn star_run_flushes_history_and_stops_cleanly_on_sigterm() {
     assert!(
         run_txt.contains("after_evolve: not judged: stopped from outside"),
         "expected external stop to skip after_evolve verdict:\n{run_txt}"
+    );
+}
+
+#[test]
+fn history_stream_rewrites_late_optional_and_hook_columns_with_nan() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_hist_late_cols_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let path = dir.join("history.data");
+    let mut stream = HistoryStream::new(
+        path.clone(),
+        vec![("version_number".to_owned(), "26.04.1".to_owned())],
+        std::time::Duration::from_secs(10),
+    );
+    stream.set_extra_columns(vec!["col_static".to_owned()]);
+    let r0 = sample_row(0, 0.0);
+    stream
+        .write_row_with_extras(&r0, &[1.5], &[])
+        .expect("row 0");
+    let mut r1 = sample_row(1, 10.0);
+    r1.star_age_sec = Some(3.15576e8);
+    r1.grav_dark = Some([1.0, 2.0, 3.0, 4.0]);
+    stream
+        .write_row_with_extras(
+            &r1,
+            &[2.5],
+            &[("ign_mass", 0.8), ("log(ign_den)", 7.0)],
+        )
+        .expect("row 1");
+    stream.finish().expect("finish");
+    let text = std::fs::read_to_string(&path).expect("read");
+    let _ = std::fs::remove_dir_all(&dir);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 8);
+    let names: Vec<&str> = lines[5].split_whitespace().collect();
+    assert!(names.contains(&"star_age_sec"));
+    assert!(names.contains(&"grav_dark_L_equatorial"));
+    assert!(names.contains(&"col_static"));
+    assert!(names.contains(&"ign_mass"));
+    assert!(names.contains(&"log(ign_den)"));
+    let row0: Vec<&str> = lines[6].split_whitespace().collect();
+    let row1: Vec<&str> = lines[7].split_whitespace().collect();
+    assert_eq!(row0.len(), names.len());
+    assert_eq!(row1.len(), names.len());
+    let idx = |n: &str| names.iter().position(|&c| c == n).expect(n);
+    assert_eq!(row0[idx("star_age_sec")], "NaN");
+    assert_eq!(row0[idx("grav_dark_L_polar")], "NaN");
+    assert_eq!(row0[idx("ign_mass")], "NaN");
+    assert_eq!(row0[idx("log(ign_den)")], "NaN");
+    assert_eq!(
+        stream.all_extra_column_names(),
+        vec!["col_static", "ign_mass", "log(ign_den)"]
     );
 }

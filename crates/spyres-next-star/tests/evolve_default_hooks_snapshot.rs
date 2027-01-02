@@ -100,7 +100,71 @@ fn a_plain_evolve_keeps_its_history_bits_through_the_shared_loop() {
     // field.
     let v_none = ", m_below_vesc: None";
     assert_eq!(text.matches(v_none).count(), out.history.len());
-    let text = text.replace(v_none, "");
+    let mut text = text.replace(v_none, "");
+    // Output-only history columns added later (`p9b`): each row's exact
+    // field text is taken out once so the old hash still covers every older
+    // field bit-for-bit.
+    for r in &out.history {
+        for (label, frag) in [
+            (
+                "star_age_sec",
+                format!(", star_age_sec: {:?}", r.star_age_sec),
+            ),
+            (
+                "co_core_mass",
+                format!(", co_core_mass: {:?}", r.co_core_mass),
+            ),
+            (
+                "neutron_rich_core_mass",
+                format!(
+                    ", neutron_rich_core_mass: {:?}",
+                    r.neutron_rich_core_mass
+                ),
+            ),
+            ("center_c12", format!(", center_c12: {:?}", r.center_c12)),
+            ("center_n14", format!(", center_n14: {:?}", r.center_n14)),
+            ("center_o16", format!(", center_o16: {:?}", r.center_o16)),
+            ("surface_c12", format!(", surface_c12: {:?}", r.surface_c12)),
+            ("surface_o16", format!(", surface_o16: {:?}", r.surface_o16)),
+            (
+                "center_entropy",
+                format!(", center_entropy: {:?}", r.center_entropy),
+            ),
+            (
+                "surf_avg_v_rot",
+                format!(", surf_avg_v_rot: {:?}", r.surf_avg_v_rot),
+            ),
+            ("grav_dark", format!(", grav_dark: {:?}", r.grav_dark)),
+            (
+                "total_energy",
+                format!(", total_energy: {:?}", r.total_energy),
+            ),
+            (
+                "total_radial_kinetic_energy",
+                format!(
+                    ", total_radial_kinetic_energy: {:?}",
+                    r.total_radial_kinetic_energy
+                ),
+            ),
+            (
+                "rel_run_e_err",
+                format!(", rel_run_e_err: {:?}", r.rel_run_e_err),
+            ),
+            ("t_ejecta", format!(", t_ejecta: {:?}", r.t_ejecta)),
+            (
+                "m_infall_1e8",
+                format!(", m_infall_1e8: {:?}", r.m_infall_1e8),
+            ),
+        ] {
+            assert!(text.contains(&frag), "missing {label}: {frag}");
+            text = text.replacen(&frag, "", 1);
+        }
+    }
+    assert!(out.history.iter().all(|r| r.surf_avg_v_rot.is_none()
+        && r.grav_dark.is_none()
+        && r.total_radial_kinetic_energy.is_none()
+        && r.t_ejecta.is_none()
+        && r.m_infall_1e8.is_none()));
     eprintln!(
         "snapshot hash {:#018x} over {} bytes, {} steps, stop {}",
         fnv(&text),

@@ -645,10 +645,16 @@ pub struct StarConfig {
     /// (`relax_mass`) or face velocities keeps the `dedt` form and says so
     /// (`#2225`).
     pub relax_eps_grav_form: bool,
-    /// MESA's `min_dq_for_xa` for MESA's planner
+    /// MESA's `min_dq_for_xa`
     /// ([`crate::remesh::MeshControls::mesa_min_dq_for_xa`], default
-    /// `1e-14`).
+    /// `1e-14`), applied outside `gradr > grada` (and in all cells when
+    /// `min_dq_for_xa_convective <= 0`, `mesh_plan.f90:643-649`).
     pub mesh_mesa_min_dq_for_xa: f64,
+    /// Whether `min_dq_for_xa` was explicitly named in the inlist so the
+    /// default smooth/targets planner applies [`Self::mesh_mesa_min_dq_for_xa`]
+    /// outside `gradr > grada` even when smaller than
+    /// [`Self::mesh_min_dq_for_xa`] (default `false`).
+    pub mesh_mesa_min_dq_for_xa_active: bool,
     /// `max_delta_x_for_merge` for MESA's planner
     /// ([`crate::remesh::MeshControls::max_delta_x_for_merge`], default
     /// `0.1`).
@@ -1402,6 +1408,7 @@ impl StarConfig {
             mesh_degenerate: crate::remesh::DegenerateRemap::Pe,
             relax_eps_grav_form: true,
             mesh_mesa_min_dq_for_xa: 1e-14,
+            mesh_mesa_min_dq_for_xa_active: false,
             mesh_max_delta_x_for_merge: 0.1,
             mesh_ops: (true, true),
             mesh_split_parent: true,
@@ -2620,16 +2627,19 @@ impl StarConfig {
         mesh.smooth_delta_scale = self.mesh_smooth_delta_scale;
         mesh.smooth_target_ratio_cap = self.mesh_smooth_target_ratio_cap;
         mesh.controls.mesa_min_dq_for_xa = self.mesh_mesa_min_dq_for_xa;
+        mesh.controls.mesa_min_dq_for_xa_active =
+            self.mesh_mesa_min_dq_for_xa_active;
         mesh.controls.max_delta_x_for_merge = self.mesh_max_delta_x_for_merge;
         let mesa_faces = (mesh.mesa_planner
             || mesh.mesa_merge
-            || need_eps_nuc_limit)
-            .then(|| {
-                self.mesa_faces.as_ref().map_or_else(
-                    || Arc::new(std::sync::Mutex::new(Vec::new())),
-                    |f| Arc::clone(&f.0),
-                )
-            });
+            || need_eps_nuc_limit
+            || (self.remesh && mesh.controls.uses_non_convective_xa_floor()))
+        .then(|| {
+            self.mesa_faces.as_ref().map_or_else(
+                || Arc::new(std::sync::Mutex::new(Vec::new())),
+                |f| Arc::clone(&f.0),
+            )
+        });
         mesh.mesa_faces.clone_from(&mesa_faces);
         mesh.init_accepted_mesa_faces();
         net.attach_eos(&eos);
@@ -3767,6 +3777,7 @@ impl StarConfig {
             mesh_degenerate,
             relax_eps_grav_form,
             mesh_mesa_min_dq_for_xa,
+            mesh_mesa_min_dq_for_xa_active,
             mesh_max_delta_x_for_merge,
             mesh_ops,
             mesh_split_parent,
@@ -4052,6 +4063,10 @@ impl StarConfig {
             ("mesh_degenerate", d(mesh_degenerate)),
             ("relax_eps_grav_form", d(relax_eps_grav_form)),
             ("mesh_mesa_min_dq_for_xa", d(mesh_mesa_min_dq_for_xa)),
+            (
+                "mesh_mesa_min_dq_for_xa_active",
+                d(mesh_mesa_min_dq_for_xa_active),
+            ),
             ("mesh_max_delta_x_for_merge", d(mesh_max_delta_x_for_merge)),
             ("mesh_ops_split_merge", d(mesh_ops)),
             ("mesh_split_parent", d(mesh_split_parent)),

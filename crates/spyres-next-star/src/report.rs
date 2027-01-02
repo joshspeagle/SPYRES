@@ -123,6 +123,8 @@ pub fn any_burn_he_conv_region(
 const A_MAX_FE: f64 = 47.0;
 const A_MAX_CO: f64 = 16.0;
 const A_MAX_HE: f64 = 4.0;
+/// MESA default `neutron_rich_core_boundary_Ye_max` (`controls.defaults`).
+const NEUTRON_RICH_CORE_BOUNDARY_YE_MAX: f64 = 0.48;
 
 /// The controls the report reads, with MESA's defaults.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -498,6 +500,57 @@ impl<'a> Report<'a> {
     /// As [`Report::he_core_mass`].
     pub fn fe_core_mass(&self) -> Result<f64, StarError> {
         self.cores().map(|c| c.fe)
+    }
+
+    /// `neutron_rich_core_mass` (Msun), matching
+    /// `star/private/report.f90:1066-1080` and
+    /// `crates/spyres-star/src/state/core_boundaries.rs:176-199, 475-483`
+    /// with default `neutron_rich_core_boundary_Ye_max = 0.48`. Returns `0.0`
+    /// when no cell has `ye <= 0.48`.
+    #[must_use]
+    pub fn neutron_rich_core_mass(&self) -> f64 {
+        let st = self.state;
+        let nz = st.n_zones();
+        let ns = st.x.n_species();
+        if nz == 0 || ns == 0 {
+            return 0.0;
+        }
+        let az: Vec<(f64, f64)> = (0..ns)
+            .map(|j| (self.species.a()[j], self.species.z()[j]))
+            .collect();
+        let mut x_cell = vec![0.0_f64; ns];
+        for k in 0..nz {
+            for (j, slot) in x_cell.iter_mut().enumerate() {
+                *slot = st.x.get(j, k);
+            }
+            if crate::glitches::ye(&x_cell, &az)
+                <= NEUTRON_RICH_CORE_BOUNDARY_YE_MAX
+            {
+                let (q, dq) = self.q_dq();
+                let core_q = if k == 0 {
+                    1.0
+                } else {
+                    let jm1 = maxloc(ns, |j| st.x.get(j, k - 1));
+                    let j00 = maxloc(ns, |j| st.x.get(j, k));
+                    let qm1 = q[k - 1] - 0.5 * dq[k - 1];
+                    let q00 = q[k] - 0.5 * dq[k];
+                    let dm1 = st.x.get(j00, k - 1) - st.x.get(jm1, k - 1);
+                    let d00 = st.x.get(j00, k) - st.x.get(jm1, k);
+                    #[allow(clippy::float_cmp)]
+                    if dm1 * d00 > 0.0 || (dm1 == 0.0 && d00 == 0.0) {
+                        0.5 * (qm1 + q00)
+                    } else if dm1 == 0.0 {
+                        qm1
+                    } else if d00 == 0.0 {
+                        q00
+                    } else {
+                        find0(qm1, dm1, q00, d00)
+                    }
+                };
+                return self.mass_at_q(core_q);
+            }
+        }
+        0.0
     }
 
     /// `fe_core_infall` (cm s^-1) as `do_report` sets it

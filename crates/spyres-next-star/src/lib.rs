@@ -54,6 +54,7 @@ pub mod extend_net;
 pub mod extra_heat;
 pub mod glitches;
 pub mod gradt_excess;
+pub mod gravity_darkening;
 pub mod hooks;
 pub mod init_initial_model;
 pub mod init_mod;

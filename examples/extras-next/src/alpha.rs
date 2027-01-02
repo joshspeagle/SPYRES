@@ -14,6 +14,7 @@
 
 use std::sync::Arc;
 
+use spyres_next_num::{Exact, MathPolicy};
 use spyres_next_star::hooks::{
     AlphaRule, CheckVerdict, ControlDecl, ControlUse, Declaration, EndView,
     Ending, OtherDecl, OtherUse, StarHooks,
@@ -41,6 +42,10 @@ pub struct HydrogenAlpha {
     target_part: Option<i64>,
     /// `fe_core_infall_limit` (cm s^-1) used in the iron-core check.
     pub fe_core_infall_limit: f64,
+    /// `x_integer_ctrl(1)` part number for `split_burn_big_net`.
+    split_part: Option<i64>,
+    /// Last accepted `log_total_drag_energy` for `make_pre_ccsn_13bvn`.
+    last_log_total_drag_energy: Option<f64>,
     /// The case's declaration (12M, 20M, or `split_burn_big_net`).
     decl: &'static Declaration,
 }
@@ -67,8 +72,18 @@ impl HydrogenAlpha {
             part: 0,
             target_part,
             fe_core_infall_limit: DEFAULT_FE_CORE_INFALL_LIMIT,
+            split_part: None,
+            last_log_total_drag_energy: None,
             decl,
         })
+    }
+
+    /// Sets `x_integer_ctrl(1)` for `split_burn_big_net`'s end-of-run
+    /// `total_burn_solver_steps` output.
+    #[must_use]
+    pub const fn with_split_part(mut self, part: i64) -> Self {
+        self.split_part = Some(part);
+        self
     }
 
     /// Sets the `x_integer_ctrl(5)` part number and `fe_core_infall_limit`
@@ -187,6 +202,22 @@ impl StarHooks for HydrogenAlpha {
         &mut self,
         view: &EndView<'_>,
     ) -> Result<Option<Ending>, String> {
+        if self.decl.extras_sha256 == SPLIT_BURN_BIG_NET.extras_sha256 {
+            if self.split_part != Some(1) {
+                return Ok(None);
+            }
+            let Some(steps) =
+                view.end_diags.and_then(|d| d.total_burn_solver_steps)
+            else {
+                return Ok(None);
+            };
+            #[allow(clippy::cast_precision_loss)]
+            return Ok(Some(Ending {
+                values: vec![("total_burn_solver_steps", steps as f64)],
+                lines: vec![format!("total_burn_solver_steps = {steps}")],
+                verdict: CheckVerdict::None,
+            }));
+        }
         if self.target_part != Some(self.part) {
             return Ok(None);
         }
@@ -209,7 +240,7 @@ impl StarHooks for HydrogenAlpha {
 
     fn finish_step(
         &mut self,
-        _view: &spyres_next_star::hooks::FinishView<'_>,
+        view: &spyres_next_star::hooks::FinishView<'_>,
         _stopping: bool,
     ) -> Result<spyres_next_star::hooks::StepAction, String> {
         if self.custom_mass_change {
@@ -219,7 +250,21 @@ impl StarHooks for HydrogenAlpha {
                     .to_owned(),
             );
         }
+        if self.decl.extras_sha256 == PRE_CCSN_13BVN.extras_sha256 {
+            self.last_log_total_drag_energy = view
+                .drag_energy_total
+                .map(|e| <Exact as MathPolicy>::log10(e.abs().max(1.0e-40)));
+        }
         Ok(spyres_next_star::hooks::StepAction::Continue)
+    }
+
+    fn extra_history_columns(&self) -> Vec<(&'static str, f64)> {
+        if self.decl.extras_sha256 == PRE_CCSN_13BVN.extras_sha256 {
+            return self
+                .last_log_total_drag_energy
+                .map_or_else(Vec::new, |v| vec![("log_total_drag_energy", v)]);
+        }
+        Vec::new()
     }
 }
 
@@ -327,9 +372,7 @@ const SPLIT_BURN_BIG_NET_CONTROLS: &[ControlDecl] = &[
     decl("x_ctrl(24)", ControlUse::Unread, ""),
     decl(
         "x_integer_ctrl(1)",
-        ControlUse::OutputOnly(
-            "testhub total_burn_solver_steps = sum(burn_num_iters)",
-        ),
+        ControlUse::Hook("after_evolve"),
         "src/run_star_extras.f90:124",
     ),
 ];
@@ -348,8 +391,6 @@ const SPLIT_BURN_BIG_NET: Declaration = Declaration {
     redo: &[],
     other_hooks: SPLIT_BURN_BIG_NET_OTHER,
     not_written: &[
-        "part 1's testhub value total_burn_solver_steps = \
-         sum(burn_num_iters) (src/run_star_extras.f90:126-132)",
         "profile column zbar_div_abar (src/run_star_extras.f90:175-204)",
     ],
 };
@@ -396,8 +437,6 @@ const PRE_CCSN_13BVN: Declaration = Declaration {
     redo: &[],
     other_hooks: PRE_CCSN_13BVN_OTHER,
     not_written: &[
-        "history column log_total_drag_energy \
-         (src/run_star_extras.f90:136-162)",
         "profile columns zbar_div_abar, dvdt_drag, FdotV_drag_energy \
          (src/run_star_extras.f90:173-204)",
     ],
@@ -451,5 +490,73 @@ mod tests {
                 .with_fe_core_check(part - 1, limit);
             assert!(wrong_part.check_fe_core(0.0, 0.0).is_none());
         }
+    }
+
+    #[test]
+    fn split_burn_and_13bvn_emit_outputs_only_when_present() {
+        use spyres_next_engine::micro::NetOut;
+        use spyres_next_engine::state::{Derived, State};
+        use spyres_next_star::hooks::{
+            EndDiags, EndView, FinishView, StarHooks,
+        };
+        use spyres_next_star::report::{Report, ReportControls};
+        use spyres_next_star::run::HistoryRow;
+        use spyres_next_star::species::Species;
+
+        let sp = Species::of_net_name("basic.net").expect("basic.net");
+        let st = State::default();
+        let rep = Report::new(&st, &sp, &[], ReportControls::default());
+
+        let mut sb =
+            HydrogenAlpha::for_case("split_burn_big_net", [3.0, 1.5, 0.5])
+                .expect("split_burn_big_net")
+                .with_split_part(1);
+        let ev_none = EndView {
+            state: &st,
+            species: &sp,
+            report: &rep,
+            stop: "done",
+            brunt_n2_comp: None,
+            end_diags: None,
+        };
+        assert!(sb.after_evolve(&ev_none).unwrap().is_none());
+        let diags = EndDiags {
+            total_burn_solver_steps: Some(42),
+            ..EndDiags::default()
+        };
+        let ev_some = EndView {
+            end_diags: Some(&diags),
+            ..ev_none
+        };
+        let ending = sb.after_evolve(&ev_some).unwrap().expect("ending");
+        assert_eq!(ending.values, vec![("total_burn_solver_steps", 42.0)]);
+
+        let mut bvn =
+            HydrogenAlpha::for_case("make_pre_ccsn_13bvn", [3.0, 1.5, 0.5])
+                .expect("make_pre_ccsn_13bvn");
+        let (d, n, r) =
+            (Derived::default(), NetOut::default(), HistoryRow::default());
+        let fv_none = FinishView {
+            state: &st,
+            species: &sp,
+            derived: &d,
+            net: &n,
+            row: &r,
+            report: &rep,
+            pulse: None,
+            gyre_aux: None,
+            drag_energy_total: None,
+        };
+        bvn.finish_step(&fv_none, false).unwrap();
+        assert!(bvn.extra_history_columns().is_empty());
+        let fv_some = FinishView {
+            drag_energy_total: Some(1.0e35),
+            ..fv_none
+        };
+        bvn.finish_step(&fv_some, false).unwrap();
+        let cols = bvn.extra_history_columns();
+        assert_eq!(cols.len(), 1);
+        assert_eq!(cols[0].0, "log_total_drag_energy");
+        assert!((cols[0].1 - 35.0).abs() <= 1.0e-12);
     }
 }

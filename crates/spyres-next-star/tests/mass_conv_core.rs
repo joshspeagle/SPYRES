@@ -222,6 +222,7 @@ fn the_table_core_adds_a_mass_conv_core_end_column() {
         tri_alpha: -99.0,
         fe_core_mass: 1.25,
         fe_core_infall: 120.0,
+        ..HistoryRow::default()
     };
     let plain = render_history(&[], &[row]);
     assert!(!plain.contains("mass_conv_core_end"));

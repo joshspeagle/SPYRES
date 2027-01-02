@@ -42,6 +42,8 @@ pub struct AutoExtend {
 pub struct NetChange {
     /// The model after which the network changed.
     pub after_model: u64,
+    /// Stellar age (`yr`) at the model where the network changed.
+    pub star_age_yr: f64,
     /// The network before.
     pub from: String,
     /// The network after.
