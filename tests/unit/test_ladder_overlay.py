@@ -1044,3 +1044,216 @@ def test_prepare_binary_single_star_and_rejects_traversal(
             target_inlist_name="",
             step_summary_path=None,
         )
+
+
+def test_plan_validates_extra_columns_and_rejects_traversal() -> None:
+    """``plan`` validates extra column lists and fails closed on injection."""
+    mod = _load_module()
+    base_env = {
+        "CASE": "star/make_metals",
+        "OVERLAYS_JSON": json.dumps(
+            [
+                {
+                    "label": "base",
+                    "overlay": {"controls": {"mesh_delta_coeff": 1.0}},
+                }
+            ]
+        ),
+    }
+    empty = mod.plan(base_env, REPO_ROOT)
+    assert empty["extra_history_columns_json"] == "[]"
+    assert empty["extra_profile_columns_json"] == "[]"
+
+    valid = mod.plan(
+        {
+            **base_env,
+            "EXTRA_HISTORY_COLUMNS": (
+                "center   n14,\n surf_avg_omega_div_omega_crit"
+            ),
+            "EXTRA_PROFILE_COLUMNS": "log_opacity, add_abundances\nj_rot",
+        },
+        REPO_ROOT,
+    )
+    assert json.loads(valid["extra_history_columns_json"]) == [
+        "center n14",
+        "surf_avg_omega_div_omega_crit",
+    ]
+    assert json.loads(valid["extra_profile_columns_json"]) == [
+        "log_opacity",
+        "add_abundances",
+        "j_rot",
+    ]
+
+    bad_columns = [
+        "include '../../etc/passwd'",
+        "include history_columns.list",
+        "../secret_col",
+        "dir/col",
+        "col\\bad",
+        "center n14 ! comment",
+        "col;rm",
+        "center n14, CENTER n14",
+        "too many tokens here",
+        ",".join(f"col_{i}" for i in range(mod.MAX_EXTRA_COLUMNS + 1)),
+    ]
+    for bad in bad_columns:
+        with pytest.raises(mod.InputError):
+            mod.plan({**base_env, "EXTRA_HISTORY_COLUMNS": bad}, REPO_ROOT)
+        with pytest.raises(mod.InputError):
+            mod.plan({**base_env, "EXTRA_PROFILE_COLUMNS": bad}, REPO_ROOT)
+
+
+def test_prepare_appends_extra_columns_and_seeds_missing_defaults(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``prepare`` appends to existing lists and seeds missing ones safely."""
+    mod = _load_module()
+    mesa_dir = _make_mesa_fixture(tmp_path)
+    case_dir = mesa_dir / "star" / "test_suite" / "1.3M_ms_high_Z"
+
+    # Existing symlinked history_columns.list must never mutate its target.
+    ext_hist = tmp_path / "shared_history_columns.list"
+    orig_hist = b"model_number\nstar_age\n"
+    ext_hist.write_bytes(orig_hist)
+    (case_dir / "history_columns.list").symlink_to(ext_hist)
+
+    # No profile_columns.list in case dir -> seeds from star/defaults/.
+    defaults_dir = mesa_dir / "star" / "defaults"
+    defaults_dir.mkdir(parents=True)
+    (defaults_dir / "profile_columns.list").write_text(
+        "zone\nmass\nlogR\n", encoding="utf-8"
+    )
+
+    overlay_root = tmp_path / "overlay_root"
+    out_dir = tmp_path / "out"
+    summary_path = tmp_path / "summary.md"
+    rec = mod.prepare(
+        mesa_dir=mesa_dir,
+        overlay_root=overlay_root,
+        out_dir=out_dir,
+        suite="star",
+        case="1.3M_ms_high_Z",
+        label="cols",
+        mode="point",
+        overlay_json='{"controls":{"mesh_delta_coeff":1.0}}',
+        photo_model=None,
+        history_interval_one=False,
+        target_inlist_name="",
+        step_summary_path=summary_path,
+        extra_history_columns=["center n14", "log_rel_run_E_err"],
+        extra_profile_columns=["log_opacity", "add_abundances"],
+    )
+
+    # Source symlink target untouched and case dir still lacks profile list.
+    assert ext_hist.read_bytes() == orig_hist
+    assert not (case_dir / "profile_columns.list").exists()
+
+    dst_case = overlay_root / "star" / "test_suite" / "1.3M_ms_high_Z"
+    dst_hist = dst_case / "history_columns.list"
+    assert dst_hist.is_file() and not dst_hist.is_symlink()
+    hist_txt = dst_hist.read_text(encoding="utf-8")
+    assert "model_number\nstar_age\n" in hist_txt
+    assert "center n14\nlog_rel_run_E_err\n" in hist_txt
+
+    dst_prof = dst_case / "profile_columns.list"
+    assert dst_prof.is_file()
+    prof_txt = dst_prof.read_text(encoding="utf-8")
+    assert "zone\nmass\nlogR\n" in prof_txt
+    assert "log_opacity\nadd_abundances\n" in prof_txt
+
+    col_files = rec["extra_column_files"]
+    assert isinstance(col_files, list)
+    assert [c["path"] for c in col_files] == [
+        "history_columns.list",
+        "profile_columns.list",
+    ]
+    assert col_files[0]["seeded_from"] == "case"
+    assert col_files[1]["seeded_from"] == "mesa_defaults"
+    assert "Appended Column Lists" in summary_path.read_text(encoding="utf-8")
+
+    # Fallback to embedded 12-column default when star/defaults/ is absent.
+    (defaults_dir / "profile_columns.list").unlink()
+    rec2 = mod.prepare(
+        mesa_dir=mesa_dir,
+        overlay_root=tmp_path / "overlay_root2",
+        out_dir=tmp_path / "out2",
+        suite="star",
+        case="1.3M_ms_high_Z",
+        label="cols_emb",
+        mode="point",
+        overlay_json='{"controls":{"mesh_delta_coeff":1.0}}',
+        photo_model=None,
+        history_interval_one=False,
+        target_inlist_name="",
+        step_summary_path=None,
+        extra_profile_columns=["j_rot", "dm"],
+    )
+    emb_prof = (
+        tmp_path
+        / "overlay_root2"
+        / "star"
+        / "test_suite"
+        / "1.3M_ms_high_Z"
+        / "profile_columns.list"
+    ).read_text(encoding="utf-8")
+    assert "zone\nmass\nlogR\n" in emb_prof
+    assert "j_rot\ndm\n" in emb_prof
+    assert rec2["extra_column_files"][0]["seeded_from"] == "embedded_defaults"
+
+
+def test_collect_case_outputs_and_workflow_wiring(
+    tmp_path: pathlib.Path,
+) -> None:
+    """``collect_case_outputs`` stages LINA/case files inside ``out_dir``."""
+    mod = _load_module()
+    overlay_root = tmp_path / "overlay"
+    case_dir = overlay_root / "star" / "test_suite" / "rsp_BEP"
+    case_dir.mkdir(parents=True)
+    out_dir = tmp_path / "ladder-point"
+    out_dir.mkdir()
+    (out_dir / "overlay_record.json").write_text(
+        json.dumps(
+            {
+                "overlay": {
+                    "controls": {"x_character_ctrl(10)": "custom_modes.out"}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (case_dir / "custom_modes.out").write_text("0.5D+00\n", encoding="utf-8")
+    (case_dir / "LINA_data.dat").write_text("0.6D+00\n", encoding="utf-8")
+    (case_dir / "target_vals.dat").write_text("6000.0\n1.0\n", encoding="utf-8")
+    (case_dir / "eigfunc.1.dat").write_text("x\n", encoding="utf-8")
+    (case_dir / "inlist_rsp_BEP").write_text("&controls\n/\n", encoding="utf-8")
+
+    collected = mod.collect_case_outputs(
+        overlay_root=overlay_root,
+        suite="star",
+        case="rsp_BEP",
+        out_dir=out_dir,
+    )
+    assert collected == [
+        "LINA_data.dat",
+        "custom_modes.out",
+        "eigfunc.1.dat",
+        "target_vals.dat",
+    ]
+    for name in collected:
+        assert (out_dir / "case_outputs" / name).is_file()
+    assert not (out_dir / "case_outputs" / "inlist_rsp_BEP").exists()
+    manifest = json.loads(
+        (out_dir / "case_outputs" / "manifest.json").read_text(encoding="utf-8")
+    )
+    assert [f["name"] for f in manifest["files"]] == collected
+
+    doc = _load_yaml(WORKFLOW_PATH)
+    triggers = doc.get("on", doc.get(True))
+    assert isinstance(triggers, dict)
+    inputs = triggers["workflow_dispatch"]["inputs"]
+    assert inputs["extra_history_columns"]["default"] == ""
+    assert inputs["extra_profile_columns"]["default"] == ""
+    wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
+    assert "collect-case-outputs" in wf_text
+    assert "--extra-history-columns-env" in wf_text
+    assert "--extra-profile-columns-env" in wf_text

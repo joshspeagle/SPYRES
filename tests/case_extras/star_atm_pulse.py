@@ -241,6 +241,15 @@ class GyreInMesaStarExtras(StarExtras):
             )
         modes = self.gyre.get_modes(mode_l)
         self.calls.append((model_number, list(modes)))
+        mode_toks = ",".join(
+            f"{n_pg}:{freq:.16e}:{growth:.16e}"
+            for n_pg, (freq, growth) in modes
+        )
+        print(
+            f"GYRE_MODES_ALL model={model_number} l={mode_l} "
+            f"count={len(modes)} modes={mode_toks}",
+            flush=True,
+        )
         self.ixtra1, self.xtra1, self.xtra2, self.xtra3 = [], [], [], []
         num_written = 0
         for n_pg, (freq, growth) in modes:
@@ -330,10 +339,14 @@ class TTauGradrStarExtras(StarExtras):
     def __init__(self) -> None:
         self.failed = False
         self.last_t_rms: float | None = None
+        self.worst_t_rms: float | None = None
+        self.worst_t_rms_rel: str = ""
 
     def extras_startup(self, _state: FieldReadable, _restart: bool) -> None:
         """Reset `failed` flag (`:58-70`)."""
         self.failed = False
+        self.worst_t_rms = None
+        self.worst_t_rms_rel = ""
 
     def extras_start_step(self, _state: FieldReadable) -> str:
         """Return `keep_going` (`:88-96`)."""
@@ -377,12 +390,19 @@ class TTauGradrStarExtras(StarExtras):
         """
         t_rms = self.compute_t_rms(state)
         self.last_t_rms = t_rms
-        if t_rms > float(require_field(state, "x_ctrl")[0]):
+        rel = str(require_field(state, "atm_t_tau_relation"))
+        target = float(require_field(state, "x_ctrl")[0])
+        if self.worst_t_rms is None or t_rms > self.worst_t_rms:
+            self.worst_t_rms = t_rms
+            self.worst_t_rms_rel = rel
+        if t_rms > target:
             self.failed = True
-        if int(require_field(state, "model_number")) % 10 == 0:
-            next_rel = cycle_atm_t_tau_relation(
-                str(require_field(state, "atm_t_tau_relation"))
+            print(
+                f"T_rms larger than target: {rel} {t_rms:.16e} {target:.16e}",
+                flush=True,
             )
+        if int(require_field(state, "model_number")) % 10 == 0:
+            next_rel = cycle_atm_t_tau_relation(rel)
             return ("keep_going", {"atm_t_tau_relation": next_rel})
         return "keep_going"
 
@@ -398,6 +418,12 @@ class TTauGradrStarExtras(StarExtras):
 
     def extras_after_evolve(self, _state: FieldReadable) -> None:
         """Complete post-evolution hook (`:73-85`)."""
+        if self.worst_t_rms is not None:
+            print(
+                f"T_tau_gradr_summary: worst_t_rms_k={self.worst_t_rms:.16e} "
+                f"worst_rel={self.worst_t_rms_rel} failed={self.failed}",
+                flush=True,
+            )
 
 
 class CheckPulseAtmStarExtras(StarExtras):

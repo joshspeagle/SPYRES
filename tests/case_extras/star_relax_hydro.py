@@ -118,6 +118,14 @@ class RelaxCompositionJEntropyStarExtras(StarExtras):
                 l_surf_erg > self.target_l * 1.005
                 or l_surf_erg < self.target_l * 0.995
             )
+            print(
+                f"relax_composition_j_entropy_check: "
+                f"teff={teff:.16e} target_teff={self.target_teff:.16e} "
+                f"l_surf_erg={l_surf_erg:.16e} "
+                f"target_l_erg={self.target_l:.16e} "
+                f"within_tolerance={not (bad_teff or bad_l)}",
+                flush=True,
+            )
             if bad_teff or bad_l:
                 self.within_tolerance = False
                 return {

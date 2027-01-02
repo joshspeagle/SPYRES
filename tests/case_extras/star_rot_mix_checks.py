@@ -297,6 +297,17 @@ class Thermohaline1MStarExtras(StarExtras):
         ]
         self.failed_checks = failed
         self.checks_okay = not failed
+        for label, val, lo, hi in checks:
+            tag = "OK" if (lo <= val <= hi) else "BAD"
+            print(
+                f"1M_thermohaline_check: {tag} {label} = {val:.16e} "
+                f"[{lo:.6e}, {hi:.6e}]",
+                flush=True,
+            )
+        print(
+            f"1M_thermohaline_summary: checks_okay={self.checks_okay}",
+            flush=True,
+        )
 
 
 class HighRotation20MZ2m2StarExtras(StarExtras):

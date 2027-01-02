@@ -175,9 +175,11 @@ class RspPeriodLimitExtras(StarExtras):
         # `rsp_gyre`, `rsp_check_2nd_crossing` and `twin_studies` do not.
         self._write_lina_file = write_lina_file
         self._need_lina_file = False
+        self._printed_lina_modes = False
 
     def extras_startup(self, state: FieldReadable, restart: bool) -> None:
         """Record whether an initial `LINA` summary file should be emitted."""
+        self._printed_lina_modes = False
         if not self._write_lina_file:
             return
         x_char = get_field(state, "x_character_ctrl", [])
@@ -186,6 +188,29 @@ class RspPeriodLimitExtras(StarExtras):
 
     def extras_start_step(self, state: FieldReadable) -> str:
         """Write `x_character_ctrl(10)` `LINA` summary on the first step."""
+        if self._write_lina_file and not self._printed_lina_modes:
+            nmodes_p = int(get_field(state, "rsp_nmodes", 0))
+            periods_p = get_field(state, "rsp_lina_periods", [])
+            growths_p = get_field(state, "rsp_lina_growth_rates", [])
+            if (
+                nmodes_p > 0
+                and len(periods_p) >= nmodes_p
+                and len(growths_p) >= nmodes_p
+            ):
+                mass_p = float(get_field(state, "rsp_mass", 0.0))
+                lum_p = float(get_field(state, "rsp_l", 0.0))
+                teff_p = float(get_field(state, "rsp_teff", 0.0))
+                toks = ",".join(
+                    f"{idx + 1}:{float(periods_p[idx]):.16e}:"
+                    f"{float(growths_p[idx]):.16e}"
+                    for idx in range(nmodes_p)
+                )
+                print(
+                    f"LINA_MODES nmodes={nmodes_p} mass={mass_p:.16e} "
+                    f"L={lum_p:.16e} Teff={teff_p:.16e} modes={toks}",
+                    flush=True,
+                )
+                self._printed_lina_modes = True
         if not self._need_lina_file:
             return "keep_going"
         x_char = get_field(state, "x_character_ctrl", [])
@@ -206,7 +231,10 @@ class RspPeriodLimitExtras(StarExtras):
             for idx in range(nmodes):
                 vals.append(_fortran_d(float(periods[idx]), 16, 5))
                 vals.append(_fortran_d(float(growths[idx]), 16, 5))
-            out_path.write_text("".join(vals) + "\n", encoding="utf-8")
+            line_text = "".join(vals)
+            out_path.write_text(line_text + "\n", encoding="utf-8")
+            print(f"write {out_name}", flush=True)
+            print(f"LINA_DATA {out_name} {line_text}", flush=True)
         self._need_lina_file = False
         return "keep_going"
 
@@ -216,8 +244,31 @@ class RspPeriodLimitExtras(StarExtras):
         target_periods = int(x_int[0]) if x_int else 0
         if target_periods <= 0:
             return "keep_going"
-        if int(get_field(state, "rsp_num_periods", 0)) < target_periods:
+        num_periods = int(get_field(state, "rsp_num_periods", 0))
+        if num_periods < target_periods:
             return "keep_going"
+        rsp_period_raw = get_field(state, "rsp_period", None)
+        period_d_str = (
+            "none"
+            if rsp_period_raw is None
+            else f"{float(rsp_period_raw) / constants.SECDAY:.16e}"
+        )
+        x_ctrl = get_field(state, "x_ctrl", [])
+        target_p_str = (
+            f"{float(x_ctrl[0]):.16e}" if len(x_ctrl) >= 1 else "none"
+        )
+        cum_e = get_field(state, "cumulative_energy_error", None)
+        tot_e = get_field(state, "total_energy", None)
+        if cum_e is not None and tot_e is not None and float(tot_e) != 0.0:
+            rel_e_str = f"{float(cum_e) / float(tot_e):.16e}"
+        else:
+            rel_e_str = "none"
+        print(
+            f"rsp_finish_summary: rsp_num_periods={num_periods} "
+            f"rsp_period_days={period_d_str} target_period={target_p_str} "
+            f"rel_run_E_err={rel_e_str}",
+            flush=True,
+        )
         return "terminate"
 
     def extra_history_columns(
@@ -362,6 +413,12 @@ class RspGyreExtras(RspPeriodLimitExtras):
             periods[idx] = 1.0 / freq_re
             npts[idx] = len(md.x)
             v_modes[idx] = [xr for xr, _xi in md.xi_r]
+            print(
+                f"rsp_gyre_mode: n_pg={md.n_pg} freq_hz={freq_re:.16e} "
+                f"growth_hz={_freq_im:.16e} "
+                f"period_d={periods[idx] / constants.SECDAY:.16e}",
+                flush=True,
+            )
             _write_eigfunc(resolved_dir, md)
 
         x_ctrl = require_field(state, "x_ctrl")
@@ -432,6 +489,12 @@ class RspGyreExtras(RspPeriodLimitExtras):
         # `s% xh(s% i_v, :)` and `s% rsp_period`, and never writes
         # `s% rsp_LINA_periods` or `s% rsp_LINA_growth_rates`
         # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:176-191`; #1727).
+        print(
+            f"rsp_gyre_linear_period: mode_idx={mode_idx} "
+            f"period_s={periods[mode_idx]:.16e} "
+            f"period_d={periods[mode_idx] / constants.SECDAY:.16e}",
+            flush=True,
+        )
         return {
             "handled": True,
             "v": v_star,
