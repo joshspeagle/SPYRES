@@ -1517,7 +1517,13 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         let d_i = self.controls.donor_index;
         let a_i = 1 - d_i;
         let donor_net = rlof_mdot + wind_rates[d_i];
-        let acc_net = (-rlof_mdot) + wind_rates[a_i];
+        let acc_net = rlof_accreted_rate(
+            rlof_mdot,
+            wind_rates[a_i],
+            self.controls.mass_transfer_alpha,
+            self.controls.mass_transfer_beta,
+            self.controls.mass_transfer_delta,
+        )?;
         if donor_net == 0.0 && acc_net == 0.0 {
             self.star1.set_mass_rate(None).map_err(|source| {
                 BinaryDriverError::Engine { star: 1, source }
@@ -1625,6 +1631,7 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
         external_dt_cap: Option<f64>,
     ) -> Result<BinaryOutcome, BinaryDriverError> {
         let t0 = Instant::now();
+        check_binary_step_controls(&self.controls, self.point_mass_i)?;
         if self.point_mass_i != 0 {
             return self.step_with_one_point_mass(
                 self.point_mass_i - 1,
@@ -2352,10 +2359,25 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 donor_index: self.controls.donor_index,
                 wind_am_loss,
             };
+            let doing_first_model = self.state.model_number == 0;
             self.state = adv.next;
             self.last_mstar_dot = applied_mstar_dot;
 
             if let Some(reason) = adv.terminate {
+                return Ok(BinaryOutcome::Terminated {
+                    reason,
+                    record: Some(record),
+                });
+            }
+            if let Some(reason) = check_initial_overflow_termination(
+                doing_first_model,
+                self.controls.terminate_if_initial_overflow,
+                self.controls.ignore_rlof_flag,
+                false,
+                self.controls.donor_index,
+                self.point_mass_i,
+                self.state.rl_relative_gap,
+            ) {
                 return Ok(BinaryOutcome::Terminated {
                     reason,
                     record: Some(record),
@@ -2770,10 +2792,25 @@ impl<E1: Extras, E2: Extras> BinaryDriver<E1, E2> {
                 donor_index: live,
                 wind_am_loss,
             };
+            let doing_first_model = self.state.model_number == 0;
             self.state = adv.next;
             self.last_mstar_dot[live] = live_wind;
             self.last_mstar_dot[pm] = 0.0;
             if let Some(reason) = adv.terminate {
+                return Ok(BinaryOutcome::Terminated {
+                    reason,
+                    record: Some(record),
+                });
+            }
+            if let Some(reason) = check_initial_overflow_termination(
+                doing_first_model,
+                self.controls.terminate_if_initial_overflow,
+                self.controls.ignore_rlof_flag,
+                false,
+                self.controls.donor_index,
+                self.point_mass_i,
+                self.state.rl_relative_gap,
+            ) {
                 return Ok(BinaryOutcome::Terminated {
                     reason,
                     record: Some(record),
@@ -3859,9 +3896,24 @@ impl<E: Extras> PointMassDriver<E> {
                 donor_index: 0,
                 wind_am_loss,
             };
+            let doing_first_model = self.state.model_number == 0;
             self.state = adv.next;
 
             if let Some(reason) = adv.terminate {
+                return Ok(BinaryOutcome::Terminated {
+                    reason,
+                    record: Some(record),
+                });
+            }
+            if let Some(reason) = check_initial_overflow_termination(
+                doing_first_model,
+                self.controls.terminate_if_initial_overflow,
+                self.controls.ignore_rlof_flag,
+                false,
+                0,
+                1,
+                self.state.rl_relative_gap,
+            ) {
                 return Ok(BinaryOutcome::Terminated {
                     reason,
                     record: Some(record),
@@ -5009,4 +5061,148 @@ mod do_j_accretion_tests {
         ));
         assert_eq!(cr.donor_index, 0);
     }
+
+    #[test]
+    fn rlof_accreted_rate_applies_one_minus_alpha_beta_delta() {
+        let mdot = -1.0e-6 * super::MSUN / super::SECYER;
+        let acc = super::rlof_accreted_rate(mdot, 0.0, 0.2, 0.1, 0.05).unwrap();
+        let want = -mdot * 0.65;
+        assert!((acc - want).abs() <= 1.0e-30 * want.abs());
+        assert!(super::rlof_accreted_rate(mdot, 0.0, 0.6, 0.3, 0.2).is_err());
+    }
+
+    #[test]
+    fn initial_overflow_and_two_star_edd_guards_fire_loudly() {
+        // (a) Start with gap < 0 overflowing in step 1 (new gap >= 0) MUST stop.
+        assert!(super::check_initial_overflow_termination(
+            true,
+            true,
+            false,
+            false,
+            0,
+            0,
+            [0.01, -0.1]
+        )
+        .is_some());
+        // (b) Start with gap > 0 shrinking in step 1 (new gap < 0) must NOT stop.
+        assert!(super::check_initial_overflow_termination(
+            true,
+            true,
+            false,
+            false,
+            0,
+            0,
+            [-0.01, -0.1]
+        )
+        .is_none());
+        // model_twins_flag overrides ignore_rlof_flag (`binary_evolve.f90:465`).
+        assert!(super::check_initial_overflow_termination(
+            true,
+            true,
+            true,
+            true,
+            0,
+            0,
+            [0.01, -0.1]
+        )
+        .is_some());
+        assert!(super::check_initial_overflow_termination(
+            true,
+            true,
+            true,
+            false,
+            0,
+            0,
+            [0.01, -0.1]
+        )
+        .is_none());
+        // Point-mass companion overflow ignored; after step 1 ignored.
+        assert!(super::check_initial_overflow_termination(
+            true,
+            true,
+            false,
+            false,
+            0,
+            1,
+            [-0.1, 0.01]
+        )
+        .is_none());
+        assert!(super::check_initial_overflow_termination(
+            false,
+            true,
+            false,
+            false,
+            0,
+            0,
+            [0.01, -0.1]
+        )
+        .is_none());
+        let mut c = BinaryControls::default();
+        c.limit_retention_by_mdot_edd = true;
+        assert!(super::check_binary_step_controls(&c, 0).is_err());
+        assert!(super::check_binary_step_controls(&c, 1).is_ok());
+    }
+}
+
+/// Computes the accretor's net mass-change rate (`g s^-1`) using MESA's
+/// retained fraction `eps = 1 - alpha - beta - delta`
+/// (`binary_mdot.f90:512-513, 551-552`, `#2472`).
+fn rlof_accreted_rate(
+    rlof_mdot: f64,
+    acc_wind_mdot: f64,
+    alpha: f64,
+    beta: f64,
+    delta: f64,
+) -> Result<f64, BinaryDriverError> {
+    let eps = 1.0 - alpha - beta - delta;
+    if !eps.is_finite() || eps < 0.0 {
+        return Err(BinaryDriverError::Config(format!(
+            "mass transfer retention eps = 1 - alpha - beta - delta = {eps} \
+             must be finite and >= 0"
+        )));
+    }
+    Ok((-rlof_mdot * eps) + acc_wind_mdot)
+}
+
+/// Checks `terminate_if_initial_overflow` after the first accepted step
+/// using the new model's `rl_relative_gap` (`binary_evolve.f90:464-474`).
+fn check_initial_overflow_termination(
+    doing_first_model_of_run: bool,
+    terminate_if_initial_overflow: bool,
+    ignore_rlof_flag: bool,
+    model_twins_flag: bool,
+    donor_index: usize,
+    point_mass_i: usize,
+    new_rl_relative_gap: [f64; 2],
+) -> Option<String> {
+    if doing_first_model_of_run
+        && terminate_if_initial_overflow
+        && (!ignore_rlof_flag || model_twins_flag)
+    {
+        let a_i = 1 - donor_index;
+        let d_ov = new_rl_relative_gap[donor_index] >= 0.0;
+        let a_ov = point_mass_i == 0 && new_rl_relative_gap[a_i] >= 0.0;
+        if d_ov || a_ov {
+            return Some(
+                "Terminate because of overflowing initial model (binary_evolve.f90:464-474)"
+                    .to_owned(),
+            );
+        }
+    }
+    None
+}
+
+/// Validates binary controls unsupported in the active configuration.
+fn check_binary_step_controls(
+    controls: &BinaryControls,
+    point_mass_i: usize,
+) -> Result<(), BinaryDriverError> {
+    if controls.limit_retention_by_mdot_edd && point_mass_i == 0 {
+        return Err(BinaryDriverError::Config(
+            "limit_retention_by_mdot_edd is not supported for two evolved \
+             stars (point_mass_i == 0; binary_mdot.f90:442-450)"
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
