@@ -940,6 +940,134 @@ def test_extended_convective_penetration_peclet_and_after_evolve() -> None:
     assert ecp.checks_okay is True
 
 
+def test_extended_convective_penetration_ignores_surface_overshoot(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Core penetration scan ignores a `1e-9 Msun` surface overshoot layer."""
+    ecp = star_extras.ExtendedConvectivePenetrationStarExtras()
+    msun = constants.MSUN
+    # Surface (k=0) to center (k=nz-1): thin 1e-9 Msun surface CZ + overshoot
+    # outside a radiative envelope, plus a convective core + core overshoot.
+    m_msun = [
+        5.0,
+        4.999999998,
+        4.999999995,
+        4.999999992,
+        1.6,
+        1.274235,
+        1.15,
+        0.98,
+        0.85,
+        0.05,
+    ]
+    nz = len(m_msun)
+    state: dict[str, Any] = {
+        "create_pre_main_sequence_model": False,
+        "nz": nz,
+        "m": [val * msun for val in m_msun],
+        "mixing_type": [7, 2, 1, 2, 7, 2, 2, 2, 1, 1],
+        "grada": [0.4] * nz,
+        "gradr": [0.2] * (nz - 2) + [0.5, 0.5],
+        "d_mix": [
+            10.0,
+            1.0e5,
+            1.0e8,
+            1.0e5,
+            10.0,
+            20.0,
+            1.0e6,
+            1.0e12,
+            1.0e13,
+            1.0e13,
+        ],
+        "min_d_mix": 10.0,
+        "num_conv_boundaries": 2,
+        "conv_bdy_loc": [7, 2],
+        "adjust_mlt_gradt_fraction": [-1.0] * nz,
+        "t": [1.0e7] * nz,
+        "rho": [10.0] * nz,
+        "opacity": [1.0] * nz,
+        "cp": [1.0e8] * nz,
+        "ln_peos": [35.0] * nz,
+        "lnd": [math.log(10.0)] * nz,
+        "cgrav": [constants.STANDARD_CGRAV] * nz,
+        "m_center": 0.0,
+        "xmstar": 5.0 * msun,
+        "q": [val / 5.0 for val in m_msun],
+        "r": [2.0e10] * nz,
+        "conv_vel": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0e-3,
+            5.0e-3,
+            1.0e5,
+            1.0e6,
+            1.0e6,
+        ],
+        "mixing_length_alpha": 1.8,
+    }
+    fracs = ecp.other_adjust_mlt_gradt_fraction_peclet(state)
+    gradt = [0.2] * nz
+    gradt[6] = fracs[6] * 0.4 + (1.0 - fracs[6]) * 0.2
+    gradt[7] = 0.4
+    gradt[8] = 0.4
+    gradt[9] = 0.4
+    state["gradt"] = gradt
+    ecp.extras_after_evolve(state)
+    assert ecp.checks_okay is True
+    out = capsys.readouterr().out
+    marker = "penetration_zone_outer_mass="
+    assert marker in out
+    parsed = float(out.split(marker, 1)[1].split()[0])
+    assert math.isclose(parsed, 1.274235, rel_tol=0.0, abs_tol=1.0e-12)
+
+    # Tiny center non-convective cell + small core-edge gap still find core
+    # penetration and never pick the surface overshoot layer.
+    m_gap = [
+        val * msun for val in [5.0, 4.999999998, 1.5, 1.27, 0.89, 0.88, 1e-6]
+    ]
+    assert math.isclose(
+        star_mixing_init._core_penetration_outer_mass_msun(
+            [7, 2, 7, 2, 0, 1, 0], m_gap, len(m_gap)
+        ),
+        1.27,
+        rel_tol=0.0,
+        abs_tol=1.0e-12,
+    )
+    # Tiny internal glitch inside the convective core bridges to core overshoot.
+    m_inner_gap = [
+        val * msun for val in [5.0, 4.999999998, 1.5, 1.27, 0.89, 0.42, 0.40]
+    ]
+    assert math.isclose(
+        star_mixing_init._core_penetration_outer_mass_msun(
+            [7, 2, 7, 2, 1, 0, 1], m_inner_gap, len(m_inner_gap)
+        ),
+        1.27,
+        rel_tol=0.0,
+        abs_tol=1.0e-12,
+    )
+    # Core without overshoot or radiative core with only surface overshoot
+    # must report 0.0 instead of the surface layer.
+    m_surf_only = [
+        val * msun for val in [5.0, 4.999999998, 4.999999995, 1.5, 0.8]
+    ]
+    assert (
+        star_mixing_init._core_penetration_outer_mass_msun(
+            [7, 2, 1, 7, 1], m_surf_only, len(m_surf_only)
+        )
+        == 0.0
+    )
+    assert (
+        star_mixing_init._core_penetration_outer_mass_msun(
+            [7, 2, 1, 7, 7], m_surf_only, len(m_surf_only)
+        )
+        == 0.0
+    )
+
+
 def test_tzo_part4_updates_termination_and_tov_other_cgrav() -> None:
     """`TzoStarExtras` updates part-4 core/hydro, terminates, and sets TOV."""
     tzo = star_extras.TzoStarExtras()

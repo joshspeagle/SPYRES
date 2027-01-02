@@ -152,6 +152,64 @@ def _locate_mass_cells(m_arr: Any, nz: int) -> tuple[int, int, int, int]:
     return k1, k2, k3, k4
 
 
+def _core_penetration_outer_mass_msun(
+    mix: Any,
+    m_arr: Any,
+    nz: int,
+) -> float:
+    """Return the outer mass ($M_\\odot$) of the core penetration zone.
+
+    Scans outward from the center (`k = nz - 1` down to `0`) to traverse
+    the convective core (`CONVECTIVE_MIXING`), optionally bridges a tiny
+    (`<= 1%` of total mass) non-overshoot glitch inside or at the core
+    boundary, and walks the contiguous `OVERSHOOT_MIXING` zone immediately
+    outside the core so surface convective-layer overshoot zones are
+    never selected.
+    """
+    if nz <= 0:
+        return 0.0
+    conv = int(constants.MixingType.CONVECTIVE_MIXING)
+    over = int(constants.MixingType.OVERSHOOT_MIXING)
+    m_gap_limit = 0.01 * float(m_arr[0])
+    k = nz - 1
+    while k >= 0 and int(mix[k]) != conv:
+        if float(m_arr[k]) > m_gap_limit:
+            return 0.0
+        k -= 1
+    if k < 0:
+        return 0.0
+    while k >= 0:
+        while k >= 0 and int(mix[k]) == conv:
+            k -= 1
+        if k < 0 or int(mix[k]) == over:
+            break
+        m_core_top = float(m_arr[k + 1])
+        probe = k
+        while (
+            probe >= 0
+            and int(mix[probe]) != conv
+            and int(mix[probe]) != over
+            and float(m_arr[probe]) - m_core_top <= m_gap_limit
+        ):
+            probe -= 1
+        if probe >= 0 and float(m_arr[probe + 1]) - m_core_top <= m_gap_limit:
+            if int(mix[probe]) == conv:
+                k = probe
+                continue
+            if int(mix[probe]) == over:
+                k = probe
+                break
+        k = -1
+        break
+    outer_k = -1
+    while k >= 0 and int(mix[k]) == over:
+        outer_k = k
+        k -= 1
+    if outer_k < 0:
+        return 0.0
+    return float(m_arr[outer_k]) / constants.MSUN
+
+
 class ExtendedConvectivePenetrationStarExtras(StarExtras):
     """Michielsen et al. (2019) convective penetration and Peclet `gradT` blend
     (`:37-452` of `extended_convective_penetration` cited in module docstring).
@@ -304,11 +362,9 @@ class ExtendedConvectivePenetrationStarExtras(StarExtras):
             1.0e4 <= float(d_mix[k3]) <= 1.0e-2 * d_bdy,
         ]
         self.checks_okay = all(checks)
-        penetration_outer_msun = 0.0
-        for k in range(nz):
-            if int(mix[k]) == int(constants.MixingType.OVERSHOOT_MIXING):
-                penetration_outer_msun = float(m_arr[k]) / constants.MSUN
-                break
+        penetration_outer_msun = _core_penetration_outer_mass_msun(
+            mix, m_arr, nz
+        )
         print(
             f"extended_convective_penetration_summary: "
             f"grada_fraction_1.1Msun={fraction:.16e} "
