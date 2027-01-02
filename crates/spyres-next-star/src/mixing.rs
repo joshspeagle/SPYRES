@@ -1076,6 +1076,12 @@ impl ConvectiveMixing {
                 a[k] = s * s * t.d[k] / dm_bar;
             }
             d_face[1..nz].copy_from_slice(&t.d[1..nz]);
+            if !t.floor_only.is_empty() && t.floor_only.len() != nz {
+                return Err(crate::mixstages::mix_error(format!(
+                    "mixing table floor_only length {} != n_zones {nz}",
+                    t.floor_only.len()
+                )));
+            }
             if t.floor_only.len() == nz {
                 floor_only.clone_from(&t.floor_only);
             }
@@ -1088,6 +1094,12 @@ impl ConvectiveMixing {
             }
             if self.conv_mx.is_some() {
                 conv_mx = Some(t.conv_mx());
+            }
+            if !t.class.is_empty() && t.class.len() != nz {
+                return Err(crate::mixstages::mix_error(format!(
+                    "mixing table class length {} != n_zones {nz}",
+                    t.class.len()
+                )));
             }
             if t.class.len() == nz {
                 classes.clone_from(&t.class);

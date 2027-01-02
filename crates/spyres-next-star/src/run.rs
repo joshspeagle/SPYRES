@@ -6780,17 +6780,20 @@ pub(crate) fn evolve_core_stoppable(
             mesh.remap.as_ref(),
         );
         if let Some(slot) = &mesh.rti_alpha {
-            let next_alpha = slot
+            let nz_acc = engine.state().n_zones();
+            let raw = slot
                 .lock()
-                .ok()
-                .filter(|v| v.len() == engine.state().n_zones())
-                .map(|v| v.clone());
-            if let Some(values) = next_alpha {
+                .map_err(|_| {
+                    StarError::Model("rti_alpha lock poisoned".into())
+                })?
+                .clone();
+            check_rti_alpha_len(&raw, nz_acc)?;
+            if raw.len() == nz_acc {
                 engine.set_accepted_field(
                     crate::rti::ALPHA_FIELD,
                     "star-rti",
                     spyres_next_engine::state::RemapPolicy::Conserved,
-                    values,
+                    raw,
                 )?;
             }
         }
@@ -8257,6 +8260,16 @@ pub(crate) fn evolve_core_stoppable(
     })
 }
 
+fn check_rti_alpha_len(raw: &[f64], nz: usize) -> Result<(), StarError> {
+    if !raw.is_empty() && raw.len() != nz {
+        return Err(StarError::Model(format!(
+            "rti_alpha length {} != accepted n_zones {nz}",
+            raw.len()
+        )));
+    }
+    Ok(())
+}
+
 fn ledoux_eos_arc(
     micro: &Micro,
 ) -> Result<Arc<spyres_next_eos::FastEos>, String> {
@@ -9429,5 +9442,15 @@ mod mdot_redo_fix_tests {
         assert_eq!(h.bad_layers, 9);
         assert_eq!(h.first.unwrap().0, 2);
         assert_eq!(h.first.unwrap().2, "gamma1");
+    }
+
+    #[test]
+    fn check_rti_alpha_len_rejects_mismatched_nonempty_slice() {
+        assert!(super::check_rti_alpha_len(&[], 5).is_ok());
+        assert!(super::check_rti_alpha_len(&[0.0; 5], 5).is_ok());
+        let err = super::check_rti_alpha_len(&[0.0; 4], 5)
+            .expect_err("wrong-length rti_alpha must error")
+            .to_string();
+        assert!(err.contains("rti_alpha"), "{err}");
     }
 }

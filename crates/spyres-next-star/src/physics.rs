@@ -5734,8 +5734,18 @@ impl StarStructure {
         }
         self.r_start.clone_from(&r_post_adjust);
         self.ln_r0.clone_from(&trial.ln_r);
-        if rec.radius_updated && rec.ln_r_lo0.len() == nz {
-            self.ln_r_lo0.clone_from(&rec.ln_r_lo0);
+        if rec.radius_updated {
+            if !rec.ln_r_lo0.is_empty() && rec.ln_r_lo0.len() != nz {
+                return Err(bad(format!(
+                    "eps_mdot: ln_r_lo0 length {} != n_zones {nz}",
+                    rec.ln_r_lo0.len()
+                )));
+            }
+            if rec.ln_r_lo0.len() == nz {
+                self.ln_r_lo0.clone_from(&rec.ln_r_lo0);
+            } else {
+                self.ln_r_lo0.clear();
+            }
         } else {
             self.ln_r_lo0.clear();
         }
