@@ -153,6 +153,9 @@ pub struct HeatResponse {
     pub d_eps_neu_dy: Vec<f64>,
     /// The cells burned alone.
     pub alone: Vec<bool>,
+    /// The factor of each cell's heat in the structure, held in the
+    /// response (`#2226`); `None` is 1.
+    pub share: Option<Vec<f64>>,
 }
 
 impl HeatResponse {
@@ -195,7 +198,7 @@ impl HeatResponse {
                     e += self.q[i] * b / self.dt[k]
                         - self.d_eps_neu_dy[k * n + i] * y;
                 }
-                e
+                self.share.as_ref().map_or(e, |f| f[k] * e)
             })
             .collect()
     }

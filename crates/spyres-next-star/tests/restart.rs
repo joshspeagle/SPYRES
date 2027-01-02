@@ -287,10 +287,23 @@ fn restore_continues_bit_identically_with_the_bdf2_burn() {
 /// core's end and its birth, continues bit for bit.
 #[test]
 fn restore_continues_bit_identically_across_the_core_edges_end_and_birth() {
+    check_restart_across_the_core(false);
+}
+
+/// The same star, second order with central hydrogen: the burn history
+/// lives through the core's end and birth, and through each restart.
+#[test]
+fn restore_continues_bit_identically_with_central_hydrogen_bdf2() {
+    check_restart_across_the_core(true);
+}
+
+fn check_restart_across_the_core(central_h: bool) {
     let mut cfg = StarConfig::new("basic.net", 0.02, 1.89);
     cfg.predictive.sets.clear();
     cfg.core_edge_use = CoreEdgeUse::WhereItApplies;
     assert!(cfg.resolve_core_edge().is_some_and(|l| l.contains("on")));
+    cfg.bdf2_burn_core_h = central_h;
+    assert_eq!(cfg.resolve_bdf2_core_h().is_some(), central_h);
     let toy = ToyConfig::baseline(1.2).with_resolution(2.0, 1.0);
     let mut start = zams_model::<Exact>(&toy).expect("toy model").state;
     start.dt = 2e6 * YEAR;
@@ -303,7 +316,10 @@ fn restore_continues_bit_identically_across_the_core_edges_end_and_birth() {
             micro.kap.clone(),
             Arc::clone(&micro.net),
         );
-        let word = comps.physics.burn_scheme.clone().expect("a record");
+        let word = (
+            comps.physics.burn_scheme.clone().expect("a record"),
+            comps.transport.edge_record.clone().expect("a record"),
+        );
         let mut e: StarEngine = Engine::new(
             comps,
             NoExtras,
@@ -317,23 +333,32 @@ fn restore_continues_bit_identically_across_the_core_edges_end_and_birth() {
         .expect("sensitivity");
         (e, word)
     };
-    let run = |e: &mut StarEngine, word: &SharedScheme, n: usize| {
-        (0..n)
-            .map(|_| {
-                let said = step(e);
-                (said, word.lock().expect("record").expect("a scheme"))
-            })
-            .collect::<Vec<_>>()
-    };
+    let run =
+        |e: &mut StarEngine, word: &(SharedScheme, SharedScheme), n: usize| {
+            (0..n)
+                .map(|_| {
+                    let said = step(e);
+                    let get = |s: &SharedScheme| {
+                        s.lock().expect("record").expect("a word")
+                    };
+                    (said, get(&word.0), get(&word.1))
+                })
+                .collect::<Vec<_>>()
+        };
     const STEPS: usize = 7;
     let (mut plain, word) = build();
     let steps = run(&mut plain, &word, STEPS);
-    let edge: Vec<bool> =
-        steps.iter().map(|s| s.1 != "no hydrogen core").collect();
+    let edge: Vec<bool> = steps.iter().map(|s| s.2 == "edge").collect();
     assert!(edge.windows(2).any(|w| w[0] && !w[1]), "no end: {edge:?}");
     let birth = edge.windows(2).position(|w| !w[0] && w[1]).expect("birth");
-    // The new core starts without the old one's burn history.
-    assert_eq!(steps[birth + 1].1, "no history");
+    if central_h {
+        // The burn history outlives the core and is there at its birth.
+        assert_eq!(steps[0].1, "no history");
+        assert!(steps[1..].iter().all(|s| s.1 == "bdf2"), "{steps:?}");
+    } else {
+        // The new core starts without the old one's burn history.
+        assert_eq!(steps[birth + 1].1, "no history");
+    }
     for at in 1..STEPS {
         let (mut a, word) = build();
         let _ = run(&mut a, &word, at);

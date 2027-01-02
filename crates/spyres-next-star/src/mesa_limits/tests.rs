@@ -2810,3 +2810,110 @@ fn delta_mdot_uses_trial_dt_not_state_dt() {
         ),
     }
 }
+
+/// A rule on `dX/X` alone that reads the burning's end rate from a tally.
+fn mk_burn_end() -> (MesaLimits, crate::safeguards::Safeguards) {
+    let tally = crate::safeguards::Safeguards::default();
+    let lim =
+        mk(MesaLimitControls::default()).with_burn_end(Some(tally.clone()));
+    (lim, tally)
+}
+
+#[test]
+fn dx_div_x_reads_the_end_rate_of_a_two_step_cell_and_no_other_record() {
+    // Centre hydrogen .5 -> .4 (limit .9 of the end value). An end rate
+    // times the step of .2 is .1 more than the change, so the ratio is
+    // .2 / .4 / .9; MESA's own, .1 / .4 / .9, is under 1 and becomes 0.
+    let (a, b) = pair();
+    let slot = tlim::DX_DIV_X;
+    let dt = DT;
+    assert_eq!(ratios(&mk(MesaLimitControls::default()), &a, &b)[slot], 0.0);
+    let (lim, tally) = mk_burn_end();
+    let plain = 0.1 / 0.4 / 0.9;
+    let got = ratios(&lim, &a, &b)[slot];
+    assert!((got - plain).abs() < 1e-14, "without a record: {got}");
+    let mut excess = vec![0.0; 6 * 8];
+    excess[5 * 8 + H1] = 0.1;
+    let mut set = |age: f64, step: f64| {
+        let excess = Arc::new(excess.clone());
+        tally.record(|t| {
+            t.burn_end_last = crate::safeguards::BurnEnd {
+                age,
+                dt: step,
+                excess,
+            };
+        });
+    };
+    set(a.age, dt);
+    let got = ratios(&lim, &a, &b)[slot];
+    assert!((got - 2.0 * plain).abs() < 1e-14, "end rate: {got}");
+    for (age, step) in [(a.age, 0.5 * dt), (a.age + 1.0, dt)] {
+        set(age, step);
+        let got = ratios(&lim, &a, &b)[slot];
+        assert!((got - plain).abs() < 1e-14, "another try's record: {got}");
+    }
+    // Every try counted, and those without their own record by reason.
+    tally.record(|t| {
+        let b = &mut t.burn_end_last;
+        (b.age, b.dt, b.excess) = (a.age, dt, Arc::new(vec![0.0; 7]));
+    });
+    let got = ratios(&lim, &a, &b)[slot];
+    assert!((got - plain).abs() < 1e-14, "another mesh's record: {got}");
+    let t = tally.tally();
+    assert_eq!((t.burn_end_judged, t.burn_end_missed), (5, [1, 2, 1]));
+    assert_eq!(t.burn_end_missed_models, vec![a.model_number; 4]);
+}
+
+#[test]
+fn with_the_end_rate_the_next_step_grows_by_no_more_than_the_two_step_ratio() {
+    // All ratios tiny, so only the growth factor holds the step; a factor
+    // of 0 is MESA's `no limit`.
+    let (a, b) = pair();
+    let max = crate::physics::BDF2_MAX_RATIO;
+    for (factor, one_grows, two_grows) in
+        [(1.2, 1.2, 1.2), (4.3, 4.3, max), (0.0, f64::INFINITY, max)]
+    {
+        let c = MesaLimitControls {
+            max_timestep_factor: factor,
+            max_timestep_factor_at_high_t: factor,
+            ..MesaLimitControls::default()
+        };
+        let one = mk(c.clone());
+        let two =
+            mk(c).with_burn_end(Some(crate::safeguards::Safeguards::default()));
+        let r = vec![1e-9; ratios(&one, &a, &b).len()];
+        let grow = |l: &MesaLimits| l.next_step(&r, 1e10, &b, 2).0 / 1e10;
+        let (g1, g2) = (grow(&one), grow(&two));
+        assert!((g2 - two_grows).abs() < 1e-12, "{factor}: {g2}");
+        if one_grows.is_finite() {
+            assert!((g1 - one_grows).abs() < 1e-12, "{factor}: {g1}");
+        } else {
+            assert!(g1 > 100.0, "{factor}: {g1}");
+        }
+    }
+}
+
+#[test]
+fn a_step_over_a_limit_is_followed_by_one_that_keeps_it_only_with_the_end_rate()
+{
+    // Ratio 2 after an equal step with ratio 1: MESA's filter asks for .8416
+    // of the step (worked out in the filter's own test), the limit for half.
+    let (a, b) = pair();
+    let (mut two, _) = mk_burn_end();
+    let mut one = mk(MesaLimitControls::default());
+    let mut r = vec![0.0; ratios(&one, &a, &b).len()];
+    r[tlim::DX_DIV_X] = 2.0;
+    for lim in [&mut one, &mut two] {
+        lim.controls.use_dt_low_pass_controller = true;
+        lim.old = Some((1e10, 1.0));
+    }
+    let mesa = one.next_step(&r, 1e10, &b, 2).0 / 1e10;
+    assert!((mesa - 0.8416).abs() < 1e-3, "{mesa}");
+    assert_eq!(two.next_step(&r, 1e10, &b, 2).0, 0.5e10);
+    // Under the limit both are MESA's filter.
+    r[tlim::DX_DIV_X] = 0.95;
+    assert_eq!(
+        one.next_step(&r, 1e10, &b, 2).0,
+        two.next_step(&r, 1e10, &b, 2).0
+    );
+}

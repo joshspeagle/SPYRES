@@ -1665,6 +1665,22 @@ fn apply_env(
     // `STAR_BDF2=1` (lab departure A'', `#2226`): BDF2 for the burn
     // increment, mixing backward Euler.
     cfg.bdf2_burn = flag("STAR_BDF2", cfg.bdf2_burn)?;
+    // `STAR_TWO_STEP=1` (lab, `#2225`, `#2226`): the burnt fuel and the
+    // stored heat of every cell, both by the same variable-step BDF2
+    // weights, and the fuel handed to the structure by them. One switch:
+    // neither half alone. Needs the total-energy form.
+    if flag("STAR_TWO_STEP", false)? {
+        if cfg.time_scheme != spyres_next_star::physics::TimeScheme::Bdf2
+            && env.vars.contains_key("STAR_TIME_SCHEME")
+        {
+            return Err(
+                "STAR_TIME_SCHEME=be conflicts with STAR_TWO_STEP=1".into()
+            );
+        }
+        cfg.time_scheme = spyres_next_star::physics::TimeScheme::Bdf2;
+        cfg.bdf2_burn_core_h = true;
+        cfg.bdf2_fuel_heat = true;
+    }
     // `STAR_CORE_EDGE=0|1|where_it_applies`: the core edge inside a layer,
     // together with `bdf2_burn` (never one alone).
     {
@@ -2955,6 +2971,12 @@ pub fn run_with_multi_star(
 ) -> Result<MultiStarRunOutcome, Box<dyn std::error::Error>> {
     run_inner(hooks_for, Some(multi))?
         .ok_or_else(|| "multi_star run returned no outcome".into())
+}
+
+/// Whether the heat handed to the structure in a step is its two-step sum
+/// `due` (erg) to `1e-10`. Equal sums are, also zero where nothing burns.
+fn two_step_closed(handed: f64, due: f64) -> bool {
+    handed == due || ((handed - due) / due).abs() <= 1e-10
 }
 
 fn run_inner(
@@ -4618,7 +4640,9 @@ fn run_inner(
             t0.elapsed().as_secs_f64()
         );
     }
-    let mut nuc_sums = (0.0_f64, 0.0_f64);
+    // Structure, composition solve at the end rates, fuel spent (erg).
+    let mut nuc_sums = (0.0_f64, 0.0_f64, 0.0_f64);
+    let mut two_step = (0.0_f64, 0.0_f64, 0_u64);
     let mut burn_gap_worst: (f64, f64, u64) = (0.0, 0.0, 0);
     let mut crossed_radiative: Vec<(u64, String)> = Vec::new();
     let mut pending_outside: Vec<(usize, f64)> = Vec::new();
@@ -5000,6 +5024,9 @@ fn run_inner(
             // energy of the composition change the burn made.
             let e_struct = rec.nuc_heating * rec.dt;
             let e_comp = cfg.safeguards.tally().burn_energy_last;
+            // What the composition lost: not the end rates times dt in a
+            // step of second-order burning (`#2226`).
+            let e_fuel = cfg.safeguards.tally().burn_fuel_last;
             let q_now = cell_binding_q(st);
             let b_now = binding_from(&st.dm, &q_now);
             if rec.after_start_job {
@@ -5018,6 +5045,14 @@ fn run_inner(
             } else {
                 nuc_sums.0 += e_struct;
                 nuc_sums.1 += e_comp;
+                nuc_sums.2 += e_fuel;
+                if cfg.bdf2_fuel_heat {
+                    let t = cfg.safeguards.tally();
+                    let (handed, due) = (t.burn_handed_last, t.burn_due_last);
+                    two_step.0 += due;
+                    two_step.1 += (handed - due).abs();
+                    two_step.2 += u64::from(!two_step_closed(handed, due));
+                }
                 let gap = e_struct - e_comp;
                 let gap_rel = if e_comp.abs() > 0.0 {
                     gap.abs() / e_comp.abs()
@@ -5046,7 +5081,7 @@ fn run_inner(
                     .unwrap_or_else(|| prev_q.first().copied().unwrap_or(0.0));
                 let dm_binding =
                     mass_change_binding(&prev_dm, &prev_q, mass_now, accrete_q);
-                let e_neu = cfg.safeguards.tally().burn_neu_last;
+                let e_neu = cfg.safeguards.tally().burn_fuel_neu_last;
                 let e_ledger = b_now - prev_binding - dm_binding - e_neu;
                 heat_ledger.push((st.model_number, e_struct, e_ledger, e_neu));
                 live_steps_seen += 1;
@@ -5092,7 +5127,7 @@ fn run_inner(
                 prev_q = q_now;
                 prev_binding = b_now;
             }
-            let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_comp:.6e}");
+            let _ = write!(steps_tsv, "\t{e_struct:.6e}\t{e_fuel:.6e}");
             // The row's work after engine.step (rec.post_s) and this
             // callback's writing up to here; what is left of it (one line
             // of text and the progress line) is negligible.
@@ -5805,6 +5840,43 @@ fn run_inner(
                 }
             }
             let _ = writeln!(txt, "time scheme by step: {why:?}");
+            let _ = writeln!(
+                txt,
+                "whole-step fall back to first order: no history, dt over {} times the last, or cells whose heat change turned sign hold over {} of it",
+                spyres_next_star::physics::BDF2_MAX_RATIO,
+                cfg.bdf_flip_share
+            );
+        }
+        if cfg.bdf2_fuel_heat {
+            let _ = writeln!(
+                txt,
+                "two-step heat: due {:.6e} erg, handed off by {:.3e} erg in \
+                 all steps added without sign, steps off by more than 1e-10: {}",
+                two_step.0, two_step.1, two_step.2
+            );
+            let t = cfg.safeguards.tally();
+            let [none, other, mesh] = t.burn_end_missed;
+            let _ = writeln!(
+                txt,
+                "abundance change judged by the burning's end rate: {} tries, \
+                 by the plain change for want of the try's own burning \
+                 record: {} (no record {none}, another try's {other}, \
+                 another mesh's {mesh}; first models {:?})",
+                t.burn_end_judged,
+                none + other + mesh,
+                t.burn_end_missed_models
+            );
+        }
+        if cfg.bdf2_burn_core_h {
+            let mut counts: Vec<(&str, usize)> = Vec::new();
+            for step in &res.steps {
+                let word = step.core_edge.unwrap_or("off");
+                match counts.iter_mut().find(|(seen, _)| *seen == word) {
+                    Some(entry) => entry.1 += 1,
+                    None => counts.push((word, 1)),
+                }
+            }
+            let _ = writeln!(txt, "core edge by step: {counts:?}");
         }
         if res.steps.iter().any(|r| r.burn_scheme.is_some()) {
             let mut why: Vec<(&str, usize)> = Vec::new();
@@ -6175,8 +6247,8 @@ fn run_inner(
         txt,
         "nuclear energy over the run: counted by the structure (sum L_nuc dt) {:e} erg, released by the burn's composition change {:e} erg, structure / burn - 1 = {:+e}",
         nuc_sums.0,
-        nuc_sums.1,
-        nuc_sums.0 / nuc_sums.1 - 1.0
+        nuc_sums.2,
+        nuc_sums.0 / nuc_sums.2 - 1.0
     );
     let sum_gap_rel = if nuc_sums.1.abs() > 0.0 {
         (nuc_sums.0 - nuc_sums.1) / nuc_sums.1
@@ -6360,7 +6432,7 @@ fn run_inner(
     }
     let heat_ledger_line = format_heat_ledger_check(
         &heat_ledger,
-        nuc_sums.1,
+        nuc_sums.2,
         energy_radiated_erg,
         cfg.eps_nuc_factor,
     );
@@ -7128,6 +7200,7 @@ const KNOWN_ENV: &[(&str, Form)] = &[
     ("STAR_KAP", Form::Words(&["fast", "frozen"])),
     ("STAR_KEEP_D", Form::Flag),
     ("STAR_BDF2", Form::Flag),
+    ("STAR_TWO_STEP", Form::Flag),
     (
         "STAR_CORE_EDGE",
         Form::Words(&["0", "1", "where_it_applies"]),
@@ -7345,6 +7418,7 @@ const CASE_OVERRIDES: &[&str] = &[
     "STAR_A21_BALANCE",
     "STAR_ENERGY_FORM",
     "STAR_EPS_MDOT_FACTOR",
+    "STAR_TWO_STEP",
     "STAR_TIME_SCHEME",
     "STAR_TOTAL_WORK",
     "STAR_TOTAL_WORK_THETA",
@@ -7453,6 +7527,7 @@ pub const UNIFIED_STAR_ENV: &[&str] = &[
     "STAR_ALLOW_MISSING",
     "STAR_ATM_KAP_ITERATE",
     "STAR_BDF2",
+    "STAR_TWO_STEP",
     "STAR_BDF_FLIP",
     "STAR_BURN_ROW",
     "STAR_BURN_ROW_CELL_TOL",
@@ -7760,6 +7835,21 @@ fn apply_unified_star_defaults_env(
         apply_species_d_env_pairs(&[("STAR_SPECIES_D", raw.as_str())], cfg)?;
     }
     let core_edge_use = cfg.resolve_core_edge();
+    if explicit_bdf2_off && cfg.bdf2_burn_core_h {
+        return Err("STAR_BDF2=0 conflicts with STAR_TWO_STEP=1".into());
+    }
+    let core_edge_use = match (core_edge_use, cfg.resolve_bdf2_core_h()) {
+        (Some(e), Some(b)) => Some(format!("{e}\n{b}")),
+        (e, b) => e.or(b),
+    };
+    if cfg.bdf2_fuel_heat && !cfg.bdf2_burn_core_h {
+        // The heat half alone would leave the books open.
+        return Err(format!(
+            "STAR_TWO_STEP=1: {}",
+            core_edge_use.unwrap_or_default()
+        )
+        .into());
+    }
     if explicit_bdf2_off && (cfg.core_edge || cfg.core_edge_guard.is_some()) {
         return Err(
             "STAR_BDF2=0 conflicts with core_edge (enabled by default or \
@@ -8211,6 +8301,17 @@ mod tests {
         apply_env, is_first_model_of_run, mass_change_binding, run_exit_error,
         trace_history, Env,
     };
+
+    #[test]
+    fn a_step_without_burning_is_a_closed_two_step_sum_and_nan_is_open() {
+        use super::two_step_closed;
+        assert!(two_step_closed(0.0, 0.0) && two_step_closed(2e40, 2e40));
+        assert!(two_step_closed(1.0 + 1e-11, 1.0));
+        assert!(!two_step_closed(1.0 + 1e-9, 1.0));
+        assert!(!two_step_closed(1e30, 0.0) && !two_step_closed(0.0, 1e30));
+        assert!(!two_step_closed(f64::NAN, 1.0));
+        assert!(!two_step_closed(f64::NAN, f64::NAN));
+    }
 
     #[test]
     fn star_dynamical_dt_zero_disables_cap_and_rejects_gamma_alone() {
@@ -9072,6 +9173,19 @@ mod tests {
                 && err.contains("STAR_CORE_EDGE"),
             "{err}"
         );
+
+        // STAR_TWO_STEP=1 + STAR_BDF2=0 -> Err, edge or not.
+        let env_all = Env::from_pairs(&[
+            ("STAR_BDF2", "0"),
+            ("STAR_CORE_EDGE", "0"),
+            ("STAR_TWO_STEP", "1"),
+        ])
+        .expect("env");
+        let mut cfg_all = StarConfig::new("basic.net", 0.02, 2.0);
+        let err_all = apply_run_start_config(None, &env_all, &mut cfg_all)
+            .expect_err("no second order with central hydrogen with it off")
+            .to_string();
+        assert!(err_all.contains("STAR_TWO_STEP"), "{err_all}");
 
         // Explicit STAR_CORE_EDGE=1 + STAR_BDF2=0 -> Err.
         let env_named =

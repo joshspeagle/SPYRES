@@ -865,6 +865,9 @@ impl Micro {
             }
             sources += cur.dm[k] * (eps + eps_grav + em_k);
             sources_c += cur.dm[k] * (eps + eps_grav_c + em_k);
+            // Under `STAR_TWO_STEP`, `eps_diff` carries the solver's two-step
+            // weighted diffusion heat (`a * eps_diffusion`) so `step_ledger`'s
+            // balance matches the structure equations identically.
             lsrc += cur.dm[k] * eps;
             mdot_src += cur.dm[k] * em_k;
         }
@@ -2204,6 +2207,9 @@ pub struct StepRecord {
     /// one ([`crate::compose::Composer::scheme_record`]): `bdf2`, or why
     /// backward Euler.
     pub burn_scheme: Option<&'static str>,
+    /// With the core edge ([`crate::edge`]), whether the accepted try had
+    /// it: `edge` or `no hydrogen core`.
+    pub core_edge: Option<&'static str>,
     /// Wall time spent in `eval_eps_mdot` for the accepted try (`ms`).
     pub eps_mdot_ms: f64,
     /// With rotation, the step's angular momentum `(J_start, J_lost,
@@ -2223,7 +2229,8 @@ pub struct StepRecord {
 /// The step's [`Ledger`] in the total-energy form: the state `cur` with its
 /// EOS `d`, the kept material's start energy `e_c` (erg g^-1) and start
 /// radii `r0` (cm), the step `dt` (s) and the nuclear and neutrino
-/// sources `lsrc` (erg s^-1); with face or cell velocities, the start ones
+/// sources `lsrc` (erg s^-1; under `STAR_TWO_STEP`, includes the solver's
+/// two-step weighted diffusion heat); with face or cell velocities, the start ones
 /// `v0` or `u0` (cm s^-1), whose kinetic energy the kept material held, and
 /// `cur`'s.
 #[allow(clippy::too_many_arguments)]
@@ -4777,6 +4784,8 @@ struct MeshHandles {
     bdf: Option<Arc<std::sync::Mutex<Option<crate::physics::Bdf2Record>>>>,
     /// The composer's record of its latest try's scheme.
     burn: Option<crate::compose::SharedScheme>,
+    /// The mixing's record of its latest try's core edge.
+    edge: Option<crate::compose::SharedScheme>,
     /// When the mixing table gives `mass_conv_core`
     /// ([`crate::recipe::StarConfig::core_definition`]), the mixing's
     /// core mass of the step (g).
@@ -5230,6 +5239,7 @@ fn star_engine(
         amr_stalls: Arc::clone(&comps.mesh.amr_stalls),
         bdf: comps.physics.bdf_record.clone(),
         burn: comps.physics.burn_scheme.clone(),
+        edge: comps.transport.edge_record.clone(),
         core: comps.transport.core_mass.clone(),
         env: comps.transport.env_mass.clone(),
         conv_mx: comps.transport.conv_mx.clone(),
@@ -6728,6 +6738,10 @@ pub(crate) fn evolve_core_stoppable(
                 .burn
                 .as_ref()
                 .and_then(|s| s.lock().ok().and_then(|mut g| g.take())),
+            core_edge: mesh
+                .edge
+                .as_ref()
+                .and_then(|s| s.lock().ok().and_then(|g| *g)),
             eps_mdot_ms: 0.0,
             eval_backoffs: engine.eval_backoffs() - backoffs0,
             after_start_job: std::mem::take(&mut pending_after_start_job),

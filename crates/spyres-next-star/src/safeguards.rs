@@ -107,6 +107,32 @@ pub struct SafeguardTally {
     /// [`SafeguardTally::burn_energy_last`]; the heat ledger subtracts it
     /// from the binding energy of the composition change (`#2226`).
     pub burn_neu_last: f64,
+    /// Energy of the fuel spent in the latest composition solve, without its
+    /// neutrinos (erg). [`SafeguardTally::burn_energy_last`] under backward
+    /// Euler. Under second-order burning, where the end rate times `dt` is
+    /// not the fuel spent, the energy of the step's burn increment, with the
+    /// response corrector's move.
+    pub burn_fuel_last: f64,
+    /// The neutrinos of [`SafeguardTally::burn_fuel_last`] (erg): the two
+    /// add up to the binding energy of the composition change.
+    pub burn_fuel_neu_last: f64,
+    /// Under `bdf2_fuel_heat`, the heat the latest composition solve handed
+    /// to the structure (erg, without neutrinos).
+    pub burn_handed_last: f64,
+    /// Under `bdf2_fuel_heat`, what the two-step weights make of the fuel of
+    /// this step and of the one before (erg, without neutrinos).
+    pub burn_due_last: f64,
+    /// Under `bdf2_fuel_heat`, of the latest composition solve.
+    pub burn_end_last: BurnEnd,
+    /// Under `bdf2_fuel_heat`, the tries whose change of abundance the step
+    /// control judged.
+    pub burn_end_judged: u64,
+    /// Of these, the tries judged by the plain change because
+    /// [`Self::burn_end_last`] did not belong to them: no record at all,
+    /// another try's (age or step), another mesh's.
+    pub burn_end_missed: [u64; 3],
+    /// The model numbers of the first [`BURN_END_MODELS`] of them.
+    pub burn_end_missed_models: Vec<u64>,
     /// Accepted steps under `STAR_BURN_ROW=compose`.
     pub burn_row_steps: u64,
     /// Accepted steps under `STAR_BURN_ROW=compose` that passed on sweep 1
@@ -150,6 +176,23 @@ pub struct SafeguardTally {
     /// Summed `E_c` (erg) across accepted steps under
     /// `STAR_BURN_ROW=compose`.
     pub burn_row_sum_c: f64,
+}
+
+/// How many models without a matching [`BurnEnd`] are kept by number.
+pub const BURN_END_MODELS: usize = 20;
+
+/// How far each cell's burning in a step differs from its end rate times the
+/// step, for the limits that read a change as a rate (`#2226`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BurnEnd {
+    /// Age at the start of the step (s).
+    pub age: f64,
+    /// The step (s).
+    pub dt: f64,
+    /// Mass fraction burnt less `dt` times the end rate, as changes of the
+    /// abundance, per cell (surface first) and species; 0 where the cell
+    /// mixes or burns by backward Euler.
+    pub excess: Arc<Vec<f64>>,
 }
 
 /// A shared tally; clones count into the same totals.

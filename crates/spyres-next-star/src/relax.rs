@@ -507,6 +507,8 @@ fn relax_config(
         }
         if c.bdf2_burn {
             c.bdf2_burn = false;
+            c.bdf2_burn_core_h = false;
+            c.bdf2_fuel_heat = false;
             swapped.push("bdf2_burn true -> false (backward Euler)".into());
         }
         if c.core_edge {

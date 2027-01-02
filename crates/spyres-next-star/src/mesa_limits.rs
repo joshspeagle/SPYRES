@@ -1071,6 +1071,8 @@ pub struct MesaLimits {
     pub dynamical_stats: Arc<Mutex<DynamicalCapStats>>,
     /// The try's burning powers, written by the structure solve.
     burn_powers: Option<PowerSlot>,
+    /// Where the burning leaves its end rates ([`Self::with_burn_end`]).
+    burn_end: Option<crate::safeguards::Safeguards>,
     /// The last judged try's powers, which become `powers_old` when it is
     /// accepted.
     pending_powers: Option<BurnPowers>,
@@ -1294,6 +1296,7 @@ impl MesaLimits {
             pending_dynamical_model: None,
             dynamical_stats: Arc::new(Mutex::new(DynamicalCapStats::default())),
             burn_powers: None,
+            burn_end: None,
             pending_powers: None,
             powers_old: None,
             prev_mdot: Arc::new(Mutex::new(None)),
@@ -1451,6 +1454,26 @@ impl MesaLimits {
             .unwrap_or_else(|| (teff(s), s.lum[0])))
         };
         Ok([at(end)?, at(start)?])
+    }
+
+    /// Reads `dX` and `dX/X` from the end rate of the burning, which a
+    /// two-step solve leaves in `tally` (`#2226`, departure from MESA's
+    /// `check_dX`; `None`: MESA's).
+    ///
+    /// Under backward Euler a cell that only burns loses `dt` times its end
+    /// rate, so MESA's `dX/X` is the step over the cell's burning time. A
+    /// two-step cell loses an amount that also depends on the step before,
+    /// and near exhaustion its end value falls much faster than the step
+    /// grows; the same quantity as MESA's is then the end rate times the
+    /// step. MESA also returns 0 for a ratio at or below 1, which lets the
+    /// next step grow at once; the ratio itself is returned here.
+    #[must_use]
+    pub fn with_burn_end(
+        mut self,
+        tally: Option<crate::safeguards::Safeguards>,
+    ) -> Self {
+        self.burn_end = tally;
+        self
     }
 
     /// Takes the burning powers of each try from `slot`, which the
@@ -1974,6 +1997,11 @@ impl MesaLimits {
         }
         let dist = c.dx_mix_dist_limit * M_SUN;
         let (mut out_dx, mut out_div) = (0.0_f64, 0.0_f64);
+        let whole = self.burn_end.is_some();
+        let end = self
+            .burn_end
+            .as_ref()
+            .and_then(|tally| burn_end_of_try(tally, s0, t.dt, nz * tab.n()));
         for i in 0..MAX_DX {
             if c.dx_limit[i] >= 1.0
                 && c.dx_hard_limit[i] >= 1.0
@@ -2016,6 +2044,9 @@ impl MesaLimits {
                 for &j in &species {
                     let x = s1.x.get(j, cell);
                     let mut d = s0.x.get(j, cell) - x;
+                    if let Some(b) = &end {
+                        d += b.excess[cell * tab.n() + j];
+                    }
                     if !c.dx_decreases_only[j] && d < 0.0 {
                         d = -d;
                     }
@@ -2043,13 +2074,13 @@ impl MesaLimits {
             if dx_lim > 0.0 {
                 let q = max_dx / dx_lim;
                 if q > out_dx {
-                    out_dx = if q <= 1.0 { 0.0 } else { q };
+                    out_dx = if q <= 1.0 && !whole { 0.0 } else { q };
                 }
             }
             if div_lim > 0.0 {
                 let q = max_div / div_lim;
                 if q > out_div {
-                    out_div = if q <= 1.0 { 0.0 } else { q };
+                    out_div = if q <= 1.0 && !whole { 0.0 } else { q };
                 }
             }
         }
@@ -3199,18 +3230,32 @@ impl MesaLimits {
         let r = ratios[i_limit].max(1e-10);
         let old = self.old.filter(|_| c.use_dt_low_pass_controller);
         let mut next = filter_dt_next(dt, r, old);
+        // With the burning read from its end rate the ratio follows the step,
+        // so a step over a limit is followed by one that keeps it; MESA's
+        // filter averages with the step before and stays over the limit
+        // while a shell narrows (`#2226`, departure, only ever shorter).
+        if self.burn_end.is_some() && r > 1.0 {
+            next = next.min(dt / r);
+        }
         let growth = c.growth_factor(lg_t_max(end));
         // A step recovering from a cut by the response corrector grows to
         // the regrowth's bound, never less than MESA's growth (`#2226`,
         // departure from MESA's `max_timestep_factor`).
-        let cap = match self.regrowth.as_ref().map(|(r, f)| (r.state(), *f)) {
+        let mut cap = match self.regrowth.as_ref().map(|(r, f)| (r.state(), *f))
+        {
+            _ if growth <= 0.0 => f64::INFINITY,
             Some((s, f)) if s.target.is_some_and(|t| t > dt) => s
                 .cap
                 .unwrap_or_else(|| (f * dt).min(s.target.unwrap_or(dt)))
                 .max(growth * dt),
             _ => growth * dt,
         };
-        if growth > 0.0 && next > cap {
+        // With the two-step rule no step is asked for that its halves would
+        // have to take at first order (`#2225`, departure).
+        if self.burn_end.is_some() {
+            cap = cap.min(crate::physics::BDF2_MAX_RATIO * dt);
+        }
+        if next > cap {
             next = cap;
             if i_limit == tlim::STRUC {
                 i_limit = tlim::MAX_TIMESTEP_FACTOR;
@@ -3255,6 +3300,40 @@ impl MesaLimits {
         }
         (next, i_limit, r)
     }
+}
+
+/// The record of the burning in `tally` when it is that of the try from
+/// `start` over `dt` (s) with `len` abundances. Every try is counted, and
+/// one without its own record, whose plain change then counts, by reason.
+fn burn_end_of_try(
+    tally: &crate::safeguards::Safeguards,
+    start: &State,
+    dt: f64,
+    len: usize,
+) -> Option<crate::safeguards::BurnEnd> {
+    let b = tally.tally().burn_end_last;
+    #[allow(clippy::float_cmp)] // the same try, bit for bit
+    let missed = if b.excess.is_empty() {
+        Some(0)
+    } else if b.age != start.age || b.dt != dt {
+        Some(1)
+    } else if b.excess.len() != len {
+        Some(2)
+    } else {
+        None
+    };
+    tally.record(|t| {
+        t.burn_end_judged += 1;
+        if let Some(why) = missed {
+            t.burn_end_missed[why] += 1;
+            if t.burn_end_missed_models.len()
+                < crate::safeguards::BURN_END_MODELS
+            {
+                t.burn_end_missed_models.push(start.model_number);
+            }
+        }
+    });
+    missed.is_none().then_some(b)
 }
 
 impl<P: MathPolicy> TimestepLimits<P> for MesaLimits {

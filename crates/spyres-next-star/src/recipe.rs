@@ -692,6 +692,22 @@ pub struct StarConfig {
     /// Lab departure A'' (`#2226`): BDF2 for the burn increment, mixing
     /// backward Euler ([`Composer::bdf2`]); default off (backward Euler).
     pub bdf2_burn: bool,
+    /// [`Self::bdf2_burn`] in every step that starts with hydrogen in the
+    /// centre (mass fraction of the innermost cell at least the core edge's
+    /// floor, `1e-6`), with or without a convective core (`#2226`); the core
+    /// edge keeps to the steps with one. Backward Euler once the centre has
+    /// no hydrogen, and on a step that adds gas without
+    /// the edge, and on the next. Decided by [`Self::resolve_bdf2_core_h`]. Default off:
+    /// under [`CoreEdgeUse::WhereItApplies`] burning is then backward Euler
+    /// wherever the hydrogen core is not convective.
+    pub bdf2_burn_core_h: bool,
+    /// Second-order burning in every step that adds no gas, with or without
+    /// hydrogen in the centre, and the fuel of every cell handed to the
+    /// structure by the same two-step weights (`#2226`,
+    /// [`crate::compose::Composer::bdf2_fuel_heat`]). Needs
+    /// [`Self::bdf2_burn_core_h`] and [`Self::burn_row_compose`]. Default
+    /// off.
+    pub bdf2_fuel_heat: bool,
     /// Lab prototype: tracks the edge of a central mixed hydrogen core inside
     /// a layer ([`crate::edge`]). Always enabled together with
     /// [`Self::bdf2_burn`] via [`Self::enable_core_edge`]; default off.
@@ -1397,6 +1413,8 @@ impl StarConfig {
             passes: 2,
             keep_first_pass_d: true,
             bdf2_burn: false,
+            bdf2_burn_core_h: false,
+            bdf2_fuel_heat: false,
             core_edge: false,
             core_edge_use: CoreEdgeUse::Off,
             core_edge_guard: None,
@@ -1714,6 +1732,13 @@ impl StarConfig {
         } else {
             self.max_growth
         };
+        // Above this ratio both halves of the two-step rule are first order
+        // (`#2225`); a schedule's steps are given and keep their ratio.
+        let growth = if self.bdf2_fuel_heat && self.schedule.is_empty() {
+            growth.min(crate::physics::BDF2_MAX_RATIO)
+        } else {
+            growth
+        };
         Ok(EngineSettings {
             dials: SpeedPreset::Full.dials(),
             base_tolerance: sum,
@@ -1768,6 +1793,7 @@ impl StarConfig {
         .with_lnuc_div_l(lnuc_div_l)
         .with_ln_p_cntr(ln_p_cntr)
         .with_burn_powers(burn_powers)
+        .with_burn_end(self.bdf2_fuel_heat.then(|| self.safeguards.clone()))
         .with_nuc_drop(face_sig, Some(Arc::clone(net)))
         .with_split_burn(self.op_split_burn_min_t)
         .with_d_mix(floor_faces, self.min_d_mix)
@@ -1809,6 +1835,8 @@ impl StarConfig {
         composer.audit = self.compose_audit;
         composer.bdf2_by_core =
             self.core_edge && self.core_edge_use == CoreEdgeUse::WhereItApplies;
+        composer.bdf2_core_h = self.bdf2_burn && self.bdf2_burn_core_h;
+        composer.bdf2_fuel_heat = composer.bdf2_core_h && self.bdf2_fuel_heat;
         composer.bdf2 = self.bdf2_burn && !composer.bdf2_by_core;
         composer.burn_composition = self.burn_composition;
         composer.mix_composition = self.mix_composition;
@@ -2161,6 +2189,40 @@ impl StarConfig {
         }
     }
 
+    /// Decides [`Self::bdf2_burn_core_h`], after
+    /// [`Self::resolve_core_edge`] and once every other setting is final,
+    /// and returns the line for the run record (`None` when it was not
+    /// asked for). Burning it cannot follow turns it off for the whole run,
+    /// with the reason in the line.
+    pub fn resolve_bdf2_core_h(&mut self) -> Option<String> {
+        if !self.bdf2_burn_core_h {
+            return None;
+        }
+        let why = if !self.coupled_composition {
+            Some("needs the coupled composition solve")
+        } else if !self.burn_composition {
+            Some("needs burning that changes the composition")
+        } else if self.op_split.is_some() || self.op_split_burn_min_t.is_some()
+        {
+            Some("cannot be used with op_split_burn")
+        } else {
+            None
+        };
+        Some(if let Some(w) = why {
+            self.bdf2_burn_core_h = false;
+            format!(
+                "second-order burning with central hydrogen: off for the whole run, \
+                 because it {w}"
+            )
+        } else {
+            self.bdf2_burn = true;
+            "second-order burning with central hydrogen: on, with or \
+             without a convective core; backward Euler on a step that adds \
+             gas without the core edge, and on the next"
+                .into()
+        })
+    }
+
     /// `gradr / grad_ad - 1` where the core edge stops growing: the
     /// `predictive_superad_thresh` of the predictive mixing set that acts at
     /// the top of a hydrogen core, 0 without one.
@@ -2222,13 +2284,16 @@ impl StarConfig {
     }
 
     /// Refuses combining [`crate::physics::TimeScheme::Bdf2`] with
-    /// [`Self::mix_carries_heat`].
+    /// [`Self::mix_carries_heat`], unless fuel and heat run together
+    /// ([`Self::bdf2_fuel_heat`]), where that heat takes the two-step
+    /// weights of the energy change it belongs to.
     ///
     /// # Errors
     /// Returns [`crate::error::ToyError::Model`] naming the slope gap.
     pub fn validate_bdf2_mix_heat(&self) -> Result<(), crate::error::ToyError> {
         if self.time_scheme == crate::physics::TimeScheme::Bdf2
             && self.mix_carries_heat
+            && !self.bdf2_fuel_heat
         {
             return Err(crate::error::ToyError::Model(
                 "time_scheme = Bdf2 cannot be combined with mix_carries_heat \
@@ -2249,6 +2314,31 @@ impl StarConfig {
         let err = |msg: &str| {
             Err(crate::error::ToyError::Model(format!("core_edge: {msg}")))
         };
+        if self.bdf2_fuel_heat
+            && self.energy_form != crate::physics::EnergyForm::TotalEnergy
+        {
+            return Err(crate::error::ToyError::Model(
+                "bdf2_fuel_heat: needs energy_form = TotalEnergy".into(),
+            ));
+        }
+        if self.bdf2_fuel_heat
+            && !(self.bdf2_burn_core_h
+                && self.burn_row_compose
+                && self.burn_row_coupled)
+        {
+            return Err(crate::error::ToyError::Model(
+                "bdf2_fuel_heat: needs bdf2_burn_core_h and the coupled \
+                 burn_row_compose"
+                    .into(),
+            ));
+        }
+        if self.bdf2_burn_core_h && !self.bdf2_burn {
+            return Err(crate::error::ToyError::Model(
+                "bdf2_burn_core_h: asked for but not decided (call \
+                 resolve_bdf2_core_h)"
+                    .into(),
+            ));
+        }
         if self.core_edge_use == CoreEdgeUse::Named {
             if let Some(w) = self.core_edge_pass_missing() {
                 return err(&format!("asked for by name, but it {w}"));
@@ -3291,6 +3381,9 @@ impl StarConfig {
                     )
                     .with_receipts(edge_rc)
                 });
+                t.edge_record = self
+                    .core_edge
+                    .then(|| Arc::new(std::sync::Mutex::new(None)));
                 t.edge_guard.clone_from(&self.core_edge_guard);
                 t.overshoot.clone_from(&self.overshoot);
                 t.species = net
@@ -3685,6 +3778,8 @@ impl StarConfig {
             passes,
             keep_first_pass_d,
             bdf2_burn,
+            bdf2_burn_core_h,
+            bdf2_fuel_heat,
             core_edge,
             core_edge_use,
             core_edge_guard,
@@ -3968,6 +4063,8 @@ impl StarConfig {
             ("passes", d(passes)),
             ("keep_first_pass_d", d(keep_first_pass_d)),
             ("bdf2_burn", d(bdf2_burn)),
+            ("bdf2_burn_core_h", d(bdf2_burn_core_h)),
+            ("bdf2_fuel_heat", d(bdf2_fuel_heat)),
             ("core_edge", d(core_edge)),
             ("core_edge_use", d(core_edge_use)),
             ("core_edge_guard", d(core_edge_guard)),
@@ -4542,6 +4639,76 @@ mod tests {
             c.enable_core_edge();
             assert!(c.validate_core_edge().is_err());
         }
+    }
+
+    #[test]
+    fn the_two_step_rule_holds_the_growth_of_the_step_to_its_ratio_limit() {
+        let growth = |on: bool, max_growth: f64, schedule: Vec<f64>| {
+            let c = StarConfig {
+                bdf2_fuel_heat: on,
+                max_growth,
+                schedule,
+                corrector: super::CorrectorPass::Off,
+                ..StarConfig::new("basic.net", 0.02, 1.89)
+            };
+            c.engine_settings(Vec::new())
+                .expect("settings")
+                .rails
+                .max_growth
+        };
+        assert_eq!(growth(true, 1.2, vec![]), 1.2);
+        assert_eq!(growth(false, 4.3, vec![]), 4.3);
+        assert_eq!(growth(true, 4.3, vec![]), crate::physics::BDF2_MAX_RATIO);
+        // Given steps keep their ratio.
+        assert_eq!(growth(true, 4.3, vec![1e10]), 1e6);
+    }
+
+    #[test]
+    fn burning_that_bdf2_cannot_follow_turns_it_off_and_says_why() {
+        type Set = fn(&mut StarConfig);
+        let plain = || StarConfig::new("basic.net", 0.02, 1.89);
+        let asked = || StarConfig {
+            bdf2_burn_core_h: true,
+            ..plain()
+        };
+        let mut c = asked();
+        assert!(c.validate_core_edge().is_err(), "not decided yet");
+        let line = c.resolve_bdf2_core_h().expect("a line");
+        assert!(line.contains("central hydrogen: on"), "{line}");
+        assert!(c.bdf2_burn_core_h && c.bdf2_burn && !c.core_edge);
+        assert!(c.validate_core_edge().is_ok());
+        let cases: [(Set, &str); 3] = [
+            (|c| c.op_split_burn_min_t = Some(1e9), "op_split_burn"),
+            (|c| c.coupled_composition = false, "coupled composition"),
+            (|c| c.burn_composition = false, "changes the composition"),
+        ];
+        for (set, word) in cases {
+            let mut c = asked();
+            set(&mut c);
+            let line = c.resolve_bdf2_core_h().expect("a line");
+            assert!(line.contains("off") && line.contains(word), "{line}");
+            assert!(!c.bdf2_burn_core_h && !c.bdf2_burn);
+        }
+        assert_eq!(plain().resolve_bdf2_core_h(), None);
+        // Energy equation not in total-energy form is refused by name.
+        let mut non_total = asked();
+        assert!(non_total.resolve_bdf2_core_h().is_some());
+        non_total.bdf2_fuel_heat = true;
+        non_total.energy_form = crate::physics::EnergyForm::EpsGrav;
+        let err = non_total
+            .validate_core_edge()
+            .expect_err("non-TotalEnergy must refuse bdf2_fuel_heat")
+            .to_string();
+        assert!(err.contains("TotalEnergy"), "{err}");
+        non_total.energy_form = crate::physics::EnergyForm::TotalEnergy;
+        // The coupled burning row is the other condition, also by name.
+        let err = non_total
+            .validate_core_edge()
+            .expect_err("bdf2_fuel_heat needs the coupled burning row")
+            .to_string();
+        assert!(err.contains("burn_row_compose"), "{err}");
+        (non_total.burn_row_compose, non_total.burn_row_coupled) = (true, true);
+        assert!(non_total.validate_core_edge().is_ok());
     }
 
     #[test]

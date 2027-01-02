@@ -585,6 +585,7 @@ impl<P: MathPolicy> Transport<P> for MixingAndDiffusion {
                 work,
             );
         }
+        self.mixing.choose_burn_scheme(state, products, dt);
         let mut formed = self.mixing.form::<P>(state, derived, dt, work)?;
         if let Some((mean_d_mix, _mean_d_rot)) =
             self.mixing.omega_first_half::<P>(state, dt)?

@@ -326,6 +326,13 @@ pub struct ConvectiveMixing {
     /// Whether the edge acts in the try from `(age, dt)`: decided in its
     /// first pass and kept.
     edge_acts: Option<(f64, f64, bool)>,
+    /// With [`crate::compose::Composer::bdf2_core_h`], whether the try from
+    /// `(age, dt)` started with hydrogen in the centre: decided in its first
+    /// pass and kept.
+    core_h: Option<(f64, f64, bool)>,
+    /// With [`Self::edge`], whether the latest try had it: `edge` or `no
+    /// hydrogen core`.
+    pub edge_record: Option<crate::compose::SharedScheme>,
     /// Remove mixing singletons as MESA does by default (lab probe,
     /// `#2222`; `mix_info.f90:999-1076`): a single mixed face between
     /// unmixed ones is unmixed, a single unmixed face between mixed ones
@@ -1247,8 +1254,8 @@ impl ConvectiveMixing {
                     grad_ad: &derived.eos.grad_ad.val,
                     ln_t: &state.ln_t,
                 };
-                // Where it applies: BDF2 burning and the edge in the steps
-                // with a hydrogen core only.
+                // Where it applies: the edge in the steps with a hydrogen
+                // core only, and BDF2 burning too unless it runs in all.
                 #[allow(clippy::float_cmp)]
                 let acts = !c.bdf2_by_core
                     || match self.edge_acts {
@@ -1256,7 +1263,17 @@ impl ConvectiveMixing {
                         _ => e.has_core(state, state.x.species(i), &inputs),
                     };
                 self.edge_acts = Some((state.age, dt, acts));
-                if c.bdf2_by_core {
+                if let (true, Some(r)) = (acts, &self.edge_record) {
+                    if let Ok(mut g) = r.lock() {
+                        *g = Some("edge");
+                    }
+                }
+                if c.bdf2_core_h && acts {
+                    // Never the edge without it, gas added or not.
+                    c.bdf2 = true;
+                    c.edge_in_try = true;
+                }
+                if c.bdf2_by_core && !c.bdf2_core_h {
                     c.bdf2 = acts;
                     if !acts {
                         c.record_scheme("no hydrogen core");
@@ -1631,6 +1648,8 @@ impl ConvectiveMixing {
             edge: None,
             edge_guard: None,
             edge_acts: None,
+            core_h: None,
+            edge_record: None,
             remove_singletons: false,
             mixed_faces: None,
             mesh_mix_classes: None,
@@ -1700,6 +1719,8 @@ impl ConvectiveMixing {
             edge: None,
             edge_guard: None,
             edge_acts: None,
+            core_h: None,
+            edge_record: None,
             remove_singletons: false,
             mixed_faces: None,
             mesh_mix_classes: None,
@@ -1880,7 +1901,12 @@ impl Component for ConvectiveMixing {
     fn on_accept(&mut self, _accepted: &State) {
         if let Some(c) = &self.composer {
             c.on_accept();
-            if matches!(self.edge_acts, Some((_, _, false))) {
+            let plain = if c.bdf2_core_h {
+                !c.bdf2
+            } else {
+                matches!(self.edge_acts, Some((_, _, false)))
+            };
+            if plain {
                 c.forget_increments();
             }
         }
@@ -1888,6 +1914,7 @@ impl Component for ConvectiveMixing {
             e.accept();
         }
         self.edge_acts = None;
+        self.core_h = None;
         self.first_pass = None;
         self.clear_u_mix_classes();
     }
@@ -1906,6 +1933,7 @@ impl Component for ConvectiveMixing {
             h.clear_try();
         }
         self.edge_acts = None;
+        self.core_h = None;
         self.first_pass = None;
         self.clear_u_mix_classes();
     }
@@ -1976,6 +2004,55 @@ fn thomas(lo: &[f64], up: &[f64], rhs: &mut [&mut [f64]]) {
     }
 }
 
+impl ConvectiveMixing {
+    /// Whether the try from `state` over `dt` burns at second order; with
+    /// element diffusion too, whose own pass calls this before it mixes.
+    pub(crate) fn choose_burn_scheme(
+        &mut self,
+        state: &State,
+        products: &StepProducts,
+        dt: f64,
+    ) {
+        if let Some(c) = &mut self.composer {
+            if c.bdf2_core_h {
+                // A step that adds gas is backward Euler, as without a
+                // hydrogen core before (`#2226`), and leaves no increment to the next,
+                // unless the core edge acts in it.
+                let gas =
+                    products.mass_map.as_ref().is_some_and(|m| m.mdot > 0.0);
+                // Hydrogen in the centre at the start of the step, read in
+                // the try's first pass and held for its later ones.
+                #[allow(clippy::float_cmp)]
+                let core_h = match self.core_h {
+                    Some((age, d, v)) if age == state.age && d == dt => v,
+                    _ => c
+                        .net
+                        .species
+                        .names()
+                        .iter()
+                        .position(|n| *n == "h1")
+                        .is_some_and(|i| {
+                            crate::edge::centre_has_hydrogen(state.x.species(i))
+                        }),
+                };
+                self.core_h = Some((state.age, dt, core_h));
+                c.bdf2 = (core_h || c.bdf2_fuel_heat) && !gas;
+                c.edge_in_try = false;
+                if !core_h && !c.bdf2_fuel_heat {
+                    c.record_scheme("no central hydrogen");
+                } else if gas {
+                    c.record_scheme("gas added");
+                }
+            }
+        }
+        if let Some(r) = &self.edge_record {
+            if let Ok(mut g) = r.lock() {
+                *g = Some("no hydrogen core");
+            }
+        }
+    }
+}
+
 impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
     fn mode(&self) -> TransportMode {
         TransportMode::Split(Corrector::None)
@@ -2037,10 +2114,11 @@ impl<P: MathPolicy> Transport<P> for ConvectiveMixing {
         &mut self,
         state: &mut State,
         derived: &Derived,
-        _products: &StepProducts,
+        products: &StepProducts,
         dt: f64,
         work: &mut CostCounters,
     ) -> Result<(), EngineError> {
+        self.choose_burn_scheme(state, products, dt);
         let mut formed = self.form::<P>(state, derived, dt, work)?;
         if let Some((mean_d_mix, _mean_d_rot)) =
             self.omega_first_half::<P>(state, dt)?

@@ -31,6 +31,12 @@ use crate::snap::{Reader, Writer};
 const FLAT: f64 = 1e-6;
 /// Below this central hydrogen the plain scheme runs.
 pub(crate) const X_MIN: f64 = 1e-6;
+
+/// Whether the innermost cell of the hydrogen mass fractions `x` (surface
+/// first) holds at least [`X_MIN`]; false without a cell or for NaN.
+pub(crate) fn centre_has_hydrogen(x: &[f64]) -> bool {
+    x.last().is_some_and(|v| *v >= X_MIN)
+}
 /// Smallest `overshoot_f` accepted for the core. A tail much thinner than a
 /// cell does not tend to no overshooting, the cell holding the edge being
 /// mixed whole: on a 7 Msun star the hydrogen phase is 0.07 % off that on a
@@ -1102,6 +1108,15 @@ mod tests {
     /// of 0.005 at `m = 2.5` (closed form), both inside cells. The threshold
     /// stops a growing core, holds one that is past it and leaves the
     /// retreat to the neutral point; a negative one acts as none.
+    #[test]
+    fn the_centre_has_hydrogen_from_the_floor_up_and_only_there() {
+        let below = f64::from_bits(X_MIN.to_bits() - 1);
+        assert!(centre_has_hydrogen(&[0.0, X_MIN]));
+        assert!(!centre_has_hydrogen(&[0.7, below]), "just below");
+        assert!(!centre_has_hydrogen(&[0.7, 0.0]), "a shell only");
+        assert!(!centre_has_hydrogen(&[f64::NAN]) && !centre_has_hydrogen(&[]));
+    }
+
     #[test]
     fn the_threshold_stops_growth_and_never_shrinks_the_core() {
         let dm = vec![0.7; 8];

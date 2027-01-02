@@ -284,6 +284,16 @@ fn the_ratio_cut_off_itself_keeps_bdf2_and_a_ratio_that_is_not_a_number_does_not
         Ok(bdf2_weights(BDF2_MAX_RATIO))
     );
     assert_eq!(bdf2_choice(Ok(f64::NAN), DT_PREV), Err("step ratio"));
+    // A step grown by exactly the limit passes for any step before it, also
+    // where the quotient rounds to above the limit.
+    let mut above = 0;
+    for j in 0..1000 {
+        let prev = DT_PREV * (1.0 + f64::from(j) * 1.234_567_89e-3);
+        let dt = BDF2_MAX_RATIO * prev;
+        above += u32::from(dt / prev > BDF2_MAX_RATIO);
+        assert!(bdf2_choice(Ok(prev), dt).is_ok(), "{prev:e}");
+    }
+    assert!(above > 0, "no quotient rounds up: the case is not tested");
 }
 
 // The whole-step order choice ([`bdf2_flip_share`], `#2225`): backward

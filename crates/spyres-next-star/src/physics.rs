@@ -335,11 +335,21 @@ pub fn bdf2_choice(
     history: Result<f64, &'static str>,
     dt: f64,
 ) -> Result<(f64, f64), &'static str> {
-    let w = dt / history?;
-    if w.is_nan() || w > BDF2_MAX_RATIO {
+    let dt_prev = history?;
+    if !two_step_ratio_allowed(dt, dt_prev) {
         return Err("step ratio");
     }
-    Ok(bdf2_weights(w))
+    Ok(bdf2_weights(dt / dt_prev))
+}
+
+/// Whether a step `dt` after one of `dt_prev` (both s) may use two-step
+/// weights: at most [`BDF2_MAX_RATIO`] times as long, false for NaN. The one
+/// limit of both halves of the two-step rule, fuel and heat. Compared as a
+/// product, so that a step grown by exactly that factor passes whatever the
+/// rounding of the quotient.
+#[must_use]
+pub fn two_step_ratio_allowed(dt: f64, dt_prev: f64) -> bool {
+    dt <= BDF2_MAX_RATIO * dt_prev
 }
 
 /// The BDF2 weights `(a, b)` of step ratio `w = dt / dt_prev`.
@@ -2833,6 +2843,12 @@ pub struct StarStructure {
     bdf_step: Option<Bdf2Step>,
     /// This try's constants (`None`: backward Euler) and why not BDF2.
     bdf_try: Option<Bdf2Terms>,
+    /// The try's heat that belongs to the step as an amount, per cell, as
+    /// `amount / dt` (erg g^-1 s^-1): the composition energy moved by
+    /// diffusion and phase separation's source. Under
+    /// [`TimeScheme::Bdf2`] it takes the weights of the energy change it
+    /// accompanies (`a` now, `-b` of the step before), not that of a rate.
+    step_heat: Vec<f64>,
     /// This try's carried change on its mesh, whatever the scheme chosen
     /// (kept for the next step's order choice).
     bdf_de_try: Option<Vec<f64>>,
@@ -2997,6 +3013,8 @@ pub struct EpsMdotStepData {
 /// radii of the faces (cm), the face masses (g) and the step (s).
 #[derive(Debug, Clone, PartialEq)]
 struct Bdf2Carry {
+    /// Radius of each face at the end of that step (cm).
+    r_end: Vec<f64>,
     e_start: Vec<f64>,
     r_start: Vec<f64>,
     m_face: Vec<f64>,
@@ -3446,6 +3464,7 @@ impl StarStructure {
             bdf_carry: None,
             bdf_step: None,
             bdf_try: None,
+            step_heat: Vec::new(),
             bdf_de_try: None,
             bdf_reason: "off",
             bdf_step_reason: "off",
@@ -4536,12 +4555,43 @@ impl StarStructure {
                 *v *= 1.0 + self.bdf_history_fault;
             }
         }
-        let ln_rp: Vec<f64> = c.r_start.iter().map(|r| Exact::ln(*r)).collect();
-        let rp = if self.history_split_volume {
-            start_radii_shaped(m_now, &c.m_face, &ln_rp, &self.ln_r_start)
-        } else {
-            start_radii(m_now, &c.m_face, &ln_rp)
-        };
+        // The faces hand over their change of volume, linear in mass inside
+        // an old cell, not their old radius: the remapped radii and old
+        // radii interpolated by another rule differ by more than a step's
+        // motion, and that gap would count as work.
+        let rp = self
+            .ln_r_start
+            .iter()
+            .zip(m_now)
+            .map(|(lr, &m)| {
+                let r = Exact::exp(*lr);
+                // `r^3 - r_prev^3 = dr (r^2 + r r_prev + r_prev^2)`.
+                let dv = |j: usize| {
+                    let (x, y) = (c.r_end[j], c.r_start[j]);
+                    (x - y) * (x * x + x * y + y * y)
+                };
+                let n = c.m_face.len();
+                let d = if m >= c.m_face[0] {
+                    dv(0)
+                } else {
+                    let j = c.m_face.partition_point(|&x| x > m);
+                    let (lo, d_lo) = if j < n {
+                        (c.m_face[j], dv(j))
+                    } else {
+                        (0.0, 0.0)
+                    };
+                    let f = (m - lo) / (c.m_face[j - 1] - lo);
+                    d_lo + f * (dv(j - 1) - d_lo)
+                };
+                // `r_prev = r - x`, `x` from the change, without the
+                // difference of two cubes.
+                let mut x = d / (3.0 * r * r);
+                for _ in 0..4 {
+                    x = d / (3.0 * r * r - 3.0 * r * x + x * x);
+                }
+                r - x
+            })
+            .collect();
         let de_prev = c
             .de_prev
             .as_ref()
@@ -4634,6 +4684,11 @@ impl StarStructure {
             let ln_rp: Vec<f64> = rp.iter().map(|r| Exact::ln(*r)).collect();
             start_radii(&self.m_face, m_step, &ln_rp)
         };
+        // An amount of the step takes the weight of the energy change; its
+        // `-b` part is in the held change (`on_accept`).
+        for (e, q) in self.eps_diffusion.iter_mut().zip(&self.step_heat) {
+            *e += (a - 1.0) * q;
+        }
         self.bdf_try = Some(Bdf2Terms { a, b, de, r_prev });
         self.bdf_reason = "";
         Ok(())
@@ -5206,10 +5261,18 @@ impl Component for StarStructure {
         // Clear the try-scoped cache only; `run.rs` still reads `eps_mdot_out`
         // after `engine.commit()` returns.
         self.try_eps_mdot = None;
+        // The step's amounts of heat (erg g^-1), held with its energy change.
+        let mut amount: Vec<f64> =
+            self.step_heat.iter().map(|q| q * self.dt_try).collect();
+        amount.resize(self.e_start.len(), 0.0);
         if let Some(t) = self.try_mix_heat.take() {
             let eval_opt =
                 self.last_face_eval.lock().ok().and_then(|mut g| g.take());
             if let Some((mh, stats)) = eval_opt {
+                for ((q, h), dm) in amount.iter_mut().zip(&mh).zip(&accepted.dm)
+                {
+                    *q += h * self.dt_try / dm;
+                }
                 self.mix_heat = mh;
                 crate::mix_heat::record_mix_heat_summary(
                     t.model,
@@ -5242,7 +5305,17 @@ impl Component for StarStructure {
             }
             self.bdf_carry =
                 (self.m_face == face_masses(&accepted.dm)).then(|| Bdf2Carry {
-                    e_start: self.e_start.clone(),
+                    e_start: self
+                        .e_start
+                        .iter()
+                        .zip(&amount)
+                        .map(|(e, q)| e + q)
+                        .collect(),
+                    r_end: accepted
+                        .ln_r
+                        .iter()
+                        .map(|v| Exact::exp(*v))
+                        .collect(),
                     r_start: self.r_start.clone(),
                     m_face: self.m_face.clone(),
                     dt: self.dt_try,
@@ -5267,7 +5340,7 @@ impl Component for StarStructure {
     }
 
     fn snapshot(&self) -> Vec<f64> {
-        // [n, dt, e_start (n), r_start (n), m_face (n), de_prev (n, when
+        // [n, dt, e_start (n), r_start (n), m_face (n), r_end (n), de_prev (n, when
         // carried)] or empty, then
         // under the excess reduction its four numbers
         // ([`crate::gradt_excess::ExcessState::numbers`]).
@@ -5278,6 +5351,7 @@ impl Component for StarStructure {
             v.extend(&c.e_start);
             v.extend(&c.r_start);
             v.extend(&c.m_face);
+            v.extend(&c.r_end);
             if let Some(d) = &c.de_prev {
                 v.extend(d);
             }
@@ -5308,7 +5382,7 @@ impl Component for StarStructure {
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let n = data[0] as usize;
-        if data.len() != 2 + 3 * n && data.len() != 2 + 4 * n {
+        if data.len() != 2 + 4 * n && data.len() != 2 + 5 * n {
             return Err(format!(
                 "star-structure snapshot of {} numbers for {n} zones",
                 data.len()
@@ -5319,8 +5393,9 @@ impl Component for StarStructure {
             e_start: part(0),
             r_start: part(1),
             m_face: part(2),
+            r_end: part(3),
             dt: data[1],
-            de_prev: (data.len() == 2 + 4 * n).then(|| part(3)),
+            de_prev: (data.len() == 2 + 5 * n).then(|| part(4)),
         });
         self.bdf_events.remeshed = false;
         Ok(())
@@ -5936,6 +6011,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
         self.sticky.start_solve(&self.ln_t_start, nz);
         self.tdc_hold.start_solve(trial.model_number, dt, nz);
         self.eps_diffusion.clear();
+        self.step_heat.clear();
         if self.diffusion_heat != 0.0 {
             // MESA's `eps_diffusion` of this try's diffusion call; none
             // when the call was skipped or not formed.
@@ -5952,6 +6028,7 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                 let f = self.diffusion_heat;
                 self.eps_diffusion
                     .extend(products.eps_diffusion.iter().map(|e| f * e));
+                self.step_heat.clone_from(&self.eps_diffusion);
             }
         }
         if !products.eps_wd_sedimentation.is_empty() {
@@ -6001,6 +6078,13 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                         ps.len()
                     ),
                 });
+            }
+            if self.step_heat.is_empty() {
+                self.step_heat.extend_from_slice(ps);
+            } else {
+                for (e, p) in self.step_heat.iter_mut().zip(ps) {
+                    *e += p;
+                }
             }
             if self.eps_diffusion.is_empty() {
                 self.eps_diffusion.extend_from_slice(ps);
@@ -6274,6 +6358,15 @@ impl<P: MathPolicy> RowContributor<P> for StarStructure {
                     .map_err(SolveError::Micro)?;
                 scratch.mix_heat = mh.clone();
                 scratch.face_slopes = slopes;
+                if let Some(b) = &self.bdf_try {
+                    for v in &mut scratch.mix_heat {
+                        *v *= b.a;
+                    }
+                    for s in &mut scratch.face_slopes {
+                        s.de_dln_t *= b.a;
+                        s.de_dln_p *= b.a;
+                    }
+                }
                 if let Ok(mut g) = self.last_face_eval.lock() {
                     *g = Some((mh, stats));
                 }

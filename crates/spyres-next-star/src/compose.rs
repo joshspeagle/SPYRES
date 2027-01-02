@@ -290,6 +290,19 @@ pub struct Composer {
     /// [`Self::bdf2`] is set step by step, on with a convective hydrogen core
     /// ([`crate::edge`]); its memory is then always in the snapshot.
     pub bdf2_by_core: bool,
+    /// [`Self::bdf2`] is on in every try that starts with hydrogen in the
+    /// centre, convective or not, but those that add gas without the core edge
+    /// ([`crate::recipe::StarConfig::bdf2_burn_core_h`]); its memory is
+    /// then always in the snapshot.
+    pub bdf2_core_h: bool,
+    /// With [`Self::bdf2_core_h`], [`Self::bdf2`] is on without hydrogen in
+    /// the centre too, and every cell hands its fuel over by the two-step
+    /// weights ([`heat_shares`],
+    /// [`crate::recipe::StarConfig::bdf2_fuel_heat`]).
+    pub bdf2_fuel_heat: bool,
+    /// With [`Self::bdf2_core_h`], whether the core edge acts in the try: there
+    /// [`Self::bdf2`] alone does not say it.
+    pub edge_in_try: bool,
     /// Burn increments for `bdf2`: the accepted step's and the last
     /// solve's.
     increments: Mutex<Increments>,
@@ -354,17 +367,25 @@ pub struct Composer {
 /// a stop below this floor wins ([`Composer::below_stop_slice`]).
 const H1_OFF_CENTRE_FLOOR: f64 = 1e-12;
 
+/// How much faster than in the step before hydrogen may burn before
+/// [`Composer::negative_starts`] sends a cell to backward Euler in error.
+const START_MARGIN: f64 = 1.0;
+
 /// One step's burn increment for [`Composer::bdf2`] (`#2226`): `B = c
 /// B_n + beta dt f(Y)` per cell (molar abundances, mol g^-1), the step's
 /// change less the mixing's (see [`Composer::record_increment_dim`]) plus the
 /// response corrector's change, with the step's start age (s), its step
-/// (s) and the cell masses of its mesh (g, surface first).
+/// (s) and the cell masses of its mesh (g, surface first). `heat` is the
+/// nuclear energy of `b` per cell, without and as neutrinos (erg g^-1), by
+/// the same recursion from the rates: `E = c E_n + beta dt eps`. The end
+/// rate times the step is that only under backward Euler.
 #[derive(Clone, Debug, Default)]
 struct Increment {
     age: f64,
     dt: f64,
     dm: Vec<f64>,
     b: Vec<Vec<f64>>,
+    heat: Vec<[f64; 2]>,
 }
 
 /// The accepted step's [`Increment`] (`B_n` of the current step) and the
@@ -400,6 +421,11 @@ struct Ends<'a> {
     dt_r: &'a [f64],
     mixed: &'a [bool],
     n: usize,
+    /// The heat rates at the end, without and as neutrinos (erg g^-1 s^-1).
+    eps: &'a [[f64; 2]],
+    /// The weight `c` of the previous increment per cell, 0 on backward
+    /// Euler.
+    c: &'a [f64],
 }
 
 /// The step ratio `w` and the previous burn increment per cell (flat `nz * n`)
@@ -420,6 +446,138 @@ fn increment_weights(w: f64) -> (f64, f64) {
     let den = 1.0 + 2.0 * w;
     (w * w / den, (1.0 + w) / den)
 }
+
+/// The factor of each cell's heat with which every cell's fuel is handed
+/// over by the two-step weights (`#2226`).
+///
+/// With `E_n` the heat of a cell's fuel in this step and `E_n-1` in the one
+/// before, a second-order energy equation with the light at the end of the
+/// step takes `dt H = c1 E_n - c0 E_n-1`, `c1 = (1 + 2w) / (1 + w)`, `c0 =
+/// w^2 / (1 + w)`. A cell burned with the same weights has `H = eps`, its
+/// end rate. A cell on backward Euler (`be`) has `E_n = dt eps`, and its
+/// `H` differs: too much where the burning arrives, less than nothing where
+/// it has left. The sum of these differences is the shell's moving on by
+/// less or more than in the step before; no cell may cool for it, so it is
+/// shared over the burning it belongs to, in proportion to `eps`.
+///
+/// Burning is split where `eps` falls below [`BURNING_VALLEY`] of the lower
+/// peak beside it. A part whose factor would leave [`SHARE_RANGE`] joins
+/// its stronger neighbour. `None` when even the whole star's factor is not
+/// above 0.
+///
+/// `eps` is the heat without neutrinos (erg g^-1 s^-1), `old` is `E_n-1`
+/// on this mesh (erg g^-1), `dm` in g, `dt` in s.
+fn heat_shares(
+    eps: &[f64],
+    old: &[f64],
+    dm: &[f64],
+    be: &[bool],
+    dt: f64,
+    w: f64,
+) -> Option<Vec<f64>> {
+    #[derive(Clone, Copy)]
+    struct Part {
+        end: usize,
+        peak: f64,
+        heat: f64,
+        excess: f64,
+    }
+    impl Part {
+        fn join(self, next: Self) -> Self {
+            Self {
+                end: next.end,
+                peak: self.peak.max(next.peak),
+                heat: self.heat + next.heat,
+                excess: self.excess + next.excess,
+            }
+        }
+        fn share(self) -> f64 {
+            if self.excess == 0.0 {
+                1.0
+            } else {
+                1.0 + self.excess / self.heat
+            }
+        }
+        fn fits(self) -> bool {
+            SHARE_RANGE.contains(&self.share())
+        }
+    }
+    let (c1, c0) = ((1.0 + 2.0 * w) / (1.0 + w), w * w / (1.0 + w));
+    let mut parts: Vec<Part> = Vec::new();
+    let mut falling = false;
+    for (k, &e) in eps.iter().enumerate() {
+        let cell = Part {
+            end: k + 1,
+            peak: e,
+            heat: dm[k] * dt * e.max(0.0),
+            excess: if be[k] {
+                dm[k] * ((c1 - 1.0) * dt * e - c0 * old[k])
+            } else {
+                0.0
+            },
+        };
+        let rises = k > 0 && e > eps[k - 1];
+        let parted = rises && falling;
+        if k > 0 && e < eps[k - 1] {
+            falling = true;
+        } else if rises {
+            falling = false;
+        }
+        match parts.pop() {
+            Some(p) if !parted => parts.push(p.join(cell)),
+            Some(p) => parts.extend([p, cell]),
+            None => parts.push(cell),
+        }
+    }
+    let mut kept: Vec<Part> = Vec::new();
+    for p in parts {
+        let mut p = p;
+        while let Some(&q) = kept.last() {
+            let valley = eps[q.end - 1].min(eps[q.end]);
+            if valley <= BURNING_VALLEY * q.peak.min(p.peak) {
+                break;
+            }
+            kept.pop();
+            p = q.join(p);
+        }
+        kept.push(p);
+    }
+    while kept.len() > 1 {
+        let Some(j) = kept.iter().position(|p| !p.fits()) else {
+            break;
+        };
+        let above = j > 0
+            && (j + 1 == kept.len() || kept[j - 1].heat > kept[j + 1].heat);
+        let first = if above { j - 1 } else { j };
+        let next = kept.remove(first + 1);
+        kept[first] = kept[first].join(next);
+    }
+    let mut share = vec![1.0; eps.len()];
+    let mut start = 0;
+    for p in &kept {
+        let s = p.share();
+        if !(s.is_finite() && s > 0.0) {
+            return None;
+        }
+        // A cell that takes heat in (`eps < 0`) keeps it.
+        for (f, _) in share[start..p.end]
+            .iter_mut()
+            .zip(&eps[start..p.end])
+            .filter(|(_, e)| **e > 0.0)
+        {
+            *f = s;
+        }
+        start = p.end;
+    }
+    Some(share)
+}
+
+/// Where the burning of one shell ends and the next begins, as a part of
+/// the lower of the two peaks ([`heat_shares`]).
+const BURNING_VALLEY: f64 = 0.1;
+
+/// The factors a part of the burning may take alone ([`heat_shares`]).
+const SHARE_RANGE: std::ops::RangeInclusive<f64> = 0.5..=2.0;
 
 /// Whether an end age `end` (s) is the start `age` of the current step, to
 /// the rounding of summed ages.
@@ -579,6 +737,9 @@ impl Clone for Composer {
         c.xa_limits = self.xa_limits;
         c.bdf2 = self.bdf2;
         c.bdf2_by_core = self.bdf2_by_core;
+        c.bdf2_core_h = self.bdf2_core_h;
+        c.bdf2_fuel_heat = self.bdf2_fuel_heat;
+        c.edge_in_try = self.edge_in_try;
         c.mismatch_gate = self.mismatch_gate;
         c.pass_trigger = self.pass_trigger;
         c.trigger = Arc::clone(&self.trigger);
@@ -890,6 +1051,9 @@ impl Composer {
             start_meshes: Mutex::new([None, None]),
             bdf2: false,
             bdf2_by_core: false,
+            bdf2_core_h: false,
+            bdf2_fuel_heat: false,
+            edge_in_try: false,
             increments: Mutex::new(Increments::default()),
             mismatch_gate: None,
             pass_trigger: None,
@@ -1133,7 +1297,7 @@ impl Composer {
     }
 
     /// Drops the burn increments of [`Composer::bdf2`]: after a step accepted
-    /// without it (`bdf2_by_core`), they are not the previous step's.
+    /// without it (`bdf2_by_core`, `bdf2_core_h`), they are not the previous step's.
     pub(crate) fn forget_increments(&self) {
         if let Ok(mut g) = self.increments.lock() {
             *g = Increments::default();
@@ -1202,7 +1366,7 @@ impl Composer {
                 }
             }
         }
-        if self.bdf2 || self.bdf2_by_core {
+        if self.bdf2 || self.bdf2_by_core || self.bdf2_core_h {
             // The burn increments (`#2226`): `age`, `dt`, the cell masses
             // and the increments flattened cell by cell.
             let g = self
@@ -1215,6 +1379,7 @@ impl Composer {
                     let flat: Vec<f64> =
                         e.b.iter().flatten().copied().collect();
                     w.num(e.age).num(e.dt).vec(&e.dm).vec(&flat);
+                    w.pairs(&e.heat);
                 }
             }
         }
@@ -1254,7 +1419,7 @@ impl Composer {
             }
         }
         let mut inc = Increments::default();
-        if self.bdf2 || self.bdf2_by_core {
+        if self.bdf2 || self.bdf2_by_core || self.bdf2_core_h {
             for e in [&mut inc.accepted, &mut inc.last] {
                 if r.tag()? {
                     let (age, dt, dm, flat) =
@@ -1265,7 +1430,17 @@ impl Composer {
                     }
                     let b =
                         flat.chunks_exact(ns).map(<[f64]>::to_vec).collect();
-                    *e = Some(Increment { age, dt, dm, b });
+                    let heat = r.pairs()?;
+                    if heat.len() != dm.len() {
+                        return Err("burn increment: ragged heat".into());
+                    }
+                    *e = Some(Increment {
+                        age,
+                        dt,
+                        dm,
+                        b,
+                        heat,
+                    });
                 }
             }
         }
@@ -1743,7 +1918,13 @@ impl Composer {
         let nz = state.n_zones();
         let mut be = vec![prev.is_none(); nz];
         if prev.is_some() {
-            self.held_cells(state, dt, &mut be)?;
+            let later = self.held_cells(state, dt, &mut be)?;
+            // `state` holds the start composition in a step's first pass
+            // only; the cells found then are held in the later ones.
+            if let (true, false, Some(p)) = (self.bdf2_fuel_heat, later, &prev)
+            {
+                self.negative_starts(state, a, p, &mut be);
+            }
         }
         let (mut rounds, mut failed) = (0usize, 0usize);
         loop {
@@ -2546,9 +2727,30 @@ impl Composer {
                 } else {
                     None
                 };
+                let share = match (prev, eps_bind.as_deref()) {
+                    (Some((w, _)), Some(eb)) if self.bdf2_fuel_heat => {
+                        self.two_step_shares(state, eb, be, dt, *w)?
+                    }
+                    _ => None,
+                };
                 if self.bdf2 {
                     let mixed: Vec<bool> =
                         (0..nz).map(|k| lo[k] != 0.0 || up[k] != 0.0).collect();
+                    let m = memo
+                        .as_ref()
+                        .ok_or_else(|| err("bdf2: no network memo".into()))?;
+                    let eps = self.fuel_rates(
+                        m,
+                        &step,
+                        &alone,
+                        eps_bind.as_deref(),
+                        eps_fac,
+                    )?;
+                    let weight = prev.map_or(0.0, |p| increment_weights(p.0).0);
+                    let c: Vec<f64> = be
+                        .iter()
+                        .map(|&b| if b { 0.0 } else { weight })
+                        .collect();
                     self.record_increment_dim(
                         state,
                         dt,
@@ -2560,8 +2762,24 @@ impl Composer {
                             dt_r: &dt_r,
                             mixed: &mixed,
                             n,
+                            eps: &eps,
+                            c: &c,
                         },
                         &mass_number,
+                    )?;
+                }
+                let eps_bind = match (&share, eps_bind) {
+                    (Some(f), Some(eb)) => {
+                        Some(eb.iter().zip(f).map(|(e, f)| e * f).collect())
+                    }
+                    (_, eb) => eb,
+                };
+                if self.bdf2_fuel_heat {
+                    self.record_handed(
+                        &state.dm,
+                        dt,
+                        prev.map(|p| p.0),
+                        eps_bind.as_deref(),
                     )?;
                 }
                 let mut moved = vec![0.0_f64; n];
@@ -2632,7 +2850,10 @@ impl Composer {
                     self.safeguards.record(|t| {
                         t.burn_energy_last = e + split_e;
                         t.burn_neu_last = nu + split_nu;
+                        t.burn_fuel_last = t.burn_energy_last;
+                        t.burn_fuel_neu_last = t.burn_neu_last;
                     });
+                    self.record_fuel(split_e, split_nu)?;
                 }
                 let edge = (1..nz).rev().find(|&k| a[k] == 0.0).unwrap_or(0);
                 crate::diag::set_core_edge(edge);
@@ -2663,6 +2884,7 @@ impl Composer {
                         &ln_t,
                         eps_bind.as_deref(),
                         &alone,
+                        share,
                     )?;
                 }
                 if self.corrector {
@@ -2823,6 +3045,39 @@ impl Composer {
         self.below_stop_slice(y, mass_number, h1, centre)
     }
 
+    /// Puts on backward Euler (`be`) the cells without mixing (`a`, one
+    /// coefficient per face) whose two-step solution for hydrogen will fail
+    /// the sign test ([`Composer::below_stop_slice`]): every cell found only
+    /// after a solve costs another solve of the whole star.
+    ///
+    /// Hydrogen only burns, so a negative start `Y_n + c B_n` stays negative
+    /// but shrinks by `1 + K`, `K = beta dt k` for the burn rate `k`; most
+    /// such cells pass. The burn increment before, `-B_n >= beta dt_n-1 k
+    /// Y_n`, bounds `K` from above, and [`START_MARGIN`] allows for a faster
+    /// burn now: a cell missed here is found by the test of the solution,
+    /// one sent to backward Euler in error would lose its second order.
+    fn negative_starts(
+        &self,
+        state: &State,
+        a: &[f64],
+        (w, bn): &Previous,
+        be: &mut [bool],
+    ) {
+        let (n, h1) = (self.net.species.n(), self.net.species.h1);
+        let (c, _) = increment_weights(*w);
+        let nz = be.len();
+        let am = self.net.species.a()[h1];
+        for (k, b) in be.iter_mut().enumerate() {
+            let (y, burnt) = (state.x.get(h1, k) / am, -bn[k * n + h1]);
+            if *b || a[k] != 0.0 || a[k + 1] != 0.0 || y <= 0.0 {
+                continue;
+            }
+            let shrunk =
+                (y - c * burnt) / (1.0 + START_MARGIN * w * burnt.max(0.0) / y);
+            *b = self.below_stop_slice(&[shrunk], &[am], 0, k + 1 == nz);
+        }
+    }
+
     /// With diagnostics on, records (`bdf2_small`) the mass fractions of
     /// the accepted solution `y` in `[-stop, 0)`, in cells on BDF2 and on
     /// backward Euler (`be`), and the most negative of them.
@@ -2910,7 +3165,10 @@ impl Composer {
     /// The previous step's burn increment for [`Composer::bdf2`] on this
     /// mesh, with the step ratio `w = dt / dt_prev` (`#2226`); `None`
     /// (backward Euler) without one: on the first step, or when the
-    /// accepted increment does not end at this start. The last solve's
+    /// accepted increment does not end at this start, and with
+    /// [`Composer::bdf2_fuel_heat`] in a step too long for the heat's
+    /// two-step weights ([`crate::physics::two_step_ratio_allowed`]), so
+    /// that both halves fall back together. The last solve's
     /// increment becomes the accepted one at the first call of a step that
     /// starts where it ended. On another mesh the increment is placed on
     /// this one by [`remap_cells_flat`].
@@ -2941,6 +3199,12 @@ impl Composer {
             self.record_scheme("no history");
             return Ok(None);
         };
+        if self.bdf2_fuel_heat
+            && !crate::physics::two_step_ratio_allowed(dt, e.dt)
+        {
+            self.record_scheme("step ratio");
+            return Ok(None);
+        }
         let b: Vec<f64> = e.b.iter().flat_map(|r| r.iter().copied()).collect();
         let same = e.dm.len() == state.dm.len()
             && e.dm
@@ -2981,34 +3245,196 @@ impl Composer {
                     .collect()
             })
             .collect();
+        if self.bdf2_fuel_heat {
+            let mut excess = vec![0.0; nz * n];
+            for k in (0..nz).filter(|&k| ends.c[k] != 0.0 && !ends.mixed[k]) {
+                let per = dt / ends.dt_r[k];
+                for i in 0..n {
+                    let j = k * n + i;
+                    let end = (xc[j] / mass_number[i] - ends.start[j]) * per;
+                    excess[j] = mass_number[i] * (b[k][i] - end);
+                }
+            }
+            let last = crate::safeguards::BurnEnd {
+                age: state.age,
+                dt,
+                excess: std::sync::Arc::new(excess),
+            };
+            self.safeguards.record(|t| t.burn_end_last = last);
+        }
         let mut g = self
             .increments
             .lock()
             .map_err(|_| err("poisoned burn increments".into()))?;
+        let mut heat = vec![[0.0_f64; 2]; nz];
+        if let Some(p) = g.accepted.as_ref().filter(|_| {
+            // No weight, no history: the accepted step may then be absent.
+            ends.c.iter().any(|&c| c != 0.0)
+        }) {
+            let flat: Vec<f64> = p.heat.iter().flatten().copied().collect();
+            let old = remap_cells_flat(&p.dm, &flat, &state.dm, 2);
+            for (k, h) in heat.iter_mut().enumerate() {
+                *h = [ends.c[k] * old[2 * k], ends.c[k] * old[2 * k + 1]];
+            }
+        }
+        for (k, h) in heat.iter_mut().enumerate() {
+            h[0] += ends.dt_r[k] * ends.eps[k][0];
+            h[1] += ends.dt_r[k] * ends.eps[k][1];
+        }
         g.last = Some(Increment {
             age: state.age,
             dt,
             dm: state.dm.clone(),
             b,
+            heat,
+        });
+        Ok(())
+    }
+
+    /// Heat rates of each cell at the end of a solve, without and as
+    /// neutrinos (erg g^-1 s^-1), 0 in the cells burned `alone`. With the
+    /// binding heat `eps_bind` the neutrinos are what is left of the
+    /// binding energy of the same rates, so the two add up to it.
+    fn fuel_rates(
+        &self,
+        m: &NetMemo,
+        step: &[f64],
+        alone: &[bool],
+        eps_bind: Option<&[f64]>,
+        eps_fac: f64,
+    ) -> Result<Vec<[f64; 2]>, EngineError> {
+        let n = self.net.species.n();
+        let Some(eb) = eps_bind.filter(|_| eps_fac != 0.0) else {
+            return Ok((0..alone.len())
+                .map(|k| {
+                    if alone[k] {
+                        [0.0; 2]
+                    } else {
+                        [m.eps[k][0], m.eps[k][3]]
+                    }
+                })
+                .collect());
+        };
+        let fi = linearized_burn_rates(n, &m.dydt, &m.jac, step, alone)?;
+        Ok(fi
+            .chunks_exact(n)
+            .zip(eb)
+            .map(|(f, &e)| {
+                let all: f64 =
+                    f.iter().zip(&self.q_per_mol).map(|(f, q)| q * f).sum();
+                [e, all - e / eps_fac]
+            })
+            .collect())
+    }
+
+    /// [`heat_shares`] of this solve, with the fuel of the accepted step
+    /// placed on this mesh by mass, as its burn increment is; `None` without
+    /// such a step or when no factor closes the sum.
+    fn two_step_shares(
+        &self,
+        state: &State,
+        eps: &[f64],
+        be: &[bool],
+        dt: f64,
+        w: f64,
+    ) -> Result<Option<Vec<f64>>, EngineError> {
+        let g = self
+            .increments
+            .lock()
+            .map_err(|_| err("poisoned burn increments".into()))?;
+        let Some(p) = g.accepted.as_ref() else {
+            return Ok(None);
+        };
+        let flat: Vec<f64> = p.heat.iter().map(|h| h[0]).collect();
+        let old = remap_cells_flat(&p.dm, &flat, &state.dm, 1);
+        drop(g);
+        Ok(heat_shares(eps, &old, &state.dm, be, dt, w))
+    }
+
+    /// Writes to the tally the heat handed to the structure and what the
+    /// two-step weights make of the recorded fuel of this step and the one
+    /// before (erg, without neutrinos; `w = dt / dt_prev`, `None` without a
+    /// step before). Read from the records, not from [`heat_shares`].
+    fn record_handed(
+        &self,
+        dm: &[f64],
+        dt: f64,
+        w: Option<f64>,
+        eps: Option<&[f64]>,
+    ) -> Result<(), EngineError> {
+        let g = self
+            .increments
+            .lock()
+            .map_err(|_| err("poisoned burn increments".into()))?;
+        let (Some(eps), Some(l)) = (eps, &g.last) else {
+            return Ok(());
+        };
+        let sum = |e: &Increment| -> f64 {
+            e.dm.iter().zip(&e.heat).map(|(m, h)| m * h[0]).sum()
+        };
+        let handed: f64 =
+            dt * dm.iter().zip(eps).map(|(m, e)| m * e).sum::<f64>();
+        let now = sum(l);
+        let due = match (w, &g.accepted) {
+            (Some(w), Some(p)) => {
+                ((1.0 + 2.0 * w) * now - w * w * sum(p)) / (1.0 + w)
+            }
+            _ => now,
+        };
+        drop(g);
+        self.safeguards.record(|t| {
+            t.burn_handed_last = handed;
+            t.burn_due_last = due;
+        });
+        Ok(())
+    }
+
+    /// With [`Composer::bdf2`], writes the energy of the last solve's burn
+    /// increment and its neutrinos to the tally, plus the energies (erg)
+    /// of the cells burned alone.
+    fn record_fuel(
+        &self,
+        split_e: f64,
+        split_nu: f64,
+    ) -> Result<(), EngineError> {
+        if !self.bdf2 {
+            return Ok(());
+        }
+        let g = self
+            .increments
+            .lock()
+            .map_err(|_| err("poisoned burn increments".into()))?;
+        let Some(l) = &g.last else {
+            return Err(err("bdf2: a solve without a burn increment".into()));
+        };
+        let sum = |j: usize| -> f64 {
+            l.dm.iter().zip(&l.heat).map(|(m, h)| m * h[j]).sum()
+        };
+        let (e, nu) = (sum(0), sum(1));
+        drop(g);
+        self.safeguards.record(|t| {
+            t.burn_fuel_last = e + split_e;
+            t.burn_fuel_neu_last = nu + split_nu;
         });
         Ok(())
     }
 
     /// Puts on backward Euler (`be`) the cells an earlier pass of this
     /// step held there ([`Held`]): same start age and step, bitwise, and
-    /// the same cell masses.
+    /// the same cell masses. Returns whether there was such a pass.
     fn held_cells(
         &self,
         state: &State,
         dt: f64,
         be: &mut [bool],
-    ) -> Result<(), EngineError> {
+    ) -> Result<bool, EngineError> {
         let g = self
             .increments
             .lock()
             .map_err(|_| err("poisoned burn increments".into()))?;
+        let mut same = false;
         if let Some(h) = &g.held {
-            let same = h.age.to_bits() == state.age.to_bits()
+            same = h.age.to_bits() == state.age.to_bits()
                 && h.dt.to_bits() == dt.to_bits()
                 && h.dm.len() == state.dm.len()
                 && h.dm
@@ -3021,7 +3447,7 @@ impl Composer {
                 }
             }
         }
-        Ok(())
+        Ok(same)
     }
 
     /// Records the burn's schemes of a BDF2 solve (`#2226`): the word
@@ -3074,6 +3500,7 @@ impl Composer {
         m: &NetMemo,
         dt: &[f64],
         alone: &[bool],
+        share: Option<Vec<f64>>,
     ) -> Result<response::HeatResponse, EngineError> {
         let factors = block_solve::Factored::new(
             &m.blk,
@@ -3117,6 +3544,7 @@ impl Composer {
             q,
             d_eps_neu_dy,
             alone: alone.to_vec(),
+            share,
         })
     }
 
@@ -3138,6 +3566,7 @@ impl Composer {
         ln_t: &[f64],
         eps_bind_in: Option<&[f64]>,
         alone: &[bool],
+        share: Option<Vec<f64>>,
     ) -> Result<(), EngineError> {
         let n = dim.n();
         let nn = dim.nn();
@@ -3188,7 +3617,7 @@ impl Composer {
         let heat =
             if self.burn_row_compose && self.burn_row_coupled && eps_fac != 0.0
             {
-                Some(Arc::new(self.heat_response(n, m, dt, alone)?))
+                Some(Arc::new(self.heat_response(n, m, dt, alone, share)?))
             } else {
                 None
             };
@@ -3543,11 +3972,28 @@ impl Composer {
         drop(t);
         // The correction is part of the step's burn increment (`#2226`).
         if let Some(b) = inc {
+            let mut moved = 0.0;
             if let Ok(mut g) = self.increments.lock() {
                 if let Some(l) = g.last.as_mut() {
+                    // Its energy too; its neutrinos are not known apart
+                    // and stay in the heat. Without the binding energy of
+                    // every nuclide the heat is not known: NaN.
+                    let known = self.q_per_mol.len() == n;
+                    for (k, (new, old)) in b.iter().zip(&l.b).enumerate() {
+                        let e: f64 = if known {
+                            (0..n)
+                                .map(|i| self.q_per_mol[i] * (new[i] - old[i]))
+                                .sum()
+                        } else {
+                            f64::NAN
+                        };
+                        l.heat[k][0] += e;
+                        moved += l.dm[k] * e;
+                    }
                     l.b = b;
                 }
             }
+            self.safeguards.record(|s| s.burn_fuel_last += moved);
         }
         if clipped > 0 {
             self.safeguards.record(|s| s.response_clipped += clipped);
@@ -3674,7 +4120,12 @@ impl Composer {
         // edge ([`crate::edge`]); the second reads it from the structure just
         // solved, so the first is never the last, and its gap does not seed
         // contraction or trigger a retry.
-        let edge_active = self.bdf2_by_core && self.bdf2;
+        let edge_acts = if self.bdf2_core_h {
+            self.edge_in_try
+        } else {
+            self.bdf2
+        };
+        let edge_active = self.bdf2_by_core && edge_acts;
         if edge_active && t.pass == 1 {
             t.burn_row_prev_gap = None;
             t.go = true;
@@ -3706,6 +4157,10 @@ impl Composer {
             self.safeguards.record(|s| {
                 s.burn_energy_last = e_c_total + split_e;
                 s.burn_neu_last = neu_total + split_nu;
+                if !self.bdf2 {
+                    s.burn_fuel_last = s.burn_energy_last;
+                    s.burn_fuel_neu_last = s.burn_neu_last;
+                }
                 s.burn_row_steps += 1;
                 s.burn_row_pass1_accepted += u64::from(passes == 1);
                 s.burn_row_sweeps += passes;
@@ -4842,6 +5297,418 @@ mod tests {
     }
 
     #[test]
+    fn a_retry_after_a_refused_try_is_the_step_never_refused_bit_for_bit() {
+        // Two mixed cells and one alone; the refused try is twice as long,
+        // so its increment and its step ratio both differ.
+        let hot = <Exact as MathPolicy>::ln(2.5e7);
+        let x = [comp(0.7), comp(0.6), comp(0.5)];
+        let a = faces(3, &[1], 1.0, 2e13);
+        let run = |refuse: bool| {
+            let mut s = zone(1e13, &[hot; 3], &x);
+            let c = bdf2();
+            step(&c, &mut s, &a, 2e13);
+            c.on_accept();
+            if refuse {
+                let mut tried = s.clone();
+                step(&c, &mut tried, &a, 4e13);
+                assert!(!same_bits(&tried.x, &s.x), "the try did nothing");
+                c.on_reject();
+            }
+            for _ in 0..2 {
+                step(&c, &mut s, &a, 2e13);
+                assert_eq!(word(&c), Some("bdf2"));
+                c.on_accept();
+            }
+            s
+        };
+        let (plain, refused) = (run(false), run(true));
+        assert!(same_bits(&plain.x, &refused.x), "the runs differ");
+    }
+
+    #[test]
+    fn a_step_after_a_remesh_uses_the_burn_history_carried_by_mass() {
+        // Uniform composition and temperature: a cell split in two must
+        // burn as its parent, second order and with the parent's history.
+        let hot = <Exact as MathPolicy>::ln(2.5e7);
+        let c = bdf2();
+        let mut s = zone(1e13, &[hot; 2], &[comp(0.6); 2]);
+        step(&c, &mut s, &faces(2, &[], 0.0, 1.0), 2e13);
+        let mut split = zone(s.age, &[hot; 3], &[comp(0.6); 3]);
+        split.dm = vec![0.5e32, 0.5e32, 1e32];
+        for i in 0..8 {
+            for k in 0..3 {
+                split.x.set(i, k, s.x.get(i, k.saturating_sub(1)));
+            }
+        }
+        let d = c.clone();
+        *d.increments.lock().expect("lock") =
+            c.increments.lock().expect("lock").clone();
+        c.on_remesh();
+        step(&c, &mut split, &faces(3, &[], 0.0, 1.0), 2e13);
+        assert_eq!(word(&c), Some("bdf2"));
+        step(&d, &mut s, &faces(2, &[], 0.0, 1.0), 2e13);
+        for i in 0..8 {
+            for k in 0..3 {
+                assert_eq!(
+                    split.x.get(i, k).to_bits(),
+                    s.x.get(i, k.saturating_sub(1)).to_bits(),
+                    "species {i} cell {k}"
+                );
+            }
+        }
+    }
+
+    /// The binding energy gained by the composition from `y0` to `y1` (erg).
+    fn bound(c: &Composer, s0: &State, s1: &State) -> f64 {
+        let a = c.net.species.a();
+        (0..s0.dm.len())
+            .map(|k| {
+                s0.dm[k]
+                    * (0..8)
+                        .map(|i| {
+                            c.q_per_mol[i] * (s1.x.get(i, k) - s0.x.get(i, k))
+                                / a[i]
+                        })
+                        .sum::<f64>()
+            })
+            .sum()
+    }
+
+    /// Two mixed cells, one alone and a cell without hydrogen, burned under
+    /// `STAR_BURN_ROW=compose` with the steps `dts` (s); calls `each` with
+    /// the composer and the states before and after every step.
+    fn fuel_run(
+        on: bool,
+        dts: &[f64],
+        mut each: impl FnMut(usize, &Composer, &State, &State),
+    ) {
+        let ln = <Exact as MathPolicy>::ln;
+        let t = [ln(1.3e7), ln(1.6e7), ln(2.5e7), ln(2.6e7)];
+        let x = [comp(0.7), comp(0.6), comp(0.4), comp(0.0)];
+        let mut s = zone(1e13, &t, &x);
+        let mut c = bdf2();
+        c.bdf2 = on;
+        c.burn_row_compose = true;
+        c.response = Some(ResponseCorrector::default());
+        for (j, &dt) in dts.iter().enumerate() {
+            let before = s.clone();
+            step(&c, &mut s, &faces(4, &[1], 1.0, dt), dt);
+            c.on_accept();
+            each(j, &c, &before, &s);
+        }
+    }
+
+    #[test]
+    fn the_fuel_column_is_the_energy_of_the_atoms_before_and_after_each_step() {
+        // The clean-up of the solved mass fractions moves atoms too (the
+        // cell without hydrogen ends below zero and is set to zero); its
+        // own record accounts for them.
+        let dts = [2e13, 2e13, 3e13, 1.2e13, 5e13];
+        let mut cleaned = 0.0;
+        fuel_run(true, &dts, |j, c, s0, s1| {
+            let g = c.safeguards.tally();
+            let all: f64 = (0..8)
+                .map(|i| {
+                    c.q_per_mol[i] * g.xa_clean_moved[i] / c.net.species.a()[i]
+                })
+                .sum();
+            let want = bound(c, s0, s1) - (all - cleaned);
+            cleaned = all;
+            let off = |v: f64| (v / want - 1.0).abs();
+            let got = off(g.burn_fuel_last + g.burn_fuel_neu_last);
+            let end = off(g.burn_energy_last + g.burn_neu_last);
+            assert!(want > 0.0 && g.burn_fuel_neu_last > 0.0);
+            assert!(got < 1e-10, "step {j}: {got:e}");
+            if j == 0 {
+                assert_eq!(word(c), Some("no history"));
+            } else {
+                // The end rate times the step is not the fuel spent.
+                // `bdf2 partial`: the cell without hydrogen falls back.
+                assert!(word(c).is_some_and(|w| w.starts_with("bdf2")));
+                assert!(end > 1e-4, "step {j}: {end:e}");
+            }
+        });
+    }
+
+    #[test]
+    fn shares_close_the_two_step_sum_without_cooling_a_cell() {
+        // Two shells. In the upper one the burning has left cell 1 and
+        // reached cell 2; the lower one burns as before.
+        let eps = [0.0, 0.1, 5.0, 8.0, 1e-6, 3.0, 3.0];
+        let (dt, w) = (2.0, 0.8);
+        let old = [0.0, 12.0, 1.0, 16.0, 0.0, 7.5, 7.5];
+        let dm = [1.0, 2.0, 1.0, 3.0, 1.0, 1.0, 2.0];
+        let be = [true, true, true, false, false, false, false];
+        let f = heat_shares(&eps, &old, &dm, &be, dt, w).expect("shares");
+        let (c1, c0) = ((1.0 + 2.0 * w) / (1.0 + w), w * w / (1.0 + w));
+        let (mut due, mut got) = (0.0, 0.0);
+        for k in 0..7 {
+            let e = dt * eps[k];
+            due += dm[k] * if be[k] { c1 * e - c0 * old[k] } else { e };
+            got += dm[k] * e * f[k];
+            assert!(f[k] > 0.0);
+        }
+        assert!(c1 * dt * eps[1] - c0 * old[1] < 0.0, "cell 1 alone cools");
+        assert!((got / due - 1.0).abs() < 1e-14, "{got} {due}");
+        assert!(f[2] != 1.0 && f[2] == f[3]);
+        assert_eq!(f[5..], [1.0, 1.0], "the other shell is not touched");
+    }
+
+    #[test]
+    fn a_burning_that_stops_everywhere_has_no_share_to_give() {
+        let f =
+            heat_shares(&[1e-3; 2], &[5.0; 2], &[1.0; 2], &[true; 2], 1.0, 1.0);
+        assert_eq!(f, None);
+    }
+
+    /// [`fuel_run`]'s composer under `bdf2_fuel_heat`.
+    fn handing() -> Composer {
+        let mut c = bdf2();
+        (c.bdf2_core_h, c.bdf2_fuel_heat) = (true, true);
+        (c.burn_row_compose, c.burn_row_coupled) = (true, true);
+        c.response = Some(ResponseCorrector::default());
+        c.burn_record =
+            Some(Arc::new(Mutex::new(response::BurnRecord::default())));
+        c
+    }
+
+    /// Five burning cells, the lower three running out of hydrogen one after
+    /// the other.
+    fn nearly_out() -> State {
+        let ln = <Exact as MathPolicy>::ln;
+        let t = [1.6e7, 2.0e7, 2.2e7, 2.5e7, 3.0e7].map(ln);
+        let x = [0.6, 0.5, 0.5, 0.4, 0.3].map(comp);
+        let mut s = zone(1e13, &t, &x);
+        // The steady burner carries the star.
+        s.dm[1] *= 30.0;
+        s
+    }
+
+    #[test]
+    fn with_the_fuel_handed_on_a_step_over_the_ratio_limit_is_first_order() {
+        // 1.5 times the step before is the last two-step ratio; above it the
+        // step is that of a composer without a history, bit for bit.
+        let dt = 1e13;
+        let max = crate::physics::BDF2_MAX_RATIO;
+        for (ratio, two) in [(max, true), (1.01 * max, false)] {
+            let (c, mut s) = (handing(), nearly_out());
+            let a = faces(5, &[1], 1.0, dt);
+            step(&c, &mut s, &a, dt);
+            c.on_accept();
+            let (fresh, mut t) = (handing(), s.clone());
+            step(&c, &mut s, &a, ratio * dt);
+            step(&fresh, &mut t, &a, ratio * dt);
+            assert_eq!(word(&c).is_some_and(|w| w.starts_with("bdf2")), two);
+            assert_eq!(same_bits(&s.x, &t.x), !two, "ratio {ratio}");
+            let g = c.safeguards.tally();
+            if !two {
+                assert_eq!(word(&c), Some("step ratio"));
+                // Weights 1 and 0: the fuel of this step and no other.
+                assert_eq!(
+                    g.burn_due_last,
+                    fresh.safeguards.tally().burn_due_last
+                );
+            }
+            assert!((g.burn_handed_last / g.burn_due_last - 1.0).abs() < 1e-12);
+        }
+        // Without it the burning alone keeps its own rule.
+        let (c, mut s) = (bdf2(), nearly_out());
+        let a = faces(5, &[1], 1.0, dt);
+        step(&c, &mut s, &a, dt);
+        c.on_accept();
+        step(&c, &mut s, &a, 1.01 * max * dt);
+        assert!(word(&c).is_some_and(|w| w.starts_with("bdf2")));
+    }
+
+    #[test]
+    fn the_heat_handed_over_is_the_two_step_sum_of_the_atoms_burnt() {
+        // The lower cells burn out on the way; before step 3 every cell is halved,
+        // so the fuel of the step before travels to a new mesh.
+        let (c, mut s) = (handing(), nearly_out());
+        let dts = [1e13, 1.5e13, 2.2e13, 3.3e13, 4.0e13];
+        let (mut before, mut partial) = (None, 0);
+        for (j, &dt) in dts.iter().enumerate() {
+            if j == 3 {
+                let (mut dm, mut r, mut t) = (vec![], vec![], vec![]);
+                let nz = s.dm.len();
+                let mut x = SpeciesMajor::zeros(8, 2 * nz);
+                for k in 0..2 * nz {
+                    dm.push(0.5 * s.dm[k / 2]);
+                    r.push(s.ln_rho[k / 2]);
+                    t.push(s.ln_t[k / 2]);
+                    for i in 0..8 {
+                        x.set(i, k, s.x.get(i, k / 2));
+                    }
+                }
+                s = State {
+                    dm,
+                    ln_rho: r,
+                    ln_t: t,
+                    x,
+                    ..s.clone()
+                };
+            }
+            let old = s.clone();
+            let clean0 = c.safeguards.tally().xa_clean_moved;
+            let nz = s.dm.len();
+            step(&c, &mut s, &faces(nz, &[], 1.0, dt), dt);
+            c.on_accept();
+            let g = c.safeguards.tally();
+            let cleaned: f64 = (0..8)
+                .map(|i| {
+                    let was = clean0.get(i).copied().unwrap_or(0.0);
+                    c.q_per_mol[i] * (g.xa_clean_moved[i] - was)
+                        / c.net.species.a()[i]
+                })
+                .sum();
+            let fuel = bound(&c, &old, &s) - cleaned - g.burn_fuel_neu_last;
+            let due = before.map_or(fuel, |(f, h): (f64, f64)| {
+                let w = dt / h;
+                ((1.0 + 2.0 * w) * fuel - w * w * f) / (1.0 + w)
+            });
+            let rec = c.burn_record.as_ref().expect("record");
+            let rec = rec.lock().expect("lock").clone();
+            let sent: f64 =
+                s.dm.iter().zip(&rec.eps).map(|(m, e)| m * e[0] * dt).sum();
+            assert!((sent / due - 1.0).abs() < 1e-9, "step {j}: {sent} {due}");
+            assert!((g.burn_handed_last / g.burn_due_last - 1.0).abs() < 1e-12);
+            assert!(rec.eps.iter().all(|e| e[0] >= 0.0));
+            let f = rec.heat.as_ref().and_then(|h| h.share.clone());
+            partial +=
+                u32::from(f.is_some_and(|f| f.iter().any(|f| *f != 1.0)));
+            before = Some((fuel, dt));
+        }
+        assert!(partial >= 2, "the shares hardly acted: {partial}");
+    }
+
+    #[test]
+    fn only_unmixed_cells_whose_hydrogen_ends_below_zero_are_sent_back() {
+        // X at the start and burnt in the step before, equal steps: c =
+        // 1/3, and hydrogen ends at (X - burnt / 3) / (1 + burnt / X).
+        let cells = [
+            (0.5, 0.05, false),  // burns on
+            (0.01, 0.05, true),  // ends at -1.1e-3
+            (1e-13, 0.5, false), // ends at -3e-14: rounding, stays
+            (0.01, 0.05, false), // as the second, but mixed
+            (0.01, 0.05, false),
+        ];
+        let c = handing();
+        let ln_t = [<Exact as MathPolicy>::ln(1.5e7); 5];
+        let s = zone(1e13, &ln_t, &cells.map(|v| comp(v.0)));
+        let n = c.net.species.n();
+        let (h1, am) = (c.net.species.h1, c.net.species.a());
+        let mut b = vec![0.0; 5 * n];
+        for (k, v) in cells.iter().enumerate() {
+            b[k * n + h1] = -v.1 / am[h1];
+        }
+        let mut be = [false; 5];
+        let a = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+        c.negative_starts(&s, &a, &(1.0, b), &mut be);
+        assert_eq!(be, cells.map(|v| v.2));
+    }
+
+    #[test]
+    fn shared_heat_answers_the_structure_as_central_differences_do() {
+        // The factors are held in the response: their own change is taken
+        // out of the differences.
+        let solve_as = |v: [f64; 5], shared: bool| {
+            let (mut c, mut s) = (handing(), nearly_out());
+            c.bdf2_fuel_heat = shared;
+            c.stop = 1e-11;
+            step(&c, &mut s, &faces(5, &[1], 1e-3, 2e13), 2e13);
+            c.on_accept();
+            for k in 0..5 {
+                s.ln_t[k] += v[k];
+            }
+            step(&c, &mut s, &faces(5, &[1], 1e-3, 2e13), 2e13);
+            let rec = c.burn_record.as_ref().expect("record");
+            let rec = rec.lock().expect("lock").clone();
+            rec
+        };
+        let solve = |v: [f64; 5]| solve_as(v, true);
+        let on = solve([0.0; 5]);
+        let plain = solve_as([0.0; 5], false);
+        let plain = plain.heat.as_ref().expect("response");
+        let heat = on.heat.as_ref().expect("response");
+        let f = heat.share.clone().expect("shares");
+        assert!(f.iter().any(|f| (f - 1.0).abs() > 1e-3), "{f:?}");
+        let h = 1e-4;
+        for v in [
+            [1.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 1.0],
+            [1.0; 5],
+        ] {
+            let (p, m) = (solve(v.map(|x| x * h)), solve(v.map(|x| -x * h)));
+            // The solve evaluates at a predicted ln T, which carries the
+            // shift on: the change is the one the records hold.
+            let moved: Vec<f64> = (0..5)
+                .map(|k| (p.eps[k][4] - m.eps[k][4]) / (2.0 * h))
+                .collect();
+            let got = heat.apply(&[0.0; 5], &moved);
+            let bare = plain.apply(&[0.0; 5], &moved);
+            let own = |r: &response::BurnRecord, k: usize| {
+                let f = r.heat.as_ref().and_then(|h| h.share.clone());
+                r.eps[k][0] / f.expect("shares")[k]
+            };
+            for k in 0..5 {
+                let want = f[k] * (own(&p, k) - own(&m, k)) / (2.0 * h);
+                let scale = (on.eps[k][2] * moved[k]).abs();
+                let times = f[k] * bare[k];
+                assert!((got[k] - times).abs() <= 1e-12 * times.abs());
+                // 8e-4 in the hottest cell, with the factors and without.
+                let round = 1e-7 * on.eps[k][2].abs();
+                assert!(
+                    (got[k] - want).abs() < 1e-3 * scale + round,
+                    "{v:?} cell {k}: {} {want}",
+                    got[k]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn without_bdf2_the_fuel_column_keeps_the_bits_of_the_solves_energy() {
+        fuel_run(false, &[2e13, 3e13], |_, c, _, _| {
+            let g = c.safeguards.tally();
+            assert!(g.burn_energy_last > 0.0);
+            assert_eq!(
+                [g.burn_fuel_last, g.burn_fuel_neu_last].map(f64::to_bits),
+                [g.burn_energy_last, g.burn_neu_last].map(f64::to_bits)
+            );
+        });
+    }
+
+    #[test]
+    fn the_fuel_and_its_neutrinos_converge_at_second_order_with_bdf2_only() {
+        // Long enough that the first, first-order steps do not rule the sum.
+        let sums = |on: bool, n: u32| {
+            let (mut e, mut nu) = (0.0, 0.0);
+            fuel_run(
+                on,
+                &vec![4e14 / f64::from(n); n as usize],
+                |_, c, _, _| {
+                    let g = c.safeguards.tally();
+                    e += g.burn_fuel_last;
+                    nu += g.burn_fuel_neu_last;
+                },
+            );
+            [e, nu]
+        };
+        for on in [false, true] {
+            let v = [20, 40, 80].map(|n| sums(on, n));
+            for j in 0..2 {
+                let r = (v[0][j] - v[1][j]) / (v[1][j] - v[2][j]);
+                let order = <Exact as MathPolicy>::ln(r.abs())
+                    / <Exact as MathPolicy>::ln(2.0);
+                let want = if on { 1.6..2.6 } else { 0.8..1.2 };
+                assert!(want.contains(&order), "{on} {j}: order {order}");
+            }
+        }
+    }
+
+    #[test]
     fn a_step_accepted_without_bdf2_leaves_no_burn_increment_behind() {
         let hot = <Exact as MathPolicy>::ln(2.5e7);
         let mut s = zone(1e13, &[hot, hot], &[comp(0.7), comp(0.6)]);
@@ -5438,6 +6305,20 @@ mod tests {
             e.after_structure::<Exact>(&mut trial)
                 .expect("edge sweep 2");
             assert!(!e.response_try.lock().expect("lock").go);
+        }
+
+        // Second-order burning in every step with central hydrogen: a step
+        // without the edge may end after sweep 1, one with it may not.
+        for edge in [false, true] {
+            let mut e = c.clone();
+            (e.bdf2, e.bdf2_core_h, e.edge_in_try) = (true, true, edge);
+            {
+                let mut t = e.response_try.lock().expect("lock");
+                (t.pass, t.go) = (0, true);
+            }
+            arm(&e);
+            e.after_structure::<Exact>(&mut trial).expect("sweep 1");
+            assert_eq!(e.response_try.lock().expect("lock").go, edge);
         }
     }
 
