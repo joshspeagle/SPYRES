@@ -22,7 +22,7 @@ issue #2205 (`v0.3.0`, departures under #2206), and deferred issues #169 and
 3. **Parity first, no option flags, for the `mesa-26.4.1` engine.** The
    engine as it stands at the v0.2.0 tag reproduces the reference exactly,
    including its bugs, and keeps doing so permanently as the `mesa-26.4.1`
-   physics setting (#804). An upstream bug, or a clear improvement over
+   engine setting (#804). An upstream bug, or a clear improvement over
    upstream, is recorded as a deferred issue under the post-parity backlog
    (#169) and is never implemented in that engine; from v0.3.0 it may be
    implemented in the `spyres` engine as an approved departure, and the
@@ -310,7 +310,7 @@ per-phase batches. Temporary experiment flags exist during development
 only; none is live at a release tag.
 
 **Optional v0.2.x preview.** Before v0.3.0, a v0.2.x release may ship the
-`spyres` engine on the canary cases as the opt-in physics setting
+`spyres` engine on the canary cases as the opt-in engine setting
 `spyres-preview`. The default stays `mesa-26.4.1` until v0.3.0.
 
 ## Run settings from v0.3.0
@@ -321,10 +321,13 @@ with the reason for any automatic choice (`#804`, `#2207`):
 
 | Setting | Choices | Default before v0.3.0 | Default from v0.3.0 |
 | :-- | :-- | :-- | :-- |
-| Physics | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash, build and small correctness fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
+| Engine | `mesa-26.4.1`, the engine as it stands at v0.2.0, frozen and kept selectable (crash, build and small correctness fixes only; a later MESA release becomes a new frozen version); or `spyres`, the new engine (`spyres-preview` in an optional v0.2.x) | `mesa-26.4.1` (the only one) | `spyres` |
 | Arithmetic | `exact` (correctly rounded, bit-identical on all machines; the `v0.3.0` name for today's `strict` mode, neither renamed yet) or `fast` (platform arithmetic, validated against `exact` within tolerances stated for each release) | `exact` (`strict` today) | `fast` |
 | Backend | `rust`, `jax`, or `auto` | `rust` | `auto` |
-| Speed preset (`spyres` engine) | `full`, `balanced`, `fast`, `sketch`; each maps to an accuracy and a fidelity value, both recorded and settable separately by experts | not available | `full` |
+| Speed preset (`spyres` engine) | `full`, `balanced`, `approximate`, `sketch`; each maps to an accuracy and a fidelity value, both recorded and settable separately by experts | not available | `full` |
+
+The `Engine` setting is written `engine` from v0.3.0. The configuration files of
+v0.2.0 write it `run.physics`; that key changes with the schema (`#2207`).
 
 `auto` never changes the physics. It chooses JAX only when the configuration
 benefits (derivatives or batches of models) and JAX supports every feature

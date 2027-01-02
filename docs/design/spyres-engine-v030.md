@@ -6,7 +6,7 @@ status is reported only by the generated scorecards.
 ## 1. Why a second engine
 
 Up to `v0.2.0`, SPYRES reproduces MESA `26.4.1` bit for bit, including its bugs. That engine is kept, frozen, as the
-`mesa-26.4.1` physics setting. It remains the reference implementation of MESA `26.4.1` inside SPYRES and the baseline
+`mesa-26.4.1` engine setting. It remains the reference implementation of MESA `26.4.1` inside SPYRES and the baseline
 for every measurement below.
 
 The `spyres` engine is a separate engine written clean-slate: a new data layout and new numerical methods from the
@@ -26,7 +26,7 @@ first line, not a copy of the frozen engine. Its goals, in order:
 | Crates | the frozen physics and numerics crates (§2.1) at the `v0.2.0` tag plus merged `frozen-fix` commits | `spyres-next-*` (placeholder prefix) |
 | Changes allowed | crash, build and small correctness fixes, with checks sized to what they can affect | any, under the departure process (§6) |
 | Judged by | bit-identity to MESA `26.4.1` (verification levels 1-3) | science-target band (§5) |
-| Selected by | `physics = "mesa-26.4.1"` | `physics = "spyres"` (default from `v0.3.0`) |
+| Selected by | `engine = "mesa-26.4.1"` (`run.physics` in `v0.2.0` files) | `engine = "spyres"` (default from `v0.3.0`) |
 
 ### 2.1 Freeze boundary
 
@@ -99,14 +99,14 @@ burning; GPU work stays an experiment until measured against them.
 
 ## 4. The speed preset and its two dials
 
-A `spyres`-engine run records four settings: physics, arithmetic (`exact`, `fast`), backend (`rust`, `jax`, `auto`),
+A `spyres`-engine run records four settings: engine, arithmetic (`exact`, `fast`), backend (`rust`, `jax`, `auto`),
 and a **speed preset**. The preset is the user control; it maps to two expert dials, both recorded in every run.
 
 | Preset | Accuracy | Fidelity | Use |
 | :-- | :-- | :-- | :-- |
 | `full` (default) | `1` | `full` | production runs |
 | `balanced` | `2` | `full` | faster runs with the full physics |
-| `fast` | `4` | `reduced` | prototyping |
+| `approximate` | `4` | `reduced` | prototyping |
 | `sketch` | `8` | `low` | quick exploration and scans |
 
 The mapping is a proposal, tuned when the coarse dial is calibrated (`#2207`).
@@ -237,7 +237,7 @@ control meaning, a fixed upstream bug, a different default.
 
 | Release | `spyres` engine |
 | :-- | :-- |
-| `v0.2.x` (optional preview) | the engine on the canary cases as the opt-in setting `physics = "spyres-preview"`; default stays `mesa-26.4.1` |
+| `v0.2.x` (optional preview) | the engine on the canary cases as the opt-in setting `engine = "spyres-preview"`; default stays `mesa-26.4.1` |
 | `v0.3.0` | default engine; everything ported by `v0.2.0` within band or under approved departures; speed preset released; departures listed |
 | `v0.4.0` | Python/PyO3 front end, public API, UI/UX, full plotting and documentation built on the configuration schema |
 | `v0.5.0` | JAX vectorization and automatic differentiation, using the `Real`-generic kernels as the specification |

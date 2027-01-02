@@ -10,7 +10,7 @@ paths:
 
 # Mandatory Documentation Upkeep Rule (`docs-upkeep`)
 
-Whenever you add, rename, or modify any public Rust item (`crates/spyres-*`, including `crates/spyres-next-*` once on `main`), Python/PyO3 module (`src/spyres/*` or `src/spyres/_rust.pyi`), namelist control, run setting (physics, arithmetic, backend, speed preset, accuracy, fidelity), benchmark kernel, numerical tolerance, or `spyres`-engine band or science-target spec, you **must** update the corresponding public documentation pages in `docs/` in the **same pull request** and verify that `pytest tests/dashboard_docs/test_docs_snippets.py` and `mkdocs build --strict` pass with zero warnings. On `lab/v030` this applies at graduation: a crate's docs land in the pull request that brings it to `main`.
+Whenever you add, rename, or modify any public Rust item (`crates/spyres-*`, including `crates/spyres-next-*` once on `main`), Python/PyO3 module (`src/spyres/*` or `src/spyres/_rust.pyi`), namelist control, run setting (engine, arithmetic, backend, speed preset, accuracy, fidelity), benchmark kernel, numerical tolerance, or `spyres`-engine band or science-target spec, you **must** update the corresponding public documentation pages in `docs/` in the **same pull request** and verify that `pytest tests/dashboard_docs/test_docs_snippets.py` and `mkdocs build --strict` pass with zero warnings. On `lab/v030` this applies at graduation: a crate's docs land in the pull request that brings it to `main`.
 
 ---
 
