@@ -5,7 +5,9 @@
 
 # SPYRES: Stellar Physics in pYthon and Rust for Evolution Simulations
 
-**SPYRES** ports [MESA](https://docs.mesastar.org) release `26.4.1` (Zenodo record `19722306`) to Safe Rust (`crates/`) with a Python front end (`src/spyres/`). Every physics crate enforces `#![forbid(unsafe_code)]` except the vendored `crlibm` FFI wrapper `spyres-crlibm-sys`. You run single stars, interacting binaries, and microphysics kernels from Python on CPU without Fortran compilation.
+**SPYRES** computes the lives of stars. Its aim is all of the physics of [MESA](https://docs.mesastar.org), but better: at least as correct, more robust and faster at equal accuracy.
+
+The released engine, `mesa-26.4.1`, ports MESA release `26.4.1` (Zenodo record `19722306`) to Safe Rust (`crates/`) with a Python front end (`src/spyres/`). Every physics crate enforces `#![forbid(unsafe_code)]` except the vendored `crlibm` FFI wrapper `spyres-crlibm-sys`. You run single stars, interacting binaries, and microphysics kernels from Python on CPU without Fortran compilation. A second engine, `spyres`, is in development for `v0.3.0`; see [What SPYRES Does](start/what-it-does.md#two-engines).
 
 <!-- BEGIN GENERATED DASHBOARD SUMMARY -->
 !!! info "Development Status"

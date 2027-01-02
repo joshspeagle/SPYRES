@@ -169,12 +169,31 @@ Decided by the project lead on 2026-12-24 (#804, #2205). The design and
 evaluation method are in
 [`docs/design/spyres-engine-v030.md`](../docs/design/spyres-engine-v030.md).
 
+### Purpose
+
+*Project lead, 2027-01-02.* The `spyres` engine is for **all of the physics we
+want out of MESA, but better**.
+
+- The physics is the end. Numerical methods are a means to implement it.
+- MESA's specific choice or form of a piece of physics is a means too. It is
+  the default and the yardstick. Where there are strong reasons for a superior
+  option, we should build it.
+- Physics that MESA offers is included by and large, whether or not a test
+  case uses it. Leaving an effect out needs a specific reason, recorded and
+  approved by name.
+- Departing from MESA needs a justification. The numerics may depart more
+  freely; the physics needs stronger reasons.
+
+The goals below serve this purpose, and it decides where they leave a choice
+open.
+
 ### Goals
 
 *Long term: what v0.3.0 is for.*
 
-1. Every speedup we can find, in an engine that is also more robust and less
-   sensitive to its settings than MESA.
+1. The physics of MESA, at least as correct as in MESA, with every speedup we
+   can find, in an engine that is also more robust and less sensitive to its
+   settings than MESA.
 2. Controlled, graded ways to give up physics for still more speed, for quick
    tests and preliminary screening. Full physics is always the default.
 3. MESA 26.4.1 is the default, not the limit. Unless we choose otherwise, the
@@ -255,7 +274,10 @@ fallbacks.
 ADIPLS, STELLA, all 106 test-suite cases) runs in the `spyres` engine at
 `full` fidelity within its science targets, or outside them only under a
 departure the project lead has approved. Declared failures do not count
-toward coverage. The 32 `star/dev_cases_*` are out of scope for v0.3.0
+toward coverage. Physics that MESA offers and no test case uses is built too,
+after the cases are scored and the speed is first measured; until then a run
+that asks for it stops with a clear error. An effect is left out only for a
+specific reason that the project lead has approved. The 32 `star/dev_cases_*` are out of scope for v0.3.0
 because v0.2.0 did not port them.
 
 **Settings.** No setting may be lost silently (`#2432`), so the release also
@@ -270,9 +292,15 @@ requires proof that settings are used:
 **Accuracy.** Each case is scored on tier-1 observables chosen from what its
 upstream test is for, in one of two ways.
 
-- *Where the engine follows MESA*, against MESA. The band is about 2 to 3
-  times MESA 26.4.1's own resolution spread, measured on the frozen engine and
-  confirmed against Fortran MESA 26.4.1 at a few off-default resolutions.
+- *Where the engine follows MESA*, against MESA. The band is 2
+  times MESA 26.4.1's own resolution spread for the quantities a case is meant
+  to test and 3 times for the rest, and a miss stays within about 5 % in plain
+  units (project lead, 2027-01-02). The spread is measured on the frozen engine
+  and confirmed against Fortran MESA 26.4.1 at a few off-default resolutions.
+  Which quantities a case is meant to test is fixed without sight of the scores.
+  Until the project lead has chosen the reference for the 5 %, a miss is shown
+  against MESA's normal run and its half-step run, and flagged if either exceeds
+  it.
 - *Where it departs on purpose*, without MESA: the error against the engine's
   own converged answer (finer mesh and shorter steps), conservation of energy,
   species and angular momentum, exact solutions where they exist, and
@@ -305,8 +333,9 @@ late-burning windows of the core-collapse cases, and
 and composition of cases that run are varied.
 
 **Departures.** Every behaviour that differs from MESA 26.4.1 is recorded in
-the migration map with its evidence and approved by the project lead in
-per-phase batches. Temporary experiment flags exist during development
+the migration map with its kind (`physics` or `numerics`) and its evidence, and
+approved by the project lead in per-phase batches. A physics departure needs a
+physics argument; being close to MESA is no evidence for it. Temporary experiment flags exist during development
 only; none is live at a release tag.
 
 **Optional v0.2.x preview.** Before v0.3.0, a v0.2.x release may ship the

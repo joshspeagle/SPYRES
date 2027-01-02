@@ -2,12 +2,17 @@
 # Departure register for the clean-slate `spyres` engine (`#2209`, §6).
 #
 # Each `[[departures]]` row documents a deliberate difference from MESA 26.4.1:
-#   required: id, migration_map_row, batch, mechanism, affected_controls,
+#   required: id, kind, migration_map_row, batch, mechanism, affected_controls,
 #             affected_outputs, evidence, approval_status
 #   optional: deferred_issue, algorithm_name, approved_by, flag_name,
 #             flag_expires (YYYY-MM-DD or vX.Y.Z), ledger_id,
 #             mesa_shift (required when approval_status == "approved"),
-#             physics_argument, notes
+#             physics_argument (required when kind == "physics" and
+#             approval_status == "approved"), notes
+#
+# `kind` is "numerics" (the same equations solved another way) or "physics" (an
+# equation, a physical input or the place where an effect acts changes). In
+# doubt it is "physics" (`#2484`).
 #
 # `migration_map_row` uses canonical map keys:
 #   control:<namelist>:<mesa_name> | column:<name> | hook:<name> |
@@ -19,6 +24,7 @@ schema_version = 1
 
 [[departures]]
 id = "dep-2239-approx21-capture-derivs"
+kind = "numerics"
 migration_map_row = "routine:net/private/net_approx21.f90::approx21_dydt"
 batch = "proposed-v030"
 mechanism = "In Consistent mode (default), spyres-next-net returns exact derivatives of its computed values: weak.rs::ecapnuc_rates differentiates rpen and rnep with respect to T and rho (through eta) via forward duals, and a21net.rs differentiates fe56ec_fake_factor, PP-II fraction fII, and d eps_neu/dY consistently. MESA 26.4.1 (and Frozen mode) instead uses approx21_dfdy, zeroes T/rho derivatives on rpen, rnep, irn56ec, irco56ec, and fluxes with fe56ec_fake_factor, substitutes derivative arrays for every rate in d eps_neu/dT and d eps_neu/drho with fII fixed, and in d eps_neu/dY uses fII = 0.5 while omitting rate(ifa) on irnpg and Y-dependence of fII and capped rates."
@@ -33,6 +39,7 @@ deferred_issue = "#2239"
 
 [[departures]]
 id = "dep-181-surf-avg-opacity"
+kind = "numerics"
 migration_map_row = "routine:star/private/hydro_rotation.f90::set_surf_avg_rotation_info"
 batch = "proposed-v030"
 mechanism = "spyres-next-star's surf_avg_rotation adds each cell's opacity once across the [surf_avg_tau_min, surf_avg_tau] window (rotation_surface.rs:188), giving half MESA 26.4.1's surf_avg_opacity (hydro_rotation.f90:707,722 adds each cell's opacity twice) while matching the other ten surface averages bit-for-bit."
@@ -47,6 +54,7 @@ deferred_issue = "#181"
 
 [[departures]]
 id = "dep-244-adjust1-roundoff-overshoot"
+kind = "numerics"
 migration_map_row = "routine:star/private/mesh_adjust.f90::adjust1_omega"
 batch = "proposed-v030"
 mechanism = "In set1_omega (mass loss) and adjust1_omega (remesh), spyres-next-star calls clip_overshoot (d - (next - target)) to remove roundoff overshoot from the contained interval weight and cap the running sum at target (for j_rot/omega only; v, u, and etrb are not remeshed via adjust1_* here). MESA 26.4.1 instead computes d - (target - next) (adjust_mass.f90:1385-1388, mesh_adjust.f90:2033-2037), adding the overshoot to the weight."
@@ -61,6 +69,7 @@ deferred_issue = "#244"
 
 [[departures]]
 id = "dep-2336-localwork-eps-grav"
+kind = "physics"
 migration_map_row = "control:controls:energy_eqn_option"
 batch = "proposed-v030"
 mechanism = "For energy_eqn_option = 'eps_grav', spyres-next-star's EnergyForm::LocalWork evaluates -(e - e_start)/dt - P_work (1/rho - 1/rho_start)/dt (with optional time-centred P_work = 0.5 * (P + P_start) disabled during relax phases). MESA 26.4.1's do_std_eps_grav instead computes -T c_p ((1 - grad_a chi_T) dlnT/dt - grad_a chi_rho dlnrho/dt) plus explicit latent-heat and composition terms (or -T ds/dt for strongly coupled PC cells)."
@@ -82,6 +91,7 @@ deferred_issue = "#2336"
 
 [[departures]]
 id = "dep-2341-skye-df-blur"
+kind = "physics"
 migration_map_row = "control:eos:use_Skye"
 batch = "proposed-v030"
 mechanism = "By default (SkyePhaseMode::SmoothBlur { blur_divisor: 100.0 }), spyres-next-eos applies an overflow-safe C^inf log-sum-exp softmin dF_blur at width kT/100 to all Skye thermodynamics from one potential with latent_ddlnT = latent_ddlnRho = 0, skipping solid order-3 derivatives and matching the frozen branch bit-identically outside 20 * blur; SkyePhaseMode::Standard remains as the off switch. Note: the Skye/lower-EOS blend path (fast.rs:469-471) and non-default EosConfig bypass (fast.rs:355) are not yet smoothed and fall back to frozen unsmoothed min(dF_liq, dF_sol) until the approved blend follow-up lands. MESA 26.4.1 (skye_coulomb.f90:151-180) instead returns unblurred min(dF_liq, dF_sol) with softmin only in the latent terms. Measured width sensitivity (blur:200/50 - blur:100) is max |dage| = 0.08% / 0.21% vs 1.0% step error."
@@ -98,6 +108,7 @@ deferred_issue = "#2341"
 
 [[departures]]
 id = "dep-2347-split-burn-integrated-neu"
+kind = "numerics"
 migration_map_row = "control:controls:op_split_burn"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 (net/private/net_burn.f90:273) evaluates avg_eps_nuc = burn_ergs/(t_end - t_start) - eps_neu_total, booking the end state's reaction-neutrino loss for the whole step. Measured over split cells, this leaves the booked reaction-neutrino loss 14.6% low in cburn_inward (0.8% of nuclear / 29% of reaction-neutrino power at call 200) and 9.2% low in the 20M core-collapse calls (-2.5e43 to -3.1e43 erg/s, 0.8% to 1.2% of nuclear / 8% to 11% of reaction-neutrino power, up to 6.4e-2 of eps in a single cell on steps 1-3; same sign throughout so MESA retains energy carried away by neutrinos). spyres-next-net instead carries the reaction-neutrino loss beside the abundances through the same steps and keeps it out of the error norm, so abundances and step counts are bit-for-bit those without it; against a burn 100 times tighter it agrees to 5e-11 (carbon cell) and 3e-9 (silicon cell) of the nuclear energy."
@@ -113,6 +124,7 @@ deferred_issue = "#2347"
 
 [[departures]]
 id = "dep-2348-split-burn-first-substep"
+kind = "numerics"
 migration_map_row = "control:controls:op_split_burn"
 batch = "proposed-v030"
 mechanism = "In spyres-next-net's SplitBurner (split_burn.rs), each cell's split burn starts at FIRST_SUBSTEP_FRACTION = 1e-6 of its rate time min_i max(Y_i, odescal) / |dY_i/dt| with tolerances scaled by TOLERANCE_FACTOR = 0.03 (against op_split_burn_eps / op_split_burn_odescal). MESA 26.4.1 instead starts every cell at 1d-16 s (net/private/net_burn.f90:242). Errors against a burn 1e4 times tighter and cost in right-hand-side calls relative to MESA's 1e-16 s start at MESA's tolerances (measured with #2348 and #2349 together): over 20M (15 calls, 7424 cells), ours costs 1.31 (max 4.7e-7, p99 2.3e-8) vs MESA's start at 1.00 (max 2.0e-6, p99 3.1e-7) and 1.64 (max 1.1e-6, p99 3.4e-8) at factor 0.03 (20% cheaper at similar accuracy; 7 of 7424 cells remain >10x worse than MESA's start, above 1e-8); over cburn_inward (11 calls, 3132 cells), ours costs 0.78 (max 5.1e-12, p99 6.4e-13) vs MESA's start at 1.38 (max 1.9e-11, p99 5.9e-13) at factor 0.03 (43% cheaper at equal p99)."
@@ -131,6 +143,7 @@ deferred_issue = "#2348"
 
 [[departures]]
 id = "dep-2349-split-burn-eta-of-ye"
+kind = "numerics"
 migration_map_row = "control:controls:op_split_burn"
 batch = "proposed-v030"
 mechanism = "In spyres-next-net's SplitBurner (split_burn.rs), electron degeneracy eta comes from one EOS call per cell and follows electron fraction Ye to first order (EtaOfYe), refreshing with a new EOS call only when |Delta ln Ye| > ETA_REFRESH_DLN_YE = 1e-2; the Jacobian omits d eta / dY, and networks that do not read eta make no EOS call. MESA 26.4.1 instead calls the EOS at every evaluation (net/private/net_burn.f90:406-470). Measured with #2348 and #2349 together at tolerance factor 0.03 against a burn 1e4 times tighter: 20M (15 calls, 7424 cells) max 4.7e-7, p99 2.3e-8 (cost 1.31 vs MESA's 1.64 at factor 0.03); cburn_inward (11 calls, 3132 cells) max 5.1e-12, p99 6.4e-13 (cost 0.78 vs MESA's 1.38 at factor 0.03)."
@@ -145,6 +158,7 @@ deferred_issue = "#2349"
 
 [[departures]]
 id = "dep-2378-tdc-radiative-root-hold"
+kind = "numerics"
 migration_map_row = "control:controls:MLT_option"
 batch = "proposed-v030"
 mechanism = "Once a structure solve has passed solver iteration 10, a face whose TDC solution switches from a convective root to the radiative root (Y = radY) twice takes the radiative root for the rest of that solve wherever it is a root of Q (Af(radY) = 0). MESA 26.4.1 always takes the convective root while one exists (turb/private/tdc.f90:115-160) and accepts the iterate that then cycles between the branches under residual tolerances loosened with the iteration count and a damped correction (star/private/star_solver.f90:395-497). A solve that converges within 11 iterations keeps every bit. Measured with and without the hold: 7M_prems_to_AGB 642 against 837 steps and 5 against 46 failed tries; make_zams 190 against 250 steps; make_zams_low_mass 265 against 393; 12M and 20M_pre_ms_to_core_collapse bit-identical. A hold from the first iteration changed the 20M iron core by 0.05 Msun and was rejected."
@@ -160,6 +174,7 @@ deferred_issue = "#2378"
 
 [[departures]]
 id = "dep-2379-split-stages-swing-pass"
+kind = "numerics"
 migration_map_row = "control:controls:op_split_burn"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 solves structure, burning and mixing together in one Newton solve per try (nvar = nvar_total, star/private/struct_burn_mix.f90:139-143); only cells above op_split_burn_min_T are burned separately when op_split_burn is set (81-100). The spyres engine splits each try into burning, mixing and structure stages. Once the step change of the central temperature has changed sign on three accepted steps in a row, it adds a second mixing and structure pass at the solved rho and T; it stops after three passes in a row in which the pass moved the burn-weighted ln T by less than a quarter of the first pass's miss with no sign change. Without the pass low_z and gyre_in_mesa_ms swing at the step limit (low_z 1607 steps, age 11% short); with it they take 180 and 122 steps (MESA 181 and 123), age +0.24% and +0.07%. Stars that do not swing never take the pass and keep every bit."
@@ -174,6 +189,7 @@ deferred_issue = "#2379"
 
 [[departures]]
 id = "dep-2382-irradiated-grey-iterate-opacity"
+kind = "numerics"
 migration_map_row = "control:controls:atm_irradiated_opacity"
 batch = "proposed-v030"
 mechanism = "With atm_option = 'irradiated_grey' and atm_irradiated_opacity = 'fixed', MESA 26.4.1 evaluates the surface boundary with the opacity of the outer cell at the start of the step after the first solver iteration (star/private/atm_support.f90:766-773). The surface temperature then follows the opacity of the previous step, and both swing from step to step. The spyres engine takes the opacity at the current iterate, with its partials. Measured on irradiated_planet stage 2: with the start-of-step opacity the spyres engine stops at model 106 with an undefined luminosity change; with the current opacity it reaches 15 Gyr at model 127, as MESA does, with no retries, and ends 0.018 higher in log L and 0.0048 higher in log Teff than MESA. MESA's own log L changes sign from step to step 99 times between models 25 and 126, by up to 0.15."
@@ -189,6 +205,7 @@ deferred_issue = "#2382"
 
 [[departures]]
 id = "dep-2383-degenerate-remesh-energy"
+kind = "numerics"
 migration_map_row = "routine:star/private/mesh_adjust.f90::do1_lnt"
 batch = "proposed-v030"
 mechanism = "When the remesh splits or merges cells with electron degeneracy at or above eta_limit, MESA 26.4.1 keeps the old cells' mass-averaged ln T and does not solve T from the energy (star/private/mesh_adjust.f90:1403-1413), so the remapped cell does not conserve energy. The spyres engine still solves T from the remapped internal energy and leaves out only the potential-energy term. Measured against the engine's earlier rule, which solved T with the potential-energy term in these cells as in all others (MESA's own rule was not swept): 17 of 20 swept stars keep every bit; 1.3M_ms_high_Z and hb_2M move by at most 1e-5 in log L; gyre_in_mesa_wd moves by up to 0.011 at scattered models and ends 0.0015 from MESA in log L instead of 0.0040; the iron cores of 12M and 20M_pre_ms_to_core_collapse move by at most 0.0005 Msun at equal central density."
@@ -203,6 +220,7 @@ deferred_issue = "#2383"
 
 [[departures]]
 id = "dep-2384-split-burn-max-abar"
+kind = "physics"
 migration_map_row = "control:controls:max_abar_for_burning"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 tests max_abar_for_burning only in do1_net (star/private/net.f90:180-181). The split burn (star/private/struct_burn_mix.f90:954-1208) integrates a cell without that test, so with op_split_burn a cell above the limit and hotter than op_split_burn_min_T still changes its composition and loses reaction neutrinos, while the documentation says all its burning is suppressed (controls.defaults:6804-6813). The spyres engine applies the limit in both burns: such a cell keeps its composition and has no nuclear energy and no reaction neutrino loss. Of the test cases that set the control only ns_c also uses the split burn, above 3e8 K; whether its iron cells reach that temperature is not measured."
@@ -217,6 +235,7 @@ deferred_issue = "#2384"
 
 [[departures]]
 id = "dep-2386-previous-model-block-after-remesh"
+kind = "numerics"
 migration_map_row = "routine:star/private/write_model.f90::do_write_model"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 writes the previous-model block of a saved model, which holds the next time step, only when the zone count did not change in the last step (star/private/write_model.f90:73); without it a restart begins from a step guessed from the star's mass (star/private/read_model.f90:455-462). The spyres engine writes the block after every step, with the previous model's own zone count. Measured on 20M_pre_ms_to_core_collapse at model 2306: without the block the restart began at 200 years, about 1e9 times the run's own step; with it the first restarted step (4.219491 s) and its history row equal the uninterrupted run bit for bit. MESA 26.4.1 reads the file and takes the same first step."
@@ -231,6 +250,7 @@ deferred_issue = "#2386"
 
 [[departures]]
 id = "dep-2387-exact-one-minus-zeta"
+kind = "numerics"
 migration_map_row = "routine:turb/private/mlt.f90::calc_MLT"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 forms gradT = (1 - Zeta) gradr + Zeta gradL with Zeta = Gamma^3 / B^3 (turb/private/mlt.f90:155-174). In efficient convection Zeta is 1 minus a tiny number and the subtraction loses its digits: the relative error of 1 - Zeta is 4e-12 at B^3 = 1e8 and 3e-8 at 1e20. The spyres engine uses the same number in a form without the subtraction, 1 - Zeta = Gamma (Gamma + 1) / (a0 B^3), exact at the root of MLT's cubic, in MLT and in the Cox branch of TDC. Measured: make_brown_dwarf takes 240 steps and no retries instead of 316 and 20 (MESA 238), make_zams_low_mass 201 steps and 1 retry instead of 265 and 18; of 20 swept stars 18 keep their number of steps; 7M_prems_to_AGB takes 676 steps instead of 642, all of the added ones in the last 0.05% of its life."
@@ -245,6 +265,7 @@ deferred_issue = "#2387"
 
 [[departures]]
 id = "dep-2348-split-burn-capped-fallback"
+kind = "numerics"
 migration_map_row = "control:controls:burn_steps_hard_limit"
 batch = "proposed-v030"
 mechanism = "The spyres engine's split burn runs at a tighter tolerance than MESA 26.4.1's, and a few cells then cycle until they reach burn_steps_hard_limit, where MESA's rule is to retry the whole step. The spyres engine first burns such a cell again at MESA's own tolerance and retries the step only if that fails too. run.txt counts the cells and their integrator steps."
@@ -259,6 +280,7 @@ deferred_issue = "#2348"
 
 [[departures]]
 id = "dep-2389-gradt-excess-reduction"
+kind = "numerics"
 migration_map_row = "control:controls:okay_to_reduce_gradT_excess"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 scales beta by 1 + xa(1,nz) (star/private/turb_info.f90:450); species 1 is h1 in most networks but the neutron in networks that carry it, where the factor then uses a central abundance near zero. The spyres engine takes h1 by name. It also forms the reduced gradient as grada + alfa (gradT - grada) instead of alfa gradT + (1 - alfa) grada, which keeps the digits of a small excess; on 1187 faces of MESA models at 40 and 80 Msun the two differ by at most one unit in the last place. The two threshold jumps listed in the issue are reproduced."
@@ -273,6 +295,7 @@ deferred_issue = "#2389"
 
 [[departures]]
 id = "dep-2393-create-initial-model-search"
+kind = "numerics"
 migration_map_row = "control:star_job:create_initial_model"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 searches for the central pressure and entropy with a Newton step in linear (Pc, S) divided by 1 + 10 max(|dPc/Pc|, |dS/S|) (star/private/create_initial_model.f90:189-206), so no step exceeds a tenth of Pc or S. The spyres engine solves for ln M and ln R in (ln Pc, ln S), takes the full Newton step and halves it until the residual falls, to the same tolerance on mass and radius. Measured trial integrations: make_brown_dwarf 6 instead of 63, make_planets 7 instead of 54; the final models of the two searches differ by at most 9e-5 in log L."
@@ -287,6 +310,7 @@ deferred_issue = "#2393"
 
 [[departures]]
 id = "dep-2394-spruit-tayler-follows-omega"
+kind = "physics"
 migration_map_row = "control:controls:D_ST_factor"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 forms the rotational mixing coefficients from the omega at the start of a try and holds them over the whole transport of the step (star/private/solve_omega_mix.f90:32-317 with rotation_mix_info.f90:151-242). With steps far longer than the dynamo's adjustment time the Spruit-Tayler coefficients then switch on and off from cell to cell, and the smoothing over steps that hides this (:191-220) depends on the number of steps. The spyres engine forms the coefficients again from the current omega before each transport substep, with the structure held, and applies the limit per substep as damping only. In conserve_angular_momentum the final log L is 1.324 at the case's step and 1.353 at half steps or half cells; MESA gives 1.490 and, at half steps, 1.364."
@@ -301,6 +325,7 @@ deferred_issue = "#2394"
 
 [[departures]]
 id = "dep-2395-skye-fitted-branches"
+kind = "physics"
 migration_map_row = "control:eos:Skye_max_gamma_for_liquid"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 takes the lower of Skye's liquid and solid free energies at every state (eos/private/skye_coulomb.f90:152), also where one of them is extrapolated far outside its fit (:279-363), so entropy and energy jump at false crossings in hot liquid. The spyres engine takes the liquid below a mean ion coupling of 100 and the solid above 2000, and blends the two finished results over 100 to 115 and 1000 to 2000."
@@ -315,6 +340,7 @@ deferred_issue = "#2395"
 
 [[departures]]
 id = "dep-2398-accretion-total-energy-form"
+kind = "physics"
 migration_map_row = "control:controls:energy_eqn_option"
 batch = "proposed-v030"
 mechanism = "With energy_eqn_option = 'eps_grav' MESA 26.4.1 books part of the compression below newly added gas as a loss at every step length (eps_mdot in the cells that star/private/adjust_mass.f90:695-760 stretches). The spyres engine solves the total-energy form while a step adds mass. In wd_he_shell_ignition at 2e8 yr the luminosity is 6.48e32 erg/s at the case's step and converges at order 1.3 to 5.92e32; MESA gives 4.00e32 and 4.38e32 at half steps. Helium ignites after 0.376 Msun of accretion, in MESA after 0.399."
@@ -329,6 +355,7 @@ deferred_issue = "#2398"
 
 [[departures]]
 id = "dep-2427-core-edge-inside-a-cell"
+kind = "physics"
 migration_map_row = "routine:star/private/mix_info.f90::set_mixing_info"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 puts the edge of a convective core on a cell face, reads it from the start of the step and burns with backward Euler. For single stars the spyres engine solves for the edge of a hydrogen-burning core inside a cell, together with the step, and burns with a second-order method (BDF2); it replaces predictive mixing at that core. Exponential overshooting and the Ledoux criterion are supported; with rotation, premixing, step overshooting, thermohaline mixing or a min_D_mix floor the present scheme runs and the run record names the reason."
@@ -343,6 +370,7 @@ deferred_issue = "#2427"
 
 [[departures]]
 id = "dep-2430-diffusion-one-node-core"
+kind = "numerics"
 migration_map_row = "control:controls:do_element_diffusion"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 diffuses over the whole step on a column that goes past the edge of a convective core by a quarter of the core's cells (star/private/element_diffusion.f90:201-209, evolve.f90:634-638) and merges cells at the surface only (star/private/diffusion.f90:317-331), so matter that crosses the edge stays in a rim of the core until mixing runs again: an error of order sqrt(dt). The spyres engine makes the whole core one node with its full mass; steps without a convective core are unchanged."
@@ -357,6 +385,7 @@ deferred_issue = "#2430"
 
 [[departures]]
 id = "dep-192-skye-ion-offset-per-baryon"
+kind = "physics"
 migration_map_row = "control:eos:Skye_use_ion_offsets"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 (eos/private/ion_offset.f90:58-81, called from eos/private/skye.f90:372-374) divides ya(k) = xa(k) / A(k) by norm = sum(xa / A) (and uses unsuffixed single-precision literals in ionization_table(1:28) at ion_offset.f90:49-52), multiplying the specific ionization energy offset by abar (12x for pure C12, 56x for pure Fe56: 3.340e16 vs 5.965e14 erg/g; 3 He4 -> C12 jumps from +66.09 to +951.10 eV/amu, 14.39x). Upstream MESA removed the ya / norm normalization on main after 26.4.1 (upstream issue 1086, commit 0b2e6bb). spyres-next-eos computes the mass-additive specific ionization offset sum_k (X_k / A_k) E_ion(Z_k) * ev2erg / amu added linearly in e = e0 + w * offset (w = I_FRAC_SKYE)."
@@ -373,6 +402,7 @@ deferred_issue = "#192"
 
 [[departures]]
 id = "dep-2440-heavy-freeeos-helm-blend"
+kind = "physics"
 migration_map_row = "control:eos:suffix_for_FreeEOS_Z"
 batch = "proposed-v030"
 mechanism = "MESA 26.4.1 (eos/defaults/eos.defaults:121-124, eos/private/eosdt_load_tables.f90:174-176) uses carbon-oxygen FreeEOS tables (suffix_for_FreeEOS_Z(13:15) = '_CO') for all metal-rich gas (Z >= 0.8), including silicon and iron mixtures. For pure Fe56 at log rho = 5.1, log T = 7.9, FreeEOS energy is ~30% too high, and once #192 is corrected the FreeEOS-Skye blend develops negative heat capacity (Cv < 0), stopping accreting neutron-star envelopes (ns_env.mod) on step 1. When Skye_use_ion_offsets is enabled and X_heavy = sum(X_i for A >= 28) > 0.5, spyres-next-eos blends the FreeEOS share below Skye into un-offset HELM via a quintic ramp g(u) = u^3 (10 - 15u + 6u^2) over X_heavy = 0.5..0.9, raising an explicit error on HELM failure/skip/non-finite instead of falling back to FreeEOS."
@@ -390,6 +420,7 @@ deferred_issue = "#2440"
 
 [[departures]]
 id = "dep-2437-split-burn-start-energy"
+kind = "numerics"
 migration_map_row = "control:controls:op_split_burn"
 batch = "proposed-v030"
 mechanism = "When op_split_burn = .true., MESA 26.4.1 (star/private/struct_burn_mix.f90:112, 163, 302) overwrites each split-burn cell's start energy with the EOS energy at start (rho, T) and burned composition X_burned, dropping S = sum_k dm_k [e(rho_k, T_k, X_burned) - e(rho_k, T_k, X_start)] from the structure energy balance (S / ee = -1.000000000 across all 71 steps m = 1010..1080 of make_o_ne_wd part 1, max |(|S|-|ee|)/|ee|| <= 9.0e-10). spyres-next-star keeps each split-burn cell's true held, remapped, or post-adjust start energy (matching non-split cells) while leaving burn_avg_epsnuc unchanged. Measured: make_o_ne_wd part 1 energy-error caps 66 -> 0, rows 180 -> 107, cumulative energy error 3.5e-4 -> 7.0e-15; cburn_inward 3.9e-4 -> 1.4e-11 (583 -> 534 rows); ns_c 3.8e-4 -> -1.0e-13; non-split stars (1.3M_ms_high_Z) keep every bit."

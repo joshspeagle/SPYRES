@@ -149,9 +149,12 @@ DEPARTURE_APPROVAL_STATUSES: tuple[str, ...] = (
     "retired",
 )
 
+DEPARTURE_KINDS: tuple[str, ...] = ("physics", "numerics")
+
 REQUIRED_DEPARTURE_KEYS: frozenset[str] = frozenset(
     {
         "id",
+        "kind",
         "migration_map_row",
         "batch",
         "mechanism",
@@ -404,9 +407,13 @@ class DepartureEntry:
     """Departure record for ``spyres`` engine behavior differing from MESA.
 
     Matches ``docs/design/spyres-engine-v030.md`` section 6 (``#2209``).
+    ``kind`` is ``"numerics"`` when the same equations are solved another way
+    and ``"physics"`` when an equation, a physical input or the place where an
+    effect acts changes (``#2484``).
     """
 
     id: str
+    kind: str
     migration_map_row: str
     batch: str
     mechanism: str
@@ -1368,6 +1375,7 @@ def parse_departure_mapping(
         errors.append(f"{origin}: missing required field(s): {missing}")
 
     dep_id = _check_str_field(raw, "id", origin=origin, errors=errors)
+    kind = _check_str_field(raw, "kind", origin=origin, errors=errors)
     map_row = _check_str_field(
         raw, "migration_map_row", origin=origin, errors=errors
     )
@@ -1411,6 +1419,11 @@ def parse_departure_mapping(
     if dep_id is not None and "id" in raw:
         if not dep_id or _DEPARTURE_ID_RE.fullmatch(dep_id) is None:
             errors.append(f"{origin}: invalid departure id {dep_id!r}")
+    if kind is not None and "kind" in raw and kind not in DEPARTURE_KINDS:
+        errors.append(
+            f"{origin}: invalid departure kind {kind!r} "
+            f"(expected one of {DEPARTURE_KINDS})"
+        )
     if map_row is not None and "migration_map_row" in raw:
         if parse_migration_map_row_key(map_row) is None:
             errors.append(
@@ -1443,6 +1456,13 @@ def parse_departure_mapping(
                 errors.append(
                     f"{origin}: 'mesa_shift' must be non-empty when "
                     "approval_status == 'approved'"
+                )
+            if kind == "physics" and not (
+                physics_argument and physics_argument.strip()
+            ):
+                errors.append(
+                    f"{origin}: 'physics_argument' must be non-empty when a "
+                    "departure of kind 'physics' is approved"
                 )
     if deferred_issue:
         try:
@@ -1485,6 +1505,7 @@ def parse_departure_mapping(
     if (
         errors
         or dep_id is None
+        or kind is None
         or map_row is None
         or batch is None
         or mechanism is None
@@ -1507,6 +1528,7 @@ def parse_departure_mapping(
     return (
         DepartureEntry(
             id=dep_id,
+            kind=kind,
             migration_map_row=map_row,
             batch=batch,
             mechanism=mechanism,

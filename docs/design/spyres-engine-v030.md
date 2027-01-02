@@ -10,9 +10,13 @@ Up to `v0.2.0`, SPYRES reproduces MESA `26.4.1` bit for bit, including its bugs.
 for every measurement below.
 
 The `spyres` engine is a separate engine written clean-slate: a new data layout and new numerical methods from the
-first line, not a copy of the frozen engine. Its goals, in order:
+first line, not a copy of the frozen engine. Its purpose is all of the physics we want out of MESA, but better. The
+physics is the end. Numerical methods, and MESA's own form of a piece of physics, are means to it, so a superior option
+with strong reasons is built ([scope](https://github.com/joshspeagle/SPYRES/blob/main/notes/SCOPE.md)). Its goals, in
+order:
 
-1. **Physical correctness**: every case reaches the same science as MESA `26.4.1`, within a band anchored to MESA's
+1. **Physical correctness**: every physical effect MESA offers is there, unless a recorded reason speaks against it, and
+   every case reaches the same science as MESA `26.4.1`, within a band anchored to MESA's
    own sensitivity to resolution, except where the engine makes a better choice on purpose; those changes are judged
    without MESA (§5.3).
 2. **Robustness**: fewer retries and failed steps, dependable coarse runs, and no loss of completion on perturbed or
@@ -145,7 +149,8 @@ few off-default points, agrees with the frozen engine there. Ladder outputs are 
 
 ### 5.3 The band
 
-A case is **within band** when each tier-1 observable lies within about 2 to 3 times MESA's resolution spread and its
+A case is **within band** when each tier-1 observable lies within 2 times MESA's resolution spread, for
+what the case is meant to test, or 3 times, for the rest, when the miss is at most about 5 % in plain units, and its
 hard gates hold (termination class, conservation no worse than the frozen engine).
 
 The band applies where the engine follows MESA. A deliberate departure may move an observable outside it, and is judged
@@ -209,7 +214,8 @@ Canaries, in increasing difficulty: `star/timing`, `star/1.3M_ms_high_Z`, `star/
 `star/16M_predictive_mix`, `star/c13_pocket`, `star/20M_z2m2_high_rotation`, late-burning windows of the
 core-collapse cases, and `binary/evolve_both_stars`. Varying the mass and
 composition of cases that run guards against tuning to the canaries. Release coverage is everything ported by `v0.2.0`: all
-106 cases and every bundled code, each within band or under an approved departure.
+106 cases and every bundled code, each within band or under an approved departure. Physics that MESA offers and no case
+uses is built as well; each effect left out needs a recorded reason.
 
 ### 5.7 Experiments
 
@@ -220,9 +226,14 @@ logged. Dashboards are generated from the ledger.
 ## 6. Departures
 
 A **departure** is any behaviour of the `spyres` engine that differs from MESA `26.4.1`: a new algorithm, a changed
-control meaning, a fixed upstream bug, a different default.
+control meaning, a fixed upstream bug, a different default. It has one of two kinds:
 
-1. **Record.** Each departure has a row in the migration map: an id, the mechanism, the controls and outputs it
+- **`numerics`**: the same equations solved another way. Evidence of equal or better accuracy is enough.
+- **`physics`**: another equation, physical input or place where an effect acts. It needs stronger reasons: a physics
+  argument with a source, an exact solution, conservation, or a converged answer. Closeness to MESA is no evidence for
+  it. In doubt, a departure counts as `physics`.
+
+1. **Record.** Each departure has a row in the migration map: an id, the kind, the mechanism, the controls and outputs it
    affects, the evidence (scorecard and ledger links), and the deferred-register issue it implements, if any.
 2. **Approve.** The project lead approves departures in per-phase batches, from a generated one-page summary with the
    evidence attached. Unapproved departures do not reach `main`.

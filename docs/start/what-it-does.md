@@ -2,6 +2,18 @@
 
 `SPYRES` brings MESA release `26.4.1` stellar evolution, microphysics kernels, binary orbital evolution, and asteroseismic analysis into Safe Rust and Python. You import `spyres` directly in Python scripts or notebooks without compiling per-run Fortran work directories.
 
+## Two Engines
+
+SPYRES aims for all of the physics of MESA, but better. Two engines serve that aim:
+
+| | `mesa-26.4.1` | `spyres` |
+| :--- | :--- | :--- |
+| **Status** | Released | In development for `v0.3.0` |
+| **Purpose** | Reproduce MESA `26.4.1` exactly, its bugs included | Give the same physics more correctly, more robustly and faster at equal accuracy |
+| **Relation to MESA** | Bit-identical on the test suite | MESA's physics is the default; each departure needs a reason and evidence |
+
+This page describes the released engine. The [design page](../design/spyres-engine-v030.md) explains how the new engine is built and judged.
+
 ## Side-by-Side Workflow for MESA Users
 
 | Task | Upstream Fortran MESA | SPYRES (Safe Rust & Python) |

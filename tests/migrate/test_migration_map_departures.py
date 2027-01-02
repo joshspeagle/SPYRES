@@ -73,6 +73,7 @@ def _make_mini_map(
 def _dep_block(**overrides: object) -> str:
     data: dict[str, object] = {
         "id": "dep-001",
+        "kind": "physics",
         "migration_map_row": "control:controls:mesh_delta_coeff",
         "batch": "batch-1",
         "mechanism": "Adaptive remeshing predicate differs from MESA 26.4.1",
@@ -254,6 +255,22 @@ def test_departure_schema_rejects_malformed_and_policy_violations(
             "blank mesa_shift",
             "schema_version = 1\n" + _dep_block(mesa_shift="   "),
             "'mesa_shift' must be non-empty when approval_status == 'approved'",
+        ),
+        (
+            "missing kind",
+            "schema_version = 1\n" + _dep_block(kind=None),
+            "missing required field(s): ['kind']",
+        ),
+        (
+            "unknown kind",
+            "schema_version = 1\n" + _dep_block(kind="other"),
+            "invalid departure kind 'other'",
+        ),
+        (
+            "approved physics departure without an argument",
+            "schema_version = 1\n"
+            + _dep_block(kind="physics", physics_argument=None),
+            "'physics_argument' must be non-empty when a departure of kind",
         ),
         (
             "blank physics_argument",

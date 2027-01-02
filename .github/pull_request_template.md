@@ -2,6 +2,10 @@ Closes #
 
 Map-Impact: <!-- none | <fragment>: <added/updated/removed rows> -->
 
+## Purpose
+
+<!-- Which physical effect, or which finish line in notes/SCOPE.md, does this serve? Departure from MESA: none | numerics | physics (say what shows it is right). -->
+
 ## Scope
 
 <!-- Summarize the modules, files, and decisions (cite the GitHub issue) implemented in this PR. -->

@@ -1,9 +1,24 @@
 # CLAUDE.md
 
-`SPYRES` ports [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) release `26.4.1` to Safe Rust, with a Python front end and a derived JAX layer. It holds two engines:
+`SPYRES` computes the lives of stars in Safe Rust, with a Python front end and a derived JAX layer. It starts from [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) release `26.4.1`.
+
+## What this project is for
+
+**All of the physics we want out of MESA, but better.** (Project lead, 2027-01-02. Read this before choosing work, judging a result or proposing to leave something out.)
+
+1. **Physics is the end.** Numerical methods are a means to implement it.
+2. **MESA's way of doing a piece of physics is a means too.** It is our default and our yardstick, not the goal. Where there are strong reasons for a superior option, build it.
+3. **Missing physics gets built.** A physical effect that MESA offers is included unless a specific reason against it is recorded. "No test case uses it" is not a reason.
+4. **A departure from MESA needs a justification.** Numerics may depart more freely. Physics needs stronger reasons: a source, an exact solution, conservation, or a converged answer.
+5. **Agreement with MESA is a check.** A difference has to be explained. Neither agreeing nor differing shows by itself that an answer is right.
+6. **When aims collide:** correct physics first, then robustness, then speed at equal accuracy.
+
+Before starting a task, name the physical effect or the finish line in [`notes/SCOPE.md`](notes/SCOPE.md) that it serves. This section is about the new engine; the frozen engine copies MESA exactly (rule 2 below).
+
+## Two engines
 
 - **`mesa-26.4.1` (frozen)**: a verified, bit-identical port, released as `v0.1.0` and `v0.2.0`. It changes only by `frozen-fix` pull requests.
-- **`spyres` (active work, `v0.3.0`)**: a new, faster engine in `crates/spyres-next-*`, built on the `lab/` branches (`#804`, `#2205`). MESA is its default, not its limit.
+- **`spyres` (active work, `v0.3.0`)**: a new, faster engine in `crates/spyres-next-*`, built on the `lab/` branches (`#804`, `#2205`). The purpose above is its purpose.
 
 This page is the map. Detail lives in one place each:
 
@@ -24,9 +39,9 @@ There are no other plan, status or rule files; do not add one. Progress is repor
 
 ## Rules that matter everywhere
 
-1. **Order of priorities.** Correctness first, then robustness and clarity, then speed. Accuracy is never traded for speed.
+1. **Order of priorities.** Correct physics first, then robustness and clarity, then speed. Accuracy is never traded for speed.
 2. **Frozen engine.** Reproduce MESA `26.4.1` exactly, bugs included, in its order of operations, citing `<module>/private/<file>.f90:<line>`. No option flags beyond the numerics mode (`strict` or `fast`). Improvements go to the deferred register (`#727`) and to the new engine.
-3. **New engine.** Follow MESA unless there is a better choice: a bug fixed, or a more accurate, faster or more robust method. Score what follows MESA against MESA's own resolution spread. Judge what leaves it by its own converged answer, conservation and exact solutions. Record each departure in the migration map; the project lead approves them in batches (`#2206`).
+3. **New engine.** Have every physical effect MESA has, in MESA's form unless there is a better one: a bug fixed, or a more accurate, faster or more robust method. Label every departure `physics` or `numerics`; a physics one needs the stronger evidence. Score what follows MESA against MESA's own resolution spread. Judge what leaves it by its own converged answer, conservation and exact solutions. Record each departure in the migration map; the project lead approves them in batches (`#2206`).
 4. **Never manufacture a pass.** Do not loosen a tolerance, change an expected value, cap steps, ignore a test, clamp a state, add a fallback, widen a band or branch on a case name. Library crates contain no case names.
 5. **Fail loudly.** An unknown control, unsupported option or missing table is an error, never a silent default.
 6. **Declare what fails.** Every known failure, `#[ignore]` and `xfail(strict=True)` has an entry in `benchmarks/history_harness/known_gaps.toml` with an open issue.
