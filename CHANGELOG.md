@@ -4,6 +4,9 @@ All notable changes to `SPYRES` (formerly `FlexMESA`) are documented in this fil
 
 ## [Unreleased]
 
+### Changed
+- **Purpose and priorities (`#2484`)**: The README, documentation, scope and contributor rules now state what the `spyres` engine is for: all of the physics of MESA, but better. Each row of `benchmarks/migration_map/departures.toml` names its `kind` (`physics` or `numerics`), and `spyres map check` requires it, with a `physics_argument` for an approved physics departure.
+
 ## [0.2.0]
 
 Migration-contract release (`#1809`), building on the `v0.1.0` MESA `26.4.1` baseline (tag `26.4.1`, commit `c8c2026`, Zenodo record `19722306`) before any upstream unpin in `v0.3.0` (`#804`). This release adds the searchable MESA-to-SPYRES migration map, provenance-tracking inlist resolver, versioned `spyres-config/1` configuration pipeline, Fortran extras analyzer and skeleton generator, public Python and Rust extras APIs, CI enforcement gates, Layer-4 `spyres-runner` restructuring (`#1841`), and STELLA `S0` through `S1c-3` standalone ports (`#172`).

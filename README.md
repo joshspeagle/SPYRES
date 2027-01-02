@@ -14,7 +14,14 @@
 [![Rust 1.100](https://img.shields.io/badge/Rust-1.100-dea584.svg)](https://github.com/joshspeagle/SPYRES/blob/main/rust-toolchain.toml)
 [![Python 3.12+](https://img.shields.io/badge/Python-3.12%2B-3776ab.svg)](https://github.com/joshspeagle/SPYRES/blob/main/pyproject.toml)
 
-**SPYRES** (*Stellar Physics in pYthon and Rust for Evolution Simulations*) is a port of [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) release `26.4.1` (git tag `26.4.1`, Zenodo record `19722306`) to Safe Rust (`crates/`, enforcing `#![forbid(unsafe_code)]` across all crates except the sole vendored `crlibm` FFI wrapper `spyres-crlibm-sys`) with a Python front end (`src/spyres/`, `PyO3` extension `spyres._rust`), checked against stored MESA `26.4.1` runs and bundled test-suite codes ([`notes/SCOPE.md`](https://raw.githubusercontent.com/joshspeagle/SPYRES/main/notes/SCOPE.md)).
+**SPYRES** (*Stellar Physics in pYthon and Rust for Evolution Simulations*) computes the lives of stars. Its aim is all of the physics of [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa), but better: at least as correct, more robust and faster at equal accuracy.
+
+It has two engines:
+
+- **`mesa-26.4.1`** is what you can install today. It reproduces MESA `26.4.1` bit for bit, its bugs included, and stays available for comparison.
+- **`spyres`** is in development for `v0.3.0`. It takes MESA's physics as its default and departs from it where there are strong reasons. Every departure will be listed with its evidence. It is not released yet, and no speed or accuracy is claimed for it here.
+
+The released engine is a port of [MESA (Modules for Experiments in Stellar Astrophysics)](https://github.com/MESAHub/mesa) release `26.4.1` (git tag `26.4.1`, Zenodo record `19722306`) to Safe Rust (`crates/`, enforcing `#![forbid(unsafe_code)]` across all crates except the sole vendored `crlibm` FFI wrapper `spyres-crlibm-sys`) with a Python front end (`src/spyres/`, `PyO3` extension `spyres._rust`), checked against stored MESA `26.4.1` runs and bundled test-suite codes ([`notes/SCOPE.md`](https://raw.githubusercontent.com/joshspeagle/SPYRES/main/notes/SCOPE.md)).
 
 ## Install
 

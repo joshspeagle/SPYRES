@@ -1,7 +1,7 @@
 site_name: SPYRES
 site_description: >-
-  Port of MESA 26.4.1 stellar astrophysics to Safe Rust with a Python front
-  end, checked against stored MESA runs
+  All of the physics of MESA, but better. Stellar evolution in Safe Rust with a
+  Python front end; the released engine reproduces MESA 26.4.1
 site_url: https://joshspeagle.github.io/SPYRES/
 repo_url: https://github.com/joshspeagle/SPYRES
 repo_name: joshspeagle/SPYRES
