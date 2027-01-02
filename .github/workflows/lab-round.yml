@@ -26,9 +26,12 @@ on:
         type: string
       parts:
         description: >-
-          "all" (all 138 parts / 106 cases; 15M_dynamo and
-          20M_z2m2_high_rotation marked not counted) or a space/comma-separated
-          list of run_ids or case names (pulling in full owning chains)
+          "all" (143 parts / 106 cases incl. pisn p1..p7; 15M_dynamo and
+          20M_z2m2_high_rotation marked not counted), "optional" (42 1-job/case
+          full chains from p1 on our models with MESA fallback),
+          "optional_fast" (39 optional chains excluding >9k-step RGB/TP-AGB),
+          "all+optional" (all 106 cases / 219 parts, 1 job per case + 7M_half),
+          or a space/comma-separated list of run_ids or case names
         required: false
         type: string
         default: "all"
@@ -285,19 +288,21 @@ jobs:
           path: ${{ runner.temp }}/lab-round-parts
           merge-multiple: false
 
-      - name: Cache MESA reference histories
+      - name: Cache MESA reference histories and test inputs
         uses: actions/cache@v6
         with:
-          path: ~/.cache/spyres/mesa_histories
-          key: spyres-lab-round-histories-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+          path: |
+            ~/.cache/spyres/mesa_histories
+            ~/.cache/spyres/mesa_test_inputs
+          key: spyres-lab-round-histories-v2-${{ hashFiles('src/spyres/data/bundles.toml') }}
 
-      - name: Fetch MESA reference histories
+      - name: Fetch MESA reference histories and stored models
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
-          python3 src/spyres/data/fetch.py fetch --bundle mesa_histories
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_histories --bundle mesa_test_inputs
 
       - name: Build closing table across all finished parts
         env:
@@ -308,6 +313,7 @@ jobs:
             --manifest .github/lab-round/manifest.json \
             --artifacts-dir "${{ runner.temp }}/lab-round-parts" \
             --mesa-runs-dir "$HOME/.cache/spyres/mesa_histories/runs" \
+            --mesa-dir "$HOME/.cache/spyres/mesa_test_inputs" \
             --out-dir "${{ runner.temp }}/lab-round-table" \
             --engine-commit "${LAB_SHA:-unknown}"
           cat "${{ runner.temp }}/lab-round-table/summary.md" >> "$GITHUB_STEP_SUMMARY"

@@ -30,6 +30,87 @@ from typing import Any
 csv.field_size_limit(10**9)
 
 YEAR_S = 365.25 * 86400.0
+L_SUN_ERG_S = 3.828e33
+SIGMA_SB = 5.670374419e-5
+FOUR_PI = 12.566370614359172
+
+
+def parse_mesa_mod(path: pathlib.Path) -> dict[str, float]:
+    """Extract mass, log_L, log_Teff, and center abundances from a MESA .mod."""
+    if not path.is_file():
+        return {}
+    lines = path.read_text(errors="replace").splitlines()
+    hdr: dict[str, str] = {}
+    col_names: list[str] = []
+    first_row: list[str] = []
+    last_row: list[str] = []
+    in_table = False
+    for ln in lines:
+        s = ln.strip()
+        if not s or s.startswith("!"):
+            continue
+        if s.startswith("previous model"):
+            break
+        if not in_table:
+            if s.startswith("lnd") and "lnT" in s and "dq" in s:
+                col_names = s.split()
+                in_table = True
+                continue
+            parts = s.split()
+            if len(parts) >= 2 and parts[0] in (
+                "M/Msun",
+                "model_number",
+                "star_age",
+                "n_shells",
+                "Teff",
+            ):
+                hdr[parts[0]] = parts[1]
+        else:
+            toks = s.split()
+            if toks and toks[0].isdigit() and len(toks) == len(col_names) + 1:
+                if not first_row:
+                    first_row = toks[1:]
+                last_row = toks[1:]
+
+    def pf(raw: str | None) -> float | None:
+        if not raw:
+            return None
+        try:
+            return float(raw.replace("D", "e").replace("d", "e"))
+        except ValueError:
+            return None
+
+    import math
+
+    out: dict[str, float] = {}
+    mass = pf(hdr.get("M/Msun"))
+    if mass is not None:
+        out["star_mass"] = mass
+    age = pf(hdr.get("star_age"))
+    if age is not None:
+        out["star_age"] = age
+    if col_names and first_row:
+        surf = dict(zip(col_names, first_row, strict=True))
+        lum = pf(surf.get("L"))
+        if lum is not None and lum > 0.0:
+            out["log_L"] = math.log10(lum / L_SUN_ERG_S)
+        teff = pf(hdr.get("Teff"))
+        if teff is not None and teff > 0.0:
+            out["log_Teff"] = math.log10(teff)
+        else:
+            lnr = pf(surf.get("lnR"))
+            if lum is not None and lum > 0.0 and lnr is not None:
+                r = math.exp(lnr)
+                t_eff = (lum / (FOUR_PI * r * r * SIGMA_SB)) ** 0.25
+                if t_eff > 0.0:
+                    out["log_Teff"] = math.log10(t_eff)
+    if col_names and last_row:
+        ctr = dict(zip(col_names, last_row, strict=True))
+        for iso in ("h1", "he4", "c12", "o16", "ne20", "mg24", "si28", "fe56"):
+            v = pf(ctr.get(iso))
+            if v is not None:
+                out[f"center_{iso}"] = v
+    return out
 
 BANNED_ENV = frozenset(
     {
@@ -56,8 +137,19 @@ HIST_KEYS = (
     "mass_conv_core",
     "center_h1",
     "center_he4",
+    "center_c12",
+    "center_o16",
+    "center_ne20",
+    "center_si28",
+    "center_fe56",
     "num_zones",
 )
+
+LONG_OPTIONAL_CASES = frozenset(
+    {"c13_pocket", "hb_2M", "1M_pre_ms_to_wd"}
+)
+
+MAX_JOB_TIMEOUT_MINUTES = 350
 
 BINARY_KEYS = (
     "age_yr",
@@ -101,23 +193,88 @@ def load_manifest(path: pathlib.Path) -> list[dict[str, Any]]:
     return entries
 
 
+def _make_group(
+    gid: str,
+    chain: list[str],
+    by_id: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    bundles: list[str] = []
+    seen_b: set[str] = set()
+    est_local_s = 0.0
+    sum_timeout_s = 0
+    has_unmeasured = False
+    for part_id in chain:
+        pe = by_id[part_id]
+        lw = float(pe.get("local_wall_s") or 0.0)
+        ts = int(pe.get("timeout_s") or 0)
+        est_local_s += lw
+        if lw <= 0.0:
+            has_unmeasured = True
+            sum_timeout_s += ts
+        for b in pe.get("bundles") or ():
+            if b not in seen_b:
+                seen_b.add(b)
+                bundles.append(str(b))
+
+    # Allow generous hosted-runner headroom over local wall times plus
+    # unmeasured optional-part timeouts (capped at 350 min < 360 min GHA limit).
+    est_hosted_min = int((est_local_s * 2.5) / 60.0) + 15
+    if has_unmeasured:
+        est_hosted_min += int((sum_timeout_s * 1.25) / 60.0)
+    est_hosted_min = max(15 if not has_unmeasured else 30, est_hosted_min)
+    if "op_mono_master_grid" in bundles or "op_mono_op4stars" in bundles:
+        est_hosted_min = max(est_hosted_min, 60)
+    timeout_min = min(MAX_JOB_TIMEOUT_MINUTES, est_hosted_min)
+    counted = all(bool(by_id[p].get("counted", True)) for p in chain)
+    return {
+        "group_id": gid,
+        "parts": chain,
+        "counted": counted,
+        "bundles": bundles,
+        "timeout_minutes": timeout_min,
+        "needs_disk_prune": "op_mono_master_grid" in bundles,
+    }
+
+
 def build_groups(
     entries: list[dict[str, Any]],
+    *,
+    by_case: bool = False,
 ) -> list[dict[str, Any]]:
-    """Group chained entries by ``depends_on`` so chains run in one job."""
+    """Group entries into hosted jobs (by ``depends_on`` or 1 job per case)."""
     by_id = {str(e["run_id"]): e for e in entries}
+    if by_case:
+        per_case: dict[str, list[dict[str, Any]]] = {}
+        for e in entries:
+            key = (
+                "7M_prems_to_AGB_half"
+                if e["run_id"] == "7M_prems_to_AGB_half"
+                else str(e["case"])
+            )
+            per_case.setdefault(key, []).append(e)
+        groups: list[dict[str, Any]] = []
+        for key in sorted(per_case):
+            c_entries = sorted(
+                per_case[key],
+                key=lambda x: (int(x.get("part_idx", 0)), str(x["run_id"])),
+            )
+            chain = [str(x["run_id"]) for x in c_entries]
+            gid = chain[0] if len(chain) == 1 else f"{key}_chain_{len(chain)}"
+            groups.append(_make_group(gid, chain, by_id))
+        groups.sort(key=lambda g: g["group_id"])
+        return groups
+
     children: dict[str, list[str]] = {}
     for rid, e in by_id.items():
         parent = e.get("depends_on")
-        if parent:
-            if parent not in by_id:
-                raise ValueError(f"{rid} depends_on unknown part {parent!r}")
+        if parent and parent in by_id:
             children.setdefault(str(parent), []).append(rid)
 
-    groups: list[dict[str, Any]] = []
+    groups = []
     used_ids: set[str] = set()
     for rid in sorted(by_id):
-        if by_id[rid].get("depends_on"):
+        parent = by_id[rid].get("depends_on")
+        if parent and parent in by_id:
             continue
         chain = [rid]
         cur = rid
@@ -139,42 +296,7 @@ def build_groups(
             if gid in used_ids:
                 gid = f"{chain[0]}_chain_{len(chain)}"
         used_ids.add(gid)
-
-        bundles: list[str] = []
-        seen_b: set[str] = set()
-        est_local_s = 0.0
-        max_timeout_s = 0
-        for part_id in chain:
-            pe = by_id[part_id]
-            est_local_s += float(pe.get("local_wall_s") or 0.0)
-            max_timeout_s = max(max_timeout_s, int(pe.get("timeout_s") or 0))
-            for b in pe.get("bundles") or ():
-                if b not in seen_b:
-                    seen_b.add(b)
-                    bundles.append(str(b))
-
-        # Allow generous hosted-runner headroom over local wall times plus
-        # setup/cache overhead (capped at 180 min per job). For parts without
-        # a measured local wall time, base the estimate on timeout_s.
-        if est_local_s > 0.0:
-            est_hosted_min = max(15, int((est_local_s * 2.5) / 60.0) + 15)
-        else:
-            est_hosted_min = max(30, int((max_timeout_s * 2.0) / 60.0))
-        if "op_mono_master_grid" in bundles or "op_mono_op4stars" in bundles:
-            est_hosted_min = max(est_hosted_min, 60)
-        timeout_min = min(180, est_hosted_min)
-        counted = all(bool(by_id[p].get("counted", True)) for p in chain)
-
-        groups.append(
-            {
-                "group_id": gid,
-                "parts": chain,
-                "counted": counted,
-                "bundles": bundles,
-                "timeout_minutes": timeout_min,
-                "needs_disk_prune": "op_mono_master_grid" in bundles,
-            }
-        )
+        groups.append(_make_group(gid, chain, by_id))
 
     total_parts = sum(len(g["parts"]) for g in groups)
     if total_parts != len(entries):
@@ -189,23 +311,54 @@ def resolve_selected_groups(
     entries: list[dict[str, Any]],
     parts_spec: str,
 ) -> list[dict[str, Any]]:
-    """Select groups matching ``parts_spec`` (``'all'`` or run_id/case list)."""
-    groups = build_groups(entries)
+    """Select groups matching ``parts_spec`` preset or run_id/case list."""
     spec = parts_spec.strip()
-    if not spec or spec.lower() == "all":
-        return groups
+    low = spec.lower()
+
+    default_entries = [e for e in entries if e.get("in_default_all", True)]
+    opt_cases = {
+        str(e["case"])
+        for e in entries
+        if e.get("optional_in_rn", False)
+        and (not e.get("in_default_all", True) or e["case"] == "pisn")
+    }
+
+    if not spec or low == "all":
+        return build_groups(default_entries, by_case=False)
+    if low == "all+optional":
+        return build_groups(entries, by_case=True)
+    if low == "optional":
+        sel = [
+            e
+            for e in entries
+            if str(e["case"]) in opt_cases
+            and e["run_id"] != "7M_prems_to_AGB_half"
+        ]
+        return build_groups(sel, by_case=True)
+    if low == "optional_fast":
+        sel = [
+            e
+            for e in entries
+            if str(e["case"]) in opt_cases
+            and str(e["case"]) not in LONG_OPTIONAL_CASES
+            and e["run_id"] != "7M_prems_to_AGB_half"
+        ]
+        return build_groups(sel, by_case=True)
 
     tokens = [tok for tok in re.split(r"[\s,]+", spec) if tok]
     by_id = {str(e["run_id"]): e for e in entries}
     known_cases = {str(e["case"]) for e in entries}
     wanted_parts: set[str] = set()
     unknown: list[str] = []
+    needs_optional = False
 
     for tok in tokens:
         if tok in by_id:
             wanted_parts.add(tok)
+            if not by_id[tok].get("in_default_all", True):
+                needs_optional = True
         elif tok in known_cases:
-            for e in entries:
+            for e in default_entries:
                 if e["case"] == tok:
                     wanted_parts.add(str(e["run_id"]))
         else:
@@ -216,7 +369,8 @@ def resolve_selected_groups(
             f"Unknown part(s) or case(s) in inputs.parts: {', '.join(unknown)}"
         )
 
-    # Pull in full owning chain so chained parts read their predecessor's .mod.
+    pool = entries if needs_optional else default_entries
+    groups = build_groups(pool, by_case=needs_optional)
     selected: list[dict[str, Any]] = []
     for g in groups:
         if wanted_parts.intersection(g["parts"]):
@@ -456,6 +610,7 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     any_fail = False
     stage_dirs: dict[str, pathlib.Path] = {}
+    stage_rcs: dict[str, int] = {}
 
     for rid in part_ids:
         e = by_id[rid]
@@ -478,21 +633,54 @@ def cmd_run(args: argparse.Namespace) -> int:
         apply_mod_overrides(e, work, args.on_demand_dir)
         overlay_canonical_mods(case_src, work)
 
-        prev_id = e.get("depends_on")
-        if prev_id and e.get("dst_mod"):
+        prev_id = e.get("mod_from") or e.get("depends_on")
+        dst_mod = str(e["dst_mod"]) if e.get("dst_mod") else None
+        sidecars = [str(s) for s in (e.get("sidecar_files") or ())]
+        allow_fallback = bool(e.get("allow_mesa_fallback", False))
+        fallback_reason = ""
+
+        # Copy required sidecar files from predecessor work dir when available.
+        sidecars_ok = True
+        if prev_id and sidecars:
             prev_base = stage_dirs.get(str(prev_id))
-            dst_mod = str(e["dst_mod"])
+            prev_rc = stage_rcs.get(str(prev_id))
+            if prev_base is not None and prev_rc == 0:
+                for sc in sidecars:
+                    sc_src = prev_base / "work" / sc
+                    if sc_src.is_file():
+                        shutil.copy2(sc_src, work / sc)
+                    else:
+                        sidecars_ok = False
+            else:
+                sidecars_ok = False
+
+        if prev_id and prev_id in stage_dirs and dst_mod:
+            prev_base = stage_dirs.get(str(prev_id))
+            prev_rc = stage_rcs.get(str(prev_id))
             cands = (
                 [
                     prev_base / "out" / dst_mod,
                     prev_base / "work" / dst_mod,
                     prev_base / "out" / "final.mod",
                 ]
-                if prev_base is not None
+                if (prev_base is not None and prev_rc == 0)
                 else []
             )
             prev_mod = next((p for p in cands if p.is_file()), None)
-            if prev_mod is None:
+            if prev_mod is not None and sidecars_ok:
+                shutil.copy2(prev_mod, work / dst_mod)
+                start_source_used = "our_prev_part"
+            elif allow_fallback and (work / dst_mod).is_file():
+                start_source_used = "mesa_stored_mod_fallback"
+                fallback_reason = (
+                    f"prev {prev_id} rc={prev_rc} "
+                    f"(missing/failed {dst_mod}; fell back to MESA stored)"
+                )
+                print(
+                    f"[FALLBACK] {rid}: {fallback_reason}",
+                    flush=True,
+                )
+            else:
                 rec = {
                     "run_id": rid,
                     "case": case,
@@ -502,7 +690,9 @@ def cmd_run(args: argparse.Namespace) -> int:
                     "count_status": str(e.get("count_status", "counted")),
                     "commit": args.engine_commit,
                     "bin_sha256": bin_shas[runner],
-                    "start_model": e.get("start_model", "-"),
+                    "start_model": "none",
+                    "start_source_used": "none",
+                    "fallback_reason": f"missing_prev_mod: {prev_id}/{dst_mod}",
                     "rc": -2,
                     "wall_s": 0.0,
                     "rows": 0,
@@ -521,13 +711,56 @@ def cmd_run(args: argparse.Namespace) -> int:
                 }
                 with results_path.open("a", encoding="utf-8") as jf:
                     jf.write(json.dumps(rec) + "\n")
+                stage_rcs[rid] = -2
                 any_fail = True
                 print(
-                    f"[CHAIN_STOP] {rid}: missing {prev_id}/{dst_mod}",
+                    f"[CHAIN_SKIP] {rid}: missing {prev_id}/{dst_mod} "
+                    "(no MESA fallback)",
                     flush=True,
                 )
-                break
-            shutil.copy2(prev_mod, work / dst_mod)
+                continue
+        elif prev_id and prev_id in stage_dirs and sidecars and not sidecars_ok:
+            rec = {
+                "run_id": rid,
+                "case": case,
+                "suite": suite,
+                "runner": runner,
+                "counted": bool(e.get("counted", True)),
+                "count_status": str(e.get("count_status", "counted")),
+                "commit": args.engine_commit,
+                "bin_sha256": bin_shas[runner],
+                "start_model": "none",
+                "start_source_used": "none",
+                "fallback_reason": f"missing_sidecars: {prev_id}/{sidecars}",
+                "rc": -2,
+                "wall_s": 0.0,
+                "rows": 0,
+                "steps": 0,
+                "tries": 0,
+                "refused": 0,
+                "first_dt_yr": 0.0,
+                "hlc": "N/A",
+                "hlc_line": "",
+                "eos_health": "-",
+                "eos_bad_layers": None,
+                "own_check": "",
+                "stop": f"missing_sidecars: {prev_id}",
+                "err_tail": "",
+                "end": {},
+            }
+            with results_path.open("a", encoding="utf-8") as jf:
+                jf.write(json.dumps(rec) + "\n")
+            stage_rcs[rid] = -2
+            any_fail = True
+            print(
+                f"[CHAIN_SKIP] {rid}: missing sidecars from {prev_id}",
+                flush=True,
+            )
+            continue
+        elif dst_mod and (work / dst_mod).is_file():
+            start_source_used = "mesa_stored_mod"
+        else:
+            start_source_used = "native_start"
 
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -559,7 +792,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         bin_repl_dir = args.repl_root / "binary"
         if runner == "case_run":
             env["STAR_INLISTS"] = str(work / str(e["header"]))
-            if e.get("star_start"):
+            if e.get("star_start") and start_source_used == "native_start":
                 env["STAR_START"] = str(e["star_start"])
             if e.get("use_repl", True):
                 repl = star_repl_dir / f"{case}.toml"
@@ -666,6 +899,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         )
         err_tail = " | ".join(se.splitlines()[-3:])[:220] if rc != 0 else ""
         rows, end = parse_hist_end(out, runner)
+        end_mod: dict[str, float] = {}
+        save_mod = str(e["save_mod"]) if e.get("save_mod") else None
+        if save_mod:
+            for cand in (out / save_mod, work / save_mod, out / "final.mod"):
+                if cand.is_file():
+                    end_mod = parse_mesa_mod(cand)
+                    break
         steps_path = out / (
             "star_1/steps.tsv" if runner == "multi_stars_run" else "steps.tsv"
         )
@@ -680,7 +920,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             "count_status": str(e.get("count_status", "counted")),
             "commit": args.engine_commit,
             "bin_sha256": bin_shas[runner],
-            "start_model": e.get("start_model", "-"),
+            "start_model": start_source_used,
+            "start_source_used": start_source_used,
+            "fallback_reason": fallback_reason,
             "rc": rc,
             "wall_s": wall,
             "rows": rows,
@@ -696,20 +938,27 @@ def cmd_run(args: argparse.Namespace) -> int:
             "stop": stop,
             "err_tail": err_tail,
             "end": end,
+            "end_mod": end_mod,
         }
         with results_path.open("a", encoding="utf-8") as jf:
             jf.write(json.dumps(rec) + "\n")
+        stage_rcs[rid] = rc
         stage_artifacts(runner, rid, out, args.out_dir, rc)
         print(
-            f"[{rid}] rc={rc} wall={wall:.1f}s rows={rows} steps={steps} "
-            f"ref={refused} hlc={hlc} eh={eh_bad} | {own[:80]}",
+            f"[{rid}] rc={rc} start={start_source_used} wall={wall:.1f}s "
+            f"rows={rows} steps={steps} ref={refused} hlc={hlc} "
+            f"eh={eh_bad} | {own[:80]}",
             flush=True,
         )
         if rc != 0:
             any_fail = True
             if len(part_ids) > 1:
-                print(f"[CHAIN_STOP] {rid} rc={rc}", flush=True)
-                break
+                print(
+                    f"[CHAIN_NOTE] {rid} rc={rc} "
+                    "(downstream parts will fall back to MESA stored .mod "
+                    "where available)",
+                    flush=True,
+                )
 
     return 1 if any_fail else 0
 
