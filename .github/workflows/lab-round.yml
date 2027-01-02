@@ -1,0 +1,321 @@
+name: Lab Round
+
+# First proof: dispatch with `-f parts="carbon_kh"` (1 solo job, zero
+# on-demand bundles, ~21 s local) and compare `history.data` against a local
+# run of the same `lab_commit` to the last digit before scaling up to the
+# 10-part proof and the full 138-part / 106-case round.
+#
+# Runs the lab engine case suite on hosted runners for any public `lab_commit`,
+# building the four release binaries ONCE and fanning out one job per case
+# (chained stages run sequentially in ONE job so later parts read the earlier
+# part's own `.mod`), then builds a closing table across all finished parts.
+#
+# Lives on the default branch (workflow-only PR) so it can be dispatched for
+# any public commit or ref:
+#
+#   gh workflow run lab-round.yml --ref main \
+#     -f lab_commit=<sha-or-ref> \
+#     -f parts="carbon_kh"
+
+on:
+  workflow_dispatch:
+    inputs:
+      lab_commit:
+        description: "Public commit SHA or branch ref to build and run"
+        required: true
+        type: string
+      parts:
+        description: >-
+          "all" (all 138 parts / 106 cases; 15M_dynamo and
+          20M_z2m2_high_rotation marked not counted) or a space/comma-separated
+          list of run_ids or case names (pulling in full owning chains)
+        required: false
+        type: string
+        default: "all"
+
+permissions:
+  contents: read
+
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  RAYON_NUM_THREADS: "2"
+
+jobs:
+  plan:
+    name: Plan Lab Round Matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      group_count: ${{ steps.plan.outputs.group_count }}
+      part_count: ${{ steps.plan.outputs.part_count }}
+    steps:
+      - name: Checkout workflow scripts and manifest
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Build job matrix from manifest
+        id: plan
+        env:
+          PARTS: ${{ inputs.parts }}
+        run: |
+          python3 scripts/ci/lab_round_runner.py plan \
+            --manifest .github/lab-round/manifest.json \
+            --parts "$PARTS" \
+            --github-output "$GITHUB_OUTPUT"
+
+  build:
+    name: Build Lab Engine and Case Runners
+    needs: [plan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      lab_sha: ${{ steps.resolve.outputs.lab_sha }}
+    steps:
+      - name: Checkout lab commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.lab_commit }}
+          path: lab
+
+      - name: Record resolved lab commit SHA
+        id: resolve
+        run: |
+          LAB_SHA=$(git -C lab rev-parse HEAD)
+          echo "lab_sha=$LAB_SHA" >> "$GITHUB_OUTPUT"
+          echo "Building lab_commit=$LAB_SHA"
+
+      - name: Install pinned Rust toolchain
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install --no-self-update
+          rustc --version --verbose
+        working-directory: lab
+
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Route rustc through sccache
+        run: |
+          echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+          if SCCACHE_GHA_ENABLED=true SCCACHE_IGNORE_SERVER_IO_ERROR=1 sccache --start-server; then
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1" >> "$GITHUB_ENV"
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          else
+            echo "::warning::sccache could not start; compiling without it"
+          fi
+
+      - name: Cache Cargo registry and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: lab-round
+          workspaces: |
+            lab -> target
+            lab/examples/extras-next -> target
+
+      - name: Build release runner binaries once
+        working-directory: lab
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path examples/extras-next/Cargo.toml --release \
+            --bin case_run --bin binary_case_run --bin multi_stars_run
+          cargo build --release -p spyres-next-astero --bin astero_run
+          OUT="${{ runner.temp }}/lab-round-bins"
+          mkdir -p "$OUT"
+          cp examples/extras-next/target/release/case_run "$OUT/"
+          cp examples/extras-next/target/release/binary_case_run "$OUT/"
+          cp examples/extras-next/target/release/multi_stars_run "$OUT/"
+          cp target/release/astero_run "$OUT/"
+          (cd "$OUT" && sha256sum case_run binary_case_run multi_stars_run astero_run > SHA256SUMS.txt)
+          cat "$OUT/SHA256SUMS.txt"
+
+      - name: Upload built runner binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab-round-bins
+          retention-days: 3
+          if-no-files-found: error
+          path: ${{ runner.temp }}/lab-round-bins/
+
+  run:
+    name: Run ${{ matrix.group_id }}
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.timeout_minutes }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Checkout workflow scripts and manifest
+        uses: actions/checkout@v7
+        with:
+          path: main
+
+      - name: Checkout lab replacements
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.lab_sha }}
+          path: lab
+          sparse-checkout: |
+            benchmarks/history_harness/replacements
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download built runner binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: lab-round-bins
+          path: ${{ runner.temp }}/lab-round-bins
+
+      - name: Verify and mark runner binaries executable
+        run: |
+          set -euo pipefail
+          cd "${{ runner.temp }}/lab-round-bins"
+          sha256sum -c SHA256SUMS.txt
+          chmod +x case_run binary_case_run multi_stars_run astero_run
+
+      - name: Cache verified runtime data bundles and test inputs
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres
+          key: spyres-lab-round-data-v1-${{ hashFiles('main/src/spyres/data/bundles.toml') }}
+
+      - name: Fetch verified runtime physics tables and test inputs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 main/src/spyres/data/fetch.py fetch \
+            --bundle helm_full \
+            --bundle kap_full \
+            --bundle rates_data \
+            --bundle eos_opal_scvh \
+            --bundle eos_cms \
+            --bundle eos_free_eos \
+            --bundle roche_data \
+            --bundle mesa_test_inputs
+
+      - name: Free preinstalled toolchains for large on-demand data
+        if: matrix.needs_disk_prune == true
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h "${{ runner.temp }}"
+
+      - name: Fetch per-job on-demand bundles
+        if: join(matrix.bundles, ',') != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLES: ${{ join(matrix.bundles, ' ') }}
+        run: |
+          set -euo pipefail
+          DEST="${{ runner.temp }}/spyres-on-demand"
+          mkdir -p "$DEST"
+          ARGS=()
+          for b in $BUNDLES; do
+            ARGS+=(--bundle "$b")
+          done
+          python3 main/src/spyres/data/fetch.py fetch "${ARGS[@]}" --dest "$DEST"
+
+      - name: Execute part or chain
+        env:
+          GROUP_ID: ${{ matrix.group_id }}
+          PARTS: ${{ join(matrix.parts, ',') }}
+          LAB_SHA: ${{ needs.build.outputs.lab_sha }}
+        run: |
+          set -euo pipefail
+          python3 main/scripts/ci/lab_round_runner.py run \
+            --manifest main/.github/lab-round/manifest.json \
+            --group-id "$GROUP_ID" \
+            --parts "$PARTS" \
+            --bins-dir "${{ runner.temp }}/lab-round-bins" \
+            --repl-root lab/benchmarks/history_harness/replacements \
+            --mesa-dir "$HOME/.cache/spyres/mesa_test_inputs" \
+            --data-dir "$HOME/.cache/spyres/data" \
+            --cache-dir "${{ runner.temp }}/spyres-cache" \
+            --on-demand-dir "${{ runner.temp }}/spyres-on-demand" \
+            --out-dir "${{ runner.temp }}/lab-round-out" \
+            --engine-commit "$LAB_SHA"
+
+      - name: Upload part artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab-round-part-${{ matrix.group_id }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/lab-round-out/
+
+  table:
+    name: Build Closing Table
+    needs: [plan, build, run]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout workflow scripts and manifest
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Download all finished part artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: lab-round-part-*
+          path: ${{ runner.temp }}/lab-round-parts
+          merge-multiple: false
+
+      - name: Cache MESA reference histories
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/spyres/mesa_histories
+          key: spyres-lab-round-histories-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+
+      - name: Fetch MESA reference histories
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          python3 src/spyres/data/fetch.py fetch --bundle mesa_histories
+
+      - name: Build closing table across all finished parts
+        env:
+          LAB_SHA: ${{ needs.build.outputs.lab_sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/lab_round_table.py \
+            --manifest .github/lab-round/manifest.json \
+            --artifacts-dir "${{ runner.temp }}/lab-round-parts" \
+            --mesa-runs-dir "$HOME/.cache/spyres/mesa_histories/runs" \
+            --out-dir "${{ runner.temp }}/lab-round-table" \
+            --engine-commit "${LAB_SHA:-unknown}"
+          cat "${{ runner.temp }}/lab-round-table/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload closing table artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab-round-closing-table
+          retention-days: 30
+          if-no-files-found: error
+          path: ${{ runner.temp }}/lab-round-table/
