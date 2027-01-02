@@ -71,13 +71,97 @@ BINARY_SECTIONS: tuple[str, ...] = ("binary_job", "binary_controls")
 ALLOWED_SECTIONS: tuple[str, ...] = STAR_SECTIONS
 ALLOWED_BINARY_SECTIONS: tuple[str, ...] = STAR_SECTIONS + BINARY_SECTIONS
 MAX_POINTS = 16
+MAX_EXTRA_COLUMNS = 32
 DEFAULT_MAX_RSS_GB = 5.5
+
+# Active default column declarations from MESA 26.4.1 (used as fallback when a
+# case omits a local history_columns.list / profile_columns.list and $MESA_DIR
+# does not ship star/defaults/<name>).
+_DEFAULT_STAR_PROFILE_COLUMNS: tuple[str, ...] = (
+    "zone",
+    "mass",
+    "logR",
+    "logT",
+    "logRho",
+    "logP",
+    "x_mass_fraction_H",
+    "y_mass_fraction_He",
+    "z_mass_fraction_metals",
+    "pp",
+    "cno",
+    "tri_alpha",
+)
+_DEFAULT_STAR_HISTORY_COLUMNS: tuple[str, ...] = (
+    "model_number",
+    "num_zones",
+    "star_age",
+    "log_dt",
+    "star_mass",
+    "log_xmstar",
+    "log_abs_mdot",
+    "mass_conv_core",
+    "conv_mx1_top",
+    "conv_mx1_bot",
+    "conv_mx2_top",
+    "conv_mx2_bot",
+    "mx1_top",
+    "mx1_bot",
+    "mx2_top",
+    "mx2_bot",
+    "log_power_nuc_burn",
+    "power_nuc_burn",
+    "log_LH",
+    "log_LHe",
+    "log_LZ",
+    "log_Lnuc",
+    "Lnuc",
+    "pp",
+    "cno",
+    "tri_alpha",
+    "epsnuc_M_1",
+    "epsnuc_M_2",
+    "epsnuc_M_3",
+    "epsnuc_M_4",
+    "epsnuc_M_5",
+    "epsnuc_M_6",
+    "epsnuc_M_7",
+    "epsnuc_M_8",
+    "he_core_mass",
+    "co_core_mass",
+    "one_core_mass",
+    "fe_core_mass",
+    "neutron_rich_core_mass",
+    "log_Teff",
+    "log_L",
+    "log_R",
+    "log_g",
+    "v_div_csound_surf",
+    "log_cntr_P",
+    "log_cntr_Rho",
+    "log_cntr_T",
+    "center_mu",
+    "center_ye",
+    "center_abar",
+    "center h1",
+    "center he4",
+    "center c12",
+    "center o16",
+    "surface c12",
+    "surface o16",
+    "total_mass h1",
+    "total_mass he4",
+    "num_retries",
+    "num_iters",
+)
 
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
 _LABEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,47}")
 _INLIST_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+_COL_HEAD_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_COL_ARG_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.+-]*")
 _KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(?:\(\d+(?:,\d+)*\))?")
 _SAFE_STR_RE = re.compile(r"[A-Za-z0-9_.+*/:-]+")
+_EIGFUNC_NAME_RE = re.compile(r"eigfunc\.-?\d+\.dat")
 _SECTION_START_RE = re.compile(r"^\s*&([A-Za-z_][A-Za-z0-9_]*)\b(.*)$")
 _ASSIGN_RE = re.compile(
     r"^(\s*)([A-Za-z_][A-Za-z0-9_]*(?:\(\d+(?:,\d+)*\))?)(\s*=\s*)(.*)$"
@@ -284,6 +368,160 @@ def _validate_target_inlist_name(raw: str) -> str:
     return name
 
 
+def _parse_extra_columns(raw: str, *, label: str) -> list[str]:
+    """Validate comma- or newline-separated MESA columns-list entries.
+
+    Refuses path traversal, ``include`` directives, comments, quotes, and
+    shell metacharacters so untrusted inputs cannot read arbitrary files or
+    inject non-column directives.
+    """
+    text = raw.strip()
+    if not text:
+        return []
+    entries = re.split(r"[,\n]+", text)
+    out: list[str] = []
+    seen_lower: set[str] = set()
+    for item in entries:
+        cleaned = item.strip()
+        if not cleaned:
+            continue
+        if any(
+            bad in cleaned
+            for bad in (
+                "..",
+                "/",
+                "\\",
+                "!",
+                "'",
+                '"',
+                ";",
+                "&",
+                "\0",
+                "\r",
+                "$",
+                "`",
+                "*",
+                "?",
+            )
+        ):
+            raise InputError(
+                f"{label}: unsafe character or path token in column {cleaned!r}"
+            )
+        tokens = cleaned.split()
+        if not (1 <= len(tokens) <= 3):
+            raise InputError(
+                f"{label}: expected 1..3 tokens per column entry, "
+                f"got {cleaned!r}"
+            )
+        head = tokens[0]
+        if head.lower() == "include":
+            raise InputError(
+                f"{label}: 'include' directives are forbidden in extra columns"
+            )
+        if not _COL_HEAD_RE.fullmatch(head):
+            raise InputError(
+                f"{label}: invalid column identifier {head!r} in {cleaned!r}"
+            )
+        for arg in tokens[1:]:
+            if not _COL_ARG_RE.fullmatch(arg):
+                raise InputError(
+                    f"{label}: invalid column argument {arg!r} in {cleaned!r}"
+                )
+        normalized = " ".join(tokens)
+        low = normalized.lower()
+        if low in seen_lower:
+            raise InputError(
+                f"{label}: duplicate extra column entry {normalized!r}"
+            )
+        seen_lower.add(low)
+        out.append(normalized)
+    if len(out) > MAX_EXTRA_COLUMNS:
+        raise InputError(
+            f"{label}: {len(out)} columns requested; at most "
+            f"{MAX_EXTRA_COLUMNS} allowed"
+        )
+    return out
+
+
+def _load_extra_columns_json(raw: str, *, label: str) -> list[str]:
+    """Parse a JSON array of validated column lines (from ``plan`` outputs)."""
+    text = raw.strip()
+    if not text:
+        return []
+    parsed = _loads_strict_json(text, label=label)
+    if not isinstance(parsed, list) or not all(
+        isinstance(x, str) for x in parsed
+    ):
+        raise InputError(f"{label} must be a JSON array of strings")
+    return _parse_extra_columns("\n".join(parsed), label=label)
+
+
+def _append_extra_columns(
+    *,
+    dst_case: pathlib.Path,
+    src_root: pathlib.Path,
+    list_name: str,
+    columns: list[str],
+) -> dict[str, object]:
+    """Append validated extra column lines to a temp copy of ``list_name``.
+
+    When ``dst_case / list_name`` is absent (so MESA would otherwise read its
+    default column list), seeds the temp file from
+    ``$MESA_DIR/star/defaults/<list_name>`` (falling back to the embedded
+    MESA 26.4.1 active column list) before appending, so default columns are
+    never dropped.
+    """
+    if list_name not in ("history_columns.list", "profile_columns.list"):
+        raise InputError(f"unsupported columns list name: {list_name!r}")
+    target = dst_case / list_name
+    if target.is_symlink() or target.exists():
+        orig_bytes = target.read_bytes()
+        base_text = orig_bytes.decode("utf-8")
+        seeded_from = "case"
+        if target.is_symlink():
+            target.unlink()
+    else:
+        orig_bytes = b""
+        mesa_default = src_root / "star" / "defaults" / list_name
+        if mesa_default.is_file():
+            base_text = mesa_default.read_text(encoding="utf-8")
+            seeded_from = "mesa_defaults"
+        else:
+            fallback = (
+                _DEFAULT_STAR_HISTORY_COLUMNS
+                if list_name == "history_columns.list"
+                else _DEFAULT_STAR_PROFILE_COLUMNS
+            )
+            base_text = "\n".join(fallback) + "\n"
+            seeded_from = "embedded_defaults"
+
+    sep = "" if (not base_text or base_text.endswith("\n")) else "\n"
+    appended_block = (
+        "! extra columns appended by ladder_overlay\n"
+        + "\n".join(columns)
+        + "\n"
+    )
+    patched_text = base_text + sep + appended_block
+    patched_bytes = patched_text.encode("utf-8")
+    target.write_bytes(patched_bytes)
+    file_diff = "".join(
+        difflib.unified_diff(
+            base_text.splitlines(keepends=True),
+            patched_text.splitlines(keepends=True),
+            fromfile=f"a/{list_name}",
+            tofile=f"b/{list_name}",
+        )
+    )
+    return {
+        "path": list_name,
+        "seeded_from": seeded_from,
+        "added_columns": list(columns),
+        "original_sha256": _sha256_bytes(orig_bytes),
+        "patched_sha256": _sha256_bytes(patched_bytes),
+        "unified_diff": file_diff,
+    }
+
+
 def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     """Validate workflow inputs and return outputs for ``$GITHUB_OUTPUT``.
 
@@ -324,6 +562,12 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     )
     allow_max_model_number = _parse_bool_env(
         env, "ALLOW_MAX_MODEL_NUMBER", default=False
+    )
+    extra_history_cols = _parse_extra_columns(
+        env.get("EXTRA_HISTORY_COLUMNS", ""), label="extra_history_columns"
+    )
+    extra_profile_cols = _parse_extra_columns(
+        env.get("EXTRA_PROFILE_COLUMNS", ""), label="extra_profile_columns"
     )
 
     raw_base = env.get("BASE_OVERLAY_JSON", "").strip()
@@ -456,6 +700,8 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
         "allow_max_model_number": (
             "true" if allow_max_model_number else "false"
         ),
+        "extra_history_columns_json": _canonical_json(extra_history_cols),
+        "extra_profile_columns_json": _canonical_json(extra_profile_cols),
         "timeout_sec": str(timeout_sec),
         "job_minutes": str(job_minutes),
         "max_rss_gb": str(max_rss_gb),
@@ -751,6 +997,17 @@ def _format_step_summary(record: Mapping[str, object]) -> str:
             lines.append(f"   {key} = {val}")
         lines.append("/")
     lines.extend(["```", ""])
+    extra_col_files = record.get("extra_column_files")
+    if isinstance(extra_col_files, list) and extra_col_files:
+        lines.extend(["### Appended Column Lists", ""])
+        for entry in extra_col_files:
+            assert isinstance(entry, Mapping)
+            cols = entry.get("added_columns", [])
+            lines.append(
+                f"- `{entry['path']}` (seeded from `{entry['seeded_from']}`): "
+                f"`{cols}`"
+            )
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -768,6 +1025,8 @@ def prepare(
     history_interval_one: bool,
     target_inlist_name: str,
     step_summary_path: pathlib.Path | None,
+    extra_history_columns: list[str] | None = None,
+    extra_profile_columns: list[str] | None = None,
 ) -> dict[str, object]:
     """Stage an overlaid copy of ``suite/case`` without mutating ``mesa_dir``.
 
@@ -948,6 +1207,37 @@ def prepare(
             "unified_diff": entry["unified_diff"],
         }
 
+    extra_col_files: list[dict[str, object]] = []
+    if mode == "point":
+        val_hist = _parse_extra_columns(
+            "\n".join(extra_history_columns or []),
+            label="extra_history_columns",
+        )
+        val_prof = _parse_extra_columns(
+            "\n".join(extra_profile_columns or []),
+            label="extra_profile_columns",
+        )
+        if val_hist:
+            extra_col_files.append(
+                _append_extra_columns(
+                    dst_case=dst_case,
+                    src_root=src_root,
+                    list_name="history_columns.list",
+                    columns=val_hist,
+                )
+            )
+        if val_prof:
+            extra_col_files.append(
+                _append_extra_columns(
+                    dst_case=dst_case,
+                    src_root=src_root,
+                    list_name="profile_columns.list",
+                    columns=val_prof,
+                )
+            )
+    if extra_col_files:
+        record["extra_column_files"] = extra_col_files
+
     out_dir.mkdir(parents=True, exist_ok=True)
     record_path = out_dir / "overlay_record.json"
     record_path.write_text(
@@ -989,6 +1279,92 @@ def find_photo(photo_dir: pathlib.Path, model: int) -> pathlib.Path:
             f"found {len(matches)}: {[m.name for m in matches]}"
         )
     return matches[0]
+
+
+def collect_case_outputs(
+    *,
+    overlay_root: pathlib.Path,
+    suite: str,
+    case: str,
+    out_dir: pathlib.Path,
+) -> list[str]:
+    """Copy runner-generated case-dir outputs into ``out_dir/case_outputs``.
+
+    Captures LINA summaries written via ``controls.x_character_ctrl(10)``
+    (or any case-insensitive ``*lina*`` top-level file), ``target_vals.dat``,
+    and ``eigfunc.<n_pg>.dat`` from the staged overlay case directory so the
+    single ``upload-artifact`` step rooted at ``out_dir`` uploads them without
+    changing existing artifact paths.
+
+    Returns:
+        Sorted list of collected filenames.
+    """
+    case_dir = (overlay_root / suite / "test_suite" / case).resolve()
+    if not case_dir.is_dir():
+        return []
+
+    explicit_names: set[str] = set()
+    record_path = out_dir / "overlay_record.json"
+    if record_path.is_file():
+        try:
+            rec = json.loads(record_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            rec = {}
+        ov = rec.get("overlay", {}) if isinstance(rec, Mapping) else {}
+        ctrls = ov.get("controls", {}) if isinstance(ov, Mapping) else {}
+        if isinstance(ctrls, Mapping):
+            for key, val in ctrls.items():
+                if (
+                    isinstance(key, str)
+                    and key.lower() == "x_character_ctrl(10)"
+                    and isinstance(val, str)
+                ):
+                    raw_name = val.strip().strip("'\"")
+                    if raw_name:
+                        try:
+                            explicit_names.add(
+                                _validate_target_inlist_name(raw_name)
+                            )
+                        except InputError:
+                            pass
+
+    matched: list[pathlib.Path] = []
+    for entry in sorted(case_dir.iterdir()):
+        if not entry.is_file() or entry.is_symlink():
+            continue
+        name = entry.name
+        low = name.lower()
+        if (
+            name in explicit_names
+            or "lina" in low
+            or name == "target_vals.dat"
+            or _EIGFUNC_NAME_RE.fullmatch(name)
+        ):
+            matched.append(entry)
+
+    if not matched:
+        return []
+
+    dst_dir = out_dir / "case_outputs"
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    manifest: list[dict[str, object]] = []
+    collected: list[str] = []
+    for src in matched:
+        data = src.read_bytes()
+        (dst_dir / src.name).write_bytes(data)
+        collected.append(src.name)
+        manifest.append(
+            {
+                "name": src.name,
+                "size_bytes": len(data),
+                "sha256": _sha256_bytes(data),
+            }
+        )
+    (dst_dir / "manifest.json").write_text(
+        json.dumps({"files": manifest}, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return collected
 
 
 def _required_termination(root: pathlib.Path, suite: str, case: str) -> str:
@@ -1198,6 +1574,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_prep.add_argument("--target-inlist", default="")
     p_prep.add_argument(
+        "--extra-history-columns-env",
+        default="EXTRA_HISTORY_COLUMNS_JSON",
+    )
+    p_prep.add_argument(
+        "--extra-profile-columns-env",
+        default="EXTRA_PROFILE_COLUMNS_JSON",
+    )
+    p_prep.add_argument(
         "--step-summary",
         type=pathlib.Path,
         default=None,
@@ -1209,6 +1593,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_find.add_argument("--photo-dir", type=pathlib.Path, required=True)
     p_find.add_argument("--model", type=int, required=True)
+
+    p_collect = sub.add_parser(
+        "collect-case-outputs",
+        help=(
+            "Copy LINA / extra case-dir output files into "
+            "<out-dir>/case_outputs/."
+        ),
+    )
+    p_collect.add_argument("--overlay-root", type=pathlib.Path, required=True)
+    p_collect.add_argument("--suite", required=True)
+    p_collect.add_argument("--case", required=True)
+    p_collect.add_argument("--out-dir", type=pathlib.Path, required=True)
 
     p_check = sub.add_parser(
         "check-result",
@@ -1251,6 +1647,22 @@ def main(argv: list[str] | None = None) -> int:
                 if args.mode == "point"
                 else "{}"
             )
+            extra_hist = (
+                _load_extra_columns_json(
+                    os.environ.get(args.extra_history_columns_env, ""),
+                    label="extra_history_columns",
+                )
+                if args.mode == "point"
+                else []
+            )
+            extra_prof = (
+                _load_extra_columns_json(
+                    os.environ.get(args.extra_profile_columns_env, ""),
+                    label="extra_profile_columns",
+                )
+                if args.mode == "point"
+                else []
+            )
             prepare(
                 mesa_dir=args.mesa_dir,
                 overlay_root=args.overlay_root,
@@ -1264,9 +1676,23 @@ def main(argv: list[str] | None = None) -> int:
                 history_interval_one=bool(args.history_interval_one),
                 target_inlist_name=args.target_inlist,
                 step_summary_path=args.step_summary,
+                extra_history_columns=extra_hist,
+                extra_profile_columns=extra_prof,
             )
         elif args.cmd == "find-photo":
             print(find_photo(args.photo_dir, args.model))
+        elif args.cmd == "collect-case-outputs":
+            collected = collect_case_outputs(
+                overlay_root=args.overlay_root,
+                suite=args.suite,
+                case=args.case,
+                out_dir=args.out_dir,
+            )
+            if collected:
+                print(
+                    "Collected case outputs: " + ", ".join(collected),
+                    flush=True,
+                )
         elif args.cmd == "check-result":
             return check_result(
                 run_log=args.run_log,

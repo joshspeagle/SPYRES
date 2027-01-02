@@ -276,7 +276,8 @@ class ExtendedConvectivePenetrationStarExtras(StarExtras):
         if bool(require_field(state, "create_pre_main_sequence_model")):
             return
         nz = int(require_field(state, "nz"))
-        k1, k2, k3, k4 = _locate_mass_cells(require_field(state, "m"), nz)
+        m_arr = require_field(state, "m")
+        k1, k2, k3, k4 = _locate_mass_cells(m_arr, nz)
         mix = require_field(state, "mixing_type")
         grada = require_field(state, "grada")
         gradr = require_field(state, "gradr")
@@ -303,6 +304,22 @@ class ExtendedConvectivePenetrationStarExtras(StarExtras):
             1.0e4 <= float(d_mix[k3]) <= 1.0e-2 * d_bdy,
         ]
         self.checks_okay = all(checks)
+        penetration_outer_msun = 0.0
+        for k in range(nz):
+            if int(mix[k]) == int(constants.MixingType.OVERSHOOT_MIXING):
+                penetration_outer_msun = float(m_arr[k]) / constants.MSUN
+                break
+        print(
+            f"extended_convective_penetration_summary: "
+            f"grada_fraction_1.1Msun={fraction:.16e} "
+            f"gradT_1.1Msun={float(gradt[k3]):.16e} "
+            f"Dmix_1.1Msun={float(d_mix[k3]):.16e} "
+            f"gradT_0.95Msun={float(gradt[k2]):.16e} "
+            f"penetration_zone_outer_mass={penetration_outer_msun:.16e} "
+            f"d_bdy={d_bdy:.16e} "
+            f"checks_okay={self.checks_okay}",
+            flush=True,
+        )
 
 
 # `star/test_suite/make_env/src/run_star_extras.f90`: SHA-256 of each

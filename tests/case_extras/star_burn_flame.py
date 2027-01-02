@@ -839,6 +839,10 @@ class PisnStarExtras(StarExtras):
             self.testhub_extras["gamma1_cntr_pulse_start"] = (
                 self._gamma1_cntr_pulse_start
             )
+            print(
+                f"gamma1_cntr_pulse_start {self._gamma1_cntr_pulse_start:.16e}",
+                flush=True,
+            )
 
 
 class AdjustNetStarExtras(StarExtras):

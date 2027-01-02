@@ -1110,6 +1110,7 @@ class MagneticBrakingStarExtras(StarExtras):
     def __init__(self) -> None:
         self._t_spindown = 1.0e100
         self._j_tot = 0.0
+        self._last_torque_over_jdot: float | None = None
         self.spindown_ok: bool | None = None
 
     def extras_controls(self, state: FieldReadable) -> None:
@@ -1155,7 +1156,15 @@ class MagneticBrakingStarExtras(StarExtras):
             )
             dt = float(require_field(state, "dt"))
             self._t_spindown = abs(_helpers.fdiv(j_tot, j_dot))
-            return _distribute_dipole_torque(nz, j_dot, dt, j_rot, dm_bar)
+            distributed = _distribute_dipole_torque(
+                nz, j_dot, dt, j_rot, dm_bar
+            )
+            if j_dot != 0.0:
+                torque_sum = sum(
+                    distributed[k] * float(dm_bar[k]) for k in range(nz)
+                )
+                self._last_torque_over_jdot = torque_sum / j_dot
+            return distributed
         return extra_jdot
 
     def other_timestep_limit(
@@ -1186,4 +1195,17 @@ class MagneticBrakingStarExtras(StarExtras):
 
     def extras_after_evolve(self, state: FieldReadable) -> None:
         """Record final surface rotation velocity check (`:186-201`)."""
-        self.spindown_ok = float(require_field(state, "v_rot_avg_surf")) < 1.0e5
+        v_rot_surf = float(require_field(state, "v_rot_avg_surf"))
+        self.spindown_ok = v_rot_surf < 1.0e5
+        ratio_str = (
+            "none"
+            if self._last_torque_over_jdot is None
+            else f"{self._last_torque_over_jdot:.16e}"
+        )
+        print(
+            f"magnetic_braking_summary: "
+            f"surf_avg_v_rot_km_s={v_rot_surf * 1.0e-5:.16e} "
+            f"last_torque_over_jdot={ratio_str} "
+            f"spindown_ok={self.spindown_ok}",
+            flush=True,
+        )

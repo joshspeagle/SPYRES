@@ -93,6 +93,22 @@ on:
         required: false
         type: boolean
         default: false
+      extra_history_columns:
+        description: >-
+          Optional comma- or newline-separated extra MESA history_columns.list
+          lines appended to the runner's temp copy only (for example
+          "center n14,surf_avg_omega_div_omega_crit")
+        required: false
+        type: string
+        default: ""
+      extra_profile_columns:
+        description: >-
+          Optional comma- or newline-separated extra MESA profile_columns.list
+          lines appended to the runner's temp copy only (for example
+          "log_opacity,add_abundances")
+        required: false
+        type: string
+        default: ""
       timeout_sec:
         description: >-
           Per-point timeout in seconds; empty uses case_budgets.toml
@@ -133,6 +149,8 @@ jobs:
       respect_intervals: ${{ steps.plan.outputs.respect_intervals }}
       allow_unsupported_controls: ${{ steps.plan.outputs.allow_unsupported_controls }}
       allow_max_model_number: ${{ steps.plan.outputs.allow_max_model_number }}
+      extra_history_columns_json: ${{ steps.plan.outputs.extra_history_columns_json }}
+      extra_profile_columns_json: ${{ steps.plan.outputs.extra_profile_columns_json }}
       timeout_sec: ${{ steps.plan.outputs.timeout_sec }}
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
       max_rss_gb: ${{ steps.plan.outputs.max_rss_gb }}
@@ -159,6 +177,8 @@ jobs:
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
           ALLOW_UNSUPPORTED_CONTROLS: ${{ inputs.allow_unsupported_controls }}
           ALLOW_MAX_MODEL_NUMBER: ${{ inputs.allow_max_model_number }}
+          EXTRA_HISTORY_COLUMNS: ${{ inputs.extra_history_columns }}
+          EXTRA_PROFILE_COLUMNS: ${{ inputs.extra_profile_columns }}
           TIMEOUT_SEC: ${{ inputs.timeout_sec }}
           MAX_RSS_GB: ${{ inputs.max_rss_gb }}
         run: python scripts/ci/ladder_overlay.py plan --github-output "$GITHUB_OUTPUT"
@@ -416,6 +436,8 @@ jobs:
           RESPECT_INTERVALS: ${{ needs.plan.outputs.respect_intervals }}
           ALLOW_UNSUPPORTED_CONTROLS: ${{ needs.plan.outputs.allow_unsupported_controls }}
           ALLOW_MAX_MODEL_NUMBER: ${{ needs.plan.outputs.allow_max_model_number }}
+          EXTRA_HISTORY_COLUMNS_JSON: ${{ needs.plan.outputs.extra_history_columns_json }}
+          EXTRA_PROFILE_COLUMNS_JSON: ${{ needs.plan.outputs.extra_profile_columns_json }}
         run: |
           OUT_DIR="${{ runner.temp }}/ladder-point"
           OVERLAY_ROOT="${{ runner.temp }}/overlay-mesa-root"
@@ -429,6 +451,8 @@ jobs:
             --label "$LABEL"
             --mode point
             --overlay-json-env OVERLAY_JSON
+            --extra-history-columns-env EXTRA_HISTORY_COLUMNS_JSON
+            --extra-profile-columns-env EXTRA_PROFILE_COLUMNS_JSON
             --step-summary "$GITHUB_STEP_SUMMARY"
           )
           if [ -n "$PHOTO_MODEL" ]; then
@@ -471,6 +495,11 @@ jobs:
           spyres trace "$SUITE" "$CASE" "${TRACE_ARGS[@]}" > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
           cat "$OUT_DIR/run.log"
           echo "$STATUS" > "$OUT_DIR/exit_status.txt"
+          python scripts/ci/ladder_overlay.py collect-case-outputs \
+            --overlay-root "$OVERLAY_ROOT" \
+            --suite "$SUITE" \
+            --case "$CASE" \
+            --out-dir "$OUT_DIR"
           ALLOW_MAX_ARGS=()
           if [ "$ALLOW_MAX_MODEL_NUMBER" = "true" ]; then
             ALLOW_MAX_ARGS+=(--allow-max-model-number)
